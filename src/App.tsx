@@ -24,7 +24,7 @@ import {
   Command, Database, FileText, FolderOpen, Gauge, Globe,
   Grid2X2, Layers3, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Sun, X, Zap, Trash2, Maximize2, Minimize2,
-  ExternalLink
+  ExternalLink, LogOut
 } from "lucide-react";
 
 type Lang = "id" | "en";
@@ -388,7 +388,7 @@ export default function App() {
         <div className="brand">
           <div className="brand-mark"><Sun size={23} /></div>
           <div>
-            <div className="brand-name">SOLAR<span>APP</span></div>
+            <div className="brand-name">SONUS <span>STUDIO</span></div>
             <div className="brand-sub">ENGINEERING STUDIO</div>
           </div>
           <button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Close"><X size={18} /></button>
@@ -401,8 +401,19 @@ export default function App() {
             </div>
             <div className="workspace-text">
               <strong>{user.name}</strong>
-              <span>SonusID SuperApp · {user.role}</span>
+              <span>SonusID · {user.role}</span>
             </div>
+            <form method="post" action="/logout" style={{ marginLeft: "auto" }}>
+              <button
+                type="submit"
+                className="icon-button"
+                title={lang === "id" ? "Keluar" : "Logout"}
+                aria-label={lang === "id" ? "Keluar" : "Logout"}
+                style={{ padding: "5px 6px", color: "#f87171", borderColor: "rgba(248, 113, 113, 0.25)" }}
+              >
+                <LogOut size={15} />
+              </button>
+            </form>
           </div>
         </div>
 
@@ -508,6 +519,18 @@ export default function App() {
               <Globe size={15} />
               <span>{lang.toUpperCase()}</span>
             </button>
+
+            <form method="post" action="/logout" style={{ display: "inline-flex" }}>
+              <button
+                type="submit"
+                className="icon-button"
+                title={lang === "id" ? "Keluar dari Sonus Studio" : "Sign out of Sonus Studio"}
+                style={{ color: "#f87171", borderColor: "rgba(248, 113, 113, 0.28)" }}
+              >
+                <LogOut size={15} />
+                <span style={{ fontSize: 11, marginLeft: 4 }}>{lang === "id" ? "Keluar" : "Logout"}</span>
+              </button>
+            </form>
 
 
           </div>
