@@ -373,10 +373,14 @@ export default function App() {
       
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand">
-          <div className="brand-mark"><Sun size={23} /></div>
+          <img
+            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+            alt="Sonus Studio"
+            style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, display: "block" }}
+          />
           <div>
             <div className="brand-name">SONUS <span>STUDIO</span></div>
-            <div className="brand-sub">ENGINEERING STUDIO</div>
+            <div className="brand-sub">SOLAR PV DESIGN APP</div>
           </div>
           <button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Close"><X size={18} /></button>
         </div>
