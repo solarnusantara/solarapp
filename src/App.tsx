@@ -250,19 +250,6 @@ export default function App() {
   const unreadNotifications = notifications.filter(n => !n.read).length;
   const t = copy[lang];
 
-  function handleSwitchToSuperApp(e: React.MouseEvent, url: string) {
-    e.preventDefault();
-    const curtain = document.createElement("div");
-    curtain.className = "ts-app-switch-curtain to-super";
-    document.body.appendChild(curtain);
-    requestAnimationFrame(() => {
-      curtain.classList.add("is-active");
-    });
-    setTimeout(() => {
-      window.location.href = url;
-    }, 160);
-  }
-
   function toggleFullscreen() {
     setIsFullscreen(prev => !prev);
     const body = document.body;
@@ -454,20 +441,6 @@ export default function App() {
         <header className="topbar">
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open menu"><Menu size={18} /></button>
-            <div className="ts-app-switcher ts-app-switcher-dark" role="tablist" aria-label="Mode Aplikasi" style={{ marginRight: 10 }}>
-              <a
-                href="/hub/dashboard"
-                className="ts-app-switcher-item"
-                role="tab"
-                aria-selected="false"
-                onClick={(e) => handleSwitchToSuperApp(e, "/hub/dashboard")}
-              >
-                SuperApp
-              </a>
-              <span className="ts-app-switcher-item is-active" role="tab" aria-selected="true">
-                Sonus Studio
-              </span>
-            </div>
             <div className="breadcrumb">
               <button
                 type="button"
