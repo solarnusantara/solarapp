@@ -22,7 +22,7 @@ export default function ReportsHost({ lang = "id", projectId, project, initialVi
   const hourlyLoading = data.hourly.status === "loading";
   const busy = [data.engine, data.hourly, data.sun, data.shade, data.iso].some((s) => s.status === "loading");
 
-  const title = `SolarApp - ${project?.name?.trim() || "Laporan Rekayasa PLTS"}`;
+  const title = `Sonus Studio - ${project?.name?.trim() || "Laporan Rekayasa PLTS"}`;
   useEffect(() => {
     const prev = document.title;
     document.title = title;

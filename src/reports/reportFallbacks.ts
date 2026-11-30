@@ -624,10 +624,10 @@ export function computeReportFallbacks(
       lay?.site?.address ||
       fallbackAddress,
     epc: m?.epc_contractor || "PT Solar Nusantara Teknik",
-    docNo: m?.doc_no || localMeta?.docNo || "SOLARAPP-DED-2026-001",
+    docNo: m?.doc_no || localMeta?.docNo || "SONUS-STUDIO-DED-2026-001",
     rev: m?.rev || localMeta?.revNo || "REV 0 (IFC)",
     date: localMeta?.date || new Date().toISOString().split("T")[0],
-    prepared: m?.approvals?.prepared?.name || localMeta?.prepared || "Tim Engineering SolarApp",
+    prepared: m?.approvals?.prepared?.name || localMeta?.prepared || "Tim Engineering Sonus Studio",
     checked: m?.approvals?.checked?.name || "Lead Electrical & Structural PV Engineer",
     approved:
       m?.approvals?.approved?.name ||

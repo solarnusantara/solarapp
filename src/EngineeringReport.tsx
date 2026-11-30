@@ -216,6 +216,13 @@ export function Report3DViewport({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.appendChild(renderer.domElement);
 
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      console.warn("WebGL context lost in Report3DViewport");
+      setWebglError("WebGL context lost");
+    };
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost, false);
+
     // Scene setup with distinct daylight sky (Siang) vs nocturnal dark sky (Malam)
     const scene = new THREE.Scene();
     scene.background = isNight ? new THREE.Color("#080f1a") : new THREE.Color("#e0f2fe");
@@ -766,7 +773,11 @@ export function Report3DViewport({
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
-      controls.removeEventListener("change", handleControlsChange);
+      if (controlsRef.current) {
+        controlsRef.current.removeEventListener("change", handleControlsChange);
+        controlsRef.current.dispose();
+        controlsRef.current = null;
+      }
       window.removeEventListener("resize", handleResize);
       cancelAnimationFrame(animId);
       controls.dispose();
@@ -776,6 +787,7 @@ export function Report3DViewport({
       if (mount.contains(renderer.domElement)) {
         mount.removeChild(renderer.domElement);
       }
+      cameraRef.current = null;
     };
   }, [panels, obstacles, areaW, areaH, moduleW, moduleH, tilt, siteCorners, theme, interactive, height, sunPos, cameraPreset, hour, effectiveRoof3d]);
 
@@ -1081,7 +1093,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         : (activeProj?.name ? `PT ${activeProj.name}` : "PT Mas Silueta Indonesia");
 
   const [client, setClient] = useState(defaultClient);
-  const [prepared, setPrepared] = useState("Tim Engineering SolarApp");
+  const [prepared, setPrepared] = useState("Tim Engineering Sonus Studio");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [status, setStatus] = useState("Issued for Review (IFC)");
   const [coords, setCoords] = useState(initialCoords);
@@ -1135,7 +1147,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // Document Metadata Modal & Editable Title Block States
   const [isDocMetaModalOpen, setIsDocMetaModalOpen] = useState(false);
-  const [docNo, setDocNo] = useState("SOLARAPP-DED-2026-001");
+  const [docNo, setDocNo] = useState("SONUS-STUDIO-DED-2026-001");
   const [revNo, setRevNo] = useState("REV 0 (IFC)");
   const [preparedRole, setPreparedRole] = useState("Lead Electrical & Structural PV Engineer");
   const [clientRole, setClientRole] = useState("Kepala Divisi Energi & Fasilitas");
@@ -1308,10 +1320,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
 
 
-  // Set document title dynamically to "SolarApp - [Nama Proyek]" for browser print dialog suggested filename
+  // Set document title dynamically to "Sonus Studio - [Nama Proyek]" for browser print dialog suggested filename
   const syncDocumentTitle = () => {
     const projName = activeProj?.name?.trim() || "Laporan Rekayasa PLTS";
-    const title = `SolarApp - ${projName}`;
+    const title = `Sonus Studio - ${projName}`;
     document.title = title;
     try {
       if (window.top && window.top !== window) {
@@ -1370,10 +1382,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       <div style={{ display: "grid", gridTemplateColumns: "170px 1fr 130px", borderBottom: "1px solid #cbd5e1" }}>
         <div style={{ padding: "5px 8px", borderRight: "1px solid #cbd5e1", display: "flex", alignItems: "center", gap: 7 }}>
           <div style={{ width: 26, height: 26, background: "#10b981", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 12 }}>
-            SA
+            SS
           </div>
           <div>
-            <div style={{ fontWeight: 900, fontSize: 11, color: "#0f172a", letterSpacing: 0.5 }}>SOLARAPP</div>
+            <div style={{ fontWeight: 900, fontSize: 11, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
             <div style={{ fontSize: 7.5, color: "#1e293b", fontWeight: 800 }}>ENGINEERING STUDIO</div>
           </div>
         </div>
@@ -1416,10 +1428,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid #0f172a", paddingBottom: 8, marginBottom: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ width: 36, height: 36, background: "#10b981", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: 900, fontSize: 17 }}>
-            SA
+            SS
           </div>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 900, color: "#0f172a", letterSpacing: 0.5 }}>SOLARAPP</div>
+            <div style={{ fontSize: 16, fontWeight: 900, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
             <div style={{ fontSize: 9, color: "#059669", fontWeight: 700, letterSpacing: 1 }}>SOLAR PV ENGINEERING STUDIO & FEASIBILITY STUDY</div>
           </div>
         </div>
@@ -1617,7 +1629,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       {/* Sheet Footer */}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#0f172a", fontWeight: 700, borderTop: "1.5px solid #0f172a", paddingTop: 5, marginTop: 10 }}>
-        <span>SOLARAPP · DOKUMEN RAHASIA TEKNIS EPC</span>
+        <span>SONUS STUDIO · DOKUMEN RAHASIA TEKNIS EPC</span>
         <span>LEMBAR 1 DARI 3 (EXECUTIVE SUMMARY)</span>
       </div>
     </div>
@@ -2054,7 +2066,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       {/* Sheet Footer */}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 8 }}>
-        <span>SOLARAPP · DOKUMEN GAMBAR TEKNIS DED</span>
+        <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
         <span>LEMBAR 2 DARI 3 (GEOLOCATION & SHADING)</span>
       </div>
     </div>
@@ -2063,7 +2075,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // =========================================================================
   // SUB-RENDERER: PAGE 3 (2D CAD & 3D DUAL-LAYER: SIANG & MALAM)
   // =========================================================================
-  const renderPage3 = () => (
+  const renderPage3 = (enable3d: boolean = true) => (
     <div>
       {/* Sheet Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
@@ -2255,27 +2267,33 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </span>
           </div>
           <div style={{ height: 215, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
-            <Report3DViewport
-              panels={panels}
-              obstacles={obstacles}
-              areaW={areaW}
-              areaH={areaH}
-              moduleW={moduleW}
-              moduleH={moduleH}
-              tilt={tilt}
-              siteCorners={siteCorners}
-              theme="light"
-              interactive={true}
-              height={215}
-              defaultHour={12.0}
-              coords={coords}
-              hideTimeControls={true}
-              titleBadge="☀️ 12:00 WIB - Puncak Surya & Klirens Bayangan"
-              cameraTransform={sharedCamera}
-              onCameraChange={handleCameraChange}
-              roof3dConfig={roof3dConfig}
-              projectId={targetProjId}
-            />
+            {enable3d ? (
+              <Report3DViewport
+                panels={panels}
+                obstacles={obstacles}
+                areaW={areaW}
+                areaH={areaH}
+                moduleW={moduleW}
+                moduleH={moduleH}
+                tilt={tilt}
+                siteCorners={siteCorners}
+                theme="light"
+                interactive={true}
+                height={215}
+                defaultHour={12.0}
+                coords={coords}
+                hideTimeControls={true}
+                titleBadge="☀️ 12:00 WIB - Puncak Surya & Klirens Bayangan"
+                cameraTransform={sharedCamera}
+                onCameraChange={handleCameraChange}
+                roof3dConfig={roof3dConfig}
+                projectId={targetProjId}
+              />
+            ) : (
+              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#0369a1", fontSize: 10, fontWeight: 600 }}>
+                ☀️ Simulasi 3D Puncak Surya (12:00 WIB)
+              </div>
+            )}
           </div>
         </div>
 
@@ -2290,27 +2308,33 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </span>
           </div>
           <div style={{ height: 215, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#080f1a" }}>
-            <Report3DViewport
-              panels={panels}
-              obstacles={obstacles}
-              areaW={areaW}
-              areaH={areaH}
-              moduleW={moduleW}
-              moduleH={moduleH}
-              tilt={tilt}
-              siteCorners={siteCorners}
-              theme="dark"
-              interactive={true}
-              height={215}
-              defaultHour={24.0}
-              coords={coords}
-              hideTimeControls={true}
-              titleBadge="🌙 24:00 WIB - Standby Isolation Mode (IEC 62109)"
-              cameraTransform={sharedCamera}
-              onCameraChange={handleCameraChange}
-              roof3dConfig={roof3dConfig}
-              projectId={targetProjId}
-            />
+            {enable3d ? (
+              <Report3DViewport
+                panels={panels}
+                obstacles={obstacles}
+                areaW={areaW}
+                areaH={areaH}
+                moduleW={moduleW}
+                moduleH={moduleH}
+                tilt={tilt}
+                siteCorners={siteCorners}
+                theme="dark"
+                interactive={true}
+                height={215}
+                defaultHour={24.0}
+                coords={coords}
+                hideTimeControls={true}
+                titleBadge="🌙 24:00 WIB - Standby Isolation Mode (IEC 62109)"
+                cameraTransform={sharedCamera}
+                onCameraChange={handleCameraChange}
+                roof3dConfig={roof3dConfig}
+                projectId={targetProjId}
+              />
+            ) : (
+              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#38bdf8", fontSize: 10, fontWeight: 600 }}>
+                🌙 Simulasi 3D Nokturnal (24:00 WIB)
+              </div>
+            )}
           </div>
         </div>
 
@@ -2353,7 +2377,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       {/* Sheet Footer */}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
-        <span>SOLARAPP · DOKUMEN GAMBAR TEKNIS DED</span>
+        <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
         <span>LEMBAR 3 DARI 3 (2D & 3D DUAL-LAYER)</span>
       </div>
     </div>
@@ -2961,7 +2985,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </section>
 
         <section className="a4-page-sheet" id="report-page-3">
-          {renderPage3()}
+          {renderPage3(viewMode === "a4-light")}
         </section>
       </div>
         </>

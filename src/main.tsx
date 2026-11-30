@@ -9,7 +9,7 @@ const mountPoint = document.getElementById("solar-studio-root") || document.getE
 if (mountPoint) {
   ReactDOM.createRoot(mountPoint).render(
     <React.StrictMode>
-      <ErrorBoundary fallbackTitle="Terjadi Kendala Memuat Solar Studio">
+      <ErrorBoundary fallbackTitle="Terjadi Kendala Memuat Sonus Studio">
         <App />
       </ErrorBoundary>
     </React.StrictMode>

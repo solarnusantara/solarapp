@@ -235,7 +235,7 @@ export default function App() {
 
   // Synchronize document.title with active project for browser tab and print-to-PDF suggested filename
   useEffect(() => {
-    const projTitle = activeProject?.name ? `SolarApp - ${activeProject.name}` : "SolarApp — Studio Desain PLTS";
+    const projTitle = activeProject?.name ? `Sonus Studio - ${activeProject.name}` : "Sonus Studio — Studio Desain PLTS";
     document.title = projTitle;
     try {
       if (window.top && window.top !== window) {
@@ -454,7 +454,7 @@ export default function App() {
                 SuperApp
               </a>
               <span className="ts-app-switcher-item is-active" role="tab" aria-selected="true">
-                SolarApp
+                Sonus Studio
               </span>
             </div>
             <div className="breadcrumb">
@@ -464,7 +464,7 @@ export default function App() {
                 style={{ cursor: "pointer", color: "inherit", padding: 0 }}
                 onClick={() => navigateTo("dashboard", null)}
               >
-                SolarApp
+                Sonus Studio
               </button>
               <span className="crumb-sep">/</span>
               {activeProject && (
