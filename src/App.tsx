@@ -18,13 +18,14 @@ import ComponentLibrary from "./ComponentLibrary";
 import ErrorBoundary from "./ErrorBoundary";
 import { EngineBadge, EngineSwitch, StringingPanel, WireSchedulePanel, ProtectionPanel, DrawingsPanel } from "./engine/EngineElectrical";
 import BOQ from "./BOQ";
+import ProjectLocationPicker from "./ProjectLocationPicker";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Box, Cable,
   Check, ChevronDown, CircleHelp, ClipboardList, CloudSun,
   Command, Database, FileText, FolderOpen, Gauge, Globe,
   Grid2X2, Layers3, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Sun, X, Zap, Trash2, Maximize2, Minimize2,
-  ExternalLink, LogOut
+  ExternalLink, LogOut, Pencil, MapPin, AlertTriangle
 } from "lucide-react";
 
 type Lang = "id" | "en";
@@ -160,9 +161,19 @@ export default function App() {
 
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [projectName, setProjectName] = useState("");
+  const [projectClient, setProjectClient] = useState("");
   const [projectType, setProjectType] = useState<Project["type"]>("Rooftop");
-  const [projectCapacity, setProjectCapacity] = useState("");
+  const [projectConnection, setProjectConnection] = useState<NonNullable<Project["connection_type"]>>("On-Grid");
+  const [projectStatus, setProjectStatus] = useState<Project["status"]>("Planning");
+  const [projectCapacity, setProjectCapacity] = useState("100");
+  const [projectLocation, setProjectLocation] = useState<{ address: string; city: string; lat: number | null; lng: number | null }>({
+    address: "",
+    city: "",
+    lat: null,
+    lng: null,
+  });
   const [mobileNav, setMobileNav] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState([
@@ -314,11 +325,37 @@ export default function App() {
   }
 
   function openNewProjectModal() {
+    setEditingProject(null);
+    setProjectName("");
+    setProjectClient("");
+    setProjectType("Rooftop");
+    setProjectConnection("On-Grid");
+    setProjectStatus("Planning");
+    setProjectCapacity("100");
+    setProjectLocation({ address: "", city: "", lat: null, lng: null });
     navigateTo(active, activeProject, true);
+  }
+
+  function openEditProjectModal(project: Project) {
+    setEditingProject(project);
+    setProjectName(project.name);
+    setProjectClient(project.client_name || "");
+    setProjectType(project.type);
+    setProjectConnection(project.connection_type || "On-Grid");
+    setProjectStatus(project.status);
+    setProjectCapacity(String(project.capacity || 100));
+    setProjectLocation({
+      address: project.address || "",
+      city: project.city || "",
+      lat: project.lat ?? null,
+      lng: project.lng ?? null,
+    });
+    setModal(true);
   }
 
   function closeModal() {
     setModal(false);
+    setEditingProject(null);
     navigateTo(active, activeProject, false, true);
   }
 
@@ -333,22 +370,51 @@ export default function App() {
     if (activeProject?.id === project.id) setActiveProject(null);
   }
 
-  async function handleCreateProject() {
+  async function handleSaveProject() {
     const name = projectName.trim();
-    const capacity = Number(projectCapacity);
-
+    const capacity = Number(projectCapacity) || 100;
     if (!name || !Number.isFinite(capacity) || capacity <= 0) return;
+
+    if (editingProject) {
+      const updated = await api.updateProject(editingProject.id, {
+        name,
+        client_name: projectClient.trim(),
+        type: projectType,
+        connection_type: projectConnection,
+        status: projectStatus,
+        capacity,
+        address: projectLocation.address.trim(),
+        city: projectLocation.city.trim(),
+        lat: projectLocation.lat,
+        lng: projectLocation.lng,
+      });
+      if (updated) {
+        setProjects(prev => prev.map(p => (p.id === updated.id ? updated : p)));
+        if (activeProject?.id === updated.id) setActiveProject(updated);
+      }
+      setEditingProject(null);
+      setModal(false);
+      return;
+    }
 
     const created = await api.createProject({
       name,
+      client_name: projectClient.trim(),
       type: projectType,
+      connection_type: projectConnection,
       capacity,
       status: "Planning",
+      address: projectLocation.address.trim(),
+      city: projectLocation.city.trim(),
+      lat: projectLocation.lat,
+      lng: projectLocation.lng,
     });
 
     setProjects(prev => [created, ...prev]);
     setProjectName("");
-    setProjectCapacity("");
+    setProjectClient("");
+    setProjectCapacity("100");
+    setProjectLocation({ address: "", city: "", lat: null, lng: null });
     setModal(false);
     navigateTo("layout", created);
   }
@@ -634,8 +700,22 @@ export default function App() {
                           <button type="button" className="text-button project-open-link" onClick={() => openProject(p, "layout")}>
                             <strong>{p.name}</strong>
                           </button>
+                          {(p.client_name || p.city || p.address) && (
+                            <div style={{ fontSize: 11, color: "#7d897f", marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              {p.client_name && <span>{p.client_name}</span>}
+                              {(p.city || p.address) && (
+                                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                  <MapPin size={10} color="#b8f36b" />
+                                  {p.city || p.address}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
-                        <td>{p.type === "Rooftop" ? t.rooftop : t.ground}</td>
+                        <td>
+                          {p.type === "Rooftop" ? t.rooftop : p.type === "Carport" ? "Carport" : t.ground}
+                          {p.connection_type && <span style={{ display: "block", fontSize: 10, color: "#7d897f" }}>{p.connection_type}</span>}
+                        </td>
                         <td>
                           <span className={`status status-${p.status.toLowerCase().replace(" ", "-")}`}>
                             <i /> {statusLabel(p.status)}
@@ -643,15 +723,24 @@ export default function App() {
                         </td>
                         <td>{p.capacity.toLocaleString()} kWp</td>
                         <td>{p.updated}</td>
-                        <td>
+                        <td style={{ whiteSpace: "nowrap" }}>
                           <button type="button" className="open-button" onClick={() => openProject(p, "layout")}>
                             {t.open}
                           </button>
                           <button
                             type="button"
                             className="icon-button"
+                            style={{ marginLeft: 6, color: "#b8f36b" }}
+                            title={lang === "id" ? "Edit info & lokasi proyek" : "Edit project info & location"}
+                            onClick={() => openEditProjectModal(p)}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
                             style={{ marginLeft: 6, color: "#ff8b8b" }}
-                            title="Hapus proyek"
+                            title={lang === "id" ? "Hapus proyek" : "Delete project"}
                             onClick={() => handleDeleteProject(p)}
                           >
                             <Trash2 size={15} />
@@ -673,7 +762,7 @@ export default function App() {
               userId={user.id}
               projectId={activeProject?.id ?? null}
               projectName={activeProject?.name ?? null}
-              projectType={activeProject?.type ?? null}
+              projectType={activeProject ? (activeProject.type === "Ground-mounted" ? "Ground-mounted" : "Rooftop") : null}
               onNavigateToReport={() => navigateTo("report", activeProject)}
             />
           ) : active === "layout3d" ? (
@@ -685,16 +774,41 @@ export default function App() {
               projectName={activeProject?.name ?? null}
             />
           ) : active === "electrical" ? (
-            <EngineSwitch
-              projectId={activeProject?.id ?? null}
-              quick={<>
-                <StringCalculator lang={lang} />
-                <div style={{ marginTop: 32, borderTop: "1px solid var(--border, #374151)", paddingTop: 24 }}>
-                  <InverterConfiguration lang={lang} />
+            <>
+              <div style={{
+                marginBottom: 16,
+                padding: "12px 16px",
+                borderRadius: 10,
+                background: "rgba(251, 191, 36, 0.10)",
+                border: "1px solid rgba(251, 191, 36, 0.35)",
+                color: "#fef3c7",
+                fontSize: 12.5,
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 10,
+                lineHeight: 1.5,
+              }}>
+                <AlertTriangle size={18} color="#fbbf24" style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  <strong style={{ color: "#fbbf24" }}>
+                    {lang === "id" ? "Mode Input Manual (Dalam Pengembangan):" : "Manual Input Mode (Under Development):"}
+                  </strong>{" "}
+                  {lang === "id"
+                    ? "Kalkulasi konfigurasi string otomatis & database inverter/PV sedang dalam tahap pengembangan. Pemilihan dan spesifikasi inverter saat ini dilakukan secara manual sesuai datasheet."
+                    : "Automated stringing calculation and the PV/inverter database are currently under development. Please enter inverter specifications manually based on the datasheet."}
                 </div>
-              </>}
-              engine={(designId) => <StringingPanel designId={designId} />}
-            />
+              </div>
+              <EngineSwitch
+                projectId={activeProject?.id ?? null}
+                quick={<>
+                  <StringCalculator lang={lang} />
+                  <div style={{ marginTop: 32, borderTop: "1px solid var(--border, #374151)", paddingTop: 24 }}>
+                    <InverterConfiguration lang={lang} />
+                  </div>
+                </>}
+                engine={(designId) => <StringingPanel designId={designId} />}
+              />
+            </>
           ) : active === "cable" ? (
             <EngineSwitch projectId={activeProject?.id ?? null} quick={<CableSizing lang={lang} />} engine={(d) => <WireSchedulePanel designId={d} />} />
           ) : active === "protection" ? (
@@ -764,33 +878,76 @@ export default function App() {
 
       {modal && (
         <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) closeModal(); }}>
-          <form className="modal-card" onSubmit={e => { e.preventDefault(); handleCreateProject(); }}>
+          <form
+            className="modal-card"
+            style={{ maxWidth: 640, maxHeight: "92vh", overflowY: "auto" }}
+            onSubmit={e => { e.preventDefault(); handleSaveProject(); }}
+          >
             <div className="modal-heading">
               <div>
                 <div className="modal-icon"><Sun size={21} /></div>
-                <h2>{t.createTitle}</h2>
-                <p>{t.newProjectDesc}</p>
+                <h2>{editingProject ? (lang === "id" ? "Edit Informasi & Lokasi Proyek" : "Edit Project Info & Location") : t.createTitle}</h2>
+                <p>{editingProject ? (lang === "id" ? "Perbarui detail proyek atau geser pin lokasi atap." : "Update project details or adjust the rooftop pin.") : t.newProjectDesc}</p>
               </div>
               <button type="button" className="icon-button" onClick={closeModal} aria-label="Close"><X size={18} /></button>
             </div>
-            <label className="form-label">
-              {t.projectName}
-              <input autoFocus required value={projectName} onChange={e => setProjectName(e.target.value)} placeholder={t.namePlaceholder} />
-            </label>
-            <label className="form-label">
-              {t.projectType}
-              <select value={projectType} onChange={e => setProjectType(e.target.value as Project["type"])}>
-                <option value="Rooftop">Rooftop / Atap</option>
-                <option value="Ground-mounted">Ground-mounted / Lahan</option>
-              </select>
-            </label>
-            <label className="form-label">
-              {t.capacityKwp}
-              <input type="number" required min="0.001" step="0.001" value={projectCapacity} onChange={e => setProjectCapacity(e.target.value)} placeholder="mis. 500" />
-            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <label className="form-label">
+                {t.projectName}
+                <input autoFocus required value={projectName} onChange={e => setProjectName(e.target.value)} placeholder={t.namePlaceholder} />
+              </label>
+              <label className="form-label">
+                {lang === "id" ? "Nama Klien / Perusahaan (opsional)" : "Client / Company (optional)"}
+                <input value={projectClient} onChange={e => setProjectClient(e.target.value)} placeholder={lang === "id" ? "mis. PT Contoh Industri" : "e.g. Acme Corp"} />
+              </label>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: editingProject ? "1fr 1fr 1fr 1fr" : "1fr 1fr 1fr", gap: 12 }}>
+              <label className="form-label">
+                {t.projectType}
+                <select value={projectType} onChange={e => setProjectType(e.target.value as Project["type"])}>
+                  <option value="Rooftop">Rooftop / Atap</option>
+                  <option value="Ground-mounted">Ground-mounted / Lahan</option>
+                  <option value="Carport">Carport</option>
+                </select>
+              </label>
+              <label className="form-label">
+                {lang === "id" ? "Tipe Koneksi" : "Connection"}
+                <select value={projectConnection} onChange={e => setProjectConnection(e.target.value as NonNullable<Project["connection_type"]>)}>
+                  <option value="On-Grid">On-Grid</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="Off-Grid">Off-Grid</option>
+                </select>
+              </label>
+              <label className="form-label">
+                {t.capacityKwp}
+                <input type="number" required min="0.001" step="0.001" value={projectCapacity} onChange={e => setProjectCapacity(e.target.value)} placeholder="mis. 500" />
+              </label>
+              {editingProject && (
+                <label className="form-label">
+                  {t.status}
+                  <select value={projectStatus} onChange={e => setProjectStatus(e.target.value as Project["status"])}>
+                    <option value="Planning">{t.planning}</option>
+                    <option value="In Progress">{t.progress}</option>
+                    <option value="Completed">{t.completed}</option>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <ProjectLocationPicker
+              value={projectLocation}
+              onChange={setProjectLocation}
+              lang={lang}
+            />
+
             <div className="modal-actions">
               <button type="button" className="secondary-button" onClick={closeModal}>{t.cancel}</button>
-              <button className="primary-button" type="submit"><Plus size={16} />{t.create}</button>
+              <button className="primary-button" type="submit">
+                {editingProject ? <Check size={16} /> : <Plus size={16} />}
+                {editingProject ? (lang === "id" ? "Simpan Perubahan" : "Save Changes") : t.create}
+              </button>
             </div>
           </form>
         </div>

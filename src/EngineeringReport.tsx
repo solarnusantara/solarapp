@@ -1479,6 +1479,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
+      <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 5, padding: "6px 10px", marginBottom: 8, fontSize: 8, color: "#78350f", lineHeight: 1.4 }}>
+        <strong>CATATAN INDIKATIF:</strong> Dokumen ini merupakan proposal / estimasi teknis indikatif awal (spesifikasi inverter &amp; stringing bersifat input manual; desain belum mencakup validasi Site Survey lapangan dan Detailed Engineering Design / DED final).
+      </div>
+
       {/* 6 Metric KPI Badges */}
       {yieldData && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, marginBottom: 10, textAlign: "center" }}>

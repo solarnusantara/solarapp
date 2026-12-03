@@ -5,20 +5,32 @@ export type SonusUser = {
   name: string;
   email: string;
   role: "owner" | "engineer" | "viewer";
+  accountType?: "internal" | "external";
 };
 
 export type Project = {
   id: string;
   name: string;
-  type: "Ground-mounted" | "Rooftop";
+  type: "Ground-mounted" | "Rooftop" | "Carport";
   capacity: number;
   status: "In Progress" | "Planning" | "Completed";
   updated: string;
+  client_name?: string;
+  connection_type?: "On-Grid" | "Hybrid" | "Off-Grid";
+  address?: string;
+  city?: string;
+  lat?: number | null;
+  lng?: number | null;
+  visibility?: "internal_org" | "private" | "shared";
+  owner_user_id?: string | null;
   layout_data?: any;
   boq_data?: any;
 };
 
-const LOCAL_PROJECTS_KEY = "sonus_solar_studio_projects_v2";
+function getLocalProjectsKey(): string {
+  const u = getCurrentUser();
+  return `sonus_solar_studio_projects_v3_${u.id}`;
+}
 
 export function getCurrentUser(): SonusUser {
   const win = window as any;
@@ -28,6 +40,7 @@ export function getCurrentUser(): SonusUser {
       name: win.SONUS_USER.name || "Engineer",
       email: win.SONUS_USER.email || "engineer@sonus.id",
       role: (win.SONUS_USER.role as any) || "engineer",
+      accountType: win.SONUS_USER.accountType === "external" ? "external" : "internal",
     };
   }
   return {
@@ -35,6 +48,7 @@ export function getCurrentUser(): SonusUser {
     name: "Sonus Engineer",
     email: "engineer@sonus.id",
     role: "engineer",
+    accountType: "internal",
   };
 }
 
@@ -47,23 +61,41 @@ export function getInitialProjectId(): string | null {
   return params.get("project_id") || params.get("id") || null;
 }
 
+function mapRemoteProject(p: any): Project {
+  const rawType = String(p.type || p.project_type || "Rooftop");
+  const type: Project["type"] = rawType.toLowerCase().includes("ground")
+    ? "Ground-mounted"
+    : rawType.toLowerCase().includes("carport")
+      ? "Carport"
+      : "Rooftop";
+  return {
+    id: String(p.id),
+    name: p.name || p.project_code || "Untitled Project",
+    type,
+    capacity: Number(p.capacity || p.capacity_kwp || 0),
+    status: p.status === "Completed" ? "Completed" : p.status === "In Progress" ? "In Progress" : "Planning",
+    updated: p.updated || (p.updated_at ? new Date(p.updated_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "Aktif"),
+    client_name: p.client_name || "",
+    connection_type: p.connection_type === "Hybrid" ? "Hybrid" : p.connection_type === "Off-Grid" ? "Off-Grid" : "On-Grid",
+    address: p.address || "",
+    city: p.city || "",
+    lat: typeof p.lat === "number" ? p.lat : null,
+    lng: typeof p.lng === "number" ? p.lng : null,
+    visibility: p.visibility,
+    owner_user_id: p.owner_user_id ?? null,
+    layout_data: p.layout_data,
+    boq_data: p.boq_data,
+  };
+}
+
 export async function fetchProjects(): Promise<Project[]> {
   try {
     const res = await fetch("/api/design/projects", { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        const mapped: Project[] = data.map((p: any) => ({
-          id: String(p.id),
-          name: p.name || p.project_code || "Untitled Project",
-          type: (p.type === "Rooftop" || p.project_type === "Rooftop") ? ("Rooftop" as const) : ("Ground-mounted" as const),
-          capacity: Number(p.capacity || p.capacity_kwp || 0),
-          status: p.status === "Completed" ? "Completed" : p.status === "In Progress" ? "In Progress" : "Planning",
-          updated: p.updated || (p.updated_at ? new Date(p.updated_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "Aktif"),
-          layout_data: p.layout_data,
-          boq_data: p.boq_data,
-        }));
-        saveLocalProjects(mapped);
+      if (Array.isArray(data)) {
+        const mapped = data.map(mapRemoteProject);
+        await saveLocalProjects(mapped);
         return mapped;
       }
     }
@@ -71,23 +103,24 @@ export async function fetchProjects(): Promise<Project[]> {
     console.warn("Could not fetch remote projects, falling back to local storage:", err);
   }
 
-  // Fallback to localStorage
+  // Fallback to user-scoped localStorage (only when offline/standalone dev)
   try {
-    const raw = localStorage.getItem(LOCAL_PROJECTS_KEY);
+    const raw = localStorage.getItem(getLocalProjectsKey());
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {}
 
-  // Defaults to the 2 real projects
-  localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(REAL_PROJECTS));
+  if (getCurrentUser().accountType === "external") {
+    return [];
+  }
   return REAL_PROJECTS;
 }
 
 export async function saveLocalProjects(projects: Project[]) {
   try {
-    localStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(projects));
+    localStorage.setItem(getLocalProjectsKey(), JSON.stringify(projects));
   } catch {}
 }
 
@@ -108,20 +141,43 @@ export async function createProject(newProject: Omit<Project, "id" | "updated">)
     if (res.ok) {
       const saved = await res.json();
       if (saved && saved.id) {
+        const mapped = mapRemoteProject(saved);
         const existing = await fetchProjects();
-        await saveLocalProjects([saved, ...existing.filter(p => p.id !== saved.id)]);
-        return saved;
+        await saveLocalProjects([mapped, ...existing.filter((p) => p.id !== mapped.id)]);
+        return mapped;
       }
     }
   } catch (err) {
     console.warn("Failed to persist project remotely:", err);
   }
 
-  // Local persistence
   const existing = await fetchProjects();
   const updated = [project, ...existing];
   await saveLocalProjects(updated);
   return project;
+}
+
+export async function updateProject(id: string, patch: Partial<Project>): Promise<Project | null> {
+  try {
+    const res = await fetch(`/api/design/projects/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const saved = await res.json();
+      if (saved && saved.id) {
+        const mapped = mapRemoteProject(saved);
+        const existing = await fetchProjects();
+        await saveLocalProjects(existing.map((p) => (p.id === id ? mapped : p)));
+        return mapped;
+      }
+    }
+  } catch (err) {
+    console.warn("Failed to update project remotely:", err);
+  }
+  return null;
 }
 
 export async function deleteProject(id: string): Promise<boolean> {
@@ -135,7 +191,7 @@ export async function deleteProject(id: string): Promise<boolean> {
   }
 
   const existing = await fetchProjects();
-  const updated = existing.filter(p => p.id !== id);
+  const updated = existing.filter((p) => p.id !== id);
   await saveLocalProjects(updated);
   return true;
 }
@@ -145,13 +201,10 @@ export async function fetchProjectLayout(projectId: string): Promise<any | null>
     const res = await fetch(`/api/design/projects/${projectId}/layout`, { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      if (data && typeof data === "object") {
-        if (data.layout_data) return data.layout_data;
-        if (data.segments || data.panels || data.settings || data.site) return data;
-      }
+      if (data && Object.keys(data).length > 0) return data;
     }
   } catch (err) {
-    console.warn("Could not fetch remote layout for project:", projectId, err);
+    console.warn("Failed to fetch remote layout:", err);
   }
   return null;
 }
@@ -166,29 +219,25 @@ export async function saveProjectLayout(projectId: string, layoutData: any): Pro
     });
     return res.ok;
   } catch (err) {
-    console.warn("Failed to persist layout remotely for project:", projectId, err);
+    console.warn("Failed to save remote layout:", err);
     return false;
   }
 }
 
-export async function fetchProjectBoq(projectId: string): Promise<any[] | null> {
+export async function fetchProjectBoq(projectId: string): Promise<any | null> {
   try {
     const res = await fetch(`/api/design/projects/${projectId}/boq`, { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      if (data) {
-        if (Array.isArray(data)) return data;
-        if (Array.isArray(data.items)) return data.items;
-        if (Array.isArray(data.boq_data)) return data.boq_data;
-      }
+      if (data && Object.keys(data).length > 0) return data;
     }
   } catch (err) {
-    console.warn("Could not fetch remote boq for project:", projectId, err);
+    console.warn("Failed to fetch remote boq:", err);
   }
   return null;
 }
 
-export async function saveProjectBoq(projectId: string, boqData: any[]): Promise<boolean> {
+export async function saveProjectBoq(projectId: string, boqData: any): Promise<boolean> {
   try {
     const res = await fetch(`/api/design/projects/${projectId}/boq`, {
       method: "POST",
@@ -198,7 +247,7 @@ export async function saveProjectBoq(projectId: string, boqData: any[]): Promise
     });
     return res.ok;
   } catch (err) {
-    console.warn("Failed to persist boq remotely for project:", projectId, err);
+    console.warn("Failed to save remote boq:", err);
     return false;
   }
 }
