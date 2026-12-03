@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   findNearestPlnSubstations,
+  fetchNearestPlnSubstations,
   fetchSolarClimatology,
   loadProjectConditionSet,
 } from "./gisSolarService";
@@ -1280,6 +1281,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       reportData.reload();
       const subs = findNearestPlnSubstations(coords.lat, coords.lng, 3);
       setSubstations(subs);
+      // Upgrade with live OpenStreetMap Overpass API substations/transformers (non-blocking)
+      fetchNearestPlnSubstations(coords.lat, coords.lng, 3).then((liveSubs) => {
+        if (liveSubs.length > 0) setSubstations(liveSubs);
+      }).catch(() => {});
 
       const helio = engineYield(reportData.result, coords);
       if (helio) {

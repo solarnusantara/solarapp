@@ -204,6 +204,8 @@ export type PlnSubstation = {
 
   lng: number;
 
+  source?: "overpass" | "ruptl";
+
 };
 
 
@@ -746,9 +748,9 @@ export function findNearestPlnSubstations(lat: number, lng: number, limit = 3, m
 
     distanceKm: haversineDistanceKm(lat, lng, sub.lat, sub.lng),
 
+    source: "ruptl" as const,
+
   }));
-
-
 
   withDistance.sort((a, b) => a.distanceKm - b.distanceKm);
 
@@ -756,5 +758,120 @@ export function findNearestPlnSubstations(lat: number, lng: number, limit = 3, m
 
   return withinRadius.slice(0, limit);
 
+}
+
+function formatOsmVoltage(raw?: string, isTransformer = false): string {
+  if (!raw) return isTransformer ? "20 kV (Distribusi)" : "150/20 kV";
+  const parts = raw
+    .split(/[;,/]/)
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+  if (parts.length === 0) return raw.trim();
+  const formatted = parts.map((v) => (v >= 1000 ? `${Math.round(v / 1000)}` : `${v} V`));
+  const allKv = parts.every((v) => v >= 1000);
+  return allKv ? `${formatted.join("/")} kV` : formatted.join(" / ");
+}
+
+/**
+ * Fetch Nearest PLN Substations & Distribution Transformers dynamically via
+ * OpenStreetMap Overpass API, merged with local RUPTL PLN fallback dataset.
+ */
+export async function fetchNearestPlnSubstations(
+  lat: number,
+  lng: number,
+  limit = 3,
+  maxDistanceKm = 35
+): Promise<PlnSubstation[]> {
+  const localFallback = findNearestPlnSubstations(lat, lng, limit, maxDistanceKm);
+  const cacheKey = `sonus_pln_substations_v1_${lat.toFixed(3)}_${lng.toFixed(3)}`;
+
+  try {
+    const cachedRaw = localStorage.getItem(cacheKey);
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw) as { ts: number; items: PlnSubstation[] };
+      if (parsed && Array.isArray(parsed.items) && Date.now() - parsed.ts < 24 * 60 * 60 * 1000) {
+        return parsed.items.slice(0, limit);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const subRadiusM = Math.min(maxDistanceKm * 1000, 25000);
+    const trafoRadiusM = Math.min(maxDistanceKm * 1000, 5000);
+    const query = `[out:json][timeout:8];(nwr["power"="substation"](around:${subRadiusM},${lat},${lng});nwr["power"="transformer"](around:${trafoRadiusM},${lat},${lng}););out center tags;`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) return localFallback;
+    const json = await res.json();
+    const elements: any[] = Array.isArray(json?.elements) ? json.elements : [];
+
+    const liveItems: PlnSubstation[] = [];
+    for (const el of elements) {
+      const elLat = typeof el.lat === "number" ? el.lat : el.center?.lat;
+      const elLng = typeof el.lon === "number" ? el.lon : el.center?.lon;
+      if (typeof elLat !== "number" || typeof elLng !== "number") continue;
+
+      const tags = el.tags || {};
+      const isTrafo = tags.power === "transformer";
+      const rawName = (tags.name || tags["name:id"] || tags.ref || "").trim();
+      const operator = (tags.operator || "").trim();
+      const name = rawName
+        ? (operator && !rawName.toLowerCase().includes("pln") && operator.toLowerCase().includes("pln")
+            ? `${rawName} (PLN)`
+            : rawName)
+        : isTrafo
+          ? "Gardu Distribusi / Trafo PLN (OSM)"
+          : "Gardu Induk PLN (OSM)";
+
+      const distanceKm = haversineDistanceKm(lat, lng, elLat, elLng);
+      if (distanceKm > maxDistanceKm) continue;
+
+      liveItems.push({
+        name,
+        voltage: formatOsmVoltage(tags.voltage, isTrafo),
+        distanceKm,
+        lat: elLat,
+        lng: elLng,
+        source: "overpass",
+      });
+    }
+
+    // Merge Overpass live results + local RUPTL dataset, deduplicating points within 0.35 km
+    const combined = [...liveItems, ...localFallback].sort((a, b) => a.distanceKm - b.distanceKm);
+    const deduped: PlnSubstation[] = [];
+    for (const item of combined) {
+      const dupIdx = deduped.findIndex((d) => haversineDistanceKm(d.lat, d.lng, item.lat, item.lng) < 0.35);
+      if (dupIdx === -1) {
+        deduped.push(item);
+      } else if (deduped[dupIdx].name.includes("(OSM)") && !item.name.includes("(OSM)")) {
+        deduped[dupIdx] = item;
+      }
+    }
+
+    const result = deduped.slice(0, limit);
+    if (result.length > 0) {
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: result }));
+      } catch {
+        // ignore quota errors
+      }
+      return result;
+    }
+    return localFallback;
+  } catch {
+    return localFallback;
+  }
 }
 
