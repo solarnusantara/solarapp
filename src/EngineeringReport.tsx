@@ -220,7 +220,7 @@ export function Report3DViewport({
     const handleContextLost = (e: Event) => {
       e.preventDefault();
       console.warn("WebGL context lost in Report3DViewport");
-      setWebglError("WebGL context lost");
+      setGlFailed(true);
     };
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost, false);
 
