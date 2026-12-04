@@ -210,6 +210,8 @@ export function Report3DViewport({
       setGlFailed(true);
       return;
     }
+    setGlFailed(false);
+    let disposed = false;
     renderer.setSize(width, heightPx);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
@@ -218,6 +220,7 @@ export function Report3DViewport({
     mount.appendChild(renderer.domElement);
 
     const handleContextLost = (e: Event) => {
+      if (disposed) return;
       e.preventDefault();
       console.warn("WebGL context lost in Report3DViewport");
       setGlFailed(true);
@@ -779,6 +782,8 @@ export function Report3DViewport({
         controlsRef.current.dispose();
         controlsRef.current = null;
       }
+      disposed = true;
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost, false);
       window.removeEventListener("resize", handleResize);
       cancelAnimationFrame(animId);
       controls.dispose();

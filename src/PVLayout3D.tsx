@@ -1081,7 +1081,7 @@ export default function PVLayout3D({
             style={{ width: "100%", background: "#0b1220", color: "#e5edf8", border: "1px solid #334155", borderRadius: 7, padding: 7 }}
           >
             <option value="auto">Auto from system</option>
-            <option value="roof-multi-3">Multi-Gable (3 Bay / Pabrik 3 Atap - Mas Silueta)</option>
+            <option value="roof-multi-3">Multi-Gable (3 Bay / Pabrik 3 Atap)</option>
             <option value="roof-multi-2">Multi-Gable (2 Bay / Pabrik 2 Atap)</option>
             <option value="roof-multi-4">Multi-Gable (4 Bay / Pabrik 4 Atap)</option>
             <option value="roof-gable">Gable roof (1 Atap Pelana Tunggal)</option>
@@ -1132,7 +1132,7 @@ export default function PVLayout3D({
           </button>
           <small style={{ display: "block", color: "#7a8f9f", marginTop: 6, fontSize: 10 }}>
             {ridgeAxis === "NS"
-              ? "✓ Arah bubungan tegak (N-S). Bay membagi sumbu X. Sejajar barisan modul Mas Silueta."
+              ? "✓ Arah bubungan tegak (N-S). Bay membagi sumbu X."
               : "✓ Arah bubungan datar (W-E). Bay membagi sumbu Z."}
           </small>
         </div>
