@@ -403,6 +403,33 @@ export default function PVLayout({
   const [cloudSynced, setCloudSynced] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string>("");
 
+  const normalizeSite = (raw: any): Site | null => {
+    if (!raw || typeof raw !== "object") return null;
+    const lat = Number.isFinite(Number(raw.coordinates?.lat))
+      ? Number(raw.coordinates.lat)
+      : Number.isFinite(Number(raw.lat))
+        ? Number(raw.lat)
+        : -6.9616;
+    const lng = Number.isFinite(Number(raw.coordinates?.lng))
+      ? Number(raw.coordinates.lng)
+      : Number.isFinite(Number(raw.lng))
+        ? Number(raw.lng)
+        : 110.3333;
+    return {
+      ...raw,
+      coordinates: { lat, lng },
+      address: raw.address || raw.name || projectName || "",
+      polygonCorners: Array.isArray(raw.polygonCorners) && raw.polygonCorners.length >= 3
+        ? raw.polygonCorners
+        : [
+            { x: 0, y: 0 },
+            { x: 65000, y: 0 },
+            { x: 65000, y: 34000 },
+            { x: 0, y: 34000 },
+          ],
+    };
+  };
+
   // Helper to apply loaded layout from server or local store
   const applyLayoutData = (data: any) => {
     if (!data || typeof data !== "object") return;
@@ -450,7 +477,10 @@ export default function PVLayout({
 
     if (Array.isArray(data.walkways)) setWalkways(data.walkways);
     if (Array.isArray(data.obstacles)) setObstacles(data.obstacles);
-    if (data.site) setSite(data.site);
+    if (data.site) {
+      const normalized = normalizeSite(data.site);
+      if (normalized) setSite(normalized);
+    }
     if (typeof data.backgroundImage === "string") setBackgroundImage(data.backgroundImage);
     if (typeof data.backgroundOpacity === "number") setBackgroundOpacity(data.backgroundOpacity);
     if (Array.isArray(data.overlays)) {
@@ -608,16 +638,20 @@ export default function PVLayout({
   walkwaysRef.current = walkways;
   const obstaclesRef = useRef<Obstacle[]>(obstacles);
   obstaclesRef.current = obstacles;
-  const [site, setSite] = useState<Site | null>(saved?.site ?? {
-    coordinates: { lat: -6.9616, lng: 110.3333 },
-    address: projectName || "PT Mas Silueta Indonesia, Jawa Tengah",
-    polygonCorners: [
-      { x: 0, y: 0 },
-      { x: 65000, y: 0 },
-      { x: 65000, y: 34000 },
-      { x: 0, y: 34000 },
-    ],
-  });
+  const [site, setSite] = useState<Site | null>(
+    saved?.site
+      ? normalizeSite(saved.site)
+      : {
+          coordinates: { lat: -6.9616, lng: 110.3333 },
+          address: projectName || "Indonesia",
+          polygonCorners: [
+            { x: 0, y: 0 },
+            { x: 65000, y: 0 },
+            { x: 65000, y: 34000 },
+            { x: 0, y: 34000 },
+          ],
+        }
+  );
 
   // UI state
   const [activeStep, setActiveStep] = useState<number>(2); // 1: Site GIS, 2: Mechanical, 3: Keepouts, 4: Electrical, 5: Advanced
@@ -2067,7 +2101,12 @@ export default function PVLayout({
                 fontWeight: 700,
               }}>
                 <MapPin size={11} />
-                <span>Koordinat ({site?.coordinates.lat.toFixed(4)}, {site?.coordinates.lng.toFixed(4)})</span>
+                <span>
+                  Koordinat (
+                  {Number.isFinite(site?.coordinates?.lat) ? site!.coordinates.lat.toFixed(4) : "—"},{" "}
+                  {Number.isFinite(site?.coordinates?.lng) ? site!.coordinates.lng.toFixed(4) : "—"}
+                  )
+                </span>
               </div>
             </div>
           </div>

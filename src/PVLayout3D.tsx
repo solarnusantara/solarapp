@@ -421,8 +421,10 @@ export default function PVLayout3D({
     const bayCount = mode === "roof-multi-2" ? 2 : mode === "roof-multi-4" ? 4 : mode === "roof-multi-3" ? 3 : 1;
 
     const site = saved.site;
-    const lat = site?.coordinates?.lat ?? -6.36;
-    const lng = site?.coordinates?.lng ?? 107.17;
+    const rawLat = (site as any)?.lat;
+    const rawLng = (site as any)?.lng;
+    const lat = site?.coordinates?.lat ?? (Number.isFinite(Number(rawLat)) ? Number(rawLat) : -6.36);
+    const lng = site?.coordinates?.lng ?? (Number.isFinite(Number(rawLng)) ? Number(rawLng) : 107.17);
 
     const sun = solarPosition(currentDateObj, lat, lng);
     setSunInfo(sun);

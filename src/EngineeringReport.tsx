@@ -1069,8 +1069,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const isCikarang = activeProj?.id === "proj-cikarang-500kwp" || (activeProj?.name?.includes("Cikarang") ?? false);
   const isKarawang = activeProj?.id === "proj-karawang-2mwp" || (activeProj?.name?.includes("Karawang") ?? false);
 
-  const siteCoords = savedLayout?.site?.coordinates;
-  const siteAddress = savedLayout?.site?.address;
+  const siteCoords = savedLayout?.site?.coordinates
+    ?? (Number.isFinite(Number(savedLayout?.site?.lat)) && Number.isFinite(Number(savedLayout?.site?.lng))
+      ? { lat: Number(savedLayout.site.lat), lng: Number(savedLayout.site.lng) }
+      : Number.isFinite(Number(activeProj?.lat)) && Number.isFinite(Number(activeProj?.lng))
+        ? { lat: Number(activeProj?.lat), lng: Number(activeProj?.lng) }
+        : undefined);
+  const siteAddress = savedLayout?.site?.address || activeProj?.address || activeProj?.city;
   const defaultCoords = isMas
     ? { lat: -6.961426, lng: 110.333304, name: "Kawasan Industri Candi Blok 10A No. 1, Ngaliyan, Semarang, Jawa Tengah" }
     : isCikarang
@@ -1244,8 +1249,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const isMasSil = (projectId?.includes("mas-silueta") || activeProj?.id?.includes("mas-silueta") || activeProj?.name?.includes("Mas Silueta")) ?? false;
     const isCik = activeProj?.id === "proj-cikarang-500kwp" || (activeProj?.name?.includes("Cikarang") ?? false);
     const isKar = activeProj?.id === "proj-karawang-2mwp" || (activeProj?.name?.includes("Karawang") ?? false);
-    const curSiteCoords = savedLayout?.site?.coordinates;
-    const curSiteAddress = savedLayout?.site?.address;
+    const curSiteCoords = savedLayout?.site?.coordinates
+      ?? (Number.isFinite(Number(savedLayout?.site?.lat)) && Number.isFinite(Number(savedLayout?.site?.lng))
+        ? { lat: Number(savedLayout.site.lat), lng: Number(savedLayout.site.lng) }
+        : Number.isFinite(Number(activeProj?.lat)) && Number.isFinite(Number(activeProj?.lng))
+          ? { lat: Number(activeProj?.lat), lng: Number(activeProj?.lng) }
+          : undefined);
+    const curSiteAddress = savedLayout?.site?.address || activeProj?.address || activeProj?.city;
     const baseCoords = isMasSil
       ? { lat: -6.961426, lng: 110.333304, name: "Kawasan Industri Candi Blok 10A No. 1, Ngaliyan, Semarang, Jawa Tengah" }
       : isCik
