@@ -14,6 +14,19 @@ type Props = {
   lang: "id" | "en";
 };
 
+type SearchHit = {
+  display_name: string;
+  lat: string;
+  lon: string;
+  address?: {
+    city?: string;
+    town?: string;
+    county?: string;
+    state?: string;
+    municipality?: string;
+  };
+};
+
 function loadGoogleMaps(apiKey: string): Promise<any> {
   const win = window as any;
   if (win.google?.maps?.Map) return Promise.resolve(win.google.maps);
@@ -35,7 +48,7 @@ function loadGoogleMaps(apiKey: string): Promise<any> {
       return;
     }
     const script = document.createElement("script");
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}`;
     script.async = true;
     script.defer = true;
     script.onload = () => {
@@ -50,7 +63,6 @@ function loadGoogleMaps(apiKey: string): Promise<any> {
 
 export default function ProjectLocationPicker({ value, onChange, lang }: Props) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
-  const searchElRef = useRef<HTMLInputElement | null>(null);
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
   const geocoderRef = useRef<any>(null);
@@ -59,49 +71,115 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
 
   const [statusMsg, setStatusMsg] = useState<string>("");
   const [mapReady, setMapReady] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const placeMarker = (lat: number, lng: number, panAndZoom = false) => {
+    const win = window as any;
+    const gmaps = win.google?.maps;
+    const map = mapRef.current;
+    if (!gmaps || !map) return;
+
+    if (panAndZoom) {
+      map.setCenter({ lat, lng });
+      map.setZoom(19);
+    }
+
+    if (!markerRef.current) {
+      markerRef.current = new gmaps.Marker({
+        position: { lat, lng },
+        map,
+        draggable: true,
+        title: lang === "id" ? "Titik Tengah Atap" : "Rooftop Center Point",
+      });
+      markerRef.current.addListener("dragend", (ev: any) => {
+        if (ev.latLng) reverseGeocode(ev.latLng.lat(), ev.latLng.lng());
+      });
+    } else {
+      markerRef.current.setPosition({ lat, lng });
+    }
+  };
+
+  const reverseGeocodeNominatim = async (lat: number, lng: number) => {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const addr = data?.display_name || `${lat}, ${lng}`;
+        const a = data?.address || {};
+        const city = a.city || a.county || a.town || a.municipality || a.state || "";
+        onChangeRef.current({ address: addr, city, lat, lng });
+        setStatusMsg("");
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    onChangeRef.current({ address: `${lat}, ${lng}`, city: "", lat, lng });
+    setStatusMsg("");
+  };
 
   const reverseGeocode = (lat: number, lng: number) => {
     const roundedLat = Math.round(lat * 1e6) / 1e6;
     const roundedLng = Math.round(lng * 1e6) / 1e6;
+    setStatusMsg(lang === "id" ? "Menyinkronkan alamat..." : "Syncing address...");
 
-    if (!geocoderRef.current) {
-      onChangeRef.current({
-        address: value.address || `${roundedLat}, ${roundedLng}`,
-        city: value.city || "",
-        lat: roundedLat,
-        lng: roundedLng,
-      });
+    if (geocoderRef.current) {
+      geocoderRef.current.geocode(
+        { location: { lat: roundedLat, lng: roundedLng } },
+        (results: any[], status: string) => {
+          if (status === "OK" && results && results[0]) {
+            const formatted = results[0].formatted_address || "";
+            const comps: any[] = results[0].address_components || [];
+            const cityComp =
+              comps.find((c) => c.types?.includes("administrative_area_level_2")) ||
+              comps.find((c) => c.types?.includes("locality")) ||
+              comps.find((c) => c.types?.includes("administrative_area_level_1"));
+            onChangeRef.current({
+              address: formatted,
+              city: cityComp?.long_name || "",
+              lat: roundedLat,
+              lng: roundedLng,
+            });
+            setStatusMsg("");
+          } else {
+            reverseGeocodeNominatim(roundedLat, roundedLng);
+          }
+        }
+      );
+    } else {
+      reverseGeocodeNominatim(roundedLat, roundedLng);
+    }
+  };
+
+  // Debounced free OpenStreetMap Nominatim search (avoids legacy Google Places API errors & billing)
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3) {
+      setHits([]);
       return;
     }
-
-    setStatusMsg(lang === "id" ? "Menyinkronkan alamat..." : "Syncing address...");
-    geocoderRef.current.geocode({ location: { lat: roundedLat, lng: roundedLng } }, (results: any[], status: string) => {
-      if (status === "OK" && results && results[0]) {
-        const formatted = results[0].formatted_address || "";
-        const comps: any[] = results[0].address_components || [];
-        const cityComp =
-          comps.find((c) => c.types?.includes("administrative_area_level_2")) ||
-          comps.find((c) => c.types?.includes("locality")) ||
-          comps.find((c) => c.types?.includes("administrative_area_level_1"));
-        const city = cityComp?.long_name || "";
-        onChangeRef.current({
-          address: formatted,
-          city,
-          lat: roundedLat,
-          lng: roundedLng,
-        });
-        setStatusMsg("");
-      } else {
-        onChangeRef.current({
-          address: `${roundedLat}, ${roundedLng}`,
-          city: "",
-          lat: roundedLat,
-          lng: roundedLng,
-        });
-        setStatusMsg("");
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=id&limit=5&q=${encodeURIComponent(q)}`
+        );
+        if (res.ok) {
+          const data: SearchHit[] = await res.json();
+          setHits(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        setHits([]);
+      } finally {
+        setSearching(false);
       }
-    });
-  };
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,73 +205,45 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
         mapRef.current = map;
         geocoderRef.current = new gmaps.Geocoder();
 
-        const placeMarker = (lat: number, lng: number) => {
-          if (!markerRef.current) {
-            markerRef.current = new gmaps.Marker({
-              position: { lat, lng },
-              map,
-              draggable: true,
-              title: lang === "id" ? "Titik Tengah Atap" : "Rooftop Center Point",
-            });
-            markerRef.current.addListener("dragend", (ev: any) => {
-              if (ev.latLng) reverseGeocode(ev.latLng.lat(), ev.latLng.lng());
-            });
-          } else {
-            markerRef.current.setPosition({ lat, lng });
-          }
-        };
-
         if (value.lat !== null && value.lng !== null) {
-          placeMarker(value.lat, value.lng);
+          placeMarker(value.lat, value.lng, false);
         }
 
         map.addListener("click", (ev: any) => {
           if (!ev.latLng) return;
           const lat = ev.latLng.lat();
           const lng = ev.latLng.lng();
-          placeMarker(lat, lng);
+          placeMarker(lat, lng, false);
           reverseGeocode(lat, lng);
         });
-
-        if (searchElRef.current && gmaps.places?.Autocomplete) {
-          const ac = new gmaps.places.Autocomplete(searchElRef.current, {
-            fields: ["geometry", "formatted_address", "address_components", "name"],
-            componentRestrictions: { country: "id" },
-          });
-          ac.addListener("place_changed", () => {
-            const place = ac.getPlace();
-            const loc = place?.geometry?.location;
-            if (!loc) return;
-            const lat = Math.round(loc.lat() * 1e6) / 1e6;
-            const lng = Math.round(loc.lng() * 1e6) / 1e6;
-            map.setCenter({ lat, lng });
-            map.setZoom(19);
-            placeMarker(lat, lng);
-            const comps: any[] = place.address_components || [];
-            const cityComp =
-              comps.find((c) => c.types?.includes("administrative_area_level_2")) ||
-              comps.find((c) => c.types?.includes("locality")) ||
-              comps.find((c) => c.types?.includes("administrative_area_level_1"));
-            onChangeRef.current({
-              address: place.formatted_address || place.name || `${lat}, ${lng}`,
-              city: cityComp?.long_name || "",
-              lat,
-              lng,
-            });
-          });
-        }
 
         setMapReady(true);
       })
       .catch((err) => {
         console.warn("ProjectLocationPicker maps load failed:", err);
-        setStatusMsg(lang === "id" ? "Google Maps tidak dapat dimuat. Isi koordinat manual." : "Google Maps unavailable.");
+        setStatusMsg(lang === "id" ? "Google Maps tidak dapat dimuat." : "Google Maps unavailable.");
       });
 
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const selectHit = (hit: SearchHit) => {
+    const lat = Math.round(Number(hit.lat) * 1e6) / 1e6;
+    const lng = Math.round(Number(hit.lon) * 1e6) / 1e6;
+    const a = hit.address || {};
+    const city = a.city || a.county || a.town || a.municipality || a.state || "";
+    setHits([]);
+    setQuery(hit.display_name);
+    placeMarker(lat, lng, true);
+    onChangeRef.current({
+      address: hit.display_name,
+      city,
+      lat,
+      lng,
+    });
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -213,12 +263,14 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
       <div style={{ position: "relative" }}>
         <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#7d897f", pointerEvents: "none" }} />
         <input
-          ref={searchElRef}
           type="text"
-          placeholder={lang === "id" ? "Cari nama pabrik, gedung, atau alamat di Google Maps..." : "Search building, factory, or address..."}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={lang === "id" ? "Cari nama kawasan, pabrik, gedung, atau alamat..." : "Search building, factory, or address..."}
           style={{
             width: "100%",
             paddingLeft: 32,
+            paddingRight: 10,
             height: 36,
             fontSize: 13,
             background: "#0c100f",
@@ -228,6 +280,52 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
             boxSizing: "border-box",
           }}
         />
+        {(hits.length > 0 || searching) && (
+          <div
+            style={{
+              position: "absolute",
+              top: 40,
+              left: 0,
+              right: 0,
+              zIndex: 50,
+              background: "#141a17",
+              border: "1px solid #29352d",
+              borderRadius: 8,
+              boxShadow: "0 10px 28px rgba(0,0,0,0.55)",
+              overflow: "hidden",
+            }}
+          >
+            {searching && (
+              <div style={{ padding: "8px 12px", fontSize: 12, color: "#94a3b8" }}>
+                {lang === "id" ? "Mencari lokasi..." : "Searching..."}
+              </div>
+            )}
+            {hits.map((h, i) => (
+              <button
+                key={`${h.lat}-${h.lon}-${i}`}
+                type="button"
+                onClick={() => selectHit(h)}
+                style={{
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "8px 12px",
+                  background: "transparent",
+                  border: "none",
+                  borderBottom: i < hits.length - 1 ? "1px solid #1f2a23" : "none",
+                  color: "#e8eee9",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 8,
+                }}
+              >
+                <MapPin size={13} color="#b8f36b" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>{h.display_name}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div
