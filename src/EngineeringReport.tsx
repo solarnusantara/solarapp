@@ -1396,9 +1396,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     >
       <div style={{ display: "grid", gridTemplateColumns: "170px 1fr 130px", borderBottom: "1px solid #cbd5e1" }}>
         <div style={{ padding: "5px 8px", borderRight: "1px solid #cbd5e1", display: "flex", alignItems: "center", gap: 7 }}>
-          <div style={{ width: 26, height: 26, background: "#10b981", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 12 }}>
-            SS
-          </div>
+          <img
+            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+            alt="Sonus Studio"
+            style={{ width: 26, height: 26, borderRadius: 5, flexShrink: 0, display: "block" }}
+          />
           <div>
             <div style={{ fontWeight: 900, fontSize: 11, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
             <div style={{ fontSize: 7.5, color: "#1e293b", fontWeight: 800 }}>ENGINEERING STUDIO</div>
@@ -1442,9 +1444,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       {/* Sheet Header Kop Surat */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid #0f172a", paddingBottom: 8, marginBottom: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 36, height: 36, background: "#10b981", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontWeight: 900, fontSize: 17 }}>
-            SS
-          </div>
+          <img
+            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+            alt="Sonus Studio"
+            style={{ width: 36, height: 36, borderRadius: 7, flexShrink: 0, display: "block" }}
+          />
           <div>
             <div style={{ fontSize: 16, fontWeight: 900, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
             <div style={{ fontSize: 9, color: "#059669", fontWeight: 700, letterSpacing: 1 }}>SOLAR PV ENGINEERING STUDIO & FEASIBILITY STUDY</div>
