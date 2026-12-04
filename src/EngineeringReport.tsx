@@ -1341,20 +1341,58 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
 
   const [isPrinting, setIsPrinting] = useState(false);
+  const originalUrlRef = useRef<string | null>(null);
 
-  // Set document title dynamically to "Sonus Studio - [Nama Proyek]" for browser print dialog suggested filename
+  // Build standardized EPC filename: SonusStudio_<NamaProyek>_<Kapasitas>kWp_<YYYY-MM-DD>_Rev<N>
+  const buildReportFilename = () => {
+    const rawName = (activeProj?.name?.trim() || "Proyek-PLTS")
+      .replace(/[\\/:*?"<>|]+/g, "")
+      .replace(/\s+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+    const capVal = actualLayoutKwp || capacityKwp || 0;
+    const capStr = `${capVal}kWp`;
+    const dateStr = (date || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
+    const revMatch = (revNo || "Rev0").match(/rev\s*([0-9a-zA-Z]+)/i);
+    const revStr = revMatch ? `Rev${revMatch[1]}` : "Rev0";
+    return `SonusStudio_${rawName}_${capStr}_${dateStr}_${revStr}`;
+  };
+
+  // Set document title & (during print) URL last segment so Chrome, Edge, Safari, and Firefox all suggest the same filename
   const syncDocumentTitle = () => {
-    const projName = activeProj?.name?.trim() || "Laporan Rekayasa PLTS";
-    const title = `Sonus Studio - ${projName}`;
-    document.title = title;
+    const filename = buildReportFilename();
+    document.title = filename;
     try {
       if (window.top && window.top !== window) {
-        window.top.document.title = title;
+        window.top.document.title = filename;
       }
     } catch {
       // ignore cross-origin restriction if any
     }
-    return title;
+    return filename;
+  };
+
+  const applyPrintUrlFilename = (filename: string) => {
+    try {
+      if (!originalUrlRef.current) {
+        originalUrlRef.current = window.location.pathname + window.location.search + window.location.hash;
+      }
+      const basePath = window.location.pathname.replace(/\/[^/]*$/, "");
+      window.history.replaceState(window.history.state, "", `${basePath}/${encodeURIComponent(filename)}`);
+    } catch {
+      // ignore if history API restricted
+    }
+  };
+
+  const restorePrintUrl = () => {
+    try {
+      if (originalUrlRef.current) {
+        window.history.replaceState(window.history.state, "", originalUrlRef.current);
+        originalUrlRef.current = null;
+      }
+    } catch {
+      // ignore
+    }
   };
 
   useEffect(() => {
@@ -1369,10 +1407,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     syncDocumentTitle();
 
     const handleBeforePrint = () => {
-      syncDocumentTitle();
+      const filename = syncDocumentTitle();
+      applyPrintUrlFilename(filename);
       setIsPrinting(true);
     };
     const handleAfterPrint = () => {
+      restorePrintUrl();
       setIsPrinting(false);
     };
     window.addEventListener("beforeprint", handleBeforePrint);
@@ -1381,6 +1421,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     return () => {
       window.removeEventListener("beforeprint", handleBeforePrint);
       window.removeEventListener("afterprint", handleAfterPrint);
+      restorePrintUrl();
       document.title = originalTitle;
       try {
         if (window.top && window.top !== window && originalTopTitle) {
@@ -1388,11 +1429,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         }
       } catch {}
     };
-  }, [activeProj?.name]);
+  }, [activeProj?.name, actualLayoutKwp, capacityKwp, date, revNo]);
 
   // Print function
   const handlePrint = () => {
-    syncDocumentTitle();
+    const filename = syncDocumentTitle();
+    applyPrintUrlFilename(filename);
     if (viewMode !== "a4-light") {
       setIsPrinting(true);
       setTimeout(() => {
