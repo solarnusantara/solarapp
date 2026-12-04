@@ -1289,7 +1289,7 @@ export default function PVLayout({
             <span>PV LAYOUT 2D STUDIO</span>
           </div>
           <h1 className="pv-studio-project-name">
-            {projectName ? `Project: ${projectName}` : "Project: Mas Silueta Indonesia"}
+            {projectName ? `Project: ${projectName}` : "Project: Proyek PLTS"}
           </h1>
         </div>
 
@@ -1831,7 +1831,7 @@ export default function PVLayout({
                     }
                   }}
                 >
-                  <option value="longi-620">⭐ Longi LR8-66HGD-620 Wp (620W · 2382×1134 mm) — Standar Mas Silueta 744 kWp</option>
+                  <option value="longi-620">⭐ Longi LR8-66HGD-620 Wp (620W · 2382×1134 mm)</option>
                   <option value="longi-580">LONGi Hi-MO 6 Explorer (580W · 2278×1134 mm)</option>
                   <option value="jinko-620">Jinko Tiger Neo N-Type (620W · 2382×1134 mm)</option>
                   <option value="trina-660">Trina Solar Vertex Ultra (660W · 2384×1303 mm)</option>
@@ -1894,7 +1894,7 @@ export default function PVLayout({
               </button>
 
               <div style={{ background: "#111a14", border: "1px solid #1f3024", borderRadius: 6, padding: "10px", fontSize: 11, color: "#8ca093", lineHeight: 1.4 }}>
-                💡 Menggunakan modul <strong>Longi 620 Wp</strong> (2.382 × 1.134 mm) sesuai desain resmi SolarApp Engine Studio untuk Mas Silueta (1.200 unit = 744 kWp).
+                💡 Spesifikasi aktif: <strong>{activeSegment?.moduleWatts || 580} Wp</strong> ({activeSegment?.moduleWidth || 2278} × {activeSegment?.moduleHeight || 1134} mm). Klik <strong>Terapkan Spesifikasi</strong> lalu <strong>Generate Panel</strong> untuk memperbarui susunan modul.
               </div>
             </div>
           )}
