@@ -1340,6 +1340,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
 
 
+  const [isPrinting, setIsPrinting] = useState(false);
+
   // Set document title dynamically to "Sonus Studio - [Nama Proyek]" for browser print dialog suggested filename
   const syncDocumentTitle = () => {
     const projName = activeProj?.name?.trim() || "Laporan Rekayasa PLTS";
@@ -1368,11 +1370,17 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
     const handleBeforePrint = () => {
       syncDocumentTitle();
+      setIsPrinting(true);
+    };
+    const handleAfterPrint = () => {
+      setIsPrinting(false);
     };
     window.addEventListener("beforeprint", handleBeforePrint);
+    window.addEventListener("afterprint", handleAfterPrint);
 
     return () => {
       window.removeEventListener("beforeprint", handleBeforePrint);
+      window.removeEventListener("afterprint", handleAfterPrint);
       document.title = originalTitle;
       try {
         if (window.top && window.top !== window && originalTopTitle) {
@@ -1385,7 +1393,14 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // Print function
   const handlePrint = () => {
     syncDocumentTitle();
-    window.print();
+    if (viewMode !== "a4-light") {
+      setIsPrinting(true);
+      setTimeout(() => {
+        window.print();
+      }, 450);
+    } else {
+      window.print();
+    }
   };
 
   // Reusable Kop Gambar / CAD Title Block for Pages 2 & 3
@@ -3013,7 +3028,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </section>
 
         <section className="a4-page-sheet" id="report-page-3">
-          {renderPage3(viewMode === "a4-light")}
+          {renderPage3(viewMode === "a4-light" || isPrinting)}
         </section>
       </div>
         </>
