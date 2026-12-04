@@ -1471,32 +1471,32 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           />
           <div>
             <div style={{ fontSize: 16, fontWeight: 900, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
-            <div style={{ fontSize: 9, color: "#059669", fontWeight: 700, letterSpacing: 1 }}>SOLAR PV ENGINEERING STUDIO & FEASIBILITY STUDY</div>
+            <div style={{ fontSize: 9.5, color: "#065f46", fontWeight: 800, letterSpacing: 0.8 }}>SOLAR PV ENGINEERING STUDIO &amp; FEASIBILITY STUDY</div>
           </div>
         </div>
-        <div style={{ textAlign: "right", fontSize: 8.5, color: "#1e293b", fontWeight: 600 }}>
+        <div style={{ textAlign: "right", fontSize: 9, color: "#1e293b", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
           <div>DOKUMEN NO: <strong style={{ color: "#0f172a" }}>{docNo}</strong></div>
           <div>REVISI: <strong style={{ color: "#0f172a" }}>{revNo}</strong></div>
           <div>TANGGAL LAPORAN: <strong style={{ color: "#0f172a" }}>{date}</strong></div>
         </div>
       </div>
 
-      <div style={{ textAlign: "center", marginBottom: 10 }}>
-        <h2 style={{ fontSize: 14.5, margin: "0 0 2px", color: "#0f172a", fontWeight: 800, textTransform: "uppercase" }}>
-          LAPORAN KELAYAKAN REKAYASA & ESTIMASI PRODUKSI ENERGI PLTS
-        </h2>
-        <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 600 }}>
-          Kalkulasi Radiasi Matahari 25 Tahun NASA POWER, Analisis Rugi Daya, Profil Energi Bulanan & Titik Sambung PLN
+      <div style={{ textAlign: "center", marginBottom: 8 }}>
+        <h1 style={{ fontSize: 14.5, margin: "0 0 2px", color: "#0f172a", fontWeight: 800, textTransform: "uppercase" }}>
+          LAPORAN KELAYAKAN REKAYASA &amp; ESTIMASI PRODUKSI ENERGI PLTS
+        </h1>
+        <div style={{ fontSize: 9, color: "#1e293b", fontWeight: 600 }}>
+          Kalkulasi Radiasi Matahari 25 Tahun NASA POWER, Analisis Rugi Daya, Profil Energi Bulanan &amp; Titik Sambung PLN
         </div>
       </div>
 
       {/* Project Profile Table */}
-      <div style={{ background: "#f8fafc", border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "8px 11px", marginBottom: 10, fontSize: 9 }}>
+      <div style={{ background: "#f8fafc", border: "1.5px solid #94a3b8", borderRadius: 5, padding: "7px 10px", marginBottom: 8, fontSize: 9.2 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: 8 }}>
           <div>
             <span style={{ color: "#1e293b", fontWeight: 700 }}>Nama Proyek: </span>
             <strong style={{ color: "#0f172a" }}>{activeProj?.name}</strong>
-            <div style={{ color: "#047857", fontWeight: 800, marginTop: 1 }}>
+            <div style={{ color: "#065f46", fontWeight: 800, marginTop: 1 }}>
               Tipe: {activeProj?.system || "Rooftop On-Grid"} — Desain: {actualLayoutKwp} kWp DC{capacityKwp !== actualLayoutKwp ? ` (Target: ${capacityKwp} kWp)` : ""}
             </div>
           </div>
@@ -1507,103 +1507,138 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           </div>
           <div>
             <span style={{ color: "#1e293b", fontWeight: 700 }}>Koordinat GPS: </span>
-            <strong style={{ color: "#0f172a" }}>{coords.lat.toFixed(4)}°, {coords.lng.toFixed(4)}°</strong>
+            <strong style={{ color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{coords.lat.toFixed(4)}°, {coords.lng.toFixed(4)}°</strong>
             <div style={{ color: "#0f172a", marginTop: 1, fontWeight: 500 }}>Status: {status}</div>
           </div>
         </div>
       </div>
 
-      <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 5, padding: "6px 10px", marginBottom: 8, fontSize: 8, color: "#78350f", lineHeight: 1.4 }}>
-        <strong>CATATAN INDIKATIF:</strong> Dokumen ini merupakan proposal / estimasi teknis indikatif awal (spesifikasi inverter &amp; stringing bersifat input manual; desain belum mencakup validasi Site Survey lapangan dan Detailed Engineering Design / DED final).
+      <div
+        role="note"
+        aria-label="Catatan Indikatif"
+        style={{
+          background: "#fffbeb",
+          border: "1px solid #d97706",
+          borderLeft: "4px solid #b45309",
+          borderRadius: 4,
+          padding: "6px 10px",
+          marginBottom: 8,
+          fontSize: 8.8,
+          color: "#78350f",
+          lineHeight: 1.4,
+        }}
+      >
+        <strong>⚠ CATATAN INDIKATIF:</strong> Dokumen ini merupakan proposal / estimasi teknis indikatif awal (spesifikasi inverter &amp; stringing bersifat input manual; desain belum mencakup validasi Site Survey lapangan dan Detailed Engineering Design / DED final).
       </div>
 
       {/* 6 Metric KPI Badges */}
       {yieldData && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, marginBottom: 10, textAlign: "center" }}>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Kapasitas Desain DC</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{actualLayoutKwp}</strong> <small style={{ fontSize: 8, color: "#047857", fontWeight: 800 }}>kWp</small>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, marginBottom: 8, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Kapasitas Desain DC</div>
+            <strong style={{ fontSize: 13, color: "#0f172a" }}>{actualLayoutKwp}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>kWp</small>
           </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Total Modul</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{totalPanels.toLocaleString()}</strong> <small style={{ fontSize: 8, color: "#047857", fontWeight: 800 }}>unit</small>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Total Modul</div>
+            <strong style={{ fontSize: 13, color: "#0f172a" }}>{totalPanels.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>unit</small>
           </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Specific Yield</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.specificYield.toLocaleString()}</strong> <small style={{ fontSize: 8, color: "#047857", fontWeight: 800 }}>kWh/kWp</small>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Specific Yield</div>
+            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.specificYield.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>kWh/kWp</small>
           </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Produksi Thn</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.annualEnergyMwh.toLocaleString()}</strong> <small style={{ fontSize: 8, color: "#047857", fontWeight: 800 }}>MWh</small>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Produksi Thn</div>
+            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.annualEnergyMwh.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>MWh</small>
           </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Perf. Ratio (PR)</div>
-            <strong style={{ fontSize: 13, color: "#047857" }}>{(yieldData.pr * 100).toFixed(1)}%</strong>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Perf. Ratio (PR)</div>
+            <strong style={{ fontSize: 13, color: "#065f46" }}>{(yieldData.pr * 100).toFixed(1)}%</strong>
           </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4 }}>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>Reduksi CO₂</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.carbonOffsetTons.toLocaleString()}</strong> <small style={{ fontSize: 8, color: "#047857", fontWeight: 800 }}>ton</small>
+          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
+            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Reduksi CO₂</div>
+            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.carbonOffsetTons.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>ton</small>
           </div>
         </div>
       )}
 
       {/* Compact Monthly Bar Chart */}
       {yieldData && (
-        <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 10px", marginBottom: 10 }}>
+        <div
+          role="img"
+          aria-label={`Grafik profil produksi energi bulanan PLTS, total ${yieldData.annualEnergyMwh.toLocaleString()} MWh per tahun`}
+          style={{ background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 5, padding: "6px 10px", marginBottom: 8 }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
             <span style={{ fontSize: 9.5, fontWeight: 800, color: "#0f172a" }}>📊 Profil Produksi Energi Bulanan (MWh)</span>
-            <span style={{ fontSize: 8, color: "#1e293b", fontWeight: 600 }}>Distribusi Musiman Berdasarkan Insolasi Harian NASA POWER 25 Tahun</span>
+            <span style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 600 }}>Distribusi Musiman Berdasarkan Insolasi Harian NASA POWER 25 Tahun</span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 5, alignItems: "flex-end", height: 72, background: "#f8fafc", borderRadius: 4, padding: "6px 5px 3px", border: "1px solid #e2e8f0" }}>
-            {Array.isArray(yieldData.monthly) && yieldData.monthly.map((m) => {
-              const heightPct = Math.max(16, Math.round((m.monthlyEnergyKwh / maxMonthlyKwh) * 100));
-              const mwh = (m.monthlyEnergyKwh / 1000).toFixed(1);
-              return (
-                <div key={m.month} style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end" }}>
-                  <span style={{ fontSize: 7.5, fontWeight: 800, color: "#047857", marginBottom: 2 }}>{mwh}</span>
-                  <div style={{ width: "80%", maxWidth: 22, height: `${heightPct}%`, background: "linear-gradient(180deg, #10b981 0%, #059669 100%)", borderRadius: "2px 2px 0 0" }} />
-                  <span style={{ fontSize: 7.5, color: "#0f172a", fontWeight: 700, marginTop: 2 }}>{m.month}</span>
-                </div>
-              );
-            })}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(12, 1fr)",
+              gap: 5,
+              alignItems: "flex-end",
+              height: 76,
+              background: "repeating-linear-gradient(to top, #f8fafc 0px, #f8fafc 24px, #e2e8f0 24px, #e2e8f0 25px)",
+              borderRadius: 4,
+              padding: "6px 5px 3px",
+              border: "1px solid #cbd5e1",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {Array.isArray(yieldData.monthly) && (() => {
+              const minKwh = Math.min(...yieldData.monthly.map((x) => x.monthlyEnergyKwh));
+              const spanKwh = Math.max(1, maxMonthlyKwh - minKwh * 0.7);
+              return yieldData.monthly.map((m) => {
+                const heightPct = Math.max(22, Math.min(100, Math.round(((m.monthlyEnergyKwh - minKwh * 0.7) / spanKwh) * 100)));
+                const mwh = (m.monthlyEnergyKwh / 1000).toFixed(1);
+                return (
+                  <div key={m.month} style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end" }}>
+                    <span style={{ fontSize: 8.5, fontWeight: 800, color: "#065f46", marginBottom: 2 }}>{mwh}</span>
+                    <div style={{ width: "78%", maxWidth: 22, height: `${heightPct}%`, background: "linear-gradient(180deg, #059669 0%, #065f46 100%)", borderRadius: "2px 2px 0 0", border: "1px solid #064e3b" }} />
+                    <span style={{ fontSize: 8, color: "#0f172a", fontWeight: 700, marginTop: 2 }}>{m.month.slice(0, 3)}</span>
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
 
       {/* Monthly Irradiance & Yield Table */}
       {yieldData && (
-        <div style={{ marginBottom: 10 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.5, border: "1.5px solid #0f172a", color: "#0f172a" }}>
+        <div style={{ marginBottom: 8 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9, border: "1.5px solid #0f172a", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
             <thead>
-              <tr style={{ background: "#e2e8f0", color: "#0f172a", textAlign: "center" }}>
-                <th style={{ padding: "4px 6px", textAlign: "left", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Bulan</th>
-                <th style={{ padding: "4px 6px", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>GHI (kWh/m²/hari)</th>
-                <th style={{ padding: "4px 6px", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Suhu (°C)</th>
-                <th style={{ padding: "4px 6px", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Harian (kWh)</th>
-                <th style={{ padding: "4px 6px", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Total (MWh)</th>
-                <th style={{ padding: "4px 6px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Est. Hemat (Rp)</th>
+              <tr style={{ background: "#e2e8f0", color: "#0f172a" }}>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "left", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Bulan</th>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>GHI (kWh/m²/hari)</th>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Suhu (°C)</th>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Harian (kWh)</th>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Total (MWh)</th>
+                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Est. Hemat (Rp)</th>
               </tr>
             </thead>
             <tbody>
               {Array.isArray(yieldData.monthly) && yieldData.monthly.map((m, idx) => (
-                <tr key={m.month} style={{ background: idx % 2 === 0 ? "#ffffff" : "#f1f5f9", textAlign: "center", borderBottom: "1px solid #e2e8f0" }}>
-                  <td style={{ padding: "3.5px 6px", textAlign: "left", fontWeight: 800, color: "#0f172a" }}>{m.month}</td>
-                  <td style={{ padding: "3.5px 6px", fontWeight: 600, color: "#0f172a" }}>{m.ghi.toFixed(2)}</td>
-                  <td style={{ padding: "3.5px 6px", fontWeight: 600, color: "#0f172a" }}>{m.temp.toFixed(1)} °C</td>
-                  <td style={{ padding: "3.5px 6px", fontWeight: 600, color: "#0f172a" }}>{m.dailyEnergyKwh.toLocaleString()}</td>
-                  <td style={{ padding: "3.5px 6px", fontWeight: 800, color: "#047857" }}>{(m.monthlyEnergyKwh / 1000).toFixed(1)}</td>
-                  <td style={{ padding: "3.5px 6px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{Number.isFinite(m.savingsIdr) ? `Rp ${m.savingsIdr.toLocaleString()}` : DASH}</td>
+                <tr key={m.month} style={{ background: idx % 2 === 0 ? "#ffffff" : "#f1f5f9", borderBottom: "1px solid #cbd5e1" }}>
+                  <th scope="row" style={{ padding: "3.5px 7px", textAlign: "left", fontWeight: 800, color: "#0f172a" }}>{m.month}</th>
+                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.ghi.toFixed(2)}</td>
+                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.temp.toFixed(1)} °C</td>
+                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.dailyEnergyKwh.toFixed(1)}</td>
+                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 800, color: "#065f46" }}>{(m.monthlyEnergyKwh / 1000).toFixed(1)}</td>
+                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{Number.isFinite(m.savingsIdr) ? `Rp ${m.savingsIdr.toLocaleString()}` : DASH}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr style={{ background: "#cbd5e1", fontWeight: 900, textAlign: "center", color: "#0f172a", borderTop: "2px solid #0f172a" }}>
-                <td style={{ padding: "4px 6px", textAlign: "left", color: "#0f172a", fontWeight: 900 }}>TOTAL / RATA-RATA</td>
-                <td style={{ padding: "4px 6px", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualGhi.toFixed(2)} PSH</td>
-                <td style={{ padding: "4px 6px", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualTemp.toFixed(1)} °C</td>
-                <td style={{ padding: "4px 6px", color: "#0f172a", fontWeight: 800 }}>-</td>
-                <td style={{ padding: "4px 6px", color: "#047857", fontWeight: 900 }}>{yieldData.annualEnergyMwh.toLocaleString()} MWh</td>
-                <td style={{ padding: "4px 6px", textAlign: "right", color: "#047857", fontWeight: 900 }}>Rp {yieldData.annualSavingsIdr.toLocaleString()}</td>
+              <tr style={{ background: "#cbd5e1", fontWeight: 900, color: "#0f172a", borderTop: "2px solid #0f172a" }}>
+                <th scope="row" style={{ padding: "4px 7px", textAlign: "left", color: "#0f172a", fontWeight: 900 }}>TOTAL / RATA-RATA</th>
+                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualGhi.toFixed(2)} PSH</td>
+                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualTemp.toFixed(1)} °C</td>
+                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>—</td>
+                <td style={{ padding: "4px 7px", textAlign: "right", color: "#065f46", fontWeight: 900 }}>{yieldData.annualEnergyMwh.toLocaleString()} MWh</td>
+                <td style={{ padding: "4px 7px", textAlign: "right", color: "#065f46", fontWeight: 900 }}>Rp {yieldData.annualSavingsIdr.toLocaleString()}</td>
               </tr>
             </tfoot>
           </table>
@@ -1611,32 +1646,39 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       )}
 
       {/* Bottom Section: Loss Analysis & Grid Interconnection */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 8, marginBottom: 10, fontSize: 8, color: "#0f172a" }}>
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.8, color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
+        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
           <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 3, display: "flex", alignItems: "center", gap: 4 }}>
-            <ShieldCheck size={11} style={{ color: "#047857" }} /> Dekomposisi Rugi Daya Sistem (IEC 61724)
+            <ShieldCheck size={12} style={{ color: "#065f46" }} /> Dekomposisi Rugi Daya Sistem (IEC 61724)
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 6px", color: "#0f172a" }}>
             {lossLines(reportData.result).map((l) => (
-              <div key={l.label}>{l.label}: <strong style={{ color: "#dc2626" }}>{fmtNum(l.pct, 1)}%</strong></div>
+              <div key={l.label}>{l.label}: <strong style={{ color: "#b91c1c" }}>{fmtNum(l.pct, 1)}%</strong></div>
             ))}
             {!reportData.result && yieldData?.losses && (
               <>
-                <div>Suhu Operasi: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.temperature}%</strong></div>
-                <div>Soiling / Debu: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.soiling}%</strong></div>
-                <div>Mismatch Modul: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.mismatch}%</strong></div>
-                <div>Inverter Euro: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.inverter}%</strong></div>
-                <div>Kabel DC & AC: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.cabling}%</strong></div>
-                <div>Shading Horizon: <strong style={{ color: "#dc2626" }}>-{yieldData.losses.shading}%</strong></div>
+                <div>Suhu Operasi: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.temperature}%</strong></div>
+                <div>Soiling / Debu: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.soiling}%</strong></div>
+                <div>Mismatch Modul: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.mismatch}%</strong></div>
+                <div>Inverter Euro: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.inverter}%</strong></div>
+                <div>Kabel DC &amp; AC: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.cabling}%</strong></div>
+                <div>Shading Horizon: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.shading}%</strong></div>
               </>
             )}
-            <div>Net PR: <strong style={{ color: "#047857" }}>{fmtPct(engineOut(reportData.result)?.performance_ratio_pct, 1) || (yieldData?.pr ? `${(yieldData.pr * 100).toFixed(1)}%` : "80.5%")}</strong></div>
+            <div>
+              Net PR:{" "}
+              <strong style={{ color: "#065f46" }}>
+                {engineOut(reportData.result)?.performance_ratio_pct != null
+                  ? fmtPct(engineOut(reportData.result)?.performance_ratio_pct, 1)
+                  : (yieldData?.pr ? `${(yieldData.pr * 100).toFixed(1)}%` : "80.5%")}
+              </strong>
+            </div>
           </div>
         </div>
 
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
+        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
           <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 3, display: "flex", alignItems: "center", gap: 4 }}>
-            <Zap size={11} style={{ color: "#0284c7" }} /> Rekomendasi Titik Sambung Grid PLN
+            <Zap size={12} style={{ color: "#0369a1" }} /> Rekomendasi Titik Sambung Grid PLN
           </div>
           {substations.length > 0 ? (
             substations.slice(0, 2).map((sub) => (
@@ -1646,9 +1688,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               </div>
             ))
           ) : (
-            <div style={{ fontSize: 8.5, color: "#334155" }}>
+            <div style={{ fontSize: 8.8, color: "#1e293b" }}>
               <div style={{ fontWeight: 600, color: "#0f172a" }}>Jaringan Distribusi TM 20 kV (Feeder Terdekat)</div>
-              <div style={{ fontSize: 7.5, color: "#64748b" }}>GI transmisi &gt;35 km · Disambungkan via Feeder TM 20 kV ULP PLN setempat</div>
+              <div style={{ fontSize: 8, color: "#475569" }}>GI transmisi &gt;35 km · Disambungkan via Feeder TM 20 kV ULP PLN setempat</div>
             </div>
           )}
         </div>
