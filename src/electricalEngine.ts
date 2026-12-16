@@ -1,0 +1,656 @@
+// electricalEngine.ts — Auto-Sizing Inverter, Temperature-Corrected Stringing,
+// K-Means Spatial Placement, and IEC 60228 / SNI PUIL Conductor Sizing Engine.
+
+import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, type InverterSpec, type PVModuleSpec } from "./pvDatabase";
+
+export type CableMaterial = "Cu" | "Al";
+
+export interface IecCableOption {
+  id: string;
+  sizeMm2: number;
+  material: CableMaterial;
+  label: string;
+  ampacityA: number; // IEC 60364-5-52 ref (Method E/C, 30°C ambient, XLPE/PV1-F)
+}
+
+// Resistivity at ~70°C operating conductor temperature (Ohm·mm²/m)
+const RHO_CU_70C = 0.0217;
+const RHO_AL_70C = 0.0355;
+
+export const IEC_DC_CABLES: IecCableOption[] = [
+  { id: "4-Cu", sizeMm2: 4, material: "Cu", label: "PV1-F 4 mm² (Cu)", ampacityA: 55 },
+  { id: "6-Cu", sizeMm2: 6, material: "Cu", label: "PV1-F 6 mm² (Cu)", ampacityA: 70 },
+  { id: "10-Cu", sizeMm2: 10, material: "Cu", label: "PV1-F 10 mm² (Cu)", ampacityA: 98 },
+  { id: "16-Cu", sizeMm2: 16, material: "Cu", label: "DC XLPE 16 mm² (Cu)", ampacityA: 132 },
+  { id: "25-Cu", sizeMm2: 25, material: "Cu", label: "DC XLPE 25 mm² (Cu)", ampacityA: 176 },
+  { id: "35-Cu", sizeMm2: 35, material: "Cu", label: "DC XLPE 35 mm² (Cu)", ampacityA: 218 },
+  { id: "50-Cu", sizeMm2: 50, material: "Cu", label: "DC XLPE 50 mm² (Cu)", ampacityA: 276 },
+  { id: "70-Cu", sizeMm2: 70, material: "Cu", label: "DC XLPE 70 mm² (Cu)", ampacityA: 347 },
+  { id: "95-Cu", sizeMm2: 95, material: "Cu", label: "DC XLPE 95 mm² (Cu)", ampacityA: 416 },
+  { id: "120-Cu", sizeMm2: 120, material: "Cu", label: "DC XLPE 120 mm² (Cu)", ampacityA: 488 },
+  { id: "150-Al", sizeMm2: 150, material: "Al", label: "DC XLPE 150 mm² (Al)", ampacityA: 340 },
+  { id: "240-Al", sizeMm2: 240, material: "Al", label: "DC XLPE 240 mm² (Al)", ampacityA: 465 },
+];
+
+export const IEC_AC_CABLES: IecCableOption[] = [
+  { id: "4-Cu", sizeMm2: 4, material: "Cu", label: "NYY 4 mm² (Cu)", ampacityA: 34 },
+  { id: "6-Cu", sizeMm2: 6, material: "Cu", label: "NYY 6 mm² (Cu)", ampacityA: 44 },
+  { id: "10-Cu", sizeMm2: 10, material: "Cu", label: "NYY 10 mm² (Cu)", ampacityA: 61 },
+  { id: "16-Cu", sizeMm2: 16, material: "Cu", label: "NYY 16 mm² (Cu)", ampacityA: 82 },
+  { id: "25-Cu", sizeMm2: 25, material: "Cu", label: "NYY 25 mm² (Cu)", ampacityA: 108 },
+  { id: "35-Cu", sizeMm2: 35, material: "Cu", label: "NYY 35 mm² (Cu)", ampacityA: 135 },
+  { id: "50-Cu", sizeMm2: 50, material: "Cu", label: "NYY 50 mm² (Cu)", ampacityA: 168 },
+  { id: "70-Cu", sizeMm2: 70, material: "Cu", label: "NYY 70 mm² (Cu)", ampacityA: 207 },
+  { id: "95-Cu", sizeMm2: 95, material: "Cu", label: "NYY 95 mm² (Cu)", ampacityA: 250 },
+  { id: "120-Cu", sizeMm2: 120, material: "Cu", label: "NYY 120 mm² (Cu)", ampacityA: 292 },
+  { id: "150-Cu", sizeMm2: 150, material: "Cu", label: "NYY 150 mm² (Cu)", ampacityA: 335 },
+  { id: "185-Cu", sizeMm2: 185, material: "Cu", label: "NYY 185 mm² (Cu)", ampacityA: 382 },
+  { id: "240-Cu", sizeMm2: 240, material: "Cu", label: "NYY 240 mm² (Cu)", ampacityA: 453 },
+  { id: "95-Al", sizeMm2: 95, material: "Al", label: "NA2XY 95 mm² (Al)", ampacityA: 195 },
+  { id: "150-Al", sizeMm2: 150, material: "Al", label: "NA2XY 150 mm² (Al)", ampacityA: 255 },
+  { id: "240-Al", sizeMm2: 240, material: "Al", label: "NA2XY 240 mm² (Al)", ampacityA: 345 },
+];
+
+export interface EquipmentPin {
+  id: string;
+  label: string;
+  x: number; // mm in 2D canvas coordinates
+  y: number; // mm in 2D canvas coordinates
+  userDragged?: boolean;
+}
+
+export interface ElectricalDesignConfig {
+  inverterId: string;
+  inverterCount: number;
+  stringCableId: string;
+  acCableId: string;
+  manualModulesPerString?: number | null;
+  tMinC: number; // Coldest ambient temp (°C) for Voc_max check
+  tMaxCellC: number; // Hottest cell temp (°C) for Vmp_min check
+  inverterPins: EquipmentPin[];
+  mdpPin?: EquipmentPin | null;
+}
+
+export interface ValidationItem {
+  id: string;
+  status: "pass" | "warn" | "fail";
+  label: string;
+  detail: string;
+}
+
+export interface StringGroup {
+  inverterIndex: number;
+  inverterLabel: string;
+  stringCount: number;
+  modulesPerString: number;
+  remainderModules: number;
+  totalModules: number;
+  dcKwp: number;
+  useCombiner: boolean;
+  combinerPos?: { x: number; y: number };
+}
+
+export interface WireScheduleRow {
+  tier: "DC String" | "DC Home Run" | "AC Feeder";
+  wireLabel: string;
+  runs: number;
+  avgLengthM: number;
+  totalLengthM: number;
+  currentA: number;
+  voltageDropPct: number;
+  status: "pass" | "warn" | "fail";
+}
+
+export interface ElectricalSolution {
+  moduleSpec: PVModuleSpec;
+  inverter: InverterSpec;
+  inverterCount: number;
+  totalModules: number;
+  dcNameplateKwp: number;
+  acNameplateKw: number;
+  dcAcRatio: number;
+  // Temperature-corrected string limits
+  tMinC: number;
+  tMaxCellC: number;
+  vocColdPerMod: number;
+  vmpHotPerMod: number;
+  minModulesPerString: number;
+  maxModulesPerString: number;
+  chosenModulesPerString: number;
+  totalStrings: number;
+  stringVocColdV: number;
+  stringVmpNomV: number;
+  stringVmpHotV: number;
+  // Spatial layout & routing
+  inverterPins: EquipmentPin[];
+  mdpPin: EquipmentPin;
+  stringGroups: StringGroup[];
+  panelClusterMap: Map<number, number>; // panel.id -> inverterIndex
+  // Conductor & voltage drop
+  stringCable: IecCableOption;
+  acCable: IecCableOption;
+  dcVoltageDropPct: number;
+  acVoltageDropPct: number;
+  wireSchedule: WireScheduleRow[];
+  validations: ValidationItem[];
+  overallStatus: "pass" | "warn" | "fail";
+}
+
+export function resolveModuleSpec(watts: number, widthMm: number, heightMm: number): PVModuleSpec {
+  const exact = AUTHENTIC_PV_MODULES.find(
+    (m) => m.powerWp === watts && (m.heightMm === widthMm || m.widthMm === widthMm || m.heightMm === heightMm)
+  );
+  if (exact) return exact;
+  const byWatts = AUTHENTIC_PV_MODULES.find((m) => Math.abs(m.powerWp - watts) <= 10);
+  if (byWatts) {
+    return { ...byWatts, powerWp: watts };
+  }
+  const base = AUTHENTIC_PV_MODULES[1]; // Longi 580 fallback
+  const scale = watts / base.powerWp;
+  return {
+    ...base,
+    id: `custom-${watts}w`,
+    manufacturer: "Custom PV",
+    model: `Module ${watts} Wp`,
+    powerWp: watts,
+    imp: Number((base.imp * scale).toFixed(2)),
+    isc: Number((base.isc * scale).toFixed(2)),
+  };
+}
+
+export function recommendInverter(
+  totalDcKwp: number,
+  preferHybrid: boolean = false
+): { inverter: InverterSpec; count: number } {
+  const dc = Math.max(0.5, totalDcKwp);
+  const targetAc = dc / 1.15; // Optimal EPC DC/AC ratio ~1.15
+
+  const pool = preferHybrid
+    ? AUTHENTIC_INVERTERS.filter((inv) => inv.type.toLowerCase().includes("hybrid"))
+    : AUTHENTIC_INVERTERS;
+  const candidates = pool.length > 0 ? pool : AUTHENTIC_INVERTERS;
+
+  let bestInv = candidates[0];
+  let bestCount = 1;
+  let bestScore = Infinity;
+
+  for (const inv of candidates) {
+    // Avoid 1-phase inverter for > 12 kWp systems unless no alternative
+    const is1Ph = inv.acVoltage.includes("1-Ph");
+    if (dc > 12 && is1Ph) continue;
+    if (dc <= 6 && !is1Ph && candidates.some((c) => c.acVoltage.includes("1-Ph"))) continue;
+
+    const count = Math.max(1, Math.round(targetAc / inv.ratedPowerKw));
+    if (count > 24) continue;
+    const totalAc = inv.ratedPowerKw * count;
+    const ratio = dc / totalAc;
+    // Penalize out-of-band DC/AC ratio and high unit counts
+    const ratioPenalty = Math.abs(ratio - 1.15) * 10 + (ratio > 1.35 || ratio < 0.85 ? 5 : 0);
+    const countPenalty = (count - 1) * 0.45;
+    const score = ratioPenalty + countPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      bestInv = inv;
+      bestCount = count;
+    }
+  }
+
+  return { inverter: bestInv, count: bestCount };
+}
+
+export function calcDcVoltageDropPct(
+  lengthM: number,
+  currentA: number,
+  stringVoltageV: number,
+  cable: IecCableOption
+): number {
+  if (stringVoltageV <= 0 || lengthM <= 0 || currentA <= 0) return 0;
+  const rho = cable.material === "Cu" ? RHO_CU_70C : RHO_AL_70C;
+  const vDrop = (2 * lengthM * currentA * rho) / cable.sizeMm2;
+  return Number(((vDrop / stringVoltageV) * 100).toFixed(2));
+}
+
+export function calcAcVoltageDropPct(
+  lengthM: number,
+  currentA: number,
+  isThreePhase: boolean,
+  cable: IecCableOption
+): number {
+  if (lengthM <= 0 || currentA <= 0) return 0;
+  const rho = cable.material === "Cu" ? RHO_CU_70C : RHO_AL_70C;
+  const factor = isThreePhase ? Math.sqrt(3) : 2;
+  const vNom = isThreePhase ? 400 : 230;
+  const vDrop = (factor * lengthM * currentA * rho) / cable.sizeMm2;
+  return Number(((vDrop / vNom) * 100).toFixed(2));
+}
+
+export function recommendAcCable(currentA: number, lengthM: number, isThreePhase: boolean): IecCableOption {
+  const minAmp = currentA * 1.25;
+  for (const c of IEC_AC_CABLES) {
+    if (c.material !== "Cu") continue;
+    if (c.ampacityA < minAmp) continue;
+    const vd = calcAcVoltageDropPct(lengthM, currentA, isThreePhase, c);
+    if (vd <= 2.0) return c;
+  }
+  return IEC_AC_CABLES.find((c) => c.id === "240-Cu") || IEC_AC_CABLES[IEC_AC_CABLES.length - 1];
+}
+
+export function recommendDcCable(currentA: number, lengthM: number, stringVoltageV: number): IecCableOption {
+  const minAmp = currentA * 1.25;
+  for (const c of IEC_DC_CABLES) {
+    if (c.ampacityA < minAmp) continue;
+    const vd = calcDcVoltageDropPct(lengthM, currentA, stringVoltageV, c);
+    if (vd <= 1.5) return c;
+  }
+  return IEC_DC_CABLES.find((c) => c.id === "10-Cu") || IEC_DC_CABLES[2];
+}
+
+interface SimplePanel {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Deterministic K-Means spatial clustering (seeded along the longest axis of the array)
+ * to place N Inverter centroids cleanly over the 2D panel array.
+ */
+function clusterPanels(
+  panels: SimplePanel[],
+  k: number,
+  areaW: number,
+  areaH: number
+): { centroids: Array<{ x: number; y: number }>; assignments: Map<number, number> } {
+  const assignments = new Map<number, number>();
+  if (panels.length === 0 || k <= 0) {
+    const fallback: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < Math.max(1, k); i++) {
+      fallback.push({
+        x: Math.round(((i + 1) / (Math.max(1, k) + 1)) * areaW),
+        y: Math.round(areaH * 0.5),
+      });
+    }
+    return { centroids: fallback, assignments };
+  }
+
+  const pts = panels.map((p) => ({ id: p.id, x: p.x + p.w / 2, y: p.y + p.h / 2 }));
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const spanX = Math.max(...xs) - Math.min(...xs);
+  const spanY = Math.max(...ys) - Math.min(...ys);
+
+  // Sort along principal axis for deterministic initial centroids
+  const sorted = [...pts].sort((a, b) => (spanX >= spanY ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x));
+  const clampedK = Math.min(k, pts.length);
+  const centroids: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < clampedK; i++) {
+    const idx = Math.min(sorted.length - 1, Math.floor(((i + 0.5) / clampedK) * sorted.length));
+    centroids.push({ x: sorted[idx].x, y: sorted[idx].y });
+  }
+
+  // Run 8 K-Means iterations
+  for (let iter = 0; iter < 8; iter++) {
+    const sums = Array.from({ length: clampedK }, () => ({ x: 0, y: 0, n: 0 }));
+    for (const p of pts) {
+      let bestC = 0;
+      let bestD = Infinity;
+      for (let c = 0; c < clampedK; c++) {
+        const d = (p.x - centroids[c].x) ** 2 + (p.y - centroids[c].y) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          bestC = c;
+        }
+      }
+      assignments.set(p.id, bestC);
+      sums[bestC].x += p.x;
+      sums[bestC].y += p.y;
+      sums[bestC].n += 1;
+    }
+    for (let c = 0; c < clampedK; c++) {
+      if (sums[c].n > 0) {
+        centroids[c] = { x: Math.round(sums[c].x / sums[c].n), y: Math.round(sums[c].y / sums[c].n) };
+      }
+    }
+  }
+
+  // If user requested more inverters than panels, pad extra centroids neatly
+  while (centroids.length < k) {
+    const last = centroids[centroids.length - 1] || { x: areaW / 2, y: areaH / 2 };
+    centroids.push({ x: last.x + 1500, y: last.y });
+  }
+
+  return { centroids, assignments };
+}
+
+export function solveElectricalDesign(
+  panels: SimplePanel[],
+  moduleWatts: number,
+  moduleWidthMm: number,
+  moduleHeightMm: number,
+  areaW: number,
+  areaH: number,
+  config: ElectricalDesignConfig
+): ElectricalSolution {
+  const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm);
+  const inverter =
+    AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId) ||
+    recommendInverter((panels.length * moduleSpec.powerWp) / 1000).inverter;
+
+  const inverterCount = Math.max(1, Math.round(config.inverterCount || 1));
+  const totalModules = panels.length;
+  const dcNameplateKwp = Number(((totalModules * moduleSpec.powerWp) / 1000).toFixed(2));
+  const acNameplateKw = Number((inverter.ratedPowerKw * inverterCount).toFixed(2));
+  const dcAcRatio = acNameplateKw > 0 ? Number((dcNameplateKwp / acNameplateKw).toFixed(2)) : 0;
+
+  // Temperature-corrected voltages
+  const tMinC = Number.isFinite(config.tMinC) ? config.tMinC : 15;
+  const tMaxCellC = Number.isFinite(config.tMaxCellC) ? config.tMaxCellC : 65;
+  const vocColdPerMod = moduleSpec.voc * (1 + (moduleSpec.tempCoeffVoc / 100) * (tMinC - 25));
+  const vmpHotPerMod = moduleSpec.vmp * (1 + (moduleSpec.tempCoeffPmax / 100) * (tMaxCellC - 25));
+
+  const maxModulesPerString = Math.max(1, Math.floor(inverter.maxDcVoltageV / vocColdPerMod));
+  const minModulesPerString = Math.max(1, Math.ceil(inverter.mpptVoltageRangeV[0] / Math.max(1, vmpHotPerMod)));
+
+  // Pick optimal modules/string near inverter nominal DC voltage
+  const idealForNominal = Math.round(inverter.nominalDcVoltageV / Math.max(1, moduleSpec.vmp));
+  const autoModulesPerString = Math.max(
+    minModulesPerString,
+    Math.min(maxModulesPerString, totalModules > 0 ? Math.min(idealForNominal, totalModules) : idealForNominal)
+  );
+  const chosenModulesPerString =
+    config.manualModulesPerString && config.manualModulesPerString > 0
+      ? Math.round(config.manualModulesPerString)
+      : autoModulesPerString;
+
+  const stringVocColdV = Number((chosenModulesPerString * vocColdPerMod).toFixed(1));
+  const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
+  const stringVmpHotV = Number((chosenModulesPerString * vmpHotPerMod).toFixed(1));
+
+  // Spatial clustering for inverter pins
+  const { centroids, assignments } = clusterPanels(panels, inverterCount, areaW, areaH);
+  const inverterPins: EquipmentPin[] = centroids.map((c, idx) => {
+    const existing = config.inverterPins?.[idx];
+    if (existing?.userDragged && Number.isFinite(existing.x) && Number.isFinite(existing.y)) {
+      return { ...existing, id: `inv-${idx + 1}`, label: `INV-${idx + 1}` };
+    }
+    return {
+      id: `inv-${idx + 1}`,
+      label: `INV-${idx + 1}`,
+      x: c.x,
+      y: c.y,
+      userDragged: false,
+    };
+  });
+
+  // Default MDP pin at bottom-right edge of bounding box (or user-dragged position)
+  const defaultMdpX = Math.max(1500, Math.round(areaW * 0.92));
+  const defaultMdpY = Math.max(1500, Math.round(areaH * 0.85));
+  const mdpPin: EquipmentPin =
+    config.mdpPin && Number.isFinite(config.mdpPin.x) && Number.isFinite(config.mdpPin.y)
+      ? { ...config.mdpPin, id: "mdp-main", label: "MDP / PLN" }
+      : { id: "mdp-main", label: "MDP / PLN", x: defaultMdpX, y: defaultMdpY, userDragged: false };
+
+  // Build per-inverter string groups
+  const clusterCounts = Array.from({ length: inverterCount }, () => 0);
+  const clusterPts = Array.from({ length: inverterCount }, () => ({ x: 0, y: 0, n: 0 }));
+  for (const p of panels) {
+    const cIdx = assignments.get(p.id) ?? 0;
+    if (cIdx < inverterCount) {
+      clusterCounts[cIdx] += 1;
+      clusterPts[cIdx].x += p.x + p.w / 2;
+      clusterPts[cIdx].y += p.y + p.h / 2;
+      clusterPts[cIdx].n += 1;
+    }
+  }
+
+  let totalStrings = 0;
+  const stringGroups: StringGroup[] = inverterPins.map((pin, idx) => {
+    const mods = clusterCounts[idx] || 0;
+    const fullStrings = chosenModulesPerString > 0 ? Math.floor(mods / chosenModulesPerString) : 0;
+    const rem = chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
+    const stringCount = mods === 0 ? 0 : fullStrings + (rem >= minModulesPerString ? 1 : fullStrings === 0 ? 1 : 0);
+    totalStrings += stringCount;
+    const useCombiner = stringCount >= 6 && inverter.mpptCount <= 2;
+    const cx = clusterPts[idx].n > 0 ? Math.round(clusterPts[idx].x / clusterPts[idx].n) : pin.x;
+    const cy = clusterPts[idx].n > 0 ? Math.round(clusterPts[idx].y / clusterPts[idx].n) : pin.y;
+    return {
+      inverterIndex: idx,
+      inverterLabel: pin.label,
+      stringCount,
+      modulesPerString: chosenModulesPerString,
+      remainderModules: rem,
+      totalModules: mods,
+      dcKwp: Number(((mods * moduleSpec.powerWp) / 1000).toFixed(2)),
+      useCombiner,
+      combinerPos: useCombiner ? { x: Math.round((cx + pin.x) / 2), y: Math.round((cy + pin.y) / 2) } : undefined,
+    };
+  });
+
+  // Compute Manhattan routing distances (mm -> m + vertical allowance)
+  let totalDcDistM = 0;
+  let dcRuns = 0;
+  for (const p of panels) {
+    const cIdx = assignments.get(p.id) ?? 0;
+    const pin = inverterPins[cIdx] || inverterPins[0];
+    if (!pin) continue;
+    const distM = (Math.abs(p.x + p.w / 2 - pin.x) + Math.abs(p.y + p.h / 2 - pin.y)) / 1000;
+    totalDcDistM += distM;
+    dcRuns += 1;
+  }
+  const avgPanelToInvM = dcRuns > 0 ? totalDcDistM / dcRuns : 12;
+  // Each string run = avg panel->inverter distance + 4m vertical/conduit allowance (one-way)
+  const avgStringLengthM = Number(Math.max(5, avgPanelToInvM + 4).toFixed(1));
+  const totalStringCableM = Number((Math.max(1, totalStrings) * avgStringLengthM * 2).toFixed(1)); // + and - conductors
+
+  const isThreePhase = !inverter.acVoltage.includes("1-Ph");
+  let totalAcDistM = 0;
+  for (const pin of inverterPins) {
+    const distM = (Math.abs(pin.x - mdpPin.x) + Math.abs(pin.y - mdpPin.y)) / 1000 + 5; // +5m vertical drop to MDP
+    totalAcDistM += Math.max(5, distM);
+  }
+  const avgAcLengthM = Number((totalAcDistM / inverterPins.length).toFixed(1));
+  const totalAcCableM = Number(totalAcDistM.toFixed(1));
+
+  const stringCable =
+    IEC_DC_CABLES.find((c) => c.id === config.stringCableId) ||
+    recommendDcCable(moduleSpec.imp, avgStringLengthM, stringVmpNomV);
+
+  const acCurrentPerInverter = Number(
+    (
+      (inverter.ratedPowerKw * 1000) /
+      (isThreePhase ? Math.sqrt(3) * 400 * 0.98 : 230 * 0.98)
+    ).toFixed(1)
+  );
+
+  const acCable =
+    IEC_AC_CABLES.find((c) => c.id === config.acCableId) ||
+    recommendAcCable(acCurrentPerInverter, avgAcLengthM, isThreePhase);
+
+  const dcVoltageDropPct = calcDcVoltageDropPct(avgStringLengthM, moduleSpec.imp, stringVmpNomV, stringCable);
+  const acVoltageDropPct = calcAcVoltageDropPct(avgAcLengthM, acCurrentPerInverter, isThreePhase, acCable);
+
+  const wireSchedule: WireScheduleRow[] = [
+    {
+      tier: "DC String",
+      wireLabel: stringCable.label,
+      runs: Math.max(1, totalStrings) * 2, // Pos + Neg
+      avgLengthM: avgStringLengthM,
+      totalLengthM: totalStringCableM,
+      currentA: moduleSpec.imp,
+      voltageDropPct: dcVoltageDropPct,
+      status: dcVoltageDropPct <= 1.5 ? "pass" : dcVoltageDropPct <= 2.5 ? "warn" : "fail",
+    },
+    {
+      tier: "AC Feeder",
+      wireLabel: `${isThreePhase ? "4×" : "3×"} ${acCable.label}`,
+      runs: inverterCount,
+      avgLengthM: avgAcLengthM,
+      totalLengthM: totalAcCableM,
+      currentA: acCurrentPerInverter,
+      voltageDropPct: acVoltageDropPct,
+      status: acVoltageDropPct <= 2.0 ? "pass" : acVoltageDropPct <= 3.0 ? "warn" : "fail",
+    },
+  ];
+
+  // Electrical Validation Gate
+  const validations: ValidationItem[] = [];
+
+  // 1. Voc Cold check
+  if (stringVocColdV <= inverter.maxDcVoltageV) {
+    validations.push({
+      id: "voc-cold",
+      status: "pass",
+      label: `Voc Dingin (${tMinC}°C)`,
+      detail: `${stringVocColdV} V ≤ ${inverter.maxDcVoltageV} V max inverter`,
+    });
+  } else {
+    validations.push({
+      id: "voc-cold",
+      status: "fail",
+      label: `Voc Dingin (${tMinC}°C) OVERVOLTAGE`,
+      detail: `${stringVocColdV} V > ${inverter.maxDcVoltageV} V max inverter (kurangi modul/string)`,
+    });
+  }
+
+  // 2. Vmp Hot within MPPT window
+  const [mpptMin, mpptMax] = inverter.mpptVoltageRangeV;
+  if (stringVmpHotV >= mpptMin && stringVmpNomV <= mpptMax) {
+    validations.push({
+      id: "vmp-mppt",
+      status: "pass",
+      label: `Rentang MPPT (${mpptMin}–${mpptMax} V)`,
+      detail: `Vmp panas ${stringVmpHotV} V / nom ${stringVmpNomV} V dalam rentang MPPT`,
+    });
+  } else {
+    validations.push({
+      id: "vmp-mppt",
+      status: "fail",
+      label: "Tegangan String di Luar MPPT",
+      detail: `Vmp panas ${stringVmpHotV} V (target ${mpptMin}–${mpptMax} V)`,
+    });
+  }
+
+  // 3. String count vs Inverter DC Inputs
+  const maxTotalInputs = inverter.totalDcInputs * inverterCount;
+  if (totalStrings <= maxTotalInputs) {
+    validations.push({
+      id: "mppt-inputs",
+      status: "pass",
+      label: "Kapasitas Input DC / MPPT",
+      detail: `${totalStrings} string ≤ ${maxTotalInputs} input (${inverterCount}× ${inverter.mpptCount} MPPT)`,
+    });
+  } else {
+    validations.push({
+      id: "mppt-inputs",
+      status: "fail",
+      label: "Jumlah String Melebihi Input Inverter",
+      detail: `${totalStrings} string > ${maxTotalInputs} input tersedia (tambah unit inverter)`,
+    });
+  }
+
+  // 4. Current per MPPT check
+  const maxIscPerInput = inverter.maxDcCurrentA / Math.max(1, inverter.totalDcInputs);
+  if (moduleSpec.isc <= maxIscPerInput * 1.15) {
+    validations.push({
+      id: "isc-mppt",
+      status: "pass",
+      label: "Arus String (Isc)",
+      detail: `${moduleSpec.isc} A/string aman untuk input inverter`,
+    });
+  } else {
+    validations.push({
+      id: "isc-mppt",
+      status: "warn",
+      label: "Arus Isc Mendekati Batas Input",
+      detail: `Isc modul ${moduleSpec.isc} A vs ~${maxIscPerInput.toFixed(1)} A/input`,
+    });
+  }
+
+  // 5. DC/AC Ratio
+  if (totalModules === 0) {
+    validations.push({
+      id: "dc-ac",
+      status: "warn",
+      label: "Belum Ada Modul di Layout 2D",
+      detail: "Generate panel di tab Mechanical terlebih dahulu",
+    });
+  } else if (dcAcRatio >= 0.95 && dcAcRatio <= 1.35) {
+    validations.push({
+      id: "dc-ac",
+      status: "pass",
+      label: "Rasio DC/AC Optimal",
+      detail: `${dcAcRatio.toFixed(2)} (${dcNameplateKwp} kWp / ${acNameplateKw} kWac)`,
+    });
+  } else if (dcAcRatio > 1.35) {
+    validations.push({
+      id: "dc-ac",
+      status: "warn",
+      label: "Rasio DC/AC Tinggi (Risiko Clipping)",
+      detail: `${dcAcRatio.toFixed(2)} > 1.35 — pertimbangkan tambah kapasitas/unit inverter`,
+    });
+  } else {
+    validations.push({
+      id: "dc-ac",
+      status: "warn",
+      label: "Inverter Terlalu Besar (Oversized)",
+      detail: `DC/AC ${dcAcRatio.toFixed(2)} < 0.95 — pertimbangkan inverter lebih kecil`,
+    });
+  }
+
+  // 6. Voltage Drop check
+  if (dcVoltageDropPct <= 1.5 && acVoltageDropPct <= 2.0) {
+    validations.push({
+      id: "vdrop",
+      status: "pass",
+      label: "Drop Tegangan Kabel (IEC)",
+      detail: `DC ${dcVoltageDropPct}% (≤1.5%) · AC ${acVoltageDropPct}% (≤2.0%)`,
+    });
+  } else {
+    validations.push({
+      id: "vdrop",
+      status: "warn",
+      label: "Drop Tegangan di Atas Target",
+      detail: `DC ${dcVoltageDropPct}% · AC ${acVoltageDropPct}% — naikkan penampang kabel (mm²)`,
+    });
+  }
+
+  const overallStatus = validations.some((v) => v.status === "fail")
+    ? "fail"
+    : validations.some((v) => v.status === "warn")
+      ? "warn"
+      : "pass";
+
+  return {
+    moduleSpec,
+    inverter,
+    inverterCount,
+    totalModules,
+    dcNameplateKwp,
+    acNameplateKw,
+    dcAcRatio,
+    tMinC,
+    tMaxCellC,
+    vocColdPerMod,
+    vmpHotPerMod,
+    minModulesPerString,
+    maxModulesPerString,
+    chosenModulesPerString,
+    totalStrings,
+    stringVocColdV,
+    stringVmpNomV,
+    stringVmpHotV,
+    inverterPins,
+    mdpPin,
+    stringGroups,
+    panelClusterMap: assignments,
+    stringCable,
+    acCable,
+    dcVoltageDropPct,
+    acVoltageDropPct,
+    wireSchedule,
+    validations,
+    overallStatus,
+  };
+}

@@ -41,6 +41,13 @@ import * as api from "./api";
 import EngineRunPanel from "./engine/EngineRunPanel";
 import AdvancedPanel from "./engine/AdvancedPanel";
 import KeepoutsPanel, { type KeepoutPatch, type KeepoutTool } from "./pv/KeepoutsPanel";
+import { ElectricalWiringPanel } from "./pv/ElectricalWiringPanel";
+import { PreliminarySLD, downloadPreliminarySldDxf } from "./PreliminarySLD";
+import {
+  recommendInverter,
+  solveElectricalDesign,
+  type ElectricalDesignConfig,
+} from "./electricalEngine";
 import { pushSnapshot, redoIndex, undoIndex } from "./pv/history";
 import {
   deleteObstacle, deleteWalkway, sameKeepout, toKeepoutViews,
@@ -487,6 +494,9 @@ export default function PVLayout({
       setOverlays(data.overlays.map(normalizeOverlay).filter((o: Overlay | null): o is Overlay => !!o));
     }
     if (data.layers) setLayers(prev => ({ ...prev, ...data.layers }));
+    if (data.electricalConfig && typeof data.electricalConfig === "object") {
+      setElectricalConfig(prev => ({ ...prev, ...data.electricalConfig }));
+    }
   };
 
   // Remote Cloud Sync on Mount & Project Switch
@@ -655,6 +665,42 @@ export default function PVLayout({
 
   // UI state
   const [activeStep, setActiveStep] = useState<number>(2); // 1: Site GIS, 2: Mechanical, 3: Keepouts, 4: Electrical, 5: Advanced
+  const [electricalViewMode, setElectricalViewMode] = useState<"map" | "sld">("map");
+  const [electricalConfig, setElectricalConfig] = useState<ElectricalDesignConfig>(() => {
+    if (saved?.electricalConfig && typeof saved.electricalConfig === "object") {
+      return {
+        inverterId: saved.electricalConfig.inverterId || "huawei-sun2000-10ktl-m1",
+        inverterCount: saved.electricalConfig.inverterCount || 1,
+        stringCableId: saved.electricalConfig.stringCableId || "4-Cu",
+        acCableId: saved.electricalConfig.acCableId || "10-Cu",
+        manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
+        tMinC: saved.electricalConfig.tMinC ?? 15,
+        tMaxCellC: saved.electricalConfig.tMaxCellC ?? 65,
+        inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
+        mdpPin: saved.electricalConfig.mdpPin ?? null,
+      };
+    }
+    const initPanels = Array.isArray(saved?.segments)
+      ? saved.segments.flatMap((s: any) => s.panels || []).length
+      : Array.isArray(saved?.panels)
+        ? saved.panels.length
+        : 0;
+    const initKwp = (initPanels * 580) / 1000 || 10;
+    const rec = recommendInverter(initKwp);
+    return {
+      inverterId: rec.inverter.id,
+      inverterCount: rec.count,
+      stringCableId: "4-Cu",
+      acCableId: "10-Cu",
+      manualModulesPerString: null,
+      tMinC: 15,
+      tMaxCellC: 65,
+      inverterPins: [],
+      mdpPin: null,
+    };
+  });
+  const [draggingElecPin, setDraggingElecPin] = useState<{ kind: "inverter" | "mdp"; index?: number } | null>(null);
+  const elecPinDragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number } | null>(null);
   const [activeLeftTab, setActiveLeftTab] = useState<"segment" | "module">("segment");
   const [toolMode, setToolMode] = useState<"select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray">("select");
   const [isMapsModalOpen, setIsMapsModalOpen] = useState(false);
@@ -775,6 +821,7 @@ export default function PVLayout({
       backgroundOpacity: nextBgOpacity,
       overlays: nextOverlays,
       layers,
+      electricalConfig,
       savedAt: nowStr,
       engine_inputs: engineInputsRef.current,
     };
@@ -1202,6 +1249,35 @@ export default function PVLayout({
     };
   }, [segments, obstacles, walkways, selectedIds, selectedKeepout, historyIndex, history]);
 
+  // Electrical Auto-Sizing, Stringing, Spatial Clustering & IEC Conductor Solution
+  const electricalSolution = useMemo(() => {
+    const seg = activeSegment || segments[0];
+    return solveElectricalDesign(
+      allPanels,
+      seg?.moduleWatts || 580,
+      seg?.moduleWidth || 2278,
+      seg?.moduleHeight || 1134,
+      settings.areaWidth || 65000,
+      settings.areaHeight || 34000,
+      electricalConfig
+    );
+  }, [allPanels, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
+
+  const handleAutoRecommendInverter = () => {
+    const dcKwp = (allPanels.length * (activeSegment?.moduleWatts || 580)) / 1000 || 10;
+    const rec = recommendInverter(dcKwp);
+    setElectricalConfig(prev => ({
+      ...prev,
+      inverterId: rec.inverter.id,
+      inverterCount: rec.count,
+      manualModulesPerString: null,
+      inverterPins: [],
+    }));
+    setNotice(isId
+      ? `⚡ Auto-Sizing: ${rec.count}× ${rec.inverter.manufacturer} ${rec.inverter.model} (${rec.inverter.ratedPowerKw * rec.count} kWac)`
+      : `⚡ Auto-Sized: ${rec.count}× ${rec.inverter.model}`);
+  };
+
   // Export CAD DXF
   const handleExportDxf = () => {
     let dxf = "0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
@@ -1474,6 +1550,23 @@ export default function PVLayout({
               onDelete={deleteKeepout}
               onUpdate={patchKeepout}
               onCommit={commitKeepoutEdit}
+            />
+          ) : activeStep === 4 ? (
+            <ElectricalWiringPanel
+              config={electricalConfig}
+              solution={electricalSolution}
+              viewMode={electricalViewMode}
+              onViewMode={setElectricalViewMode}
+              onChange={(patch) => setElectricalConfig(prev => ({ ...prev, ...patch }))}
+              onAutoRecommend={handleAutoRecommendInverter}
+              onResetPins={() => {
+                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
+                setNotice(isId ? "Posisi pin Inverter & MDP di-reset ke centroid K-Means otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
+              }}
+              onExportSldDxf={() => {
+                downloadPreliminarySldDxf(electricalSolution, projectName || "Proyek PLTS");
+                setNotice(isId ? "✅ Preliminary SLD (.DXF) berhasil diunduh untuk finishing DED di AutoCAD." : "✅ Preliminary SLD (.DXF) downloaded.");
+              }}
             />
           ) : (
           <>
@@ -2085,8 +2178,60 @@ export default function PVLayout({
               </div>
             </div>
 
-            {/* GPS Coordinates Pill */}
+            {/* GPS Coordinates Pill (+ Map / SLD Switcher on Electrical step) */}
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {activeStep === 4 && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 2, background: "#0e1711", border: "1px solid #243b2c", borderRadius: 6, padding: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => setElectricalViewMode("map")}
+                    style={{
+                      background: electricalViewMode === "map" ? "var(--green, #b8f36b)" : "transparent",
+                      color: electricalViewMode === "map" ? "#09120c" : "#9db3a5",
+                      border: "none",
+                      borderRadius: 4,
+                      padding: "3px 8px",
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Map
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setElectricalViewMode("sld")}
+                    style={{
+                      background: electricalViewMode === "sld" ? "var(--green, #b8f36b)" : "transparent",
+                      color: electricalViewMode === "sld" ? "#09120c" : "#9db3a5",
+                      border: "none",
+                      borderRadius: 4,
+                      padding: "3px 8px",
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    SLD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadPreliminarySldDxf(electricalSolution, projectName || "Proyek PLTS")}
+                    style={{
+                      background: "transparent",
+                      color: "#b8f36b",
+                      border: "none",
+                      borderLeft: "1px solid #243b2c",
+                      padding: "3px 8px",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Export DXF
+                  </button>
+                </div>
+              )}
               <div style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -2111,7 +2256,15 @@ export default function PVLayout({
             </div>
           </div>
 
-          {/* SVG Canvas Viewport */}
+          {/* SVG Canvas Viewport (or Preliminary SLD Viewer when in Electrical SLD mode) */}
+          {activeStep === 4 && electricalViewMode === "sld" ? (
+            <div style={{ flex: 1, minHeight: 480, overflow: "auto", background: "#f8fafc" }}>
+              <PreliminarySLD
+                solution={electricalSolution}
+                projectName={projectName || "Proyek PLTS"}
+              />
+            </div>
+          ) : (
           <div
             className="pv-canvas-wrap"
             style={{
@@ -2154,6 +2307,27 @@ export default function PVLayout({
               }
             }}
             onPointerMove={e => {
+              if (draggingElecPin && elecPinDragStartRef.current) {
+                const dx = (e.clientX - elecPinDragStartRef.current.mouseX) / (scale * zoom);
+                const dy = (e.clientY - elecPinDragStartRef.current.mouseY) / (scale * zoom);
+                const nx = Math.round(elecPinDragStartRef.current.initialX + dx);
+                const ny = Math.round(elecPinDragStartRef.current.initialY + dy);
+                if (draggingElecPin.kind === "mdp") {
+                  setElectricalConfig(prev => ({
+                    ...prev,
+                    mdpPin: { id: "mdp-main", label: "MDP / PLN", x: nx, y: ny, userDragged: true },
+                  }));
+                } else if (typeof draggingElecPin.index === "number") {
+                  const pinIdx = draggingElecPin.index;
+                  setElectricalConfig(prev => {
+                    const pins = electricalSolution.inverterPins.map((p, i) =>
+                      i === pinIdx ? { ...p, x: nx, y: ny, userDragged: true } : p
+                    );
+                    return { ...prev, inverterPins: pins };
+                  });
+                }
+                return;
+              }
               if (isPanningRef.current) {
                 setPan({ x: e.clientX - panStartRef.current.x, y: e.clientY - panStartRef.current.y });
               } else if (drawingRect) {
@@ -2246,6 +2420,11 @@ export default function PVLayout({
                   setNotice(isId ? `Segmen baru (${newSeg.name}) berhasil digambar.` : `New segment (${newSeg.name}) created.`);
                   setToolMode("select");
                 }
+              }
+              if (draggingElecPin) {
+                setDraggingElecPin(null);
+                elecPinDragStartRef.current = null;
+                saveDraft();
               }
               if (draggingKeepout) {
                 const start = keepoutDragStartRef.current;
@@ -2652,6 +2831,141 @@ export default function PVLayout({
                       }}
                     />
                   ))}
+                {/* 8. Electrical Wiring Overlay: DC/AC Routing + Draggable Inverter (AC/DC) & MDP Pins */}
+                {activeStep === 4 && (
+                  <g className="electrical-wiring-layer">
+                    {/* DC String Routing Lines (panel cluster -> inverter) */}
+                    {allPanels.map((p) => {
+                      const cIdx = electricalSolution.panelClusterMap.get(p.id) ?? 0;
+                      const invPin = electricalSolution.inverterPins[cIdx];
+                      if (!invPin) return null;
+                      const px = originX + (p.x + p.w / 2) * scale;
+                      const py = originY + (p.y + p.h / 2) * scale;
+                      const ix = originX + invPin.x * scale;
+                      const iy = originY + invPin.y * scale;
+                      return (
+                        <polyline
+                          key={`dc-wire-${p.id}`}
+                          points={`${px},${py} ${px},${iy} ${ix},${iy}`}
+                          fill="none"
+                          stroke="#22c55e"
+                          strokeOpacity="0.45"
+                          strokeWidth="1.2"
+                          pointerEvents="none"
+                        />
+                      );
+                    })}
+
+                    {/* AC Feeder Lines (each inverter -> MDP / PLN) */}
+                    {electricalSolution.inverterPins.map((invPin) => {
+                      const ix = originX + invPin.x * scale;
+                      const iy = originY + invPin.y * scale;
+                      const mx = originX + electricalSolution.mdpPin.x * scale;
+                      const my = originY + electricalSolution.mdpPin.y * scale;
+                      return (
+                        <polyline
+                          key={`ac-wire-${invPin.id}`}
+                          points={`${ix},${iy} ${mx},${iy} ${mx},${my}`}
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="2.2"
+                          strokeDasharray="6 3"
+                          pointerEvents="none"
+                        />
+                      );
+                    })}
+
+                    {/* Combiner Boxes (if needed) */}
+                    {electricalSolution.stringGroups
+                      .filter((g) => g.useCombiner && g.combinerPos)
+                      .map((g) => {
+                        const cx = originX + g.combinerPos!.x * scale;
+                        const cy = originY + g.combinerPos!.y * scale;
+                        return (
+                          <g key={`cb-${g.inverterIndex}`} pointerEvents="none">
+                            <rect
+                              x={cx - 6}
+                              y={cy - 6}
+                              width="12"
+                              height="12"
+                              rx="2"
+                              fill="#f8fafc"
+                              stroke="#0f172a"
+                              strokeWidth="1.5"
+                            />
+                            <text x={cx} y={cy + 3} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#0f172a">
+                              CB
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                    {/* Draggable Inverter (AC/DC) Pins */}
+                    {electricalSolution.inverterPins.map((pin, idx) => {
+                      const cx = originX + pin.x * scale;
+                      const cy = originY + pin.y * scale;
+                      return (
+                        <g
+                          key={pin.id}
+                          style={{ cursor: "grab" }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setDraggingElecPin({ kind: "inverter", index: idx });
+                            elecPinDragStartRef.current = {
+                              mouseX: e.clientX,
+                              mouseY: e.clientY,
+                              initialX: pin.x,
+                              initialY: pin.y,
+                            };
+                          }}
+                        >
+                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
+                          <text x={cx} y={cy - 1} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#ffffff">
+                            AC/DC
+                          </text>
+                          <text x={cx} y={cy + 7} textAnchor="middle" fontSize="6" fontWeight="800" fill="#d1fae5">
+                            {pin.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Draggable MDP / PLN Interconnect Pin */}
+                    {(() => {
+                      const mx = originX + electricalSolution.mdpPin.x * scale;
+                      const my = originY + electricalSolution.mdpPin.y * scale;
+                      return (
+                        <g
+                          style={{ cursor: "grab" }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setDraggingElecPin({ kind: "mdp" });
+                            elecPinDragStartRef.current = {
+                              mouseX: e.clientX,
+                              mouseY: e.clientY,
+                              initialX: electricalSolution.mdpPin.x,
+                              initialY: electricalSolution.mdpPin.y,
+                            };
+                          }}
+                        >
+                          <rect
+                            x={mx - 24}
+                            y={my - 11}
+                            width="48"
+                            height="22"
+                            rx="4"
+                            fill="#0284c7"
+                            stroke="#ffffff"
+                            strokeWidth="1.8"
+                          />
+                          <text x={mx} y={my + 3} textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#ffffff">
+                            MDP/PLN
+                          </text>
+                        </g>
+                      );
+                    })()}
+                  </g>
+                )}
               </g>
 
               {/* ── Overlays: Scale Bar & North Compass ── */}
@@ -2678,6 +2992,7 @@ export default function PVLayout({
               </g>
             </svg>
           </div>
+          )}
 
           {/* Canvas Footer Bar */}
           <div className="pv-canvas-footer" style={{ background: "#0a110c", borderTop: "1.5px solid #1c2b20" }}>
