@@ -117,6 +117,7 @@ export function Report3DViewport({
   onCameraChange,
   roof3dConfig,
   projectId,
+  segments,
 }: {
   panels: any[];
   obstacles: any[];
@@ -138,6 +139,7 @@ export function Report3DViewport({
   onCameraChange?: (cam: { position: [number, number, number]; target: [number, number, number] }) => void;
   roof3dConfig?: any;
   projectId?: string | null;
+  segments?: any[];
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -506,9 +508,15 @@ export function Report3DViewport({
 
     // 3. Configure roof mode, dimensions, orientation synced from PV Layout 3D
     const r3d = effectiveRoof3d;
+    const visibleSegments: any[] = Array.isArray(segments)
+      ? segments.filter((s: any) => s && s.visible !== false && Array.isArray(s.polygon) && s.polygon.length >= 3)
+      : [];
     let mode = r3d?.surfaceMode || (projectId?.includes("mas-silueta") ? "roof-multi-3" : "auto");
     if (mode === "auto") {
-      mode = isGround ? "flat" : projectId?.includes("mas-silueta") ? "roof-multi-3" : "roof-gable";
+      if (isGround) mode = "flat";
+      else if (projectId?.includes("mas-silueta") || visibleSegments.length >= 6) mode = "roof-multi-3";
+      else if (visibleSegments.length >= 2) mode = "roof-segments";
+      else mode = "roof-gable";
     }
     const isMultiBay = mode === "roof-multi-2" || mode === "roof-multi-3" || mode === "roof-multi-4";
     const bayCount = mode === "roof-multi-2" ? 2 : mode === "roof-multi-4" ? 4 : mode === "roof-multi-3" ? 3 : 1;
@@ -523,7 +531,7 @@ export function Report3DViewport({
     if (r3d?.roofFitMode === "custom" && Number(r3d.customRoofW) > 0) {
       buildingW = Number(r3d.customRoofW);
       buildingH = Number(r3d.customRoofH) > 0 ? Number(r3d.customRoofH) : Math.max(10, Math.round(panelSpanH + 6));
-    } else if (r3d?.roofFitMode === "fit-panels" || !isGround) {
+    } else if (r3d?.roofFitMode === "fit-panels" || (!isGround && mode !== "roof-segments")) {
       buildingW = Math.max(10, Math.round(panelSpanW + 6));
       buildingH = Math.max(10, Math.round(panelSpanH + 6));
     }
@@ -532,9 +540,44 @@ export function Report3DViewport({
     const halfH = buildingH / 2;
     const baseRoofY = wallH;
 
+    // Build per-segment wing boxes for multi-wing / courtyard buildings
+    type WingBox = { cx: number; cz: number; w: number; h: number; isNS: boolean; ridgeRise: number };
+    const wingBoxes: WingBox[] = [];
+    if (mode === "roof-segments" && visibleSegments.length > 0) {
+      for (const seg of visibleSegments) {
+        const xs = seg.polygon.map((pt: any) => Number(pt.x) || 0);
+        const ys = seg.polygon.map((pt: any) => Number(pt.y) || 0);
+        const sMinX = Math.min(...xs), sMaxX = Math.max(...xs);
+        const sMinY = Math.min(...ys), sMaxY = Math.max(...ys);
+        const wM = Math.max(2, (sMaxX - sMinX) / 1000 + 1.2);
+        const hM = Math.max(2, (sMaxY - sMinY) / 1000 + 1.2);
+        const midX = (sMinX + sMaxX) / 2;
+        const midY = (sMinY + sMaxY) / 2;
+        const cx = (midX - panelCenterMmX) / 1000;
+        const cz = (midY - panelCenterMmY) / 1000;
+        const isNS = hM >= wM;
+        const halfSpan = (isNS ? wM : hM) / 2;
+        const ridgeRise = halfSpan * Math.tan(roofPitch);
+        wingBoxes.push({ cx, cz, w: wM, h: hM, isNS, ridgeRise });
+      }
+    }
+    const findWingAt = (x: number, z: number): WingBox | null => {
+      for (const wb of wingBoxes) {
+        if (Math.abs(x - wb.cx) <= wb.w / 2 + 0.6 && Math.abs(z - wb.cz) <= wb.h / 2 + 0.6) return wb;
+      }
+      return wingBoxes[0] || null;
+    };
+
     // 4. Roof height function
     let roofHeight: (x: number, z: number) => number;
-    if (isGable) {
+    if (mode === "roof-segments" && wingBoxes.length > 0) {
+      roofHeight = (x: number, z: number) => {
+        const wb = findWingAt(x, z);
+        if (!wb) return baseRoofY;
+        const delta = wb.isNS ? Math.abs(x - wb.cx) : Math.abs(z - wb.cz);
+        return Math.max(baseRoofY, baseRoofY + wb.ridgeRise - delta * Math.tan(roofPitch));
+      };
+    } else if (isGable) {
       if (ridgeAxis === "NS") {
         const bayW = buildingW / bayCount;
         const halfBayW = bayW / 2;
@@ -574,7 +617,63 @@ export function Report3DViewport({
       side: THREE.DoubleSide
     });
 
-    if (!isGround) {
+    if (mode === "roof-segments" && wingBoxes.length > 0) {
+      const gableMat = new THREE.MeshStandardMaterial({
+        color: isNight ? 0x1e293b : 0x64748b,
+        roughness: 0.82,
+        side: THREE.DoubleSide,
+      });
+      // Green courtyard pad under the building footprint
+      const courtPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(buildingW + 10, buildingH + 10),
+        new THREE.MeshStandardMaterial({ color: isNight ? 0x0d2118 : 0x4d7c58, roughness: 0.95 })
+      );
+      courtPad.rotation.x = -Math.PI / 2;
+      courtPad.position.y = 0.01;
+      courtPad.receiveShadow = true;
+      scene.add(courtPad);
+
+      for (const wb of wingBoxes) {
+        const wMesh = new THREE.Mesh(new THREE.BoxGeometry(wb.w, baseRoofY, wb.h), wallMat);
+        wMesh.position.set(wb.cx, baseRoofY / 2, wb.cz);
+        wMesh.castShadow = true;
+        wMesh.receiveShadow = true;
+        scene.add(wMesh);
+
+        const wGeom = new THREE.PlaneGeometry(wb.w + 0.4, wb.h + 0.4, 16, 16);
+        wGeom.rotateX(-Math.PI / 2);
+        const wPos = wGeom.attributes.position;
+        for (let i = 0; i < wPos.count; i++) {
+          const lx = wPos.getX(i), lz = wPos.getZ(i);
+          const delta = wb.isNS ? Math.abs(lx) : Math.abs(lz);
+          wPos.setY(i, Math.max(0, wb.ridgeRise - delta * Math.tan(roofPitch)) + 0.03);
+        }
+        wPos.needsUpdate = true;
+        wGeom.computeVertexNormals();
+        const wRoof = new THREE.Mesh(wGeom, roofMat);
+        wRoof.position.set(wb.cx, baseRoofY, wb.cz);
+        wRoof.castShadow = true;
+        wRoof.receiveShadow = true;
+        scene.add(wRoof);
+
+        const halfSpan = (wb.isNS ? wb.w : wb.h) / 2;
+        const tri = new THREE.Shape([
+          new THREE.Vector2(-halfSpan, 0),
+          new THREE.Vector2(halfSpan, 0),
+          new THREE.Vector2(0, wb.ridgeRise),
+        ]);
+        const triGeom = new THREE.ShapeGeometry(tri);
+        for (const side of [-1, 1]) {
+          const gm = new THREE.Mesh(triGeom, gableMat);
+          if (wb.isNS) gm.position.set(wb.cx, baseRoofY, wb.cz + side * (wb.h / 2));
+          else {
+            gm.rotation.y = Math.PI / 2;
+            gm.position.set(wb.cx + side * (wb.w / 2), baseRoofY, wb.cz);
+          }
+          scene.add(gm);
+        }
+      }
+    } else if (!isGround) {
       // Main warehouse box walls
       const wallGeom = new THREE.BoxGeometry(buildingW, baseRoofY, buildingH);
       const wallMesh = new THREE.Mesh(wallGeom, wallMat);
@@ -719,6 +818,32 @@ export function Report3DViewport({
       const ox = ((Number(obs.x) || 0) + ow * 500 - panelCenterMmX) / 1000;
       const oz = ((Number(obs.y) || 0) + oh * 500 - panelCenterMmY) / 1000;
       const obsHeight = Number(obs.heightM) || 2.4;
+      const isTree = /pohon|tree/i.test(String(obs.label || ""));
+      if (isTree) {
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: isNight ? 0x1b4332 : 0x2d6a4f, roughness: 0.85 });
+        const countX = Math.max(1, Math.min(3, Math.round(ow / 4.5)));
+        const countZ = Math.max(1, Math.min(4, Math.round(oh / 4.5)));
+        const radius = Math.max(1.2, Math.min(3.2, Math.min(ow / countX, oh / countZ) * 0.45));
+        for (let ix = 0; ix < countX; ix++) {
+          for (let iz = 0; iz < countZ; iz++) {
+            const tx = ox - ow / 2 + ((ix + 0.5) / countX) * ow;
+            const tz = oz - oh / 2 + ((iz + 0.5) / countZ) * oh;
+            const trunkH = obsHeight * 0.42;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, trunkH, 8), trunkMat);
+            trunk.position.set(tx, trunkH / 2, tz);
+            trunk.castShadow = true;
+            scene.add(trunk);
+            const canopy = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 10), leafMat);
+            canopy.scale.set(1, (obsHeight * 0.65) / (radius * 2), 1);
+            canopy.position.set(tx, trunkH + obsHeight * 0.28, tz);
+            canopy.castShadow = true;
+            canopy.receiveShadow = true;
+            scene.add(canopy);
+          }
+        }
+        return;
+      }
       const oy = roofHeight(ox, oz) + obsHeight / 2;
 
       const obsGeom = new THREE.BoxGeometry(ow, obsHeight, oh);
@@ -795,7 +920,7 @@ export function Report3DViewport({
       }
       cameraRef.current = null;
     };
-  }, [panels, obstacles, areaW, areaH, moduleW, moduleH, tilt, siteCorners, theme, interactive, height, sunPos, cameraPreset, hour, effectiveRoof3d]);
+  }, [panels, obstacles, areaW, areaH, moduleW, moduleH, tilt, siteCorners, theme, interactive, height, sunPos, cameraPreset, hour, effectiveRoof3d, segments]);
 
   // Synchronize camera smoothly across mounted viewports when shared camera state updates
   useEffect(() => {
@@ -2415,6 +2540,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 onCameraChange={handleCameraChange}
                 roof3dConfig={roof3dConfig}
                 projectId={targetProjId}
+                segments={savedLayout?.segments}
               />
             ) : (
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#0369a1", fontSize: 10, fontWeight: 600 }}>
@@ -2456,6 +2582,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 onCameraChange={handleCameraChange}
                 roof3dConfig={roof3dConfig}
                 projectId={targetProjId}
+                segments={savedLayout?.segments}
               />
             ) : (
               <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#38bdf8", fontSize: 10, fontWeight: 600 }}>
@@ -2957,6 +3084,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 onCameraChange={handleCameraChange}
                 roof3dConfig={roof3dConfig}
                 projectId={targetProjId}
+                segments={savedLayout?.segments}
               />
             </div>
           </div>
