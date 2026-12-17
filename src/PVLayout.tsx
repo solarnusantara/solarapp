@@ -1917,6 +1917,10 @@ export default function PVLayout({
                       handleUpdateActiveSegment("moduleWidth", 2278);
                       handleUpdateActiveSegment("moduleHeight", 1134);
                       handleUpdateActiveSegment("moduleWatts", 600);
+                    } else if (val === "tongwei-625") {
+                      handleUpdateActiveSegment("moduleWidth", 2382);
+                      handleUpdateActiveSegment("moduleHeight", 1134);
+                      handleUpdateActiveSegment("moduleWatts", 625);
                     } else if (val === "ja-585") {
                       handleUpdateActiveSegment("moduleWidth", 2278);
                       handleUpdateActiveSegment("moduleHeight", 1134);
@@ -1924,6 +1928,7 @@ export default function PVLayout({
                     }
                   }}
                 >
+                  <option value="tongwei-625">Tongwei TWMNH-66HD625 (625W · 2382×1134 mm)</option>
                   <option value="longi-620">⭐ Longi LR8-66HGD-620 Wp (620W · 2382×1134 mm)</option>
                   <option value="longi-580">LONGi Hi-MO 6 Explorer (580W · 2278×1134 mm)</option>
                   <option value="jinko-620">Jinko Tiger Neo N-Type (620W · 2382×1134 mm)</option>
