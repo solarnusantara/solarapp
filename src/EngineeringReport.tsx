@@ -147,6 +147,19 @@ export function Report3DViewport({
   const [hour, setHour] = useState(defaultHour);
   const [cameraPreset, setCameraPreset] = useState<"iso" | "top">("iso");
   const [glFailed, setGlFailed] = useState(false);
+  const [isFull, setIsFull] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => window.dispatchEvent(new Event("resize")), 60);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isFull) setIsFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isFull]);
 
   const effectiveRoof3d = useMemo(() => {
     if (roof3dConfig) return roof3dConfig;
@@ -780,11 +793,20 @@ export function Report3DViewport({
         const ph = (Number(p.h) || moduleH) / 1000;
         const px = ((Number(p.x) || 0) + pw * 500 - panelCenterMmX) / 1000;
         const pz = ((Number(p.y) || 0) + ph * 500 - panelCenterMmY) / 1000;
-        const py = roofHeight(px, pz) + 0.12;
+        const py = roofHeight(px, pz) + (mode === "roof-segments" ? 0.2 : 0.12);
 
         dummy.position.set(px, py, pz);
 
-        if (isGable) {
+        if (mode === "roof-segments") {
+          const wb = findWingAt(px, pz);
+          if (wb) {
+            if (wb.isNS) {
+              dummy.rotation.set(0, 0, px < wb.cx ? roofPitch : -roofPitch);
+            } else {
+              dummy.rotation.set(pz < wb.cz ? -roofPitch : roofPitch, 0, 0);
+            }
+          }
+        } else if (isGable) {
           if (ridgeAxis === "NS") {
             const bayW = buildingW / bayCount;
             const xNorm = Math.max(0, Math.min(buildingW - 0.001, px + halfW));
@@ -945,7 +967,13 @@ export function Report3DViewport({
   if (glFailed) return <WebGLUnavailable theme={theme} height={height} />;
 
   return (
-    <div style={{ position: "relative", width: "100%", height, overflow: "hidden", background: isNight ? "#080f1a" : "#e0f2fe" }}>
+    <div
+      style={
+        isFull
+          ? { position: "fixed", inset: 0, width: "100vw", height: "100vh", zIndex: 9999, overflow: "hidden", background: isNight ? "#080f1a" : "#e0f2fe" }
+          : { position: "relative", width: "100%", height, overflow: "hidden", background: isNight ? "#080f1a" : "#e0f2fe" }
+      }
+    >
       {/* 3D Viewport Controls Overlay */}
       <div
         className="no-print"
@@ -1094,6 +1122,25 @@ export function Report3DViewport({
           >
             🔭 Tampak Atap
           </button>
+          {interactive && (
+            <button
+              type="button"
+              onClick={() => setIsFull(prev => !prev)}
+              style={{
+                padding: "3px 8px",
+                fontSize: 9.5,
+                fontWeight: 700,
+                borderRadius: 3,
+                border: "none",
+                cursor: "pointer",
+                background: isFull ? "#dc2626" : (isNight ? "#1e293b" : "#e2e8f0"),
+                color: isFull ? "#ffffff" : (isNight ? "#e2e8f0" : "#0f172a"),
+              }}
+              title={isFull ? "Tutup Layar Penuh (Esc)" : "Perbesar 3D Layar Penuh"}
+            >
+              {isFull ? "✕ Tutup" : "⛶ Layar Penuh"}
+            </button>
+          )}
         </div>
       </div>
 
