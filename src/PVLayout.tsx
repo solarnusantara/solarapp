@@ -1053,7 +1053,8 @@ export default function PVLayout({
 
   const handleSelectModulePreset = (moduleId: string) => {
     const mod = AUTHENTIC_PV_MODULES.find(m => m.id === moduleId);
-    if (!mod || !activeSegment) return;
+    // The layout needs the module footprint; a catalog item without dimensions cannot be placed.
+    if (!mod || !activeSegment || mod.widthMm === undefined || mod.heightMm === undefined) return;
     const width = Math.max(mod.widthMm, mod.heightMm);
     const height = Math.min(mod.widthMm, mod.heightMm);
     const nextSettings = { ...settings, moduleId: mod.id };
@@ -1951,12 +1952,17 @@ export default function PVLayout({
                   onChange={e => handleSelectModulePreset(e.target.value)}
                 >
                   <option value="" disabled>— Pilih Modul PV —</option>
-                  {AUTHENTIC_PV_MODULES.map(m => (
+                  {AUTHENTIC_PV_MODULES.filter(m => m.widthMm !== undefined && m.heightMm !== undefined).map(m => (
                     <option key={m.id} value={m.id}>
                       {`${m.manufacturer} ${m.model} (${m.powerWp}W · ${m.heightMm}×${m.widthMm} mm)`}
                     </option>
                   ))}
                 </select>
+                {AUTHENTIC_PV_MODULES.some(m => m.widthMm === undefined || m.heightMm === undefined) && (
+                  <div style={{ fontSize: 10, color: "#f59e0b", marginTop: 4 }}>
+                    {AUTHENTIC_PV_MODULES.filter(m => m.widthMm === undefined || m.heightMm === undefined).length} modul helio tidak ditampilkan: dimensi tidak ada di datasheet — lengkapi di Katalog Komponen.
+                  </div>
+                )}
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>

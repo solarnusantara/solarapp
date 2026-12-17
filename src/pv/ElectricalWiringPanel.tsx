@@ -1,7 +1,7 @@
 // ElectricalWiringPanel.tsx — HelioScope-inspired Electrical Wiring & Auto-Stringing Sidebar
 import React from "react";
 import { AlertTriangle, CheckCircle2, Cpu, RotateCcw, Share2, XCircle, Zap } from "lucide-react";
-import { AUTHENTIC_INVERTERS } from "../pvDatabase";
+import { AUTHENTIC_INVERTERS, inverterDesignGaps, isDesignableInverter, useCatalogVersion } from "../pvDatabase";
 import {
   IEC_AC_CABLES,
   IEC_DC_CABLES,
@@ -24,9 +24,13 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
   onAutoRecommend,
   onResetPins,
 }) => {
-  const onePhInverters = AUTHENTIC_INVERTERS.filter((i) => i.acVoltage.includes("1-Ph"));
-  const small3PhInverters = AUTHENTIC_INVERTERS.filter((i) => !i.acVoltage.includes("1-Ph") && i.ratedPowerKw < 100);
-  const large3PhInverters = AUTHENTIC_INVERTERS.filter((i) => !i.acVoltage.includes("1-Ph") && i.ratedPowerKw >= 100);
+  useCatalogVersion();
+  // Only inverters whose datasheet has every value the auto design needs; the rest are listed in a note.
+  const usable = AUTHENTIC_INVERTERS.filter(isDesignableInverter);
+  const excluded = AUTHENTIC_INVERTERS.filter((i) => !isDesignableInverter(i));
+  const onePhInverters = usable.filter((i) => i.acVoltage.includes("1-Ph"));
+  const small3PhInverters = usable.filter((i) => !i.acVoltage.includes("1-Ph") && i.ratedPowerKw < 100);
+  const large3PhInverters = usable.filter((i) => !i.acVoltage.includes("1-Ph") && i.ratedPowerKw >= 100);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 11, fontSize: 11.5 }}>
@@ -101,14 +105,14 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
             <optgroup label="1-Fasa Residensial / Kecil (3–8 kW)">
               {onePhInverters.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type?.includes("Hybrid") ? " Hybrid" : ""})
                 </option>
               ))}
             </optgroup>
             <optgroup label="3-Fasa Komersial (10–80 kW)">
               {small3PhInverters.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type?.includes("Hybrid") ? " Hybrid" : ""})
                 </option>
               ))}
             </optgroup>
@@ -145,6 +149,13 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
             }}
           />
         </div>
+        {excluded.length > 0 && (
+          <div style={{ fontSize: 9.5, color: "#f59e0b" }}>
+            {excluded.length} inverter helio tidak ditawarkan (data datasheet tidak lengkap untuk desain otomatis):{" "}
+            {excluded.slice(0, 3).map((i) => `${i.model} — ${inverterDesignGaps(i).join(", ")} tidak ada`).join("; ")}
+            {excluded.length > 3 ? "; …" : ""}. Cek manual.
+          </div>
+        )}
         <div style={{ fontSize: 9.5, color: "#7f9687" }}>
           {solution.inverter.acVoltage} · Max DC {solution.inverter.maxDcVoltageV}V · MPPT {solution.inverter.mpptVoltageRangeV[0]}–{solution.inverter.mpptVoltageRangeV[1]}V ({solution.inverter.mpptCount} MPPT)
         </div>
@@ -180,14 +191,14 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
             <optgroup label="1-Fasa Residensial / Kecil (3–8 kW)">
               {onePhInverters.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type?.includes("Hybrid") ? " Hybrid" : ""})
                 </option>
               ))}
             </optgroup>
             <optgroup label="3-Fasa Komersial (10–80 kW)">
               {small3PhInverters.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type?.includes("Hybrid") ? " Hybrid" : ""})
                 </option>
               ))}
             </optgroup>

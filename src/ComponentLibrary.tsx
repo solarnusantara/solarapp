@@ -17,7 +17,6 @@ import {
   ChevronRight,
   AlertCircle,
   Plus,
-  Pencil,
   Trash2,
   X
 } from "lucide-react";
@@ -26,8 +25,9 @@ import {
   AUTHENTIC_PV_MODULES,
   AUTHENTIC_INVERTERS,
   AUTHENTIC_BATTERIES,
-  parsePanFile,
-  parseOndFile,
+  HELIO_UNMODELED,
+  inverterDesignGaps,
+  upsertHelioCatalog,
   useCatalogVersion
 } from "./pvDatabase";
 import type {
@@ -35,135 +35,116 @@ import type {
   InverterSpec,
   BatterySpec
 } from "./pvDatabase";
+import { fetchHelioPage, isHelioId, mapHelioItems, type DatasheetPayload, type HelioKind } from "./helioCatalog";
+import { engineErrorMessage } from "./engine/client";
 
+// Manual datasheet forms. Only what helio's datasheet route accepts; nothing is pre-filled.
 interface ModuleFormState {
   manufacturer: string;
   model: string;
-  series: string;
   powerWp: string;
-  cellType: PVModuleSpec["cellType"];
+  technology: string;
   widthMm: string;
   heightMm: string;
+  depthMm: string;
   weightKg: string;
-  vmp: string;
-  imp: string;
-  voc: string;
-  isc: string;
-  efficiencyPct: string;
-  tempCoeffPmax: string;
-  tempCoeffVoc: string;
   maxSystemVoltage: string;
-  sourceRef: string;
+  datasheetUrl: string;
 }
 
 interface InverterFormState {
   manufacturer: string;
   model: string;
-  type: InverterSpec["type"];
   ratedPowerKw: string;
-  acVoltage: string;
+  maxPowerKw: string;
+  vOutV: string;
   maxDcVoltageV: string;
   mpptMinV: string;
   mpptMaxV: string;
   mpptCount: string;
   inputsPerMppt: string;
-  maxDcCurrentA: string;
+  iMaxPerMpptA: string;
+  iscMaxPerMpptA: string;
+  nominalDcVoltageV: string;
   maxEfficiencyPct: string;
+  euroEfficiencyPct: string;
   weightKg: string;
-  ipRating: string;
-  sourceRef: string;
+  datasheetUrl: string;
 }
 
 type EditorState =
-  | { kind: "module"; mode: "add" | "edit"; original?: PVModuleSpec; form: ModuleFormState }
-  | { kind: "inverter"; mode: "add" | "edit"; original?: InverterSpec; form: InverterFormState };
+  | { kind: "module"; form: ModuleFormState }
+  | { kind: "inverter"; form: InverterFormState };
 
 function emptyModuleForm(): ModuleFormState {
   return {
-    manufacturer: "",
-    model: "",
-    series: "",
-    powerWp: "",
-    cellType: "N-Type TOPCon",
-    widthMm: "",
-    heightMm: "",
-    weightKg: "",
-    vmp: "",
-    imp: "",
-    voc: "",
-    isc: "",
-    efficiencyPct: "",
-    tempCoeffPmax: "-0.29",
-    tempCoeffVoc: "-0.25",
-    maxSystemVoltage: "1500",
-    sourceRef: "",
-  };
-}
-
-function moduleToForm(m: PVModuleSpec): ModuleFormState {
-  return {
-    manufacturer: m.manufacturer,
-    model: m.model,
-    series: m.series,
-    powerWp: String(m.powerWp),
-    cellType: m.cellType,
-    widthMm: String(m.widthMm),
-    heightMm: String(m.heightMm),
-    weightKg: String(m.weightKg),
-    vmp: String(m.vmp),
-    imp: String(m.imp),
-    voc: String(m.voc),
-    isc: String(m.isc),
-    efficiencyPct: String(m.efficiencyPct),
-    tempCoeffPmax: String(m.tempCoeffPmax),
-    tempCoeffVoc: String(m.tempCoeffVoc),
-    maxSystemVoltage: String(m.maxSystemVoltage),
-    sourceRef: m.sourceRef,
+    manufacturer: "", model: "", powerWp: "", technology: "", widthMm: "", heightMm: "", depthMm: "",
+    weightKg: "", maxSystemVoltage: "", datasheetUrl: "",
   };
 }
 
 function emptyInverterForm(): InverterFormState {
   return {
-    manufacturer: "",
-    model: "",
-    type: "String Inverter",
-    ratedPowerKw: "",
-    acVoltage: "400 Vac 3-Ph",
-    maxDcVoltageV: "1100",
-    mpptMinV: "200",
-    mpptMaxV: "1000",
-    mpptCount: "2",
-    inputsPerMppt: "2",
-    maxDcCurrentA: "",
-    maxEfficiencyPct: "98.6",
-    weightKg: "",
-    ipRating: "IP66",
-    sourceRef: "",
+    manufacturer: "", model: "", ratedPowerKw: "", maxPowerKw: "", vOutV: "", maxDcVoltageV: "",
+    mpptMinV: "", mpptMaxV: "", mpptCount: "", inputsPerMppt: "", iMaxPerMpptA: "", iscMaxPerMpptA: "",
+    nominalDcVoltageV: "", maxEfficiencyPct: "", euroEfficiencyPct: "", weightKg: "", datasheetUrl: "",
   };
 }
 
-function inverterToForm(inv: InverterSpec): InverterFormState {
+/** Blank or non-numeric -> undefined (the field is simply not sent). Never a default. */
+function numOrUndef(v: string): number | undefined {
+  if (v.trim() === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+const mmToM = (v: string): number | undefined => { const n = numOrUndef(v); return n === undefined ? undefined : n / 1000; };
+
+function moduleFormToPayload(f: ModuleFormState): DatasheetPayload | string {
+  const p = numOrUndef(f.powerWp);
+  if (p === undefined || p <= 0) return "Daya (Wp) wajib diisi dengan angka positif.";
   return {
-    manufacturer: inv.manufacturer,
-    model: inv.model,
-    type: inv.type,
-    ratedPowerKw: String(inv.ratedPowerKw),
-    acVoltage: inv.acVoltage,
-    maxDcVoltageV: String(inv.maxDcVoltageV),
-    mpptMinV: String(inv.mpptVoltageRangeV[0]),
-    mpptMaxV: String(inv.mpptVoltageRangeV[1]),
-    mpptCount: String(inv.mpptCount),
-    inputsPerMppt: String(inv.inputsPerMppt),
-    maxDcCurrentA: String(inv.maxDcCurrentA),
-    maxEfficiencyPct: String(inv.maxEfficiencyPct),
-    weightKg: String(inv.weightKg),
-    ipRating: inv.ipRating,
-    sourceRef: inv.sourceRef,
+    kind: "module", manufacturer: f.manufacturer.trim(), model: f.model.trim(), nameplate_w: p,
+    technology: f.technology.trim() || undefined,
+    v_dc_max_v: numOrUndef(f.maxSystemVoltage),
+    datasheet_url: f.datasheetUrl.trim() || undefined,
+    width_m: mmToM(f.widthMm), height_m: mmToM(f.heightMm), depth_m: mmToM(f.depthMm),
+    weight_kg: numOrUndef(f.weightKg),
   };
 }
 
-function slugify(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item";
+function inverterFormToPayload(f: InverterFormState): DatasheetPayload | string {
+  const kw = numOrUndef(f.ratedPowerKw);
+  const vMin = numOrUndef(f.mpptMinV), vMax = numOrUndef(f.mpptMaxV), iMax = numOrUndef(f.iMaxPerMpptA);
+  if (kw === undefined || kw <= 0) return "Daya nominal (kWac) wajib diisi dengan angka positif.";
+  if (vMin === undefined || vMax === undefined) return "MPPT Min dan MPPT Max (V) wajib diisi.";
+  if (iMax === undefined) return "Arus DC maks per MPPT (A) wajib diisi.";
+  const pMaxKw = numOrUndef(f.maxPowerKw);
+  return {
+    kind: "inverter", manufacturer: f.manufacturer.trim(), model: f.model.trim(), nameplate_w: kw * 1000,
+    p_max_ac_w: pMaxKw === undefined ? undefined : pMaxKw * 1000,
+    v_out_v: numOrUndef(f.vOutV), v_dc_max_v: numOrUndef(f.maxDcVoltageV),
+    mppt_v_min_v: vMin, mppt_v_max_v: vMax, nb_mppt: numOrUndef(f.mpptCount),
+    strings_per_mppt: numOrUndef(f.inputsPerMppt),
+    i_max_per_mppt_a: iMax, isc_max_per_mppt_a: numOrUndef(f.iscMaxPerMpptA),
+    v_dc_nom_v: numOrUndef(f.nominalDcVoltageV),
+    efficiency_max_pct: numOrUndef(f.maxEfficiencyPct), efficiency_euro_pct: numOrUndef(f.euroEfficiencyPct),
+    weight_kg: numOrUndef(f.weightKg),
+    datasheet_url: f.datasheetUrl.trim() || undefined,
+  };
+}
+
+/** "—" for a value the datasheet does not carry. */
+const fmt = (v: number | string | undefined | null, unit = ""): string =>
+  v === undefined || v === null || v === "" ? "—" : `${v}${unit}`;
+
+function MissingNote({ items }: { items: Array<[string, unknown]> }) {
+  const missing = items.filter(([, v]) => v === undefined).map(([k]) => k);
+  if (missing.length === 0) return null;
+  return (
+    <div style={{ padding: "8px 12px", background: "#1f1a0c", borderRadius: 6, border: "1px solid #5a4a14", fontSize: 11, color: "#f5c451" }}>
+      <strong>Tidak ada di datasheet:</strong> {missing.join(", ")} — cek manual.
+    </div>
+  );
 }
 
 const modalInputStyle: React.CSSProperties = {
@@ -223,9 +204,57 @@ export default function ComponentLibrary({
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Server-side search against helio (debounced). Results are merged into the store so other
+  // screens can resolve the picked id; `helioHits` remembers which ids the server returned for
+  // the current query, because helio's matching can be wider than the client-side filter.
+  const helioKind: HelioKind | null = activeTab === "modules" ? "module" : activeTab === "inverters" ? "inverter" : null;
+  const [helioHits, setHelioHits] = useState<Set<string>>(new Set());
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const loadHelioPage = async (kind: HelioKind, q: string, offset: number, signal?: AbortSignal) => {
+    const page = await fetchHelioPage(kind, { q, offset }, signal);
+    const m = mapHelioItems(kind, page.items);
+    upsertHelioCatalog({ modules: m.modules, inverters: m.inverters, unmodeled: m.unmodeled });
+    setHelioHits((prev) => {
+      const next = offset === 0 ? new Set<string>() : new Set(prev);
+      for (const x of [...m.modules, ...m.inverters, ...m.unmodeled]) next.add(x.id);
+      return next;
+    });
+    setNextOffset(page.next_offset);
+  };
+
   useEffect(() => {
-    api.fetchCatalog().catch(() => {});
-  }, []);
+    if (!helioKind) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      setSearchError(null);
+      try {
+        await loadHelioPage(helioKind, searchQuery, 0, ctrl.signal);
+      } catch (err) {
+        if (!ctrl.signal.aborted) setSearchError(engineErrorMessage(err));
+      } finally {
+        if (!ctrl.signal.aborted) setSearching(false);
+      }
+    }, searchQuery.trim() === "" ? 0 : 300);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, helioKind]);
+
+  const handleLoadMore = async () => {
+    if (!helioKind || nextOffset === null || searching) return;
+    setSearching(true);
+    setSearchError(null);
+    try {
+      await loadHelioPage(helioKind, searchQuery, nextOffset);
+    } catch (err) {
+      setSearchError(engineErrorMessage(err));
+    } finally {
+      setSearching(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedModule((prev) => {
@@ -238,34 +267,44 @@ export default function ComponentLibrary({
     });
   }, [catalogVersion]);
 
-  // Live catalog stores hydrated from PostgreSQL
+  // Live catalog stores hydrated from helio
   const allModules = useMemo(() => [...AUTHENTIC_PV_MODULES], [catalogVersion]);
   const allInverters = useMemo(() => [...AUTHENTIC_INVERTERS], [catalogVersion]);
   const allBatteries = AUTHENTIC_BATTERIES;
+  const unmodeled = useMemo(
+    () => HELIO_UNMODELED.filter((u) => u.kind === helioKind && (searchQuery.trim() === "" || helioHits.has(u.id))),
+    [catalogVersion, helioKind, searchQuery, helioHits]
+  );
+
+  // helio items: with a query, the server decides (helioHits); built-ins: client-side as before.
+  const helioVisible = (id: string, clientMatch: boolean) =>
+    isHelioId(id) ? searchQuery.trim() === "" || helioHits.has(id) : clientMatch;
 
   // Filter lists
   const filteredModules = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return allModules.filter(m => {
       const matchSearch =
-        m.manufacturer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.model.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.series.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        m.manufacturer.toLowerCase().includes(q) ||
+        m.model.toLowerCase().includes(q) ||
+        (m.series ?? "").toLowerCase().includes(q) ||
         m.powerWp.toString().includes(searchQuery);
       const matchBrand = selectedBrand === "all" || m.manufacturer === selectedBrand;
-      return matchSearch && matchBrand;
+      return helioVisible(m.id, matchSearch) && matchBrand;
     });
-  }, [allModules, searchQuery, selectedBrand]);
+  }, [allModules, searchQuery, selectedBrand, helioHits]);
 
   const filteredInverters = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return allInverters.filter(inv => {
       const matchSearch =
-        inv.manufacturer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        inv.model.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        inv.manufacturer.toLowerCase().includes(q) ||
+        inv.model.toLowerCase().includes(q) ||
         inv.ratedPowerKw.toString().includes(searchQuery);
       const matchBrand = selectedBrand === "all" || inv.manufacturer === selectedBrand;
-      return matchSearch && matchBrand;
+      return helioVisible(inv.id, matchSearch) && matchBrand;
     });
-  }, [allInverters, searchQuery, selectedBrand]);
+  }, [allInverters, searchQuery, selectedBrand, helioHits]);
 
   const filteredBatteries = useMemo(() => {
     return allBatteries.filter(bat => {
@@ -281,85 +320,62 @@ export default function ComponentLibrary({
   const moduleBrands = useMemo(() => Array.from(new Set(allModules.map(m => m.manufacturer))), [allModules]);
   const inverterBrands = useMemo(() => Array.from(new Set(allInverters.map(i => i.manufacturer))), [allInverters]);
 
-  // Handle PAN/OND File Upload -> persist directly to PostgreSQL
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const flashNotice = (text: string, ms = 7000) => {
+    setAppliedNotice(text);
+    setTimeout(() => setAppliedNotice(null), ms);
+  };
+
+  const warningsText = (warnings: string[]) =>
+    warnings.length ? ` Peringatan helio: ${warnings.join(" · ")}` : "";
+
+  /** After a save the catalog was refetched; select the new item if it is in the first page. */
+  const selectSaved = (kind: HelioKind, skuId: string): boolean => {
+    const id = `helio:${skuId}`;
+    if (kind === "module") {
+      const m = AUTHENTIC_PV_MODULES.find((x) => x.id === id);
+      if (m) { setSelectedModule(m); setActiveTab("modules"); return true; }
+    } else {
+      const i = AUTHENTIC_INVERTERS.find((x) => x.id === id);
+      if (i) { setSelectedInverter(i); setActiveTab("inverters"); return true; }
+    }
+    return false;
+  };
+
+  // PAN (module) / OND (inverter) upload -> helio characterization
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canEditCatalog) return;
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-
-      if (file.name.toLowerCase().endsWith(".pan")) {
-        const parsed = parsePanFile(text);
-        if (parsed && parsed.model) {
-          const newMod = { ...parsed, sourceRef: `File Unggahan: ${file.name}` } as PVModuleSpec;
-          try {
-            const saved = await api.saveCatalogPvModule(newMod);
-            setSelectedModule(saved);
-            setActiveTab("modules");
-            setAppliedNotice(
-              isId
-                ? `✅ Tersimpan ke PostgreSQL — "${saved.model}" langsung aktif di 2D, Electrical & PDF tanpa rebuild!`
-                : `✅ Saved to PostgreSQL — "${saved.model}" is live in 2D, Electrical & PDF with no rebuild!`
-            );
-          } catch (err) {
-            setAppliedNotice(
-              isId
-                ? `❌ Gagal menyimpan modul "${newMod.model}" ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
-                : `❌ Failed to save module "${newMod.model}" to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
-            );
-          }
-          setTimeout(() => setAppliedNotice(null), 6000);
-        }
-      } else if (file.name.toLowerCase().endsWith(".ond")) {
-        const parsed = parseOndFile(text);
-        if (parsed && parsed.model) {
-          const newInv = { ...parsed, sourceRef: `File Unggahan: ${file.name}` } as InverterSpec;
-          try {
-            const saved = await api.saveCatalogInverter(newInv);
-            setSelectedInverter(saved);
-            setActiveTab("inverters");
-            setAppliedNotice(
-              isId
-                ? `✅ Tersimpan ke PostgreSQL — "${saved.model}" langsung aktif di 2D, Electrical & PDF tanpa rebuild!`
-                : `✅ Saved to PostgreSQL — "${saved.model}" is live in 2D, Electrical & PDF with no rebuild!`
-            );
-          } catch (err) {
-            setAppliedNotice(
-              isId
-                ? `❌ Gagal menyimpan inverter "${newInv.model}" ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
-                : `❌ Failed to save inverter "${newInv.model}" to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
-            );
-          }
-          setTimeout(() => setAppliedNotice(null), 6000);
-        }
-      }
-    };
-    reader.readAsText(file);
     e.target.value = "";
+    if (!file) return;
+    const name = file.name.toLowerCase();
+    const format = name.endsWith(".pan") ? "pan" : name.endsWith(".ond") ? "ond" : null;
+    if (!format) {
+      flashNotice(isId ? "❌ Hanya file .PAN (modul) atau .OND (inverter) yang didukung." : "❌ Only .PAN (module) or .OND (inverter) files are supported.");
+      return;
+    }
+    const kind: HelioKind = format === "pan" ? "module" : "inverter";
+    try {
+      const r = await api.uploadCatalogFile(file, format);
+      const found = selectSaved(kind, r.skuId);
+      flashNotice(
+        (isId ? `✅ "${file.name}" tersimpan di helio.` : `✅ "${file.name}" saved to helio.`) +
+          (found ? "" : isId ? " Cari dengan nama modelnya untuk melihatnya di daftar." : " Search by model name to see it in the list.") +
+          warningsText(r.warnings),
+        10000
+      );
+    } catch (err) {
+      flashNotice(`❌ ${isId ? "Gagal menyimpan" : "Failed to save"} "${file.name}": ${engineErrorMessage(err)}`, 10000);
+    }
   };
 
   const openAddModule = () => {
     setFormError(null);
-    setEditor({ kind: "module", mode: "add", form: emptyModuleForm() });
-  };
-
-  const openEditModule = (mod: PVModuleSpec) => {
-    setFormError(null);
-    setEditor({ kind: "module", mode: "edit", original: mod, form: moduleToForm(mod) });
+    setEditor({ kind: "module", form: emptyModuleForm() });
   };
 
   const openAddInverter = () => {
     setFormError(null);
-    setEditor({ kind: "inverter", mode: "add", form: emptyInverterForm() });
-  };
-
-  const openEditInverter = (inv: InverterSpec) => {
-    setFormError(null);
-    setEditor({ kind: "inverter", mode: "edit", original: inv, form: inverterToForm(inv) });
+    setEditor({ kind: "inverter", form: emptyInverterForm() });
   };
 
   const handleSaveEditor = async (e: React.FormEvent) => {
@@ -370,126 +386,33 @@ export default function ComponentLibrary({
       setFormError(isId ? "Pabrikan dan Model wajib diisi." : "Manufacturer and Model are required.");
       return;
     }
+    const payload = editor.kind === "module" ? moduleFormToPayload(editor.form) : inverterFormToPayload(editor.form);
+    if (typeof payload === "string") {
+      setFormError(payload);
+      return;
+    }
 
     setSaving(true);
     setFormError(null);
     try {
-      if (editor.kind === "module") {
-        const f = editor.form;
-        const original = editor.original;
-        const mod: PVModuleSpec = {
-          ...(original ?? {}),
-          id: original?.id ?? `custom-pv-${Date.now()}-${slugify(f.model)}`,
-          manufacturer: f.manufacturer.trim(),
-          model: f.model.trim(),
-          series: f.series.trim() || "Custom PV Module",
-          powerWp: Number(f.powerWp) || 0,
-          cellType: f.cellType,
-          bifacial: original?.bifacial ?? false,
-          bifacialityFactor: original?.bifacialityFactor ?? 0,
-          widthMm: Number(f.widthMm) || 0,
-          heightMm: Number(f.heightMm) || 0,
-          depthMm: original?.depthMm ?? 30,
-          weightKg: Number(f.weightKg) || 0,
-          vmp: Number(f.vmp) || 0,
-          imp: Number(f.imp) || 0,
-          voc: Number(f.voc) || 0,
-          isc: Number(f.isc) || 0,
-          efficiencyPct: Number(f.efficiencyPct) || 0,
-          tempCoeffPmax: Number(f.tempCoeffPmax) || 0,
-          tempCoeffVoc: Number(f.tempCoeffVoc) || 0,
-          tempCoeffIsc: original?.tempCoeffIsc ?? 0.045,
-          maxSystemVoltage: Number(f.maxSystemVoltage) || 1500,
-          maxSeriesFuse: original?.maxSeriesFuse ?? 25,
-          sourceRef: f.sourceRef.trim() || "Input Manual (Katalog Komponen)",
-        };
-        const saved = await api.saveCatalogPvModule(mod);
-        setSelectedModule(saved);
-        setActiveTab("modules");
-      } else {
-        const f = editor.form;
-        const original = editor.original;
-        const rated = Number(f.ratedPowerKw) || 0;
-        const mpptCount = Math.max(1, Math.round(Number(f.mpptCount) || 1));
-        const inputsPerMppt = Math.max(1, Math.round(Number(f.inputsPerMppt) || 1));
-        const maxEff = Number(f.maxEfficiencyPct) || 0;
-        const acCurrent =
-          original?.maxAcCurrentA ??
-          (f.acVoltage.includes("1-Ph") ? (rated * 1000) / 230 : (rated * 1000) / (Math.sqrt(3) * 400));
-        const inv: InverterSpec = {
-          ...(original ?? {}),
-          id: original?.id ?? `custom-inverter-${Date.now()}-${slugify(f.model)}`,
-          manufacturer: f.manufacturer.trim(),
-          model: f.model.trim(),
-          type: f.type,
-          ratedPowerKw: rated,
-          maxPowerKw: original?.maxPowerKw ?? Number((rated * 1.1).toFixed(1)),
-          acVoltage: f.acVoltage,
-          maxAcCurrentA: Number(acCurrent.toFixed(1)),
-          maxDcVoltageV: Number(f.maxDcVoltageV) || 0,
-          mpptVoltageRangeV: [Number(f.mpptMinV) || 0, Number(f.mpptMaxV) || 0],
-          nominalDcVoltageV: original?.nominalDcVoltageV ?? 600,
-          mpptCount,
-          inputsPerMppt,
-          totalDcInputs: mpptCount * inputsPerMppt,
-          maxDcCurrentA: Number(f.maxDcCurrentA) || 0,
-          maxEfficiencyPct: maxEff,
-          euroEfficiencyPct: original?.euroEfficiencyPct ?? Number(Math.max(0, maxEff - 0.4).toFixed(1)),
-          dimensionsMm: original?.dimensionsMm ?? [500, 500, 200],
-          weightKg: Number(f.weightKg) || 0,
-          ipRating: f.ipRating.trim() || "IP65",
-          sourceRef: f.sourceRef.trim() || "Input Manual (Katalog Komponen)",
-        };
-        const saved = await api.saveCatalogInverter(inv);
-        setSelectedInverter(saved);
-        setActiveTab("inverters");
-      }
+      const r = await api.saveCatalogDatasheet(payload);
+      selectSaved(payload.kind, r.skuId);
       setEditor(null);
-      setAppliedNotice(
-        isId
-          ? "✅ Tersimpan ke PostgreSQL — langsung aktif di 2D, Electrical & PDF tanpa rebuild!"
-          : "✅ Saved to PostgreSQL — live in 2D, Electrical & PDF with no rebuild!"
+      flashNotice(
+        (payload.kind === "module"
+          ? isId
+            ? "✅ Tersimpan di helio. Modul dari form manual tersimpan tetapi belum disimulasikan sampai file PAN diunggah."
+            : "✅ Saved to helio. A module saved from the manual form is stored but not simulated until a PAN file is uploaded."
+          : isId ? "✅ Tersimpan di helio." : "✅ Saved to helio.") + warningsText(r.warnings),
+        10000
       );
-      setTimeout(() => setAppliedNotice(null), 5000);
     } catch (err) {
       setFormError(
-        isId
-          ? `Gagal menyimpan ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
-          : `Failed to save to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+        (isId ? "Gagal menyimpan ke helio: " : "Failed to save to helio: ") + engineErrorMessage(err)
       );
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleDeleteModule = async (mod: PVModuleSpec) => {
-    if (!window.confirm(isId ? `Hapus modul "${mod.manufacturer} ${mod.model}" dari PostgreSQL?` : `Delete module "${mod.model}" from PostgreSQL?`)) return;
-    try {
-      await api.deleteCatalogPvModule(mod.id);
-      setAppliedNotice(isId ? `🗑️ Modul "${mod.model}" dihapus dari PostgreSQL.` : `🗑️ Module "${mod.model}" deleted from PostgreSQL.`);
-    } catch (err) {
-      setAppliedNotice(
-        isId
-          ? `❌ Gagal menghapus modul: ${err instanceof Error ? err.message : "unknown error"}`
-          : `❌ Failed to delete module: ${err instanceof Error ? err.message : "unknown error"}`
-      );
-    }
-    setTimeout(() => setAppliedNotice(null), 5000);
-  };
-
-  const handleDeleteInverter = async (inv: InverterSpec) => {
-    if (!window.confirm(isId ? `Hapus inverter "${inv.manufacturer} ${inv.model}" dari PostgreSQL?` : `Delete inverter "${inv.model}" from PostgreSQL?`)) return;
-    try {
-      await api.deleteCatalogInverter(inv.id);
-      setAppliedNotice(isId ? `🗑️ Inverter "${inv.model}" dihapus dari PostgreSQL.` : `🗑️ Inverter "${inv.model}" deleted from PostgreSQL.`);
-    } catch (err) {
-      setAppliedNotice(
-        isId
-          ? `❌ Gagal menghapus inverter: ${err instanceof Error ? err.message : "unknown error"}`
-          : `❌ Failed to delete inverter: ${err instanceof Error ? err.message : "unknown error"}`
-      );
-    }
-    setTimeout(() => setAppliedNotice(null), 5000);
   };
 
   const updateModuleForm = (patch: Partial<ModuleFormState>) => {
@@ -524,7 +447,7 @@ export default function ComponentLibrary({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pan,.ond,.txt"
+        accept=".pan,.ond"
         style={{ display: "none" }}
         onChange={handleFileUpload}
       />
@@ -774,15 +697,15 @@ export default function ComponentLibrary({
                         <div style={{ fontSize: 18, fontWeight: 900, color: "var(--green, #b8f36b)" }}>
                           {mod.powerWp} <small style={{ fontSize: 11 }}>Wp</small>
                         </div>
-                        <span style={{ fontSize: 10, color: "#8aa092" }}>{mod.cellType}</span>
+                        <span style={{ fontSize: 10, color: "#8aa092" }}>{fmt(mod.cellType)}</span>
                       </div>
                     </div>
 
                     <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#8aa092", marginTop: 6, flexWrap: "wrap" }}>
-                      <span>📐 {mod.heightMm} × {mod.widthMm} mm</span>
+                      <span>📐 {mod.heightMm !== undefined && mod.widthMm !== undefined ? `${mod.heightMm} × ${mod.widthMm} mm` : "—"}</span>
                       <span>⚡ Vmp {mod.vmp}V · Imp {mod.imp}A</span>
-                      <span>🛡️ {mod.bifacial ? `Bifacial (${Math.round((mod.bifacialityFactor || 0.8) * 100)}%)` : "Monofacial"}</span>
-                      <span>⚖️ {mod.weightKg} kg</span>
+                      <span>🛡️ {mod.bifacial === undefined ? "Bifacial: —" : mod.bifacial ? `Bifacial${mod.bifacialityFactor !== undefined ? ` (${Math.round(mod.bifacialityFactor * 100)}%)` : ""}` : "Monofacial"}</span>
+                      <span>⚖️ {fmt(mod.weightKg, " kg")}</span>
                     </div>
 
                     {isMasSiluetaStandard && (
@@ -827,15 +750,15 @@ export default function ComponentLibrary({
                         <div style={{ fontSize: 18, fontWeight: 900, color: "#38bdf8" }}>
                           {inv.ratedPowerKw} <small style={{ fontSize: 11 }}>kWac</small>
                         </div>
-                        <span style={{ fontSize: 10, color: "#8aa092" }}>{inv.acVoltage}</span>
+                        <span style={{ fontSize: 10, color: "#8aa092" }}>{fmt(inv.acVoltage)}</span>
                       </div>
                     </div>
 
                     <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#8aa092", marginTop: 6, flexWrap: "wrap" }}>
-                      <span>🎛️ {inv.mpptCount} MPPT ({inv.totalDcInputs} Inputs)</span>
-                      <span>⚡ MPPT: {inv.mpptVoltageRangeV[0]}–{inv.mpptVoltageRangeV[1]} V</span>
-                      <span>✨ Efisiensi: {inv.maxEfficiencyPct}%</span>
-                      <span>⚖️ {inv.weightKg} kg</span>
+                      <span>🎛️ {fmt(inv.mpptCount)} MPPT ({fmt(inv.totalDcInputs)} Inputs)</span>
+                      <span>⚡ MPPT: {inv.mpptVoltageRangeV ? `${inv.mpptVoltageRangeV[0]}–${inv.mpptVoltageRangeV[1]} V` : "—"}</span>
+                      <span>✨ Efisiensi: {fmt(inv.maxEfficiencyPct, "%")}</span>
+                      <span>⚖️ {fmt(inv.weightKg, " kg")}</span>
                     </div>
 
                     {isMasSiluetaStandard && (
@@ -893,6 +816,50 @@ export default function ComponentLibrary({
               })}
             </>
           )}
+
+          {helioKind && (
+            <>
+              {unmodeled.map(u => (
+                <div
+                  key={u.id}
+                  style={{ background: "#0d1510", border: "1px dashed #5a4a14", borderRadius: 8, padding: "12px 14px", opacity: 0.9 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "#38bdf8", textTransform: "uppercase" }}>{u.manufacturer}</div>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: "#edf5ef" }}>{u.model}</div>
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "#8aa092" }}>
+                      {u.nameplateW !== null ? `${u.nameplateW} ${u.kind === "module" ? "Wp" : "W"}` : "—"}
+                    </div>
+                  </div>
+                  <span className="pv-badge" style={{ background: "#1f1a0c", color: "#f5c451", borderColor: "#5a4a14", fontSize: 10 }}>
+                    {isId ? "Belum dapat dimodelkan" : "Not modeled yet"}
+                  </span>
+                  <div style={{ fontSize: 11, color: "#f5c451", marginTop: 6 }}>{u.reason}</div>
+                  <div style={{ fontSize: 10, color: "#8aa092", marginTop: 4 }}>
+                    {isId ? "Tidak dipakai untuk perhitungan elektrikal." : "Not used for electrical calculations."}
+                  </div>
+                </div>
+              ))}
+              {searchError && (
+                <div style={{ fontSize: 11, color: "#fca5a5" }}>
+                  {isId ? "Pencarian helio gagal: " : "helio search failed: "}{searchError}
+                </div>
+              )}
+              {searching && <div style={{ fontSize: 11, color: "#8aa092" }}>{isId ? "Memuat dari helio…" : "Loading from helio…"}</div>}
+              {nextOffset !== null && !searching && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ padding: "8px 14px", fontSize: 12, background: "#111c14", border: "1px solid #233b2a", color: "#b8f36b" }}
+                  onClick={handleLoadMore}
+                >
+                  {isId ? "Muat lagi" : "Load more"}
+                </button>
+              )}
+            </>
+          )}
         </div>
 
         {/* =====================================================================
@@ -905,14 +872,16 @@ export default function ComponentLibrary({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #1b2f22", paddingBottom: 14, marginBottom: 16 }}>
                 <div>
                   <span style={{ fontSize: 11, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
-                    {selectedModule.manufacturer} · {selectedModule.series}
+                    {selectedModule.manufacturer}{selectedModule.series ? ` · ${selectedModule.series}` : ""}
                   </span>
                   <h2 style={{ fontSize: 20, fontWeight: 900, color: "#edf5ef", margin: "4px 0" }}>
                     {selectedModule.model}
                   </h2>
-                  <div style={{ fontSize: 11, color: "#8aa092" }}>
-                    Sertifikasi: TüV SüD / IEC 61215 / IEC 61730 · Garansi 12 Thn Material, 30 Thn Daya
-                  </div>
+                  {!isHelioId(selectedModule.id) && (
+                    <div style={{ fontSize: 11, color: "#8aa092" }}>
+                      Sertifikasi: TüV SüD / IEC 61215 / IEC 61730 · Garansi 12 Thn Material, 30 Thn Daya
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ textAlign: "right" }}>
@@ -920,7 +889,7 @@ export default function ComponentLibrary({
                     {selectedModule.powerWp} <small style={{ fontSize: 14 }}>Wp</small>
                   </div>
                   <div style={{ fontSize: 11, color: "#38bdf8", fontWeight: 700 }}>
-                    Efisiensi: {selectedModule.efficiencyPct}%
+                    Efisiensi: {selectedModule.efficiencyPct !== undefined ? `${selectedModule.efficiencyPct.toFixed(2)}%` : "—"}
                   </div>
                 </div>
               </div>
@@ -932,31 +901,23 @@ export default function ComponentLibrary({
                   className="primary-button"
                   style={{ flex: 1, minWidth: 200, padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13 }}
                   onClick={() => handleApplyModule(selectedModule)}
+                  disabled={selectedModule.widthMm === undefined || selectedModule.heightMm === undefined}
+                  title={selectedModule.widthMm === undefined || selectedModule.heightMm === undefined ? (isId ? "Dimensi modul tidak ada di datasheet — tidak bisa dipasang di layout" : "Module dimensions missing from the datasheet — cannot be placed in the layout") : undefined}
                 >
                   <Check size={16} />
                   {isId ? "Terapkan Modul Ini ke Layout Proyek Aktif" : "Apply to Active Project Layout"}
                 </button>
-                {canEditCatalog && (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#111c14", border: "1px solid #2a4a33", color: "#b8f36b" }}
-                      onClick={() => openEditModule(selectedModule)}
-                    >
-                      <Pencil size={14} />
-                      {isId ? "Edit" : "Edit"}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary-button"
-                      style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171" }}
-                      onClick={() => handleDeleteModule(selectedModule)}
-                    >
-                      <Trash2 size={14} />
-                      {isId ? "Hapus" : "Delete"}
-                    </button>
-                  </>
+                {canEditCatalog && isHelioId(selectedModule.id) && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled
+                    title={isId ? "Penghapusan dilakukan oleh admin di helio" : "Deletion is done by an admin in helio"}
+                    style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171", opacity: 0.45, cursor: "not-allowed" }}
+                  >
+                    <Trash2 size={14} />
+                    {isId ? "Hapus" : "Delete"}
+                  </button>
                 )}
               </div>
 
@@ -986,12 +947,12 @@ export default function ComponentLibrary({
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Tegangan Sistem Maksimum</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedModule.maxSystemVoltage} V DC</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{fmt(selectedModule.maxSystemVoltage, " V DC")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Bifaciality Factor</span>
                       <strong style={{ fontSize: 14, color: "#edf5ef" }}>
-                        {selectedModule.bifacial ? `${Math.round((selectedModule.bifacialityFactor || 0.8) * 100)}%` : "N/A"}
+                        {selectedModule.bifacial === undefined ? "—" : selectedModule.bifacial ? (selectedModule.bifacialityFactor !== undefined ? `${Math.round(selectedModule.bifacialityFactor * 100)}%` : "—") : "N/A"}
                       </strong>
                     </div>
                   </div>
@@ -1005,15 +966,15 @@ export default function ComponentLibrary({
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, fontSize: 11 }}>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Koef. Daya (γ Pmax)</span>
-                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>{selectedModule.tempCoeffPmax}% / °C</strong>
+                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>{fmt(selectedModule.tempCoeffPmax, "% / °C")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Koef. Tegangan (β Voc)</span>
-                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>{selectedModule.tempCoeffVoc}% / °C</strong>
+                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>{fmt(selectedModule.tempCoeffVoc, "% / °C")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Koef. Arus (α Isc)</span>
-                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>+{selectedModule.tempCoeffIsc}% / °C</strong>
+                      <strong style={{ fontSize: 13, color: "#f59e0b" }}>{selectedModule.tempCoeffIsc === undefined ? "—" : `${selectedModule.tempCoeffIsc > 0 ? "+" : ""}${selectedModule.tempCoeffIsc}% / °C`}</strong>
                     </div>
                   </div>
                 </div>
@@ -1026,22 +987,34 @@ export default function ComponentLibrary({
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, fontSize: 11 }}>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Panjang</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedModule.heightMm} mm</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedModule.heightMm, " mm")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Lebar</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedModule.widthMm} mm</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedModule.widthMm, " mm")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Ketebalan</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedModule.depthMm} mm</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedModule.depthMm, " mm")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Berat Fisik</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedModule.weightKg} kg</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedModule.weightKg, " kg")}</strong>
                     </div>
                   </div>
                 </div>
+
+                {isHelioId(selectedModule.id) && (
+                  <MissingNote items={[
+                    ["rating fuse seri", selectedModule.maxSeriesFuse],
+                    ["tegangan sistem maks", selectedModule.maxSystemVoltage],
+                    ["koefisien suhu Pmax", selectedModule.tempCoeffPmax],
+                    ["koefisien suhu Voc", selectedModule.tempCoeffVoc],
+                    ["koefisien suhu Isc", selectedModule.tempCoeffIsc],
+                    ["dimensi", selectedModule.widthMm === undefined || selectedModule.heightMm === undefined ? undefined : 1],
+                    ["bifaciality", selectedModule.bifacialityFactor],
+                  ]} />
+                )}
 
                 {/* Source Verification Badge */}
                 <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", gap: 8 }}>
@@ -1058,14 +1031,16 @@ export default function ComponentLibrary({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #1b2f22", paddingBottom: 14, marginBottom: 16 }}>
                 <div>
                   <span style={{ fontSize: 11, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
-                    {selectedInverter.manufacturer} · {selectedInverter.type}
+                    {selectedInverter.manufacturer}{selectedInverter.type ? ` · ${selectedInverter.type}` : ""}
                   </span>
                   <h2 style={{ fontSize: 20, fontWeight: 900, color: "#edf5ef", margin: "4px 0" }}>
                     {selectedInverter.model}
                   </h2>
-                  <div style={{ fontSize: 11, color: "#8aa092" }}>
-                    Sertifikasi: VDE-AR-N 4105, EN 50549-1, IEC 62109 · Proteksi IP66 Outdoor
-                  </div>
+                  {!isHelioId(selectedInverter.id) && (
+                    <div style={{ fontSize: 11, color: "#8aa092" }}>
+                      Sertifikasi: VDE-AR-N 4105, EN 50549-1, IEC 62109 · Proteksi IP66 Outdoor
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ textAlign: "right" }}>
@@ -1073,34 +1048,26 @@ export default function ComponentLibrary({
                     {selectedInverter.ratedPowerKw} <small style={{ fontSize: 14 }}>kWac</small>
                   </div>
                   <div style={{ fontSize: 11, color: "var(--green, #b8f36b)", fontWeight: 700 }}>
-                    Maks: {selectedInverter.maxPowerKw} kWac
+                    Maks: {fmt(selectedInverter.maxPowerKw, " kWac")}
                   </div>
                 </div>
               </div>
 
               {/* Action: Edit/Delete Inverter */}
-              {canEditCatalog && (
-                <div style={{ display: "flex", gap: 8, marginBottom: 18, justifyContent: "flex-end" }}>
+              <div style={{ display: "flex", gap: 8, marginBottom: 18, justifyContent: "flex-end" }}>
+                {canEditCatalog && isHelioId(selectedInverter.id) && (
                   <button
                     type="button"
                     className="secondary-button"
-                    style={{ padding: "9px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#111c14", border: "1px solid #2a4a33", color: "#b8f36b" }}
-                    onClick={() => openEditInverter(selectedInverter)}
-                  >
-                    <Pencil size={14} />
-                    {isId ? "Edit" : "Edit"}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    style={{ padding: "9px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171" }}
-                    onClick={() => handleDeleteInverter(selectedInverter)}
+                    disabled
+                    title={isId ? "Penghapusan dilakukan oleh admin di helio" : "Deletion is done by an admin in helio"}
+                    style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171", opacity: 0.45, cursor: "not-allowed" }}
                   >
                     <Trash2 size={14} />
                     {isId ? "Hapus" : "Delete"}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Technical Parameter Tables */}
               <div style={{ display: "grid", gap: 14 }}>
@@ -1111,27 +1078,27 @@ export default function ComponentLibrary({
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, fontSize: 11 }}>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Tegangan DC Maks (Voc)</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.maxDcVoltageV} V</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{fmt(selectedInverter.maxDcVoltageV, " V")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Rentang Tegangan MPPT</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.mpptVoltageRangeV[0]}–{selectedInverter.mpptVoltageRangeV[1]} V</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.mpptVoltageRangeV ? `${selectedInverter.mpptVoltageRangeV[0]}–${selectedInverter.mpptVoltageRangeV[1]} V` : "—"}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Jumlah MPPT</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.mpptCount} MPPT</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{fmt(selectedInverter.mpptCount, " MPPT")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Input DC Total</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.totalDcInputs} Konektor ({selectedInverter.inputsPerMppt}/MPPT)</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.totalDcInputs !== undefined ? `${selectedInverter.totalDcInputs} Konektor (${fmt(selectedInverter.inputsPerMppt)}/MPPT)` : "—"}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Arus Masuk DC Maks</span>
-                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{selectedInverter.maxDcCurrentA} A</strong>
+                      <strong style={{ fontSize: 14, color: "#edf5ef" }}>{fmt(selectedInverter.maxDcCurrentA, " A")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Efisiensi Maksimum</span>
-                      <strong style={{ fontSize: 14, color: "var(--green, #b8f36b)" }}>{selectedInverter.maxEfficiencyPct}% (Euro: {selectedInverter.euroEfficiencyPct}%)</strong>
+                      <strong style={{ fontSize: 14, color: "var(--green, #b8f36b)" }}>{fmt(selectedInverter.maxEfficiencyPct, "%")} (Euro: {fmt(selectedInverter.euroEfficiencyPct, "%")})</strong>
                     </div>
                   </div>
                 </div>
@@ -1143,18 +1110,24 @@ export default function ComponentLibrary({
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, fontSize: 11 }}>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Tegangan Nominal AC</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedInverter.acVoltage}</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedInverter.acVoltage)}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Arus Output AC Maks</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedInverter.maxAcCurrentA} A</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{fmt(selectedInverter.maxAcCurrentA, " A")}</strong>
                     </div>
                     <div style={{ background: "#0e1811", padding: 8, borderRadius: 4, border: "1px solid #192a1e" }}>
                       <span style={{ color: "#8aa092", display: "block" }}>Dimensi & Berat</span>
-                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedInverter.dimensionsMm.join("×")} mm · {selectedInverter.weightKg} kg</strong>
+                      <strong style={{ fontSize: 13, color: "#edf5ef" }}>{selectedInverter.dimensionsMm ? `${selectedInverter.dimensionsMm.join("×")} mm` : "—"} · {fmt(selectedInverter.weightKg, " kg")}</strong>
                     </div>
                   </div>
                 </div>
+
+                {isHelioId(selectedInverter.id) && inverterDesignGaps(selectedInverter).length > 0 && (
+                  <div style={{ padding: "8px 12px", background: "#1f1a0c", borderRadius: 6, border: "1px solid #5a4a14", fontSize: 11, color: "#f5c451" }}>
+                    <strong>Tidak dipakai untuk desain elektrikal otomatis:</strong> {inverterDesignGaps(selectedInverter).join(", ")} tidak ada di datasheet — cek manual.
+                  </div>
+                )}
 
                 <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", gap: 8 }}>
                   <ShieldCheck size={14} style={{ color: "#22c55e", flexShrink: 0 }} />
@@ -1264,12 +1237,8 @@ export default function ComponentLibrary({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, borderBottom: "1px solid #1b2f22", paddingBottom: 12 }}>
               <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "#edf5ef" }}>
                 {editor.kind === "module"
-                  ? editor.mode === "add"
-                    ? isId ? "Tambah Modul PV" : "Add PV Module"
-                    : isId ? "Edit Modul PV" : "Edit PV Module"
-                  : editor.mode === "add"
-                    ? isId ? "Tambah Inverter" : "Add Inverter"
-                    : isId ? "Edit Inverter" : "Edit Inverter"}
+                  ? isId ? "Tambah Modul PV (datasheet manual)" : "Add PV Module (manual datasheet)"
+                  : isId ? "Tambah Inverter (datasheet manual)" : "Add Inverter (manual datasheet)"}
               </h3>
               <button
                 type="button"
@@ -1289,123 +1258,110 @@ export default function ComponentLibrary({
             )}
 
             {editor.kind === "module" ? (
+              <>
+              <div style={{ background: "#1f1a0c", border: "1px solid #5a4a14", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: 11, color: "#f5c451" }}>
+                {isId
+                  ? "Modul yang disimpan dari form manual tersimpan di helio tetapi belum disimulasikan sampai file PAN diunggah. Kosongkan kolom yang tidak ada di datasheet; tidak ada nilai bawaan."
+                  : "A module saved from the manual form is stored in helio but not simulated until a PAN file is uploaded. Leave blank any field the datasheet does not give; there are no defaults."}
+              </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <FormField label={isId ? "Pabrikan" : "Manufacturer"}>
                   <input style={modalInputStyle} value={editor.form.manufacturer} onChange={(e) => updateModuleForm({ manufacturer: e.target.value })} required />
                 </FormField>
-                <FormField label={isId ? "Model" : "Model"}>
+                <FormField label="Model">
                   <input style={modalInputStyle} value={editor.form.model} onChange={(e) => updateModuleForm({ model: e.target.value })} required />
-                </FormField>
-                <FormField label={isId ? "Seri" : "Series"}>
-                  <input style={modalInputStyle} value={editor.form.series} onChange={(e) => updateModuleForm({ series: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Daya (Wp)" : "Power (Wp)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.powerWp} onChange={(e) => updateModuleForm({ powerWp: e.target.value })} required />
                 </FormField>
-                <FormField label={isId ? "Tipe Sel" : "Cell Type"}>
-                  <select style={modalInputStyle} value={editor.form.cellType} onChange={(e) => updateModuleForm({ cellType: e.target.value as PVModuleSpec["cellType"] })}>
-                    <option value="N-Type TOPCon">N-Type TOPCon</option>
-                    <option value="P-Type PERC">P-Type PERC</option>
-                    <option value="HJT">HJT</option>
-                    <option value="HPBC / BC">HPBC / BC</option>
-                  </select>
+                <FormField label={isId ? "Teknologi Sel (opsional)" : "Cell Technology (optional)"}>
+                  <input style={modalInputStyle} value={editor.form.technology} onChange={(e) => updateModuleForm({ technology: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Lebar (mm)" : "Width (mm)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.widthMm} onChange={(e) => updateModuleForm({ widthMm: e.target.value })} required />
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.widthMm} onChange={(e) => updateModuleForm({ widthMm: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Panjang (mm)" : "Height (mm)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.heightMm} onChange={(e) => updateModuleForm({ heightMm: e.target.value })} required />
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.heightMm} onChange={(e) => updateModuleForm({ heightMm: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Ketebalan (mm)" : "Depth (mm)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.depthMm} onChange={(e) => updateModuleForm({ depthMm: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Berat (kg)" : "Weight (kg)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.weightKg} onChange={(e) => updateModuleForm({ weightKg: e.target.value })} />
-                </FormField>
-                <FormField label="Vmp (V)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.vmp} onChange={(e) => updateModuleForm({ vmp: e.target.value })} />
-                </FormField>
-                <FormField label="Imp (A)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.imp} onChange={(e) => updateModuleForm({ imp: e.target.value })} />
-                </FormField>
-                <FormField label="Voc (V)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.voc} onChange={(e) => updateModuleForm({ voc: e.target.value })} />
-                </FormField>
-                <FormField label="Isc (A)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.isc} onChange={(e) => updateModuleForm({ isc: e.target.value })} />
-                </FormField>
-                <FormField label={isId ? "Efisiensi (%)" : "Efficiency (%)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.efficiencyPct} onChange={(e) => updateModuleForm({ efficiencyPct: e.target.value })} />
-                </FormField>
-                <FormField label={isId ? "Koef. Suhu Pmax (%/°C)" : "Temp Coeff Pmax (%/°C)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.tempCoeffPmax} onChange={(e) => updateModuleForm({ tempCoeffPmax: e.target.value })} />
-                </FormField>
-                <FormField label={isId ? "Koef. Suhu Voc (%/°C)" : "Temp Coeff Voc (%/°C)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.tempCoeffVoc} onChange={(e) => updateModuleForm({ tempCoeffVoc: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Tegangan Sistem Maks (V)" : "Max System Voltage (V)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.maxSystemVoltage} onChange={(e) => updateModuleForm({ maxSystemVoltage: e.target.value })} />
                 </FormField>
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <FormField label={isId ? "Sumber / Referensi Datasheet" : "Source / Datasheet Ref"}>
-                    <input style={modalInputStyle} value={editor.form.sourceRef} onChange={(e) => updateModuleForm({ sourceRef: e.target.value })} />
+                  <FormField label={isId ? "URL Datasheet (http/https)" : "Datasheet URL (http/https)"}>
+                    <input style={modalInputStyle} value={editor.form.datasheetUrl} onChange={(e) => updateModuleForm({ datasheetUrl: e.target.value })} />
                   </FormField>
                 </div>
               </div>
+              </>
             ) : (
+              <>
+              <div style={{ background: "#1f1a0c", border: "1px solid #5a4a14", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: 11, color: "#f5c451" }}>
+                {isId
+                  ? "Kolom bertanda * wajib. Kosongkan kolom yang tidak ada di datasheet; tidak ada nilai bawaan."
+                  : "Fields marked * are required. Leave blank any field the datasheet does not give; there are no defaults."}
+              </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <FormField label={isId ? "Pabrikan" : "Manufacturer"}>
                   <input style={modalInputStyle} value={editor.form.manufacturer} onChange={(e) => updateInverterForm({ manufacturer: e.target.value })} required />
                 </FormField>
-                <FormField label={isId ? "Model" : "Model"}>
+                <FormField label="Model">
                   <input style={modalInputStyle} value={editor.form.model} onChange={(e) => updateInverterForm({ model: e.target.value })} required />
                 </FormField>
-                <FormField label={isId ? "Tipe" : "Type"}>
-                  <select style={modalInputStyle} value={editor.form.type} onChange={(e) => updateInverterForm({ type: e.target.value as InverterSpec["type"] })}>
-                    <option value="String Inverter">String Inverter</option>
-                    <option value="Hybrid / Storage Inverter">Hybrid / Storage Inverter</option>
-                    <option value="Central Inverter">Central Inverter</option>
-                  </select>
-                </FormField>
-                <FormField label={isId ? "Daya Nominal (kWac)" : "Rated Power (kWac)"}>
+                <FormField label={isId ? "Daya Nominal (kWac) *" : "Rated Power (kWac) *"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.ratedPowerKw} onChange={(e) => updateInverterForm({ ratedPowerKw: e.target.value })} required />
                 </FormField>
-                <FormField label={isId ? "Tegangan AC" : "AC Voltage"}>
-                  <select style={modalInputStyle} value={editor.form.acVoltage} onChange={(e) => updateInverterForm({ acVoltage: e.target.value })}>
-                    <option value="400 Vac 3-Ph">400 Vac 3-Ph</option>
-                    <option value="230 Vac 1-Ph">230 Vac 1-Ph</option>
-                  </select>
+                <FormField label={isId ? "Daya AC Maks (kWac)" : "Max AC Power (kWac)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxPowerKw} onChange={(e) => updateInverterForm({ maxPowerKw: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Tegangan AC Output (V)" : "AC Output Voltage (V)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.vOutV} onChange={(e) => updateInverterForm({ vOutV: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Tegangan DC Maks (V)" : "Max DC Voltage (V)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.maxDcVoltageV} onChange={(e) => updateInverterForm({ maxDcVoltageV: e.target.value })} />
                 </FormField>
-                <FormField label="MPPT Min (V)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMinV} onChange={(e) => updateInverterForm({ mpptMinV: e.target.value })} />
+                <FormField label="MPPT Min (V) *">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMinV} onChange={(e) => updateInverterForm({ mpptMinV: e.target.value })} required />
                 </FormField>
-                <FormField label="MPPT Max (V)">
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMaxV} onChange={(e) => updateInverterForm({ mpptMaxV: e.target.value })} />
+                <FormField label="MPPT Max (V) *">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMaxV} onChange={(e) => updateInverterForm({ mpptMaxV: e.target.value })} required />
                 </FormField>
                 <FormField label={isId ? "Jumlah MPPT" : "MPPT Count"}>
                   <input type="number" step="1" style={modalInputStyle} value={editor.form.mpptCount} onChange={(e) => updateInverterForm({ mpptCount: e.target.value })} />
                 </FormField>
-                <FormField label={isId ? "Input per MPPT" : "Inputs/MPPT"}>
+                <FormField label={isId ? "String per MPPT" : "Strings/MPPT"}>
                   <input type="number" step="1" style={modalInputStyle} value={editor.form.inputsPerMppt} onChange={(e) => updateInverterForm({ inputsPerMppt: e.target.value })} />
                 </FormField>
-                <FormField label={isId ? "Arus DC Maks (A)" : "Max DC Current (A)"}>
-                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxDcCurrentA} onChange={(e) => updateInverterForm({ maxDcCurrentA: e.target.value })} />
+                <FormField label={isId ? "Arus DC Maks per MPPT (A) *" : "Max DC Current per MPPT (A) *"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.iMaxPerMpptA} onChange={(e) => updateInverterForm({ iMaxPerMpptA: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Isc Maks per MPPT (A)" : "Max Isc per MPPT (A)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.iscMaxPerMpptA} onChange={(e) => updateInverterForm({ iscMaxPerMpptA: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Tegangan DC Nominal (V)" : "Nominal DC Voltage (V)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.nominalDcVoltageV} onChange={(e) => updateInverterForm({ nominalDcVoltageV: e.target.value })} />
                 </FormField>
                 <FormField label={isId ? "Efisiensi Maks (%)" : "Max Efficiency (%)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.maxEfficiencyPct} onChange={(e) => updateInverterForm({ maxEfficiencyPct: e.target.value })} />
                 </FormField>
+                <FormField label={isId ? "Efisiensi Euro (%)" : "Euro Efficiency (%)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.euroEfficiencyPct} onChange={(e) => updateInverterForm({ euroEfficiencyPct: e.target.value })} />
+                </FormField>
                 <FormField label={isId ? "Berat (kg)" : "Weight (kg)"}>
                   <input type="number" step="any" style={modalInputStyle} value={editor.form.weightKg} onChange={(e) => updateInverterForm({ weightKg: e.target.value })} />
                 </FormField>
-                <FormField label="IP Rating">
-                  <input style={modalInputStyle} value={editor.form.ipRating} onChange={(e) => updateInverterForm({ ipRating: e.target.value })} />
-                </FormField>
                 <div style={{ gridColumn: "1 / -1" }}>
-                  <FormField label={isId ? "Sumber / Referensi Datasheet" : "Source / Datasheet Ref"}>
-                    <input style={modalInputStyle} value={editor.form.sourceRef} onChange={(e) => updateInverterForm({ sourceRef: e.target.value })} />
+                  <FormField label={isId ? "URL Datasheet (http/https)" : "Datasheet URL (http/https)"}>
+                    <input style={modalInputStyle} value={editor.form.datasheetUrl} onChange={(e) => updateInverterForm({ datasheetUrl: e.target.value })} />
                   </FormField>
                 </div>
               </div>
+              </>
             )}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 20, borderTop: "1px solid #1b2f22", paddingTop: 14 }}>
@@ -1424,7 +1380,7 @@ export default function ComponentLibrary({
                 disabled={saving}
                 style={{ padding: "8px 16px", fontSize: 12, borderRadius: 6, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.7 : 1 }}
               >
-                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan ke PostgreSQL" : "Save to PostgreSQL")}
+                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan ke helio" : "Save to helio")}
               </button>
             </div>
           </form>
