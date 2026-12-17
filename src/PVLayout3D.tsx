@@ -144,15 +144,15 @@ export default function PVLayout3D({
   useEffect(() => {
     try {
       let r3d: any = null;
+      const rawSaved = localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey);
+      const parsed = rawSaved ? JSON.parse(rawSaved) : null;
       const direct = localStorage.getItem(roofConfigKey);
-      if (direct) {
+      if (parsed?.roof3dConfig) {
+        r3d = parsed.roof3dConfig;
+      } else if (direct) {
         r3d = JSON.parse(direct);
-      } else {
-        const rawSaved = localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey);
-        if (rawSaved) {
-          const parsed = JSON.parse(rawSaved);
-          if (parsed?.settings?.roof3d) r3d = parsed.settings.roof3d;
-        }
+      } else if (parsed?.settings?.roof3d) {
+        r3d = parsed.settings.roof3d;
       }
       if (r3d) {
         if (r3d.surfaceMode) setSurfaceMode(r3d.surfaceMode);
@@ -994,14 +994,41 @@ export default function PVLayout3D({
         z = ((Number(o.y) || 0) + h * 500 - panelCenterMmY) / 1000;
       }
       const height = Math.max(0.5, Number(o.heightM) || 2.5);
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(w, height, h),
-        new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.85, roughness: 0.7 })
-      );
-      mesh.position.set(x, surfaceY(x, z) + height / 2, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+      const isTree = /pohon|tree/i.test(String(o.label || ""));
+      if (isTree) {
+        // Render realistic 3D tree(s) standing on ground (y = 0) instead of a red roof block
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85 });
+        const countX = Math.max(1, Math.min(3, Math.round(w / 4.5)));
+        const countZ = Math.max(1, Math.min(4, Math.round(h / 4.5)));
+        const radius = Math.max(1.2, Math.min(3.2, Math.min(w / countX, h / countZ) * 0.45));
+        for (let ix = 0; ix < countX; ix++) {
+          for (let iz = 0; iz < countZ; iz++) {
+            const tx = x - w / 2 + ((ix + 0.5) / countX) * w;
+            const tz = z - h / 2 + ((iz + 0.5) / countZ) * h;
+            const trunkH = height * 0.42;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, trunkH, 8), trunkMat);
+            trunk.position.set(tx, trunkH / 2, tz);
+            trunk.castShadow = true;
+            scene.add(trunk);
+            const canopy = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 10), leafMat);
+            canopy.scale.set(1, (height * 0.65) / (radius * 2), 1);
+            canopy.position.set(tx, trunkH + height * 0.28, tz);
+            canopy.castShadow = true;
+            canopy.receiveShadow = true;
+            scene.add(canopy);
+          }
+        }
+      } else {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, height, h),
+          new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.85, roughness: 0.7 })
+        );
+        mesh.position.set(x, surfaceY(x, z) + height / 2, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+      }
     });
 
     if (!panels.length) {
