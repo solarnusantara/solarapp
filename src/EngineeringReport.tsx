@@ -1609,49 +1609,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   const [isPrinting, setIsPrinting] = useState(false);
   const [print3dSnapshot, setPrint3dSnapshot] = useState<string | null>(null);
-  const [satImgFallback, setSatImgFallback] = useState(false);
-  const [satFit, setSatFit] = useState<{ scalePct: number; offsetX: number; offsetY: number; rotateDeg: number }>({
-    scalePct: 100,
-    offsetX: 0,
-    offsetY: 0,
-    rotateDeg: 0,
-  });
   const originalUrlRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    setSatImgFallback(false);
-  }, [savedLayout?.backgroundImage, coords.lat, coords.lng]);
-
-  useEffect(() => {
-    try {
-      const pid = targetProjId || "default";
-      const raw = localStorage.getItem(`solar-apps-sat-fit:${pid}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        setSatFit({
-          scalePct: Number.isFinite(Number(parsed.scalePct)) ? Number(parsed.scalePct) : 100,
-          offsetX: Number.isFinite(Number(parsed.offsetX)) ? Number(parsed.offsetX) : 0,
-          offsetY: Number.isFinite(Number(parsed.offsetY)) ? Number(parsed.offsetY) : 0,
-          rotateDeg: Number.isFinite(Number(parsed.rotateDeg)) ? Number(parsed.rotateDeg) : 0,
-        });
-      } else {
-        setSatFit({ scalePct: 100, offsetX: 0, offsetY: 0, rotateDeg: 0 });
-      }
-    } catch {
-      setSatFit({ scalePct: 100, offsetX: 0, offsetY: 0, rotateDeg: 0 });
-    }
-  }, [targetProjId]);
-
-  const updateSatFit = (patch: Partial<{ scalePct: number; offsetX: number; offsetY: number; rotateDeg: number }>) => {
-    setSatFit((prev) => {
-      const next = { ...prev, ...patch };
-      try {
-        const pid = targetProjId || "default";
-        localStorage.setItem(`solar-apps-sat-fit:${pid}`, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  };
 
   const capture3DSnapshot = (): string | null => {
     try {
@@ -2152,175 +2110,45 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
-      {/* Geolocation & Satellite Map Box */}
+      {/* Geolocation & Site Map Box */}
       {(() => {
-        const siteWidthM = areaW / 1000;
-        const siteHeightM = areaH / 1000;
-        const tightSpanM = Math.max(siteWidthM, siteHeightM, 80) * 1.4;
-        const totalHeightM = tightSpanM;
-        const totalWidthM = totalHeightM * (800 / 450);
-
-        const deltaLng = (totalWidthM / 2) / (111000 * Math.cos((coords.lat * Math.PI) / 180));
-        const deltaLat = (totalHeightM / 2) / 111000;
-        const minLng = (coords.lng - deltaLng).toFixed(5);
-        const minLat = (coords.lat - deltaLat).toFixed(5);
-        const maxLng = (coords.lng + deltaLng).toFixed(5);
-        const maxLat = (coords.lat + deltaLat).toFixed(5);
-        const maxSiteM = Math.max(siteWidthM, siteHeightM, 30);
-        const satZoom = maxSiteM <= 95 ? 19 : maxSiteM <= 190 ? 18 : maxSiteM <= 380 ? 17 : 16;
-        const metersPerPx = (156543.03392 * Math.cos((coords.lat * Math.PI) / 180)) / Math.pow(2, satZoom);
-        const staticMapHeightM = 400 * metersPerPx;
-        const googleStaticUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${coords.lat},${coords.lng}&zoom=${satZoom}&size=640x400&scale=2&maptype=satellite&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
-        const esriSatelliteUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${minLng},${minLat},${maxLng},${maxLat}&bboxSR=4326&imageSR=4326&size=800,450&f=image`;
-        const primarySatUrl = savedLayout?.backgroundImage || googleStaticUrl;
-        const activeSatUrl = satImgFallback ? esriSatelliteUrl : primarySatUrl;
-        const mapRotationDeg = (() => {
-          const normalized = (((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360;
-          return normalized > 180 ? normalized - 360 : normalized;
-        })();
-
         return (
           <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, background: "#ffffff", padding: 8, marginBottom: 8 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5, flexWrap: "wrap", gap: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <strong style={{ fontSize: 9, color: "#0f172a" }}>Citra Satelit &amp; Peta Geolokasi Tapak Bangunan</strong>
+                <strong style={{ fontSize: 9, color: "#0f172a" }}>Peta Geolokasi &amp; Tata Letak Tapak Bangunan</strong>
               </div>
               <span style={{ fontSize: 7.5, color: "#047857", fontWeight: 600 }}>
-                Resolusi Citra 0.5m/px · High-Res Satellite Ground Truth
+                Koordinat GPS &amp; Geometri Tapak Terverifikasi
               </span>
             </div>
 
-            {/* Manual Overlay Alignment Toolbar (screen-only, hidden in PDF) */}
-            <div
-              className="no-print"
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 8,
-                padding: "4px 8px",
-                marginBottom: 6,
-                background: "#f8fafc",
-                border: "1px solid #e2e8f0",
-                borderRadius: 4,
-                fontSize: 10,
-                color: "#0f172a",
-              }}
-            >
-              <strong style={{ fontSize: 9.5, color: "#047857" }}>Sesuaikan Overlay:</strong>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <span>Skala</span>
-                <input
-                  type="range"
-                  min={40}
-                  max={180}
-                  step={2}
-                  value={satFit.scalePct}
-                  onChange={(e) => updateSatFit({ scalePct: Number(e.target.value) })}
-                  style={{ width: 68 }}
-                />
-                <span style={{ minWidth: 30, fontWeight: 700 }}>{satFit.scalePct}%</span>
-              </label>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                <span>X</span>
-                <input
-                  type="number"
-                  step={5}
-                  value={satFit.offsetX}
-                  onChange={(e) => updateSatFit({ offsetX: Number(e.target.value) || 0 })}
-                  style={{ width: 46, padding: "1px 4px", border: "1px solid #cbd5e1", borderRadius: 3, fontSize: 10, color: "#0f172a", background: "#fff" }}
-                />
-              </label>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                <span>Y</span>
-                <input
-                  type="number"
-                  step={5}
-                  value={satFit.offsetY}
-                  onChange={(e) => updateSatFit({ offsetY: Number(e.target.value) || 0 })}
-                  style={{ width: 46, padding: "1px 4px", border: "1px solid #cbd5e1", borderRadius: 3, fontSize: 10, color: "#0f172a", background: "#fff" }}
-                />
-              </label>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                <span>Rotasi°</span>
-                <input
-                  type="number"
-                  step={1}
-                  min={-180}
-                  max={180}
-                  value={satFit.rotateDeg}
-                  onChange={(e) => updateSatFit({ rotateDeg: Number(e.target.value) || 0 })}
-                  style={{ width: 46, padding: "1px 4px", border: "1px solid #cbd5e1", borderRadius: 3, fontSize: 10, color: "#0f172a", background: "#fff" }}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => updateSatFit({ scalePct: 100, offsetX: 0, offsetY: 0, rotateDeg: 0 })}
-                style={{
-                  marginLeft: "auto",
-                  background: "#ffffff",
-                  border: "1px solid #cbd5e1",
-                  borderRadius: 3,
-                  padding: "2px 7px",
-                  fontSize: 9.5,
-                  fontWeight: 700,
-                  color: "#0f172a",
-                  cursor: "pointer",
-                }}
-              >
-                Reset Auto-Fit
-              </button>
-            </div>
-
             <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 8, alignItems: "stretch" }}>
-              {/* Satellite Map with L1 Satellite Photo + L2 Transparent Vector Overlay */}
-              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1px solid #cbd5e1", background: "#f1f5f9" }}>
-                {/* Layer 1 (Bottom): Satellite Photo */}
-                <img
-                  src={activeSatUrl}
-                  alt=""
-                  onError={(e) => {
-                    if (!satImgFallback) {
-                      setSatImgFallback(true);
-                    } else {
-                      (e.currentTarget as HTMLImageElement).style.display = "none";
-                    }
-                  }}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    display: "block",
-                    transform: mapRotationDeg ? `rotate(${mapRotationDeg}deg)` : undefined,
-                  }}
-                />
-
-                {/* Layer 2 (Top): Transparent SVG PV Layout Overlay */}
+              {/* Clean Light Vector Site Map */}
+              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1px solid #cbd5e1", background: "#f8fafc" }}>
                 {(() => {
                   const viewBoxW = 800;
                   const viewBoxH = 450;
                   const siteW = areaW || 141264;
                   const siteH = areaH || 165887;
 
-                  // Auto-match real Google Static Maps meters-per-pixel when using Google Static, else fit cleanly
-                  const useRealMercator = !satImgFallback && !savedLayout?.backgroundImage && staticMapHeightM > 10;
-                  const baseScale = useRealMercator
-                    ? viewBoxH / (staticMapHeightM * 1000)
-                    : Math.min((viewBoxW * 0.80) / Math.max(siteW, 1), (viewBoxH * 0.78) / Math.max(siteH, 1));
-                  const scale = baseScale * (satFit.scalePct / 100);
-                  const originX = (viewBoxW - siteW * scale) / 2 + satFit.offsetX;
-                  const originY = (viewBoxH - siteH * scale) / 2 + satFit.offsetY;
-                  const cx = originX + (siteW * scale) / 2;
-                  const cy = originY + (siteH * scale) / 2;
+                  const scale = Math.min((viewBoxW * 0.80) / Math.max(siteW, 1), (viewBoxH * 0.78) / Math.max(siteH, 1));
+                  const originX = (viewBoxW - siteW * scale) / 2;
+                  const originY = (viewBoxH - siteH * scale) / 2;
 
                   return (
                     <svg
                       viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
                       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }}
                     >
-                      <g transform={satFit.rotateDeg ? `rotate(${satFit.rotateDeg}, ${cx}, ${cy})` : undefined}>
+                      <defs>
+                        <pattern id="page2-light-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                          <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" strokeWidth="0.9" />
+                        </pattern>
+                      </defs>
+                      <rect width={viewBoxW} height={viewBoxH} fill="#f8fafc" />
+                      <rect width={viewBoxW} height={viewBoxH} fill="url(#page2-light-grid)" />
+                      <g>
                       {/* 1. Outer Facility Perimeter */}
                       <rect
                         x={originX}
