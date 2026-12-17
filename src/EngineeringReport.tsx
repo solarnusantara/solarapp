@@ -1449,6 +1449,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const config: ElectricalDesignConfig = {
       inverterId: savedElecConfig?.inverterId || recommendedInverter.inverter.id,
       inverterCount: Number(savedElecConfig?.inverterCount) || recommendedInverter.count,
+      secondaryInverterId: savedElecConfig?.secondaryInverterId ?? null,
+      secondaryInverterCount: Number(savedElecConfig?.secondaryInverterCount) || 0,
       stringCableId: savedElecConfig?.stringCableId || "4-Cu",
       acCableId: savedElecConfig?.acCableId || "10-Cu",
       manualModulesPerString: savedElecConfig?.manualModulesPerString ?? null,
@@ -1478,6 +1480,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   ]);
 
   const selectedModule = useMemo(() => {
+    const moduleId = savedLayout?.settings?.moduleId || primarySegment?.moduleId;
+    if (moduleId) {
+      const byId = AUTHENTIC_PV_MODULES.find((m) => m.id === moduleId);
+      if (byId) return byId;
+    }
     const exact = AUTHENTIC_PV_MODULES.find(
       (m) =>
         m.powerWp === moduleWatts &&
@@ -1485,7 +1492,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           (m.widthMm === moduleHeight && m.heightMm === moduleWidth))
     );
     return exact ?? electricalSolution.moduleSpec;
-  }, [moduleWatts, moduleWidth, moduleHeight, electricalSolution]);
+  }, [savedLayout, primarySegment?.moduleId, moduleWatts, moduleWidth, moduleHeight, electricalSolution]);
 
   const selectedInverter = useMemo(() => {
     const savedId = savedElecConfig?.inverterId;
@@ -1989,8 +1996,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               </div>
               <div>
                 <span style={{ color: "#1e293b", fontWeight: 700 }}>Inverter:</span>{" "}
-                <strong>{electricalSolution.inverterCount}× {selectedInverter?.manufacturer || ""} {selectedInverter?.model || "—"}</strong>{" "}
-                ({electricalSolution.acNameplateKw} kWac · DC/AC {(electricalSolution.dcAcRatio ?? 0).toFixed(2)})
+                <strong>{electricalSolution.inverterSummaryLabel}</strong>{" "}
+                ({electricalSolution.acNameplateKw} kWac · {electricalSolution.totalMpptCount} MPPT · DC/AC {(electricalSolution.dcAcRatio ?? 0).toFixed(2)})
                 {!hasSavedElectricalConfig && <span style={{ color: "#b45309", fontWeight: 700 }}> · Estimasi Auto</span>}
               </div>
             </div>
@@ -2425,7 +2432,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           <div style={{ display: "grid", gap: 3 }}>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "#0f172a", fontWeight: 600 }}>Inverter:</span>
-              <strong style={{ color: "#0f172a" }}>{electricalSolution.inverterCount}× {selectedInverter.manufacturer} {selectedInverter.model}</strong>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.inverterSummaryLabel}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "#0f172a", fontWeight: 600 }}>Kapasitas AC:</span>
@@ -2436,8 +2443,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <strong style={{ color: "#0f172a" }}>{electricalSolution.dcAcRatio.toFixed(2)} ({electricalSolution.dcNameplateKwp} kWp / {electricalSolution.acNameplateKw} kWac)</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Rentang MPPT:</span>
-              <strong style={{ color: "#0f172a" }}>{selectedInverter?.mpptCount ?? "—"}× ({selectedInverter?.mpptVoltageRangeV?.[0] ?? "—"}–{selectedInverter?.mpptVoltageRangeV?.[1] ?? "—"} V) · Vdc max {selectedInverter?.maxDcVoltageV ?? "—"} V</strong>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>MPPT / Input:</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.totalMpptCount} MPPT · {electricalSolution.totalDcInputsCount} Input · ({selectedInverter?.mpptVoltageRangeV?.[0] ?? "—"}–{selectedInverter?.mpptVoltageRangeV?.[1] ?? "—"} V) · Vdc max {selectedInverter?.maxDcVoltageV ?? "—"} V</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <span style={{ color: "#0f172a", fontWeight: 600 }}>Stringing:</span>
@@ -2540,7 +2547,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
 
         {/* 2D CAD SVG */}
-        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 205, display: "block", background: "#ffffff", border: "1px solid #cbd5e1" }}>
+        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 185, display: "block", background: "#ffffff", border: "1px solid #cbd5e1" }}>
           <defs>
             <pattern id="cad-grid-page3" width="20" height="20" patternUnits="userSpaceOnUse">
               <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#f1f5f9" strokeWidth="0.8" />
@@ -2716,7 +2723,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               Elevasi: 78.1° (Zenit) · Azimuth: 18.5° · Klirens Bayangan &lt; 0.5m · Bebas Shading
             </span>
           </div>
-          <div style={{ height: 295, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
+          <div style={{ height: 365, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
             {enable3d ? (
               <Report3DViewport
                 panels={panels}

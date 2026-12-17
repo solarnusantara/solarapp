@@ -62,6 +62,8 @@ export interface EquipmentPin {
 export interface ElectricalDesignConfig {
   inverterId: string;
   inverterCount: number;
+  secondaryInverterId?: string | null;
+  secondaryInverterCount?: number;
   stringCableId: string;
   acCableId: string;
   manualModulesPerString?: number | null;
@@ -105,6 +107,11 @@ export interface ElectricalSolution {
   moduleSpec: PVModuleSpec;
   inverter: InverterSpec;
   inverterCount: number;
+  secondaryInverter: InverterSpec | null;
+  secondaryInverterCount: number;
+  inverterSummaryLabel: string;
+  totalMpptCount: number;
+  totalDcInputsCount: number;
   totalModules: number;
   dcNameplateKwp: number;
   acNameplateKw: number;
@@ -339,10 +346,45 @@ export function solveElectricalDesign(
     recommendInverter((panels.length * moduleSpec.powerWp) / 1000).inverter;
 
   const inverterCount = Math.max(1, Math.round(config.inverterCount || 1));
+  const requestedSecondaryCount = Math.max(0, Math.round(config.secondaryInverterCount ?? 0));
+  const secondaryInverter =
+    config.secondaryInverterId && requestedSecondaryCount > 0
+      ? AUTHENTIC_INVERTERS.find((inv) => inv.id === config.secondaryInverterId) ?? null
+      : null;
+  const secondaryInverterCount = secondaryInverter ? requestedSecondaryCount : 0;
+  const totalUnits = inverterCount + secondaryInverterCount;
+  const totalMpptCount =
+    inverter.mpptCount * inverterCount +
+    (secondaryInverter ? secondaryInverter.mpptCount * secondaryInverterCount : 0);
+  const totalDcInputsCount =
+    inverter.totalDcInputs * inverterCount +
+    (secondaryInverter ? secondaryInverter.totalDcInputs * secondaryInverterCount : 0);
+  const inverterSummaryLabel = secondaryInverter
+    ? `${inverterCount}× ${inverter.manufacturer} ${inverter.model} + ${secondaryInverterCount}× ${secondaryInverter.manufacturer} ${secondaryInverter.model}`
+    : `${inverterCount}× ${inverter.manufacturer} ${inverter.model}`;
+
   const totalModules = panels.length;
   const dcNameplateKwp = Number(((totalModules * moduleSpec.powerWp) / 1000).toFixed(2));
-  const acNameplateKw = Number((inverter.ratedPowerKw * inverterCount).toFixed(2));
+  const acNameplateKw = Number(
+    (
+      inverter.ratedPowerKw * inverterCount +
+      (secondaryInverter ? secondaryInverter.ratedPowerKw * secondaryInverterCount : 0)
+    ).toFixed(2)
+  );
   const dcAcRatio = acNameplateKw > 0 ? Number((dcNameplateKwp / acNameplateKw).toFixed(2)) : 0;
+
+  const maxDcVoltageV = Math.min(
+    inverter.maxDcVoltageV,
+    secondaryInverter?.maxDcVoltageV ?? inverter.maxDcVoltageV
+  );
+  const mpptMin = Math.max(
+    inverter.mpptVoltageRangeV[0],
+    secondaryInverter?.mpptVoltageRangeV[0] ?? inverter.mpptVoltageRangeV[0]
+  );
+  const mpptMax = Math.min(
+    inverter.mpptVoltageRangeV[1],
+    secondaryInverter?.mpptVoltageRangeV[1] ?? inverter.mpptVoltageRangeV[1]
+  );
 
   // Temperature-corrected voltages
   const tMinC = Number.isFinite(config.tMinC) ? config.tMinC : 15;
@@ -350,8 +392,8 @@ export function solveElectricalDesign(
   const vocColdPerMod = moduleSpec.voc * (1 + (moduleSpec.tempCoeffVoc / 100) * (tMinC - 25));
   const vmpHotPerMod = moduleSpec.vmp * (1 + (moduleSpec.tempCoeffPmax / 100) * (tMaxCellC - 25));
 
-  const maxModulesPerString = Math.max(1, Math.floor(inverter.maxDcVoltageV / vocColdPerMod));
-  const minModulesPerString = Math.max(1, Math.ceil(inverter.mpptVoltageRangeV[0] / Math.max(1, vmpHotPerMod)));
+  const maxModulesPerString = Math.max(1, Math.floor(maxDcVoltageV / vocColdPerMod));
+  const minModulesPerString = Math.max(1, Math.ceil(mpptMin / Math.max(1, vmpHotPerMod)));
 
   // Pick optimal modules/string near inverter nominal DC voltage
   const idealForNominal = Math.round(inverter.nominalDcVoltageV / Math.max(1, moduleSpec.vmp));
@@ -369,7 +411,7 @@ export function solveElectricalDesign(
   const stringVmpHotV = Number((chosenModulesPerString * vmpHotPerMod).toFixed(1));
 
   // Spatial clustering for inverter pins
-  const { centroids, assignments } = clusterPanels(panels, inverterCount, areaW, areaH);
+  const { centroids, assignments } = clusterPanels(panels, totalUnits, areaW, areaH);
   const inverterPins: EquipmentPin[] = centroids.map((c, idx) => {
     const existing = config.inverterPins?.[idx];
     if (existing?.userDragged && Number.isFinite(existing.x) && Number.isFinite(existing.y)) {
@@ -393,11 +435,11 @@ export function solveElectricalDesign(
       : { id: "mdp-main", label: "MDP / PLN", x: defaultMdpX, y: defaultMdpY, userDragged: false };
 
   // Build per-inverter string groups
-  const clusterCounts = Array.from({ length: inverterCount }, () => 0);
-  const clusterPts = Array.from({ length: inverterCount }, () => ({ x: 0, y: 0, n: 0 }));
+  const clusterCounts = Array.from({ length: totalUnits }, () => 0);
+  const clusterPts = Array.from({ length: totalUnits }, () => ({ x: 0, y: 0, n: 0 }));
   for (const p of panels) {
     const cIdx = assignments.get(p.id) ?? 0;
-    if (cIdx < inverterCount) {
+    if (cIdx < totalUnits) {
       clusterCounts[cIdx] += 1;
       clusterPts[cIdx].x += p.x + p.w / 2;
       clusterPts[cIdx].y += p.y + p.h / 2;
@@ -412,7 +454,8 @@ export function solveElectricalDesign(
     const rem = chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
     const stringCount = mods === 0 ? 0 : fullStrings + (rem >= minModulesPerString ? 1 : fullStrings === 0 ? 1 : 0);
     totalStrings += stringCount;
-    const useCombiner = stringCount >= 6 && inverter.mpptCount <= 2;
+    const unitInverter = idx < inverterCount ? inverter : secondaryInverter ?? inverter;
+    const useCombiner = stringCount >= 6 && unitInverter.mpptCount <= 2;
     const cx = clusterPts[idx].n > 0 ? Math.round(clusterPts[idx].x / clusterPts[idx].n) : pin.x;
     const cy = clusterPts[idx].n > 0 ? Math.round(clusterPts[idx].y / clusterPts[idx].n) : pin.y;
     return {
@@ -457,9 +500,10 @@ export function solveElectricalDesign(
     IEC_DC_CABLES.find((c) => c.id === config.stringCableId) ||
     recommendDcCable(moduleSpec.imp, avgStringLengthM, stringVmpNomV);
 
+  const maxUnitRatedKw = Math.max(inverter.ratedPowerKw, secondaryInverter?.ratedPowerKw ?? 0);
   const acCurrentPerInverter = Number(
     (
-      (inverter.ratedPowerKw * 1000) /
+      (maxUnitRatedKw * 1000) /
       (isThreePhase ? Math.sqrt(3) * 400 * 0.98 : 230 * 0.98)
     ).toFixed(1)
   );
@@ -485,7 +529,7 @@ export function solveElectricalDesign(
     {
       tier: "AC Feeder",
       wireLabel: `${isThreePhase ? "4×" : "3×"} ${acCable.label}`,
-      runs: inverterCount,
+      runs: totalUnits,
       avgLengthM: avgAcLengthM,
       totalLengthM: totalAcCableM,
       currentA: acCurrentPerInverter,
@@ -498,24 +542,23 @@ export function solveElectricalDesign(
   const validations: ValidationItem[] = [];
 
   // 1. Voc Cold check
-  if (stringVocColdV <= inverter.maxDcVoltageV) {
+  if (stringVocColdV <= maxDcVoltageV) {
     validations.push({
       id: "voc-cold",
       status: "pass",
       label: `Voc Dingin (${tMinC}°C)`,
-      detail: `${stringVocColdV} V ≤ ${inverter.maxDcVoltageV} V max inverter`,
+      detail: `${stringVocColdV} V ≤ ${maxDcVoltageV} V max inverter`,
     });
   } else {
     validations.push({
       id: "voc-cold",
       status: "fail",
       label: `Voc Dingin (${tMinC}°C) OVERVOLTAGE`,
-      detail: `${stringVocColdV} V > ${inverter.maxDcVoltageV} V max inverter (kurangi modul/string)`,
+      detail: `${stringVocColdV} V > ${maxDcVoltageV} V max inverter (kurangi modul/string)`,
     });
   }
 
   // 2. Vmp Hot within MPPT window
-  const [mpptMin, mpptMax] = inverter.mpptVoltageRangeV;
   if (stringVmpHotV >= mpptMin && stringVmpNomV <= mpptMax) {
     validations.push({
       id: "vmp-mppt",
@@ -533,20 +576,20 @@ export function solveElectricalDesign(
   }
 
   // 3. String count vs Inverter DC Inputs
-  const maxTotalInputs = inverter.totalDcInputs * inverterCount;
+  const maxTotalInputs = totalDcInputsCount;
   if (totalStrings <= maxTotalInputs) {
     validations.push({
       id: "mppt-inputs",
       status: "pass",
       label: "Kapasitas Input DC / MPPT",
-      detail: `${totalStrings} string ≤ ${maxTotalInputs} input (${inverterCount}× ${inverter.mpptCount} MPPT)`,
+      detail: `${totalStrings} string ≤ ${maxTotalInputs} input (${totalMpptCount} MPPT total)`,
     });
   } else {
     validations.push({
       id: "mppt-inputs",
       status: "fail",
       label: "Jumlah String Melebihi Input Inverter",
-      detail: `${totalStrings} string > ${maxTotalInputs} input tersedia (tambah unit inverter)`,
+      detail: `${totalStrings} string > ${maxTotalInputs} input tersedia (${totalMpptCount} MPPT · tambah unit inverter)`,
     });
   }
 
@@ -626,6 +669,11 @@ export function solveElectricalDesign(
     moduleSpec,
     inverter,
     inverterCount,
+    secondaryInverter,
+    secondaryInverterCount,
+    inverterSummaryLabel,
+    totalMpptCount,
+    totalDcInputsCount,
     totalModules,
     dcNameplateKwp,
     acNameplateKw,

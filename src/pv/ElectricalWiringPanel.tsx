@@ -150,6 +150,95 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
         </div>
       </div>
 
+      {/* Optional Secondary Inverter (Combination) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <label style={{ fontSize: 10, fontWeight: 700, color: "#9eb3a5", display: "flex", alignItems: "center", gap: 4 }}>
+          <Cpu size={11} /> Inverter Tambahan (Opsional / Kombinasi)
+        </label>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 56px", gap: 6 }}>
+          <select
+            value={config.secondaryInverterId ?? ""}
+            onChange={(e) => {
+              const id = e.target.value;
+              onChange({
+                secondaryInverterId: id || null,
+                secondaryInverterCount: id ? Math.max(1, config.secondaryInverterCount || 1) : 0,
+                inverterPins: [],
+              });
+            }}
+            style={{
+              width: "100%",
+              background: "#080d09",
+              border: "1px solid #1f3325",
+              borderRadius: 6,
+              padding: "6px 7px",
+              color: "#edf5ef",
+              fontSize: 10.5,
+            }}
+          >
+            <option value="">— Tidak ada (1 tipe inverter) —</option>
+            <optgroup label="1-Fasa Residensial / Kecil (3–8 kW)">
+              {onePhInverters.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="3-Fasa Komersial (10–80 kW)">
+              {small3PhInverters.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW{inv.type.includes("Hybrid") ? " Hybrid" : ""})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="3-Fasa C&I Besar (100–150 kW)">
+              {large3PhInverters.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.manufacturer.split(" ")[0]} {inv.model} ({inv.ratedPowerKw} kW)
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          <input
+            type="number"
+            min={1}
+            max={20}
+            disabled={!config.secondaryInverterId}
+            value={config.secondaryInverterId ? config.secondaryInverterCount ?? 1 : 1}
+            onChange={(e) =>
+              onChange({
+                secondaryInverterCount: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                inverterPins: [],
+              })
+            }
+            title="Jumlah unit inverter tambahan"
+            style={{
+              width: "100%",
+              background: "#080d09",
+              border: "1px solid #1f3325",
+              borderRadius: 6,
+              padding: "6px 6px",
+              color: "#edf5ef",
+              fontSize: 11,
+              textAlign: "center",
+              fontWeight: 700,
+              opacity: config.secondaryInverterId ? 1 : 0.45,
+            }}
+          />
+        </div>
+        {config.secondaryInverterId && solution.secondaryInverter ? (
+          <div style={{ fontSize: 9.5, color: "#7f9687", lineHeight: 1.35 }}>
+            Kombinasi: <strong style={{ color: "#d4e6da" }}>{solution.secondaryInverter.manufacturer} {solution.secondaryInverter.model}</strong>
+            {" · "}Total AC <strong style={{ color: "#b8f36b" }}>{solution.acNameplateKw} kW</strong>
+            {" · "}<strong style={{ color: "#d4e6da" }}>{solution.totalMpptCount} MPPT</strong> / {solution.totalDcInputsCount} Input
+          </div>
+        ) : (
+          <div style={{ fontSize: 9.5, color: "#7f9687" }}>
+            Total AC <strong style={{ color: "#b8f36b" }}>{solution.acNameplateKw} kW</strong> · {solution.totalMpptCount} MPPT / {solution.totalDcInputsCount} Input
+          </div>
+        )}
+      </div>
+
       {/* Stringing & Temperature Range */}
       <div style={{ background: "#0c150f", border: "1px solid #1f3325", borderRadius: 8, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

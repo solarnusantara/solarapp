@@ -79,6 +79,7 @@ export interface FieldSegment {
   moduleWatts: number;
   moduleWidth: number; // mm
   moduleHeight: number; // mm
+  moduleId?: string;
   panels: Panel[];
   visible: boolean;
 }
@@ -143,6 +144,18 @@ const defaults = {
   setback: 300,
   obstacleWidth: 3000,
   obstacleHeight: 3000,
+  moduleId: "",
+};
+
+const MODULE_PRESETS: Record<string, { moduleId: string; width: number; height: number; watts: number }> = {
+  "sk-625": { moduleId: "solar-karya-sk-625-132m", width: 2382, height: 1134, watts: 625 },
+  "tongwei-625": { moduleId: "tongwei-twmnh-66hd625", width: 2382, height: 1134, watts: 625 },
+  "longi-620": { moduleId: "longi-lr8-66hgd-620", width: 2382, height: 1134, watts: 620 },
+  "longi-580": { moduleId: "longi-lr5-72hth-580m", width: 2278, height: 1134, watts: 580 },
+  "jinko-620": { moduleId: "jinko-jkm620n-72hl4-bdv", width: 2382, height: 1134, watts: 620 },
+  "trina-660": { moduleId: "trina-tsm-neg21c20-660", width: 2384, height: 1303, watts: 660 },
+  "canadian-600": { moduleId: "canadian-cs6w-600t", width: 2278, height: 1134, watts: 600 },
+  "ja-585": { moduleId: "ja-solar-jam72d40-585", width: 2278, height: 1134, watts: 585 },
 };
 
 function storageKey(userId: string, projectId: string | null) {
@@ -479,6 +492,7 @@ export default function PVLayout({
         moduleWatts: data.settings?.panelWatts ?? data.settings?.watts ?? defaults.watts,
         moduleWidth: data.settings?.panelWidth ?? data.settings?.moduleWidth ?? defaults.moduleWidth,
         moduleHeight: data.settings?.panelHeight ?? data.settings?.moduleHeight ?? defaults.moduleHeight,
+        moduleId: data.settings?.moduleId,
         panels: data.panels,
         visible: true,
       };
@@ -604,6 +618,7 @@ export default function PVLayout({
         moduleWatts: saved.settings?.panelWatts ?? saved.settings?.watts ?? defaults.watts,
         moduleWidth: saved.settings?.panelWidth ?? saved.settings?.moduleWidth ?? defaults.moduleWidth,
         moduleHeight: saved.settings?.panelHeight ?? saved.settings?.moduleHeight ?? defaults.moduleHeight,
+        moduleId: saved.settings?.moduleId,
         panels: saved.panels,
         visible: true,
       }];
@@ -677,6 +692,8 @@ export default function PVLayout({
       return {
         inverterId: saved.electricalConfig.inverterId || "huawei-sun2000-10ktl-m1",
         inverterCount: saved.electricalConfig.inverterCount || 1,
+        secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
+        secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
         stringCableId: saved.electricalConfig.stringCableId || "4-Cu",
         acCableId: saved.electricalConfig.acCableId || "10-Cu",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
@@ -696,6 +713,8 @@ export default function PVLayout({
     return {
       inverterId: rec.inverter.id,
       inverterCount: rec.count,
+      secondaryInverterId: null,
+      secondaryInverterCount: 0,
       stringCableId: "4-Cu",
       acCableId: "10-Cu",
       manualModulesPerString: null,
@@ -811,13 +830,14 @@ export default function PVLayout({
     nextSite: Site | null = site,
     nextBg: string = backgroundImage,
     nextBgOpacity: number = backgroundOpacity,
-    nextOverlays: Overlay[] = overlays
+    nextOverlays: Overlay[] = overlays,
+    nextSettings = settings
   ): Promise<boolean> => {
     const flattened = nextSegments.filter(s => s.visible).flatMap(s => s.panels);
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const payload = {
       projectId,
-      settings,
+      settings: nextSettings,
       segments: nextSegments,
       walkways: nextWalkways,
       obstacles: nextObstacles,
@@ -1037,6 +1057,26 @@ export default function PVLayout({
     const next = segments.map(s => s.id === activeSegment.id ? { ...s, [key]: value } : s);
     setSegments(next);
     saveDraft(next);
+  };
+
+  const handleSelectModulePreset = (presetKey: string) => {
+    const preset = MODULE_PRESETS[presetKey];
+    if (!preset || !activeSegment) return;
+    const nextSettings = { ...settings, moduleId: preset.moduleId };
+    const next = segments.map(s =>
+      s.id === activeSegment.id
+        ? {
+            ...s,
+            moduleId: preset.moduleId,
+            moduleWidth: preset.width,
+            moduleHeight: preset.height,
+            moduleWatts: preset.watts,
+          }
+        : s
+    );
+    setSettings(nextSettings);
+    setSegments(next);
+    saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, overlays, nextSettings);
   };
 
   const segBounds = useMemo(() => {
@@ -1913,42 +1953,7 @@ export default function PVLayout({
                 <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Pilih Model Presets</label>
                 <select
                   style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "7px 9px", color: "#edf5ef", fontSize: 11 }}
-                  onChange={e => {
-                    const val = e.target.value;
-                    if (val === "longi-620") {
-                      handleUpdateActiveSegment("moduleWidth", 2382);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 620);
-                    } else if (val === "longi-580") {
-                      handleUpdateActiveSegment("moduleWidth", 2278);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 580);
-                    } else if (val === "jinko-620") {
-                      handleUpdateActiveSegment("moduleWidth", 2382);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 620);
-                    } else if (val === "trina-660") {
-                      handleUpdateActiveSegment("moduleWidth", 2384);
-                      handleUpdateActiveSegment("moduleHeight", 1303);
-                      handleUpdateActiveSegment("moduleWatts", 660);
-                    } else if (val === "canadian-600") {
-                      handleUpdateActiveSegment("moduleWidth", 2278);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 600);
-                    } else if (val === "sk-625") {
-                      handleUpdateActiveSegment("moduleWidth", 2382);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 625);
-                    } else if (val === "tongwei-625") {
-                      handleUpdateActiveSegment("moduleWidth", 2382);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 625);
-                    } else if (val === "ja-585") {
-                      handleUpdateActiveSegment("moduleWidth", 2278);
-                      handleUpdateActiveSegment("moduleHeight", 1134);
-                      handleUpdateActiveSegment("moduleWatts", 585);
-                    }
-                  }}
+                  onChange={e => handleSelectModulePreset(e.target.value)}
                 >
                   <option value="sk-625">Solar Karya SK-625-132M (625W · 2382×1134 mm)</option>
                   <option value="tongwei-625">Tongwei TWMNH-66HD625 (625W · 2382×1134 mm)</option>

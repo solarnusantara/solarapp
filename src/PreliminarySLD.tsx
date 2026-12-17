@@ -62,7 +62,7 @@ export function buildPreliminarySldDxf(solution: ElectricalSolution, projectName
     "SLD_TEXT",
     30,
     50,
-    `DC: ${solution.dcNameplateKwp} kWp (${solution.totalModules}x ${solution.moduleSpec.powerWp}Wp) | AC: ${solution.acNameplateKw} kW (${solution.inverterCount}x ${solution.inverter.model}) | DC/AC: ${solution.dcAcRatio}`,
+    `DC: ${solution.dcNameplateKwp} kWp (${solution.totalModules}x ${solution.moduleSpec.powerWp}Wp) | AC: ${solution.acNameplateKw} kW (${solution.inverterSummaryLabel.replace(/×/g, "x")}) | MPPT: ${solution.totalMpptCount} / Inputs: ${solution.totalDcInputsCount} | DC/AC: ${solution.dcAcRatio}`,
     8.5
   );
 
@@ -117,7 +117,7 @@ export function buildPreliminarySldDxf(solution: ElectricalSolution, projectName
   // ACDB / Interconnect
   addRect("SLD_AC_DIST", 640, busMidY - 30, 105, 60);
   addText("SLD_TEXT", 647, busMidY - 10, "ACDB / PANEL AC", 7.5);
-  addText("SLD_TEXT", 647, busMidY + 6, `${solution.inverterCount}-Circuit MCCB`, 7);
+  addText("SLD_TEXT", 647, busMidY + 6, `${solution.inverterCount + solution.secondaryInverterCount}-Circuit MCCB`, 7);
   addText("SLD_TEXT", 647, busMidY + 20, "SPD AC + Grounding", 6.5);
 
   // Wire -> MDP
@@ -149,9 +149,9 @@ export function buildPreliminarySldDxf(solution: ElectricalSolution, projectName
 
   addRect("SLD_TEXT", 365, tblY, 320, 82);
   addText("SLD_TEXT", 373, tblY + 16, "INVERTER SPECIFICATIONS", 8);
-  addText("SLD_TEXT", 373, tblY + 32, `${solution.inverterCount}x ${solution.inverter.manufacturer} ${solution.inverter.model}`, 7);
-  addText("SLD_TEXT", 373, tblY + 48, `Rated AC: ${solution.inverter.ratedPowerKw} kW | Grid: ${solution.inverter.acVoltage}`, 7);
-  addText("SLD_TEXT", 373, tblY + 64, `Max DC: ${solution.inverter.maxDcVoltageV}V | MPPT: ${solution.inverter.mpptVoltageRangeV[0]}-${solution.inverter.mpptVoltageRangeV[1]}V`, 7);
+  addText("SLD_TEXT", 373, tblY + 32, solution.inverterSummaryLabel.replace(/×/g, "x"), 7);
+  addText("SLD_TEXT", 373, tblY + 48, `Total AC: ${solution.acNameplateKw} kW | Grid: ${solution.inverter.acVoltage}`, 7);
+  addText("SLD_TEXT", 373, tblY + 64, `Max DC: ${Math.min(solution.inverter.maxDcVoltageV, solution.secondaryInverter?.maxDcVoltageV ?? solution.inverter.maxDcVoltageV)}V | MPPT: ${solution.totalMpptCount} / Inputs: ${solution.totalDcInputsCount}`, 7);
 
   addRect("SLD_TEXT", 700, tblY, 380, 82);
   addText("SLD_TEXT", 708, tblY + 16, "WIRE SCHEDULE (PRELIMINARY IEC)", 8);
@@ -238,7 +238,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
             PRELIMINARY SINGLE LINE DIAGRAM (SLD) — {projectName || "Proyek PLTS"}
           </div>
           <div style={{ fontSize: 10.5, color: "#475569", fontWeight: 600 }}>
-            DC {solution.dcNameplateKwp} kWp ({solution.totalModules} modul) · AC {solution.acNameplateKw} kW ({solution.inverterCount}× {solution.inverter.model}) · Rasio DC/AC {solution.dcAcRatio}
+            DC {solution.dcNameplateKwp} kWp ({solution.totalModules} modul) · AC {solution.acNameplateKw} kW ({solution.inverterSummaryLabel}) · {solution.totalMpptCount} MPPT / {solution.totalDcInputsCount} Input · Rasio DC/AC {solution.dcAcRatio}
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -361,7 +361,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
                   DC Fuse + SPD DC
                 </text>
                 <text x="332" y={y + 58} textAnchor="middle" fontSize="8" fontWeight="700" fill="#92400e">
-                  Voc {solution.stringVocColdV}V · {solution.inverter.mpptCount} MPPT
+                  Voc {solution.stringVocColdV}V · {solution.totalMpptCount} MPPT
                 </text>
 
                 {/* Wire -> Inverter */}
@@ -404,7 +404,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
             ACDB / PANEL AC
           </text>
           <text x="741" y={busMidY - 1} textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#334155">
-            {solution.inverterCount}-Circuit MCCB
+            {solution.inverterCount + solution.secondaryInverterCount}-Circuit MCCB
           </text>
           <text x="741" y={busMidY + 13} textAnchor="middle" fontSize="8" fill="#475569">
             SPD AC + RCD
@@ -501,20 +501,20 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
           <tbody>
             <tr>
               <td colSpan={2} style={{ padding: "4px 8px", fontWeight: 700, borderBottom: "1px solid #e2e8f0", color: "#065f46" }}>
-                {solution.inverterCount}× {solution.inverter.manufacturer} {solution.inverter.model}
+                {solution.inverterSummaryLabel}
               </td>
             </tr>
             <tr>
-              <td style={{ padding: "3px 8px", borderBottom: "1px solid #e2e8f0" }}>Rated AC / Grid</td>
-              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700, borderBottom: "1px solid #e2e8f0" }}>{solution.inverter.ratedPowerKw} kW · {solution.inverter.acVoltage}</td>
+              <td style={{ padding: "3px 8px", borderBottom: "1px solid #e2e8f0" }}>Total AC / Grid</td>
+              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700, borderBottom: "1px solid #e2e8f0" }}>{solution.acNameplateKw} kW · {solution.inverter.acVoltage}</td>
             </tr>
             <tr>
               <td style={{ padding: "3px 8px", borderBottom: "1px solid #e2e8f0" }}>Max DC / MPPT</td>
-              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700, borderBottom: "1px solid #e2e8f0" }}>{solution.inverter.maxDcVoltageV} V ({solution.inverter.mpptVoltageRangeV[0]}–{solution.inverter.mpptVoltageRangeV[1]} V)</td>
+              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700, borderBottom: "1px solid #e2e8f0" }}>{Math.min(solution.inverter.maxDcVoltageV, solution.secondaryInverter?.maxDcVoltageV ?? solution.inverter.maxDcVoltageV)} V ({solution.inverter.mpptVoltageRangeV[0]}–{solution.inverter.mpptVoltageRangeV[1]} V)</td>
             </tr>
             <tr>
               <td style={{ padding: "3px 8px" }}>MPPT / DC Inputs</td>
-              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700 }}>{solution.inverter.mpptCount} MPPT / {solution.inverter.totalDcInputs} Input</td>
+              <td style={{ padding: "3px 8px", textAlign: "right", fontWeight: 700 }}>{solution.totalMpptCount} MPPT / {solution.totalDcInputsCount} Input</td>
             </tr>
           </tbody>
         </table>
