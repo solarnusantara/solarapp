@@ -1,7 +1,10 @@
 // electricalEngine.ts — Auto-Sizing Inverter, Temperature-Corrected Stringing,
 // K-Means Spatial Placement, and IEC 60228 / SNI PUIL Conductor Sizing Engine.
 
-import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, type InverterSpec, type PVModuleSpec } from "./pvDatabase";
+import {
+  AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, inverterDesignGaps, isDesignableInverter, isDesignableModule,
+  type DesignableInverter, type DesignableModule, type InverterSpec, type PVModuleSpec,
+} from "./pvDatabase";
 
 export type CableMaterial = "Cu" | "Al";
 
@@ -104,10 +107,10 @@ export interface WireScheduleRow {
 }
 
 export interface ElectricalSolution {
-  moduleSpec: PVModuleSpec;
-  inverter: InverterSpec;
+  moduleSpec: DesignableModule;
+  inverter: DesignableInverter;
   inverterCount: number;
-  secondaryInverter: InverterSpec | null;
+  secondaryInverter: DesignableInverter | null;
   secondaryInverterCount: number;
   inverterSummaryLabel: string;
   totalMpptCount: number;
@@ -143,16 +146,19 @@ export interface ElectricalSolution {
   overallStatus: "pass" | "warn" | "fail";
 }
 
-export function resolveModuleSpec(watts: number, widthMm: number, heightMm: number): PVModuleSpec {
-  const exact = AUTHENTIC_PV_MODULES.find(
+export function resolveModuleSpec(watts: number, widthMm: number, heightMm: number): DesignableModule {
+  // Only modules with the temperature coefficients this design needs; a helio module without
+  // them is skipped here rather than given default coefficients.
+  const pool = AUTHENTIC_PV_MODULES.filter(isDesignableModule);
+  const exact = pool.find(
     (m) => m.powerWp === watts && (m.heightMm === widthMm || m.widthMm === widthMm || m.heightMm === heightMm)
   );
   if (exact) return exact;
-  const byWatts = AUTHENTIC_PV_MODULES.find((m) => Math.abs(m.powerWp - watts) <= 10);
+  const byWatts = pool.find((m) => Math.abs(m.powerWp - watts) <= 10);
   if (byWatts) {
     return { ...byWatts, powerWp: watts };
   }
-  const base = AUTHENTIC_PV_MODULES[1]; // Longi 580 fallback
+  const base = pool[1]; // Longi 580 fallback
   const scale = watts / base.powerWp;
   return {
     ...base,
@@ -168,14 +174,16 @@ export function resolveModuleSpec(watts: number, widthMm: number, heightMm: numb
 export function recommendInverter(
   totalDcKwp: number,
   preferHybrid: boolean = false
-): { inverter: InverterSpec; count: number } {
+): { inverter: DesignableInverter; count: number } {
   const dc = Math.max(0.5, totalDcKwp);
   const targetAc = dc / 1.15; // Optimal EPC DC/AC ratio ~1.15
 
+  // Only inverters with every datasheet value this design needs (helio items can lack some).
+  const designable = AUTHENTIC_INVERTERS.filter(isDesignableInverter);
   const pool = preferHybrid
-    ? AUTHENTIC_INVERTERS.filter((inv) => inv.type.toLowerCase().includes("hybrid"))
-    : AUTHENTIC_INVERTERS;
-  const candidates = pool.length > 0 ? pool : AUTHENTIC_INVERTERS;
+    ? designable.filter((inv) => inv.type?.toLowerCase().includes("hybrid"))
+    : designable;
+  const candidates = pool.length > 0 ? pool : designable;
 
   let bestInv = candidates[0];
   let bestCount = 1;
@@ -341,15 +349,30 @@ export function solveElectricalDesign(
   config: ElectricalDesignConfig
 ): ElectricalSolution {
   const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm);
-  const inverter =
-    AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId) ||
+  const requestedPrimary = AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId);
+  const requestedSecondary = config.secondaryInverterId
+    ? AUTHENTIC_INVERTERS.find((inv) => inv.id === config.secondaryInverterId)
+    : undefined;
+  const gapNotes: ValidationItem[] = [];
+  for (const [role, inv] of [["utama", requestedPrimary], ["sekunder", requestedSecondary]] as const) {
+    if (inv && !isDesignableInverter(inv)) {
+      gapNotes.push({
+        id: `inverter-gap-${role}`,
+        status: "warn",
+        label: `Inverter ${role} tidak dipakai`,
+        detail: `${inv.manufacturer} ${inv.model}: ${inverterDesignGaps(inv).join(", ")} tidak ada di datasheet — cek manual`,
+      });
+    }
+  }
+  const inverter: DesignableInverter =
+    (requestedPrimary && isDesignableInverter(requestedPrimary) ? requestedPrimary : undefined) ||
     recommendInverter((panels.length * moduleSpec.powerWp) / 1000).inverter;
 
   const inverterCount = Math.max(1, Math.round(config.inverterCount || 1));
   const requestedSecondaryCount = Math.max(0, Math.round(config.secondaryInverterCount ?? 0));
-  const secondaryInverter =
-    config.secondaryInverterId && requestedSecondaryCount > 0
-      ? AUTHENTIC_INVERTERS.find((inv) => inv.id === config.secondaryInverterId) ?? null
+  const secondaryInverter: DesignableInverter | null =
+    requestedSecondary && requestedSecondaryCount > 0 && isDesignableInverter(requestedSecondary)
+      ? requestedSecondary
       : null;
   const secondaryInverterCount = secondaryInverter ? requestedSecondaryCount : 0;
   const totalUnits = inverterCount + secondaryInverterCount;
@@ -539,7 +562,7 @@ export function solveElectricalDesign(
   ];
 
   // Electrical Validation Gate
-  const validations: ValidationItem[] = [];
+  const validations: ValidationItem[] = [...gapNotes];
 
   // 1. Voc Cold check
   if (stringVocColdV <= maxDcVoltageV) {

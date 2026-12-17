@@ -6,25 +6,28 @@ export interface PVModuleSpec {
   id: string;
   manufacturer: string;
   model: string;
-  series: string;
+  /** Absent for helio items: helio does not carry a product-series name. */
+  series?: string;
   powerWp: number;
-  cellType: "N-Type TOPCon" | "P-Type PERC" | "HJT" | "HPBC / BC";
-  bifacial: boolean;
+  /** helio items carry helio's free-text `technology`; absent when helio has none. */
+  cellType?: "N-Type TOPCon" | "P-Type PERC" | "HJT" | "HPBC / BC" | string;
+  /** Absent when unknown (helio only knows bifaciality when the card has it). Never assume false. */
+  bifacial?: boolean;
   bifacialityFactor?: number;
-  widthMm: number;
-  heightMm: number;
-  depthMm: number;
-  weightKg: number;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  weightKg?: number;
   vmp: number; // V
   imp: number; // A
   voc: number; // V
   isc: number; // A
-  efficiencyPct: number;
-  tempCoeffPmax: number; // %/°C
-  tempCoeffVoc: number; // %/°C or mV/°C
-  tempCoeffIsc: number; // %/°C
-  maxSystemVoltage: number; // V (1000 or 1500)
-  maxSeriesFuse: number; // A
+  efficiencyPct?: number;
+  tempCoeffPmax?: number; // %/°C
+  tempCoeffVoc?: number; // %/°C or mV/°C
+  tempCoeffIsc?: number; // %/°C
+  maxSystemVoltage?: number; // V (1000 or 1500)
+  maxSeriesFuse?: number; // A
   sourceRef: string;
   panFile?: string;
   indicativePriceIdr?: number;
@@ -34,26 +37,57 @@ export interface InverterSpec {
   id: string;
   manufacturer: string;
   model: string;
-  type: "String Inverter" | "Central Inverter" | "Hybrid / Storage Inverter";
+  type?: "String Inverter" | "Central Inverter" | "Hybrid / Storage Inverter";
   ratedPowerKw: number; // kWac
-  maxPowerKw: number; // kWac
-  acVoltage: string; // e.g. "400 Vac 3-Ph"
-  maxAcCurrentA: number;
-  maxDcVoltageV: number;
-  mpptVoltageRangeV: [number, number]; // [min, max]
-  nominalDcVoltageV: number;
-  mpptCount: number;
-  inputsPerMppt: number;
-  totalDcInputs: number;
-  maxDcCurrentA: number;
-  maxEfficiencyPct: number;
-  euroEfficiencyPct: number;
-  dimensionsMm: [number, number, number]; // [W, H, D]
-  weightKg: number;
-  ipRating: string;
+  maxPowerKw?: number; // kWac
+  acVoltage?: string; // e.g. "400 Vac 3-Ph"
+  maxAcCurrentA?: number;
+  maxDcVoltageV?: number;
+  mpptVoltageRangeV?: [number, number]; // [min, max]
+  nominalDcVoltageV?: number;
+  mpptCount?: number;
+  inputsPerMppt?: number;
+  totalDcInputs?: number;
+  maxDcCurrentA?: number;
+  maxEfficiencyPct?: number;
+  euroEfficiencyPct?: number;
+  dimensionsMm?: [number, number, number]; // [W, H, D]
+  weightKg?: number;
+  ipRating?: string;
   sourceRef: string;
   ondFile?: string;
 }
+
+/**
+ * Fields the automatic string/electrical design needs. helio items can lack them; such an item is
+ * not used for that calculation (and the UI says which datasheet value is missing) instead of
+ * being filled with a default.
+ */
+export type DesignableInverter = InverterSpec &
+  Required<Pick<InverterSpec, "acVoltage" | "maxDcVoltageV" | "mpptVoltageRangeV" | "nominalDcVoltageV" | "mpptCount" | "totalDcInputs" | "maxDcCurrentA">>;
+export type DesignableModule = PVModuleSpec & Required<Pick<PVModuleSpec, "tempCoeffVoc" | "tempCoeffPmax">>;
+
+export function inverterDesignGaps(inv: InverterSpec): string[] {
+  const gaps: string[] = [];
+  // helio only carries the AC voltage value, not the phase count; the design needs both.
+  if (!inv.acVoltage || !/[13]-Ph/.test(inv.acVoltage)) gaps.push("tegangan/fasa AC");
+  if (inv.maxDcVoltageV === undefined) gaps.push("tegangan DC maks");
+  if (inv.mpptVoltageRangeV === undefined) gaps.push("rentang MPPT");
+  if (inv.nominalDcVoltageV === undefined) gaps.push("tegangan DC nominal");
+  if (inv.mpptCount === undefined) gaps.push("jumlah MPPT");
+  if (inv.totalDcInputs === undefined) gaps.push("jumlah input DC");
+  if (inv.maxDcCurrentA === undefined) gaps.push("arus DC maks");
+  return gaps;
+}
+export const isDesignableInverter = (inv: InverterSpec): inv is DesignableInverter => inverterDesignGaps(inv).length === 0;
+
+export function moduleDesignGaps(m: PVModuleSpec): string[] {
+  const gaps: string[] = [];
+  if (m.tempCoeffVoc === undefined) gaps.push("koefisien suhu Voc");
+  if (m.tempCoeffPmax === undefined) gaps.push("koefisien suhu Pmax");
+  return gaps;
+}
+export const isDesignableModule = (m: PVModuleSpec): m is DesignableModule => moduleDesignGaps(m).length === 0;
 
 export interface BatterySpec {
   id: string;
@@ -945,22 +979,52 @@ export const AUTHENTIC_BATTERIES: BatterySpec[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// 4. LIVE CATALOG HYDRATION (PostgreSQL -> in-place mutable stores)
+// 4. LIVE CATALOG (helio -> in-place mutable stores)
 // ---------------------------------------------------------------------------
 export const CATALOG_UPDATED_EVENT = "sonus-catalog-updated";
 
-export function hydrateCatalogFromRemote(
-  modules?: PVModuleSpec[],
-  inverters?: InverterSpec[]
+/** A helio SKU the engine cannot model yet (`card: null`). Display-only: never in the calc stores. */
+export interface UnmodeledComponent {
+  id: string; // `helio:<sku.id>`
+  kind: "module" | "inverter";
+  manufacturer: string;
+  model: string;
+  nameplateW: number | null;
+  reason: string;
+  sourceRef: string;
+}
+
+/** Unmodeled helio SKUs seen so far. Kept apart from the stores electrical calculations read. */
+export const HELIO_UNMODELED: UnmodeledComponent[] = [];
+
+const HELIO_PREFIX = "helio:";
+
+function upsertById<T extends { id: string }>(store: T[], items: T[], dropMissingHelio: boolean): void {
+  if (dropMissingHelio) {
+    const keep = new Set(items.map((i) => i.id));
+    for (let i = store.length - 1; i >= 0; i--) {
+      if (store[i].id.startsWith(HELIO_PREFIX) && !keep.has(store[i].id)) store.splice(i, 1);
+    }
+  }
+  for (const item of items) {
+    const at = store.findIndex((x) => x.id === item.id);
+    if (at >= 0) store[at] = item;
+    else store.push(item);
+  }
+}
+
+/**
+ * Merge helio items into the stores. Built-ins are never removed. With `fullRefresh`, previously
+ * loaded `helio:` items that are absent from the new result are dropped; otherwise they stay
+ * (a search page returns only part of the catalog).
+ */
+export function upsertHelioCatalog(
+  items: { modules?: PVModuleSpec[]; inverters?: InverterSpec[]; unmodeled?: UnmodeledComponent[] },
+  fullRefresh = false,
 ): void {
-  if (Array.isArray(modules) && modules.length > 0) {
-    AUTHENTIC_PV_MODULES.splice(0, AUTHENTIC_PV_MODULES.length, ...modules);
-  }
-
-  if (Array.isArray(inverters) && inverters.length > 0) {
-    AUTHENTIC_INVERTERS.splice(0, AUTHENTIC_INVERTERS.length, ...inverters);
-  }
-
+  upsertById(AUTHENTIC_PV_MODULES, items.modules ?? [], fullRefresh);
+  upsertById(AUTHENTIC_INVERTERS, items.inverters ?? [], fullRefresh);
+  upsertById(HELIO_UNMODELED, items.unmodeled ?? [], fullRefresh);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(CATALOG_UPDATED_EVENT));
   }
@@ -976,136 +1040,4 @@ export function useCatalogVersion(): number {
   }, []);
 
   return version;
-}
-
-// ---------------------------------------------------------------------------
-// 5. PARSER HELPERS FOR PVSYST .PAN AND .OND FILES
-// ---------------------------------------------------------------------------
-
-/**
- * Parses raw text from a PVsyst .PAN file into a structured PVModuleSpec.
- */
-export function parsePanFile(content: string): Partial<PVModuleSpec> | null {
-  try {
-    const lines = content.split(/\r?\n/);
-    const getVal = (key: string): string => {
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith(key + "=")) {
-          return trimmed.substring(key.length + 1).trim();
-        }
-      }
-      return "";
-    };
-
-    const manufacturer = getVal("Manufacturer") || "Custom PV";
-    const model = getVal("Model") || "Custom Model";
-    const width = parseFloat(getVal("Width")) || 1.134;
-    const height = parseFloat(getVal("Height")) || 2.278;
-    const depth = parseFloat(getVal("Depth")) || 0.035;
-    const weight = parseFloat(getVal("Weight")) || 28.0;
-    const pnom = parseFloat(getVal("PNom")) || 580.0;
-    const vmp = parseFloat(getVal("Vmp")) || 42.0;
-    const imp = parseFloat(getVal("Imp")) || 13.8;
-    const voc = parseFloat(getVal("Voc")) || 50.0;
-    const isc = parseFloat(getVal("Isc")) || 14.5;
-    const bifacialFactor = parseFloat(getVal("BifacialityFactor")) || 0.0;
-    const muPmp = parseFloat(getVal("muPmpReq")) || -0.29;
-    const muVoc = parseFloat(getVal("muVocSpec")) || -124.0;
-    const muIsc = parseFloat(getVal("muISC")) || 7.22;
-    const vmax = parseFloat(getVal("VMaxIEC")) || 1500;
-
-    return {
-      id: `imported-${Date.now()}-${model.toLowerCase().replace(/[^a-z0-9]/g, "-")}`,
-      manufacturer,
-      model,
-      series: "Imported .PAN",
-      powerWp: pnom,
-      cellType: "N-Type TOPCon",
-      bifacial: bifacialFactor > 0.05,
-      bifacialityFactor: bifacialFactor,
-      widthMm: Math.round(width * 1000),
-      heightMm: Math.round(height * 1000),
-      depthMm: Math.round(depth * 1000),
-      weightKg: weight,
-      vmp,
-      imp,
-      voc,
-      isc,
-      efficiencyPct: parseFloat(((pnom / (width * height * 1000)) * 100).toFixed(2)),
-      tempCoeffPmax: muPmp,
-      tempCoeffVoc: muVoc < 0 && muVoc > -1 ? muVoc : parseFloat((muVoc / (voc * 10)).toFixed(3)),
-      tempCoeffIsc: muIsc > 0 && muIsc < 1 ? muIsc : parseFloat((muIsc / (isc * 10)).toFixed(3)),
-      maxSystemVoltage: vmax,
-      maxSeriesFuse: Math.ceil(isc * 1.5 / 5) * 5,
-      sourceRef: "User Uploaded .PAN File",
-    };
-  } catch (err) {
-    console.error("Failed to parse PAN file:", err);
-    return null;
-  }
-}
-
-/**
- * Parses raw text from a PVsyst .OND file into a structured InverterSpec.
- */
-export function parseOndFile(content: string): Partial<InverterSpec> | null {
-  try {
-    const lines = content.split(/\r?\n/);
-    const getVal = (key: string): string => {
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith(key + "=")) {
-          return trimmed.substring(key.length + 1).trim();
-        }
-      }
-      return "";
-    };
-
-    const manufacturer = getVal("Manufacturer") || "Custom Inverter";
-    const model = getVal("Model") || "Custom Model";
-    const pnom = parseFloat(getVal("PNomConv")) || 100.0;
-    const pmax = parseFloat(getVal("PMaxOUT")) || pnom * 1.1;
-    const vout = parseFloat(getVal("VOutConv")) || 400.0;
-    const vmppMin = parseFloat(getVal("VMppMin")) || 200.0;
-    const vmppMax = parseFloat(getVal("VMPPMax")) || 1000.0;
-    const vmax = parseFloat(getVal("VAbsMax")) || 1100.0;
-    const imaxAc = parseFloat(getVal("IMaxAC")) || 160.0;
-    const imaxDc = parseFloat(getVal("IMaxDC")) || 200.0;
-    const nbMppt = parseInt(getVal("NbMPPT"), 10) || 6;
-    const nbInputs = parseInt(getVal("NbInputs"), 10) || nbMppt * 2;
-    const efficMax = parseFloat(getVal("EfficMax")) || 98.6;
-    const efficEuro = parseFloat(getVal("EfficEuro")) || 98.3;
-    const width = parseFloat(getVal("Width")) || 1.0;
-    const height = parseFloat(getVal("Height")) || 0.7;
-    const depth = parseFloat(getVal("Depth")) || 0.35;
-    const weight = parseFloat(getVal("Weight")) || 80.0;
-
-    return {
-      id: `imported-${Date.now()}-${model.toLowerCase().replace(/[^a-z0-9]/g, "-")}`,
-      manufacturer,
-      model,
-      type: "String Inverter",
-      ratedPowerKw: pnom,
-      maxPowerKw: pmax,
-      acVoltage: `${vout.toFixed(0)} Vac 3-Ph`,
-      maxAcCurrentA: imaxAc,
-      maxDcVoltageV: vmax,
-      mpptVoltageRangeV: [vmppMin, vmppMax],
-      nominalDcVoltageV: 600,
-      mpptCount: nbMppt,
-      inputsPerMppt: Math.max(1, Math.round(nbInputs / nbMppt)),
-      totalDcInputs: nbInputs,
-      maxDcCurrentA: imaxDc,
-      maxEfficiencyPct: efficMax,
-      euroEfficiencyPct: efficEuro,
-      dimensionsMm: [Math.round(width * 1000), Math.round(height * 1000), Math.round(depth * 1000)],
-      weightKg: weight,
-      ipRating: "IP66",
-      sourceRef: "User Uploaded .OND File",
-    };
-  } catch (err) {
-    console.error("Failed to parse OND file:", err);
-    return null;
-  }
 }

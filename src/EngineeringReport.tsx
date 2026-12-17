@@ -47,7 +47,7 @@ import type {
 } from "./gisSolarService";
 import { REAL_PROJECTS, getProjectDefaultLayout } from "./defaultProjectsData";
 import * as api from "./api";
-import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES } from "./pvDatabase";
+import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, isDesignableInverter } from "./pvDatabase";
 import {
   solveElectricalDesign as computeElectricalSolution,
   recommendInverter,
@@ -1497,7 +1497,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   const selectedInverter = useMemo(() => {
     const savedId = savedElecConfig?.inverterId;
-    return (savedId && AUTHENTIC_INVERTERS.find((i) => i.id === savedId)) || electricalSolution.inverter;
+    return (savedId && AUTHENTIC_INVERTERS.find((i) => i.id === savedId && isDesignableInverter(i))) || electricalSolution.inverter;
   }, [savedElecConfig?.inverterId, electricalSolution]);
 
   // GIS Solar Irradiance & Yield State
@@ -2449,7 +2449,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Kapasitas AC</span>
-              <strong style={{ color: "#0f172a" }}>{electricalSolution.acNameplateKw} kW · {selectedInverter.acVoltage}</strong>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.acNameplateKw} kW · {selectedInverter.acVoltage ?? "—"}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Rasio DC/AC</span>

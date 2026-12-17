@@ -145,7 +145,7 @@ export function buildPreliminarySldDxf(solution: ElectricalSolution, projectName
   addText("SLD_TEXT", 48, tblY + 16, "MODULE SPECIFICATIONS", 8);
   addText("SLD_TEXT", 48, tblY + 32, `${solution.totalModules}x ${solution.moduleSpec.manufacturer} ${solution.moduleSpec.model}`, 7);
   addText("SLD_TEXT", 48, tblY + 48, `STC: ${solution.moduleSpec.powerWp}Wp | Vmp: ${solution.moduleSpec.vmp}V | Voc: ${solution.moduleSpec.voc}V`, 7);
-  addText("SLD_TEXT", 48, tblY + 64, `Imp: ${solution.moduleSpec.imp}A | Isc: ${solution.moduleSpec.isc}A | Eff: ${solution.moduleSpec.efficiencyPct}%`, 7);
+  addText("SLD_TEXT", 48, tblY + 64, `Imp: ${solution.moduleSpec.imp}A | Isc: ${solution.moduleSpec.isc}A | Eff: ${solution.moduleSpec.efficiencyPct !== undefined ? `${solution.moduleSpec.efficiencyPct}%` : "—"}`, 7);
 
   addRect("SLD_TEXT", 365, tblY, 320, 82);
   addText("SLD_TEXT", 373, tblY + 16, "INVERTER SPECIFICATIONS", 8);

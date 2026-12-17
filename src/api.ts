@@ -1,5 +1,9 @@
 import { REAL_PROJECTS } from "./defaultProjectsData";
-import { hydrateCatalogFromRemote } from "./pvDatabase";
+import { upsertHelioCatalog } from "./pvDatabase";
+import {
+  fetchHelioPage, mapHelioItems, saveHelioDatasheet, uploadHelioCharacterization,
+  type DatasheetPayload, type HelioSaveResult,
+} from "./helioCatalog";
 import type { InverterSpec, PVModuleSpec } from "./pvDatabase";
 
 export type SonusUser = {
@@ -254,72 +258,39 @@ export async function saveProjectBoq(projectId: string, boqData: any): Promise<b
   }
 }
 
+/**
+ * Loads the first page of each kind from helio and merges it into the stores (built-ins stay).
+ * This is a full refresh: `helio:` items loaded earlier that are no longer returned are dropped.
+ */
 export async function fetchCatalog(): Promise<{
   modules: PVModuleSpec[];
   inverters: InverterSpec[];
 } | null> {
   try {
-    const res = await fetch("/api/design/catalog", { credentials: "same-origin" });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const modules = Array.isArray(data?.modules) ? (data.modules as PVModuleSpec[]) : [];
-    const inverters = Array.isArray(data?.inverters) ? (data.inverters as InverterSpec[]) : [];
-    hydrateCatalogFromRemote(modules, inverters);
-    return { modules, inverters };
+    const [mods, invs] = await Promise.all([fetchHelioPage("module"), fetchHelioPage("inverter")]);
+    const m = mapHelioItems("module", mods.items);
+    const i = mapHelioItems("inverter", invs.items);
+    upsertHelioCatalog(
+      { modules: m.modules, inverters: i.inverters, unmodeled: [...m.unmodeled, ...i.unmodeled] },
+      true,
+    );
+    return { modules: m.modules, inverters: i.inverters };
   } catch (err) {
-    console.warn("Could not fetch remote catalog, keeping built-in fallback:", err);
+    console.warn("Could not fetch helio catalog, keeping built-in fallback:", err);
     return null;
   }
 }
 
-export async function saveCatalogPvModule(mod: PVModuleSpec): Promise<PVModuleSpec> {
-  const res = await fetch("/api/design/catalog/pv", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(mod),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to save PV module (${res.status})`);
-  }
-  const data = await res.json().catch(() => null);
+/** Manual datasheet form -> helio. Refetches the catalog afterwards. */
+export async function saveCatalogDatasheet(body: DatasheetPayload): Promise<HelioSaveResult> {
+  const r = await saveHelioDatasheet(body);
   await fetchCatalog();
-  return (data?.module as PVModuleSpec | undefined) ?? mod;
+  return r;
 }
 
-export async function deleteCatalogPvModule(id: string): Promise<void> {
-  const res = await fetch(`/api/design/catalog/pv/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    credentials: "same-origin",
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to delete PV module (${res.status})`);
-  }
+/** PAN (module) / OND (inverter) upload -> helio characterization. Refetches afterwards. */
+export async function uploadCatalogFile(file: File, format: "pan" | "ond"): Promise<HelioSaveResult> {
+  const r = await uploadHelioCharacterization(file, format);
   await fetchCatalog();
-}
-
-export async function saveCatalogInverter(inv: InverterSpec): Promise<InverterSpec> {
-  const res = await fetch("/api/design/catalog/inverter", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(inv),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to save inverter (${res.status})`);
-  }
-  const data = await res.json().catch(() => null);
-  await fetchCatalog();
-  return (data?.inverter as InverterSpec | undefined) ?? inv;
-}
-
-export async function deleteCatalogInverter(id: string): Promise<void> {
-  const res = await fetch(`/api/design/catalog/inverter/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    credentials: "same-origin",
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to delete inverter (${res.status})`);
-  }
-  await fetchCatalog();
+  return r;
 }
