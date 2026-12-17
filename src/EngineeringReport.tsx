@@ -1964,13 +1964,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 <col style={{ width: "22%" }} />
               </colgroup>
               <thead>
-                <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "left", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Bulan</th>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>GHI (kWh/m²/hari)</th>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Suhu (°C)</th>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Harian (kWh)</th>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Total (MWh)</th>
-                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Est. Hemat (Rp)</th>
+                <tr style={{ background: "#f1f5f9", color: "#0f172a", borderBottom: "2px solid #0f172a" }}>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "left", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>Bulan</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>GHI (kWh/m²/hari)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>Suhu (°C)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>Harian (kWh)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>Total (MWh)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 8 }}>Est. Hemat (Rp)</th>
                 </tr>
               </thead>
               <tbody>
@@ -2003,7 +2003,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.3, color: "#0f172a", fontVariantNumeric: "tabular-nums", alignItems: "stretch" }}>
           <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "7px 9px", background: "#ffffff", color: "#0f172a" }}>
             <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
-              <ShieldCheck size={12} style={{ color: "#047857" }} /> Dekomposisi Rugi Daya (IEC 61724)
+              Dekomposisi Rugi Daya (IEC 61724)
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2.5px 8px", color: "#475569" }}>
               {lossLines(reportData.result).map((l) => (
@@ -2035,7 +2035,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "7px 9px", background: "#ffffff", color: "#0f172a", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 5 }}>
             <div>
               <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 3, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
-                <Sliders size={11} style={{ color: "#047857" }} /> Peralatan Utama (PV &amp; Inverter)
+                Peralatan Utama (PV &amp; Inverter)
               </div>
               <div style={{ display: "grid", gap: 2, lineHeight: 1.4, color: "#475569" }}>
                 <div>
@@ -2053,7 +2053,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
             <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 4 }}>
               <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
-                <Zap size={11} style={{ color: "#047857" }} /> Titik Sambung Grid PLN
+                Titik Sambung Grid PLN
               </div>
               {substations.length > 0 ? (
                 substations.slice(0, 1).map((sub) => (
@@ -2129,8 +2129,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         const minLat = (coords.lat - deltaLat).toFixed(5);
         const maxLng = (coords.lng + deltaLng).toFixed(5);
         const maxLat = (coords.lat + deltaLat).toFixed(5);
+        const satZoom = tightSpanM <= 85 ? 19 : tightSpanM <= 180 ? 18 : tightSpanM <= 360 ? 17 : 16;
+        const googleStaticUrl = `https://maps.googleapis.com/maps/api/staticmap?center=${coords.lat},${coords.lng}&zoom=${satZoom}&size=640x400&scale=2&maptype=satellite&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
         const esriSatelliteUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${minLng},${minLat},${maxLng},${maxLat}&bboxSR=4326&imageSR=4326&size=800,450&f=image`;
-        const activeSatUrl = satImgFallback ? esriSatelliteUrl : (savedLayout?.backgroundImage || esriSatelliteUrl);
+        const primarySatUrl = savedLayout?.backgroundImage || googleStaticUrl;
+        const activeSatUrl = satImgFallback ? esriSatelliteUrl : primarySatUrl;
         const mapRotationDeg = (() => {
           const normalized = (((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360;
           return normalized > 180 ? normalized - 360 : normalized;
@@ -2140,7 +2143,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, background: "#ffffff", padding: 8, marginBottom: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <MapPin size={12} style={{ color: "#047857" }} />
                 <strong style={{ fontSize: 9, color: "#0f172a" }}>Citra Satelit &amp; Peta Geolokasi Tapak Bangunan</strong>
               </div>
               <span style={{ fontSize: 7.5, color: "#047857", fontWeight: 600 }}>
@@ -2154,9 +2156,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 {/* Layer 1 (Bottom): Satellite Photo */}
                 <img
                   src={activeSatUrl}
-                  alt="Citra Satelit Tapak PLTS"
-                  onError={() => {
-                    if (!satImgFallback) setSatImgFallback(true);
+                  alt=""
+                  onError={(e) => {
+                    if (!satImgFallback) {
+                      setSatImgFallback(true);
+                    } else {
+                      (e.currentTarget as HTMLImageElement).style.display = "none";
+                    }
                   }}
                   style={{
                     position: "absolute",
@@ -2319,15 +2325,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         );
                       })}
 
-                      {/* 6. True North Compass Rose */}
-                      <g transform={`translate(${viewBoxW - 48}, 42)`}>
-                        <circle cx="0" cy="0" r="18" fill="rgba(15, 23, 42, 0.92)" stroke="#38bdf8" strokeWidth="1.5" />
-                        <g transform={`rotate(${-svgRotateAngle})`}>
-                          <path d="M 0 -13 L 4 0 L 0 -2 L -4 0 Z" fill="#ef4444" />
-                          <path d="M 0 13 L 4 0 L 0 -2 L -4 0 Z" fill="#94a3b8" />
-                          <text x="0" y="-14" textAnchor="middle" fill="#38bdf8" fontSize="7" fontWeight="900">N</text>
-                        </g>
-                      </g>
                     </svg>
                   );
                 })()}
@@ -2341,7 +2338,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
                 {/* North Indicator Badge */}
                 <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(255,255,255,0.94)", padding: "3px 7px", borderRadius: 3, fontSize: 7.5, fontWeight: 700, color: "#0f172a", border: "1px solid #cbd5e1", display: "flex", alignItems: "center", gap: 4, zIndex: 4, boxShadow: "0 2px 6px rgba(15,23,42,0.14)" }}>
-                  <Compass size={10} style={{ color: "#047857", transform: `rotate(${-mapRotationDeg}deg)` }} />
                   UTARA (N) · {savedLayout?.site?.rotationDeg ? `${savedLayout.site.rotationDeg}°` : "0°"}
                 </div>
 
@@ -2418,8 +2414,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       {/* Shading Analysis Matrix */}
       <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: 8, background: "#ffffff", marginBottom: 8 }}>
-        <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 5, display: "flex", alignItems: "center", gap: 4, fontSize: 9 }}>
-          <Clock size={12} style={{ color: "#047857" }} /> Matriks Evaluasi Shading
+        <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 5, fontSize: 9 }}>
+          Matriks Evaluasi Shading
         </div>
         <div style={{ border: "1px solid #cbd5e1", borderRadius: 4, overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.1, color: "#0f172a", fontVariantNumeric: "tabular-nums", tableLayout: "fixed" }}>
@@ -2432,13 +2428,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <col style={{ width: "14%" }} />
             </colgroup>
             <thead>
-              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
-                <th style={{ padding: "4.5px 7px", textAlign: "left", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Waktu (WIB)</th>
-                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Elevasi</th>
-                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Azimuth</th>
-                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Arah Bayangan</th>
-                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Panjang Relatif</th>
-                <th style={{ padding: "4.5px 6px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Status Klirens</th>
+              <tr style={{ background: "#f1f5f9", color: "#0f172a", borderBottom: "2px solid #0f172a" }}>
+                <th style={{ padding: "4.5px 7px", textAlign: "left", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Waktu (WIB)</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Elevasi</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Azimuth</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Arah Bayangan</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Panjang Relatif</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "right", color: "#0f172a", fontWeight: 800, fontSize: 7.8 }}>Status Klirens</th>
               </tr>
             </thead>
             <tbody>
@@ -2486,7 +2482,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6, fontSize: 7.9, alignItems: "stretch" }}>
         <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "8px 10px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
           <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.6 }}>
-            <Zap size={11} style={{ color: "#047857" }} /> Ringkasan Elektrikal &amp; Inverter
+            Ringkasan Elektrikal &amp; Inverter
           </div>
           <div style={{ display: "grid", gap: 2.5, fontVariantNumeric: "tabular-nums" }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
@@ -2525,7 +2521,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
         <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "8px 10px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
           <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.6 }}>
-            <ShieldCheck size={11} style={{ color: "#047857" }} /> Spesifikasi Mekanikal Racking
+            Spesifikasi Mekanikal Racking
           </div>
           <div style={{ display: "grid", gap: 2.5 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
@@ -2597,7 +2593,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
           <strong style={{ fontSize: 8.6, color: "#0f172a" }}>BAGIAN A: GAMBAR TATA LETAK MODUL PV 2D &amp; SITE BOUNDARY</strong>
           <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 7.6, color: "#047857", fontWeight: 700 }}>
-            <Compass size={10} /> UTARA (N)
+            UTARA (N)
           </div>
         </div>
 
