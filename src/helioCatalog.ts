@@ -105,6 +105,18 @@ export function mapHelioModule(item: HelioCatalogItem): PVModuleSpec | null {
   };
 }
 
+/**
+ * Fasa dari tegangan keluaran nominal. Keluaran fasa-netral inverter 1 fasa paling tinggi 277 V;
+ * tegangan fasa-fasa 3 fasa jaringan tegangan rendah 380–480 V (PLN 400 V, SNI 04-0227-2003).
+ * Di antara keduanya tidak ditebak, jadi inverter itu tetap tanpa fasa.
+ */
+export function acVoltageLabel(vOut: number | undefined): string | undefined {
+  if (vOut === undefined) return undefined;
+  if (vOut >= 380) return `${vOut} V 3-Ph`;
+  if (vOut <= 277) return `${vOut} V 1-Ph`;
+  return `${vOut} V`;
+}
+
 export function mapHelioInverter(item: HelioCatalogItem): InverterSpec | null {
   const card = item.card as HelioInverterCard | null;
   if (!card) return null;
@@ -122,7 +134,7 @@ export function mapHelioInverter(item: HelioCatalogItem): InverterSpec | null {
     model: sku.model,
     ratedPowerKw,
     maxPowerKw: kw(card.p_max_ac_w) ?? kw(sku.p_max_ac_w),
-    acVoltage: vOut !== undefined ? `${vOut} V` : undefined,
+    acVoltage: acVoltageLabel(vOut),
     maxAcCurrentA: num(card.i_max_ac_a),
     maxDcVoltageV: num(card.v_dc_max_v) ?? num(sku.v_dc_max_v),
     mpptVoltageRangeV: vMin !== undefined && vMax !== undefined ? [vMin, vMax] : undefined,
@@ -130,7 +142,12 @@ export function mapHelioInverter(item: HelioCatalogItem): InverterSpec | null {
     mpptCount: nbMppt,
     inputsPerMppt: perMppt,
     totalDcInputs: nbMppt !== undefined && perMppt !== undefined ? nbMppt * perMppt : undefined,
-    maxDcCurrentA: num(card.i_max_dc_total_a),
+    // Datasheet memberi arus per MPPT; total = jumlah batas tiap MPPT (dihitung, bukan ditebak).
+    maxDcCurrentA:
+      num(card.i_max_dc_total_a) ??
+      (num(card.i_max_per_mppt_a) !== undefined && nbMppt !== undefined
+        ? num(card.i_max_per_mppt_a)! * nbMppt
+        : undefined),
     maxEfficiencyPct: num(card.efficiency_max_pct),
     euroEfficiencyPct: num(card.efficiency_euro_pct),
     dimensionsMm: w !== undefined && h !== undefined && d !== undefined ? [w, h, d] : undefined,

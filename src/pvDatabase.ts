@@ -69,7 +69,7 @@ export type DesignableModule = PVModuleSpec & Required<Pick<PVModuleSpec, "tempC
 
 export function inverterDesignGaps(inv: InverterSpec): string[] {
   const gaps: string[] = [];
-  // helio only carries the AC voltage value, not the phase count; the design needs both.
+  // helio gives only the AC voltage; the phase is read from it where unambiguous (acVoltageLabel).
   if (!inv.acVoltage || !/[13]-Ph/.test(inv.acVoltage)) gaps.push("tegangan/fasa AC");
   if (inv.maxDcVoltageV === undefined) gaps.push("tegangan DC maks");
   if (inv.mpptVoltageRangeV === undefined) gaps.push("rentang MPPT");
