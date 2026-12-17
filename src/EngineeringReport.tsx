@@ -980,6 +980,7 @@ export function Report3DViewport({
 
   return (
     <div
+      data-report-3d-canvas="true"
       style={
         isFull
           ? { position: "fixed", inset: 0, width: "100vw", height: "100vh", zIndex: 9999, overflow: "hidden", background: isNight ? "#080f1a" : "#e0f2fe" }
@@ -1607,7 +1608,30 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
 
   const [isPrinting, setIsPrinting] = useState(false);
+  const [print3dSnapshot, setPrint3dSnapshot] = useState<string | null>(null);
+  const [satImgFallback, setSatImgFallback] = useState(false);
   const originalUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSatImgFallback(false);
+  }, [savedLayout?.backgroundImage, coords.lat, coords.lng]);
+
+  const capture3DSnapshot = (): string | null => {
+    try {
+      const containers = Array.from(document.querySelectorAll('[data-report-3d-canvas="true"]'));
+      for (const container of containers) {
+        const canvases = Array.from(container.querySelectorAll("canvas")) as HTMLCanvasElement[];
+        for (const canvas of canvases) {
+          if (canvas.width > 0 && canvas.height > 0) {
+            return canvas.toDataURL("image/png");
+          }
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
 
   // Build standardized EPC filename: SonusStudio_<NamaProyek>_<Kapasitas>kWp_<YYYY-MM-DD>_Rev<N>
   const buildReportFilename = () => {
@@ -1675,10 +1699,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const handleBeforePrint = () => {
       const filename = syncDocumentTitle();
       applyPrintUrlFilename(filename);
+      setPrint3dSnapshot((prev) => prev || capture3DSnapshot());
       setIsPrinting(true);
     };
     const handleAfterPrint = () => {
       restorePrintUrl();
+      setPrint3dSnapshot(null);
       setIsPrinting(false);
     };
     window.addEventListener("beforeprint", handleBeforePrint);
@@ -1701,14 +1727,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const handlePrint = () => {
     const filename = syncDocumentTitle();
     applyPrintUrlFilename(filename);
-    if (viewMode !== "a4-light") {
-      setIsPrinting(true);
-      setTimeout(() => {
-        window.print();
-      }, 450);
-    } else {
+    const snap = capture3DSnapshot();
+    setPrint3dSnapshot(snap);
+    setIsPrinting(true);
+    setTimeout(() => {
       window.print();
-    }
+    }, 250);
   };
 
   // Reusable Kop Gambar / CAD Title Block for Pages 2 & 3
@@ -2071,9 +2095,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       {(() => {
         const siteWidthM = areaW / 1000;
         const siteHeightM = areaH / 1000;
-        // Exact 16:9 framing: parcel occupies ~72% width with ~14% margin on sides
-        const totalWidthM = Math.max(siteWidthM / 0.72, (siteHeightM / 0.68) * (800 / 450));
-        const totalHeightM = totalWidthM / (800 / 450); // 16:9 ratio (1.7778)
+        // Tight 16:9 satellite framing centered on the building footprint
+        const tightSpanM = Math.max(siteWidthM, siteHeightM, 80) * 1.4;
+        const totalHeightM = tightSpanM;
+        const totalWidthM = totalHeightM * (800 / 450);
 
         const deltaLng = (totalWidthM / 2) / (111000 * Math.cos((coords.lat * Math.PI) / 180));
         const deltaLat = (totalHeightM / 2) / 111000;
@@ -2082,7 +2107,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         const maxLng = (coords.lng + deltaLng).toFixed(5);
         const maxLat = (coords.lat + deltaLat).toFixed(5);
         const esriSatelliteUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${minLng},${minLat},${maxLng},${maxLat}&bboxSR=4326&imageSR=4326&size=800,450&f=image`;
-        const satelliteImgSrc = savedLayout?.backgroundImage || esriSatelliteUrl;
+        const activeSatUrl = satImgFallback ? esriSatelliteUrl : (savedLayout?.backgroundImage || esriSatelliteUrl);
+        const mapRotationDeg = (() => {
+          const normalized = (((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360;
+          return normalized > 180 ? normalized - 360 : normalized;
+        })();
 
         // Exact overlay bounding percentage matching the real site dimensions on the satellite map
         const overlayWidthPct = Math.min(94, Math.max(15, (siteWidthM / totalWidthM) * 100)).toFixed(1);
@@ -2103,65 +2132,44 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 10, alignItems: "stretch" }}>
-              {/* Satellite Map with High-Res Satellite Imagery & Boundary Overlay */}
-              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1.5px solid #0f172a", background: "#080f1a" }}>
+              {/* Satellite Map with L1 Satellite Photo + L2 Transparent Vector Overlay */}
+              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1.5px solid #94a3b8", background: "#f1f5f9" }}>
+                {/* Layer 1 (Bottom): Satellite Photo */}
+                <img
+                  src={activeSatUrl}
+                  alt="Citra Satelit Tapak PLTS"
+                  onError={() => {
+                    if (!satImgFallback) setSatImgFallback(true);
+                  }}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    display: "block",
+                    transform: mapRotationDeg ? `rotate(${mapRotationDeg}deg)` : undefined,
+                  }}
+                />
+
+                {/* Layer 2 (Top): Transparent SVG PV Layout Overlay */}
                 {(() => {
                   const viewBoxW = 800;
                   const viewBoxH = 450;
                   const siteW = areaW || 141264;
                   const siteH = areaH || 165887;
 
-                  // Scale to fit nicely with ~14% balanced margin
-                  const scale = Math.min((viewBoxW * 0.86) / Math.max(siteW, 158000), (viewBoxH * 0.84) / siteH);
+                  const scale = Math.min((viewBoxW * 0.80) / Math.max(siteW, 1), (viewBoxH * 0.78) / Math.max(siteH, 1));
                   const originX = (viewBoxW - siteW * scale) / 2;
                   const originY = (viewBoxH - siteH * scale) / 2;
-
-                  const rotDeg = savedLayout?.site?.rotationDeg || 0;
-                  const centerX = savedLayout?.site?.imageCenterMm ? originX + savedLayout.site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
-                  const centerY = savedLayout?.site?.imageCenterMm ? originY + savedLayout.site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
-                  const spanM = savedLayout?.site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
-                  const imgPixelSize = spanM * 1000 * scale;
-
-                  // Normalize angle to [-180, 180]: e.g. 74° clockwise aligns roof horizontally
-                  const normalizedAngle = ((rotDeg % 360) + 360) % 360;
-                  const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+                  const svgRotateAngle = mapRotationDeg;
 
                   return (
                     <svg
                       viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
-                      style={{ width: "100%", height: "100%", display: "block" }}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }}
                     >
-                      <defs>
-                        <clipPath id="page2-card-clip">
-                          <rect x="0" y="0" width={viewBoxW} height={viewBoxH} rx="4" />
-                        </clipPath>
-                        <pattern id="page2-grid-pattern" width="20" height="20" patternUnits="userSpaceOnUse">
-                          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" strokeWidth="0.8" />
-                        </pattern>
-                      </defs>
-
-                      {/* Dark grid background */}
-                      <rect width={viewBoxW} height={viewBoxH} fill="#080f1a" />
-                      <rect width={viewBoxW} height={viewBoxH} fill="url(#page2-grid-pattern)" opacity="0.6" />
-
-                      {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally, identical to 2D Studio) */}
-                      {satelliteImgSrc && (
-                        <g clipPath="url(#page2-card-clip)">
-                          <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
-                            <image
-                              href={satelliteImgSrc}
-                              x={centerX - imgPixelSize / 2}
-                              y={centerY - imgPixelSize / 2}
-                              width={imgPixelSize}
-                              height={imgPixelSize}
-                              preserveAspectRatio="xMidYMid meet"
-                              opacity={savedLayout?.backgroundOpacity ?? 0.88}
-                            />
-                          </g>
-                        </g>
-                      )}
-
-                      {/* 2. Outer Facility Perimeter (Green Dashed Boundary) */}
+                      {/* 1. Outer Facility Perimeter (Green Dashed Boundary) */}
                       <rect
                         x={originX}
                         y={originY}
@@ -2205,32 +2213,63 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                       ))}
 
                       {/* 4. Keepouts / Obstacles */}
-                      {obstacles.map((obs: any) => (
-                        <g key={obs.id}>
-                          <rect
-                            x={originX + obs.x * scale}
-                            y={originY + obs.y * scale}
-                            width={Math.max(2, obs.w * scale)}
-                            height={Math.max(2, obs.h * scale)}
-                            fill="#ef4444"
-                            fillOpacity="0.4"
-                            stroke="#f87171"
-                            strokeWidth="1.5"
-                            strokeDasharray="5 3"
-                          />
-                          <text
-                            x={originX + (obs.x + obs.w / 2) * scale}
-                            y={originY + (obs.y + obs.h / 2) * scale}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            fill="#ffffff"
-                            fontSize="8"
-                            fontWeight="800"
-                          >
-                            {obs.label}
-                          </text>
-                        </g>
-                      ))}
+                      {obstacles.map((obs: any) => {
+                        const boxX = originX + obs.x * scale;
+                        const boxY = originY + obs.y * scale;
+                        const boxW = Math.max(2, obs.w * scale);
+                        const boxH = Math.max(2, obs.h * scale);
+                        const rawLabel = String(obs.label || "OBSTACLE");
+                        const maxChars = Math.floor((boxW - 8) / 4.2);
+                        const showLabel = boxW >= 30 && boxH >= 12 && maxChars >= 3;
+                        const label = showLabel
+                          ? rawLabel.length > maxChars
+                            ? `${rawLabel.slice(0, Math.max(1, maxChars - 1))}…`
+                            : rawLabel
+                          : "";
+                        const labelW = Math.min(Math.max(12, boxW - 2), label.length * 3.9 + 8);
+                        const labelX = boxX + boxW / 2;
+                        const labelY = boxY + boxH / 2;
+                        return (
+                          <g key={obs.id}>
+                            <rect
+                              x={boxX}
+                              y={boxY}
+                              width={boxW}
+                              height={boxH}
+                              fill="#ef4444"
+                              fillOpacity="0.4"
+                              stroke="#f87171"
+                              strokeWidth="1.5"
+                              strokeDasharray="5 3"
+                            />
+                            {showLabel && (
+                              <>
+                                <rect
+                                  x={labelX - labelW / 2}
+                                  y={labelY - 5.5}
+                                  width={labelW}
+                                  height={11}
+                                  rx="2.5"
+                                  fill="rgba(255,255,255,0.9)"
+                                  stroke="#fca5a5"
+                                  strokeWidth="0.6"
+                                />
+                                <text
+                                  x={labelX}
+                                  y={labelY + 0.5}
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                  fill="#b91c1c"
+                                  fontSize="7"
+                                  fontWeight="800"
+                                >
+                                  {label}
+                                </text>
+                              </>
+                            )}
+                          </g>
+                        );
+                      })}
 
                       {/* 5. Field Segments & PV Modules */}
                       {segments.map((seg: any) => {
@@ -2290,56 +2329,56 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                     pointerEvents: "none",
                   }}
                 >
-                  <span style={{ fontSize: 8.5, fontWeight: 800, color: "#22c55e", background: "rgba(15,23,42,0.92)", padding: "3px 8px", borderRadius: 3, border: "1px solid #22c55e", boxShadow: "0 2px 6px rgba(0,0,0,0.6)" }}>
+                  <span style={{ fontSize: 8.5, fontWeight: 800, color: "#0f172a", background: "rgba(255,255,255,0.92)", padding: "3px 8px", borderRadius: 3, border: "1px solid #059669", boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
                     TAPAK PLTS: {segments.length > 0 ? `${segments.length} Segmen Atap · ${totalPanels} Modul (${actualLayoutKwp.toFixed(2)} kWp)` : `${(areaW / 1000).toFixed(0)}m × ${(areaH / 1000).toFixed(0)}m`}
                   </span>
                 </div>
 
                 {/* North Indicator Badge in Top Right */}
-                <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(15,23,42,0.92)", padding: "3px 7px", borderRadius: 3, fontSize: 8, fontWeight: 700, color: "#38bdf8", border: "1px solid #0284c7", display: "flex", alignItems: "center", gap: 4, zIndex: 4, boxShadow: "0 2px 6px rgba(0,0,0,0.5)" }}>
-                  <Compass size={11} style={{ transform: `rotate(${-((((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360 > 180 ? ((((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360) - 360 : (((savedLayout?.site?.rotationDeg || 0) % 360) + 360) % 360)}deg)` }} />
+                <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(255,255,255,0.92)", padding: "3px 7px", borderRadius: 3, fontSize: 8, fontWeight: 700, color: "#0f172a", border: "1px solid #0284c7", display: "flex", alignItems: "center", gap: 4, zIndex: 4, boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
+                  <Compass size={11} style={{ color: "#0284c7", transform: `rotate(${-mapRotationDeg}deg)` }} />
                   UTARA (N) · {savedLayout?.site?.rotationDeg ? `${savedLayout.site.rotationDeg}°` : "0°"}
                 </div>
 
                 {/* Satellite Metadata Bar at Bottom */}
-                <div style={{ position: "absolute", bottom: 6, left: 6, right: 6, display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(15,23,42,0.90)", padding: "3px 8px", borderRadius: 3, fontSize: 7.5, color: "#cbd5e1", zIndex: 4, border: "1px solid #334155" }}>
+                <div style={{ position: "absolute", bottom: 6, left: 6, right: 6, display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.92)", padding: "3px 8px", borderRadius: 3, fontSize: 7.5, color: "#0f172a", zIndex: 4, border: "1px solid #94a3b8", boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
                   <span>📍 GPS: {coords.lat.toFixed(5)}° S, {coords.lng.toFixed(5)}° E</span>
                   <span>Orientasi Rotasi: {savedLayout?.site?.rotationDeg || 0}° CW · Resolusi Citra 0.5m/px</span>
                 </div>
               </div>
 
               {/* Geolocation Coordinates & Site Data */}
-              <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 4, fontSize: 8 }}>
-                <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+              <div style={{ display: "grid", gridTemplateRows: "auto 1fr 1fr 1fr", gap: 6, fontSize: 8, height: 265 }}>
+                <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                   <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Nama Lokasi & Fasilitas</div>
                   <strong style={{ color: "#0f172a", fontSize: 9 }}>{coords.name}</strong>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Latitude (Lintang)</div>
                     <strong style={{ color: "#0369a1", fontWeight: 800 }}>{coords.lat.toFixed(5)}° S</strong>
                   </div>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Longitude (Bujur)</div>
                     <strong style={{ color: "#0369a1", fontWeight: 800 }}>{coords.lng.toFixed(5)}° E</strong>
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Elevasi Tapak (DEM)</div>
                     <strong style={{ color: "#0f172a", fontWeight: 800 }}>+34.2 m dpl</strong>
                   </div>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Luas Tapak Bangunan</div>
                     <strong style={{ color: "#047857", fontWeight: 800 }}>{((areaW * areaH) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 0 })} m²</strong>
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Orientasi Utama</div>
                     <strong style={{ color: "#0f172a", fontWeight: 800 }}>Hadap Khatulistiwa</strong>
                   </div>
-                  <div style={{ background: "#ffffff", padding: "5px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3 }}>
+                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Status Verifikasi</div>
                     <strong style={{ color: "#047857", fontWeight: 800 }}>✓ Ground Truth OK</strong>
                   </div>
@@ -2724,7 +2763,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </span>
           </div>
           <div style={{ height: 365, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
-            {enable3d ? (
+            {isPrinting && print3dSnapshot ? (
+              <img
+                src={print3dSnapshot}
+                alt="Visualisasi 3D PLTS Kondisi Siang"
+                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+              />
+            ) : enable3d ? (
               <Report3DViewport
                 panels={panels}
                 obstacles={obstacles}
