@@ -1,42 +1,24 @@
+mod admin;
+mod auth;
 mod catalog;
 
 use axum::{
-    extract::Request,
-    http::{header, HeaderValue, Method, StatusCode},
-    middleware::{self, Next},
-    response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    http::{header, HeaderValue, Method},
+    routing::{delete, get, patch, post},
     Json, Router,
 };
 use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use std::net::SocketAddr;
+use tower_cookies::{CookieManagerLayer, Key};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 #[derive(Clone)]
 pub struct AppState {
     pub pg: PgPool,
-}
-
-async fn require_session_for_writes(req: Request, next: Next) -> Response {
-    if matches!(req.method(), &Method::POST | &Method::PUT | &Method::PATCH | &Method::DELETE) {
-        let has_session = req
-            .headers()
-            .get(header::COOKIE)
-            .and_then(|v| v.to_str().ok())
-            .map(|c| c.split(';').any(|p| p.trim().starts_with("ts_session=")))
-            .unwrap_or(false);
-        if !has_session {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "ok": false, "error": "Authentication required (ts_session cookie missing)" })),
-            )
-                .into_response();
-        }
-    }
-    next.run(req).await
+    pub session_key: Key,
 }
 
 #[tokio::main]
@@ -56,25 +38,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(4100);
     let host = std::env::var("STUDIO_API_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
 
+    let session_raw = std::env::var("SESSION_KEY")
+        .expect("SESSION_KEY must be set (>= 64 bytes)");
+    if session_raw.as_bytes().len() < 64 {
+        panic!("SESSION_KEY must be at least 64 bytes long");
+    }
+    let session_key = Key::from(session_raw.as_bytes());
+
     let pg = PgPoolOptions::new()
         .max_connections(10)
         .connect(&db_url)
         .await?;
     tracing::info!("Connected to PostgreSQL");
 
-    let state = AppState { pg };
+    let state = AppState { pg, session_key };
 
     let cors = CorsLayer::new()
         .allow_origin([
             "https://sonus.studio".parse::<HeaderValue>().unwrap(),
             "http://localhost:5173".parse::<HeaderValue>().unwrap(),
         ])
-        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([header::CONTENT_TYPE, header::COOKIE])
         .allow_credentials(true);
 
     let app = Router::new()
         .route("/health", get(health))
+        .route("/api/design/studio-me", get(admin::studio_me))
+        .route("/api/design/admin/overview", get(admin::overview))
+        .route("/api/design/admin/users/{id}", patch(admin::update_user))
         .route("/api/design/catalog", get(catalog::list))
         .route("/api/design/catalog/pv", post(catalog::upsert_pv))
         .route("/api/design/catalog/pv/{id}", delete(catalog::delete_pv))
@@ -86,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/design/catalog/inverter/{id}",
             delete(catalog::delete_inverter),
         )
-        .layer(middleware::from_fn(require_session_for_writes))
+        .layer(CookieManagerLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state);

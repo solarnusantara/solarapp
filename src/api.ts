@@ -10,8 +10,44 @@ export type SonusUser = {
   id: string;
   name: string;
   email: string;
-  role: "owner" | "engineer" | "viewer";
+  role: "owner" | "admin" | "engineer" | "viewer" | "user";
   accountType?: "internal" | "external";
+  isAdmin?: boolean;
+  canEditCatalog?: boolean;
+};
+
+export type AdminStudioUser = {
+  id: string;
+  email: string;
+  name: string;
+  company: string;
+  role: string;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  projectCount: number;
+};
+
+export type AdminStudioProject = {
+  id: string;
+  name: string;
+  clientName: string;
+  projectType: string;
+  capacityKwp: number;
+  status: string;
+  visibility: string;
+  ownerUserId: string | null;
+  updatedAt: string | null;
+};
+
+export type AdminOverview = {
+  ok: boolean;
+  users: AdminStudioUser[];
+  projects: AdminStudioProject[];
+  catalogCounts: {
+    modules: number;
+    inverters: number;
+  };
 };
 
 export type Project = {
@@ -92,6 +128,64 @@ function mapRemoteProject(p: any): Project {
     layout_data: p.layout_data,
     boq_data: p.boq_data,
   };
+}
+
+export async function fetchStudioMe(): Promise<SonusUser | null> {
+  try {
+    const res = await fetch("/api/design/studio-me", { credentials: "same-origin" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const u = data?.user;
+    if (!u || !u.id) return null;
+    return {
+      id: String(u.id),
+      name: u.name || "Engineer",
+      email: u.email || "",
+      role: (u.role as SonusUser["role"]) || "user",
+      accountType: u.accountType === "external" ? "external" : "internal",
+      isAdmin: Boolean(u.isAdmin),
+      canEditCatalog: Boolean(u.canEditCatalog),
+    };
+  } catch (err) {
+    console.warn("Could not fetch studio identity:", err);
+    return null;
+  }
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview | null> {
+  try {
+    const res = await fetch("/api/design/admin/overview", { credentials: "same-origin" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || !data.ok) return null;
+    return {
+      ok: true,
+      users: Array.isArray(data.users) ? data.users : [],
+      projects: Array.isArray(data.projects) ? data.projects : [],
+      catalogCounts: {
+        modules: Number(data.catalogCounts?.modules || 0),
+        inverters: Number(data.catalogCounts?.inverters || 0),
+      },
+    };
+  } catch (err) {
+    console.warn("Could not fetch admin overview:", err);
+    return null;
+  }
+}
+
+export async function updateStudioUser(
+  id: string,
+  patch: { role?: string; isActive?: boolean }
+): Promise<void> {
+  const res = await fetch(`/api/design/admin/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to update user (${res.status})`);
+  }
 }
 
 export async function fetchProjects(): Promise<Project[]> {

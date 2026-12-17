@@ -180,13 +180,15 @@ interface Props {
   activeProject?: any;
   onApplyModuleToLayout?: (module: PVModuleSpec) => void;
   onNavigateToLayout?: () => void;
+  canEditCatalog?: boolean;
 }
 
 export default function ComponentLibrary({
   lang = "id",
   activeProject,
   onApplyModuleToLayout,
-  onNavigateToLayout
+  onNavigateToLayout,
+  canEditCatalog = true
 }: Props) {
   const isId = lang === "id";
   const catalogVersion = useCatalogVersion();
@@ -341,6 +343,7 @@ export default function ComponentLibrary({
 
   // PAN (module) / OND (inverter) upload -> helio characterization
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!canEditCatalog) return;
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -471,8 +474,26 @@ export default function ComponentLibrary({
         </div>
 
         {/* Action Button: Upload .PAN/.OND */}
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {activeTab === "modules" && (
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          {!canEditCatalog && (
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 11,
+                fontWeight: 600,
+                color: "#8aa092",
+                background: "#101a13",
+                border: "1px solid #1d2e23",
+                borderRadius: 6,
+                padding: "7px 10px",
+              }}
+            >
+              {isId ? "Mode Baca (Hubungi Admin untuk tambah katalog)" : "Read-only (Contact Admin to add catalog items)"}
+            </span>
+          )}
+          {canEditCatalog && activeTab === "modules" && (
             <button
               type="button"
               className="primary-button"
@@ -483,7 +504,7 @@ export default function ComponentLibrary({
               {isId ? "Tambah Modul PV" : "Add PV Module"}
             </button>
           )}
-          {activeTab === "inverters" && (
+          {canEditCatalog && activeTab === "inverters" && (
             <button
               type="button"
               className="primary-button"
@@ -494,15 +515,17 @@ export default function ComponentLibrary({
               {isId ? "Tambah Inverter" : "Add Inverter"}
             </button>
           )}
-          <button
-            type="button"
-            className="secondary-button"
-            style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 14px", background: "#111c14", border: "1px solid #233b2a", color: "#b8f36b" }}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload size={14} />
-            {isId ? "Unggah File .PAN / .OND" : "Upload .PAN / .OND File"}
-          </button>
+          {canEditCatalog && (
+            <button
+              type="button"
+              className="secondary-button"
+              style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 14px", background: "#111c14", border: "1px solid #233b2a", color: "#b8f36b" }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} />
+              {isId ? "Unggah File .PAN / .OND" : "Upload .PAN / .OND File"}
+            </button>
+          )}
           {activeProject && onNavigateToLayout && (
             <button
               type="button"
@@ -884,7 +907,7 @@ export default function ComponentLibrary({
                   <Check size={16} />
                   {isId ? "Terapkan Modul Ini ke Layout Proyek Aktif" : "Apply to Active Project Layout"}
                 </button>
-                {isHelioId(selectedModule.id) && (
+                {canEditCatalog && isHelioId(selectedModule.id) && (
                   <button
                     type="button"
                     className="secondary-button"
@@ -1032,7 +1055,7 @@ export default function ComponentLibrary({
 
               {/* Action: Edit/Delete Inverter */}
               <div style={{ display: "flex", gap: 8, marginBottom: 18, justifyContent: "flex-end" }}>
-                {isHelioId(selectedInverter.id) && (
+                {canEditCatalog && isHelioId(selectedInverter.id) && (
                   <button
                     type="button"
                     className="secondary-button"

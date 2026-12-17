@@ -6,11 +6,27 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgRow, Row};
+use tower_cookies::Cookies;
 
+use crate::auth::{resolve_identity, StudioIdentity};
 use crate::AppState;
 
 type ApiError = (StatusCode, Json<Value>);
 type ApiResult<T> = Result<T, ApiError>;
+
+async fn require_catalog_editor(cookies: &Cookies, state: &AppState) -> ApiResult<StudioIdentity> {
+    match resolve_identity(cookies, state).await {
+        None => Err((
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "ok": false, "error": "Authentication required" })),
+        )),
+        Some(identity) if !identity.can_edit_catalog => Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "error": "Catalog edit permission required" })),
+        )),
+        Some(identity) => Ok(identity),
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -225,8 +241,10 @@ pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Value>> {
 
 pub async fn upsert_pv(
     State(state): State<AppState>,
+    cookies: Cookies,
     Json(mut dto): Json<StudioPvModuleDto>,
 ) -> ApiResult<Json<Value>> {
+    require_catalog_editor(&cookies, &state).await?;
     if dto.manufacturer.trim().is_empty() || dto.model.trim().is_empty() {
         return Err(bad_request("manufacturer and model are required"));
     }
@@ -319,8 +337,10 @@ pub async fn upsert_pv(
 
 pub async fn delete_pv(
     State(state): State<AppState>,
+    cookies: Cookies,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
+    require_catalog_editor(&cookies, &state).await?;
     sqlx::query("DELETE FROM studio_pv_modules WHERE id = $1")
         .bind(id.clone())
         .execute(&state.pg)
@@ -332,8 +352,10 @@ pub async fn delete_pv(
 
 pub async fn upsert_inverter(
     State(state): State<AppState>,
+    cookies: Cookies,
     Json(mut dto): Json<StudioInverterDto>,
 ) -> ApiResult<Json<Value>> {
+    require_catalog_editor(&cookies, &state).await?;
     if dto.manufacturer.trim().is_empty() || dto.model.trim().is_empty() {
         return Err(bad_request("manufacturer and model are required"));
     }
@@ -436,8 +458,10 @@ pub async fn upsert_inverter(
 
 pub async fn delete_inverter(
     State(state): State<AppState>,
+    cookies: Cookies,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
+    require_catalog_editor(&cookies, &state).await?;
     sqlx::query("DELETE FROM studio_inverters WHERE id = $1")
         .bind(id.clone())
         .execute(&state.pg)
