@@ -25,7 +25,7 @@ import {
   Command, Database, FileText, FolderOpen, Gauge, Globe,
   Grid2X2, Layers3, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Sun, X, Zap, Trash2, Maximize2, Minimize2,
-  ExternalLink, LogOut, Pencil, MapPin, AlertTriangle
+  ExternalLink, LogOut, Pencil, MapPin, AlertTriangle, PanelLeftClose, PanelLeftOpen
 } from "lucide-react";
 
 type Lang = "id" | "en";
@@ -175,6 +175,16 @@ export default function App() {
     lng: null,
   });
   const [mobileNav, setMobileNav] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem("sonus_sidebar_collapsed") === "1"; } catch { return false; }
+  });
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem("sonus_sidebar_collapsed", next ? "1" : "0"); } catch {}
+      return next;
+    });
+  };
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [notifications, setNotifications] = useState([
     { id: 1, title: "Studio Desain PLTS Siap Digunakan", message: "15 Modul engineering terintegrasi langsung dengan SonusID.", time: "Baru saja", read: false },
@@ -437,47 +447,50 @@ export default function App() {
     <div className={`solar-studio-app app-shell ${isFullscreen ? "is-fullscreen" : ""}`}>
       {mobileNav && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
       
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
         <div className="brand">
           <img
             src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
             alt="Sonus Studio"
             style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, display: "block" }}
           />
-          <div>
-            <div className="brand-name">SONUS <span>STUDIO</span></div>
-            <div className="brand-sub">SOLAR PV DESIGN APP</div>
-          </div>
+          {!sidebarCollapsed && (
+            <div>
+              <div className="brand-name">SONUS <span>STUDIO</span></div>
+              <div className="brand-sub">SOLAR PV DESIGN APP</div>
+            </div>
+          )}
+          <button
+            type="button"
+            className="icon-button sidebar-collapse-btn"
+            onClick={toggleSidebarCollapsed}
+            title={sidebarCollapsed ? (lang === "id" ? "Perluas Sidebar" : "Expand Sidebar") : (lang === "id" ? "Ciutkan Sidebar" : "Collapse Sidebar")}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            style={{ marginLeft: "auto", padding: "5px 6px" }}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
           <button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Close"><X size={18} /></button>
         </div>
 
         <div className="workspace-switch-wrap">
-          <div className="workspace-switch" style={{ cursor: "default" }}>
-            <div className="workspace-avatar" style={{ background: "#20321f", color: "#b8f36b" }}>
+          <div className="workspace-switch" style={{ cursor: "default", justifyContent: sidebarCollapsed ? "center" : undefined }} title={`${user.name} · ${user.role}`}>
+            <div className="workspace-avatar" style={{ background: "#20321f", color: "#b8f36b", flexShrink: 0 }}>
               {user.name.substring(0, 2).toUpperCase()}
             </div>
-            <div className="workspace-text">
-              <strong>{user.name}</strong>
-              <span>SonusID · {user.role}</span>
-            </div>
-            <form method="post" action="/logout" style={{ marginLeft: "auto" }}>
-              <button
-                type="submit"
-                className="icon-button"
-                title={lang === "id" ? "Keluar" : "Logout"}
-                aria-label={lang === "id" ? "Keluar" : "Logout"}
-                style={{ padding: "5px 6px", color: "#f87171", borderColor: "rgba(248, 113, 113, 0.25)" }}
-              >
-                <LogOut size={15} />
-              </button>
-            </form>
+            {!sidebarCollapsed && (
+              <div className="workspace-text">
+                <strong>{user.name}</strong>
+                <span>SonusID · {user.role}</span>
+              </div>
+            )}
           </div>
         </div>
 
         <nav className="sidebar-nav">
           {navGroups.map(group => (
             <div className="nav-group" key={group.label}>
-              <div className="nav-heading">{group.label}</div>
+              {!sidebarCollapsed && <div className="nav-heading">{group.label}</div>}
               {group.items.map(item => {
                 const Icon = moduleIcons[item.id];
                 const isActive = active === item.id;
@@ -486,9 +499,10 @@ export default function App() {
                     key={item.id}
                     className={`nav-item ${isActive ? "active" : ""}`}
                     onClick={() => openModule(item.id)}
+                    title={item.label}
                   >
                     <Icon size={16} />
-                    <span>{item.label}</span>
+                    {!sidebarCollapsed && <span>{item.label}</span>}
                   </button>
                 );
               })}
@@ -496,15 +510,17 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <div className="system-card">
-            <Sun className="system-icon" size={17} />
-            <div>
-              <strong>{activeProject ? activeProject.name : "Proyek Aktif: Belum Dipilih"}</strong>
-              <span>{activeProject ? `${activeProject.capacity} kWp · ${activeProject.type}` : "Pilih proyek di daftar proyek atau mulai desain baru."}</span>
+        {!sidebarCollapsed && (
+          <div className="sidebar-bottom">
+            <div className="system-card">
+              <Sun className="system-icon" size={17} />
+              <div>
+                <strong>{activeProject ? activeProject.name : "Proyek Aktif: Belum Dipilih"}</strong>
+                <span>{activeProject ? `${activeProject.capacity} kWp · ${activeProject.type}` : "Pilih proyek di daftar proyek atau mulai desain baru."}</span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </aside>
 
       <main className="main-area">

@@ -34,7 +34,11 @@ import {
   Activity,
   CheckCircle2,
   Save,
-  Share2
+  Share2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen
 } from "lucide-react";
 import GoogleMapsModal from "./GoogleMapsModal";
 import * as api from "./api";
@@ -665,6 +669,8 @@ export default function PVLayout({
 
   // UI state
   const [activeStep, setActiveStep] = useState<number>(2); // 1: Site GIS, 2: Mechanical, 3: Keepouts, 4: Electrical, 5: Advanced
+  const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
+  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
   const [electricalViewMode, setElectricalViewMode] = useState<"map" | "sld">("map");
   const [electricalConfig, setElectricalConfig] = useState<ElectricalDesignConfig>(() => {
     if (saved?.electricalConfig && typeof saved.electricalConfig === "object") {
@@ -1192,6 +1198,11 @@ export default function PVLayout({
         handleManualSave();
         return;
       }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
+        if (e.key === "h" || e.key === "H") { setToolMode("pan"); return; }
+        if (e.key === "f" || e.key === "F") { setZoom(1); setPan({ x: 0, y: 0 }); return; }
+      }
       if (e.code === "Space" && !e.repeat) {
         isSpacePressedRef.current = true;
       }
@@ -1534,9 +1545,22 @@ export default function PVLayout({
         </div>
       </nav>
 
-      {/* ─── 3-COLUMN STUDIO WORKSPACE ─── */}
-      <div className="pv-studio-grid">
-        {/* ════ LEFT COLUMN: MULTI-SEGMENT & MODULE MANAGER ════ */}
+      {/* ─── 3-COLUMN STUDIO WORKSPACE (COLLAPSIBLE SIDEBARS) ─── */}
+      <div
+        className="pv-studio-grid"
+        style={{
+          gridTemplateColumns:
+            leftPanelOpen && rightPanelOpen
+              ? "300px minmax(0, 1fr) 268px"
+              : leftPanelOpen && !rightPanelOpen
+                ? "300px minmax(0, 1fr)"
+                : !leftPanelOpen && rightPanelOpen
+                  ? "minmax(0, 1fr) 268px"
+                  : "minmax(0, 1fr)",
+        }}
+      >
+        {/* ════ LEFT COLUMN: CONTEXTUAL INSPECTOR ════ */}
+        {leftPanelOpen && (
         <aside className="panel" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
           {activeStep === 3 ? (
             <KeepoutsPanel
@@ -1555,17 +1579,11 @@ export default function PVLayout({
             <ElectricalWiringPanel
               config={electricalConfig}
               solution={electricalSolution}
-              viewMode={electricalViewMode}
-              onViewMode={setElectricalViewMode}
               onChange={(patch) => setElectricalConfig(prev => ({ ...prev, ...patch }))}
               onAutoRecommend={handleAutoRecommendInverter}
               onResetPins={() => {
                 setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
                 setNotice(isId ? "Posisi pin Inverter & MDP di-reset ke centroid K-Means otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
-              }}
-              onExportSldDxf={() => {
-                downloadPreliminarySldDxf(electricalSolution, projectName || "Proyek PLTS");
-                setNotice(isId ? "✅ Preliminary SLD (.DXF) berhasil diunduh untuk finishing DED di AutoCAD." : "✅ Preliminary SLD (.DXF) downloaded.");
               }}
             />
           ) : (
@@ -1917,6 +1935,10 @@ export default function PVLayout({
                       handleUpdateActiveSegment("moduleWidth", 2278);
                       handleUpdateActiveSegment("moduleHeight", 1134);
                       handleUpdateActiveSegment("moduleWatts", 600);
+                    } else if (val === "sk-625") {
+                      handleUpdateActiveSegment("moduleWidth", 2382);
+                      handleUpdateActiveSegment("moduleHeight", 1134);
+                      handleUpdateActiveSegment("moduleWatts", 625);
                     } else if (val === "tongwei-625") {
                       handleUpdateActiveSegment("moduleWidth", 2382);
                       handleUpdateActiveSegment("moduleHeight", 1134);
@@ -1928,6 +1950,7 @@ export default function PVLayout({
                     }
                   }}
                 >
+                  <option value="sk-625">Solar Karya SK-625-132M (625W · 2382×1134 mm)</option>
                   <option value="tongwei-625">Tongwei TWMNH-66HD625 (625W · 2382×1134 mm)</option>
                   <option value="longi-620">⭐ Longi LR8-66HGD-620 Wp (620W · 2382×1134 mm)</option>
                   <option value="longi-580">LONGi Hi-MO 6 Explorer (580W · 2278×1134 mm)</option>
@@ -1999,17 +2022,37 @@ export default function PVLayout({
           </>
           )}
         </aside>
+        )}
 
         {/* ════ CENTER COLUMN: CANVAS & TOOLBAR ════ */}
         <div className="panel pv-canvas-panel" style={{ display: "flex", flexDirection: "column" }}>
-          {/* Top Canvas Toolbar */}
-          <div className="pv-canvas-toolbar" style={{ flexWrap: "wrap", padding: "8px 12px", background: "#0a110c", borderBottom: "1.5px solid #1d2e22" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-              {/* Tool Mode Buttons */}
-              <div style={{ display: "flex", background: "#111a14", padding: 2, borderRadius: 6, border: "1px solid #233527" }}>
+          {/* Top Canvas Toolbar (Unified Figma/CAD style) */}
+          <div className="pv-canvas-toolbar" style={{ flexWrap: "wrap", padding: "7px 10px", background: "#0a110c", borderBottom: "1.5px solid #1d2e22", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              {/* Toggle Left Inspector */}
+              <button
+                type="button"
+                onClick={() => setLeftPanelOpen(prev => !prev)}
+                title={leftPanelOpen ? "Sembunyikan Panel Kiri" : "Tampilkan Panel Kiri"}
+                style={{
+                  background: "#111a14",
+                  border: "1px solid #233527",
+                  color: leftPanelOpen ? "#b8f36b" : "#8da294",
+                  borderRadius: 6,
+                  padding: "4px 7px",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                }}
+              >
+                {leftPanelOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+              </button>
+
+              {/* Core Navigation Tools: Select (V) & Hand/Pan (H) */}
+              <div style={{ display: "flex", background: "#111a14", padding: 2, borderRadius: 6, border: "1px solid #233527", gap: 2 }}>
                 <button
                   type="button"
-                  title="Pointer / Seleksi & Geser"
+                  title="Select Tool (V) — Klik & geser objek"
                   onClick={() => setToolMode("select")}
                   style={{
                     background: toolMode === "select" ? "var(--green, #b8f36b)" : "transparent",
@@ -2020,113 +2063,142 @@ export default function PVLayout({
                     cursor: "pointer",
                     display: "inline-flex",
                     alignItems: "center",
+                    gap: 4,
+                    fontSize: 10,
+                    fontWeight: 700,
                   }}
                 >
-                  <MousePointer2 size={14} />
+                  <MousePointer2 size={13} />
                 </button>
 
                 <button
                   type="button"
-                  title="Poligon Segmen (Bentuk Bebas)"
-                  onClick={() => setToolMode("polygon")}
+                  title="Hand / Pan Tool (H atau tahan Space) — Geser kanvas"
+                  onClick={() => setToolMode("pan")}
                   style={{
-                    background: toolMode === "polygon" ? "var(--green, #b8f36b)" : "transparent",
-                    color: toolMode === "polygon" ? "#0b140e" : "#8da294",
+                    background: toolMode === "pan" ? "var(--green, #b8f36b)" : "transparent",
+                    color: toolMode === "pan" ? "#0b140e" : "#8da294",
                     border: "none",
                     borderRadius: 4,
                     padding: "4px 8px",
                     cursor: "pointer",
                     display: "inline-flex",
                     alignItems: "center",
+                    gap: 4,
+                    fontSize: 10,
+                    fontWeight: 700,
                   }}
                 >
-                  <Square size={14} style={{ transform: "rotate(45deg)" }} />
+                  <Hand size={13} />
                 </button>
 
-                <button
-                  type="button"
-                  title="Kotak Segmen (Rectangle Atap)"
-                  onClick={() => setToolMode("rectangle")}
-                  style={{
-                    background: toolMode === "rectangle" ? "var(--green, #b8f36b)" : "transparent",
-                    color: toolMode === "rectangle" ? "#0b140e" : "#8da294",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <Square size={14} />
-                </button>
+                {/* Contextual Mechanical Drawing Tools (Step 2) */}
+                {activeStep === 2 && (
+                  <>
+                    <span style={{ width: 1, background: "#233527", margin: "2px 2px" }} />
+                    <button
+                      type="button"
+                      title="Gambar Kotak Segmen (Rectangle Atap)"
+                      onClick={() => setToolMode("rectangle")}
+                      style={{
+                        background: toolMode === "rectangle" ? "var(--green, #b8f36b)" : "transparent",
+                        color: toolMode === "rectangle" ? "#0b140e" : "#8da294",
+                        border: "none",
+                        borderRadius: 4,
+                        padding: "4px 8px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Square size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Gambar Poligon Segmen (Bentuk Bebas)"
+                      onClick={() => setToolMode("polygon")}
+                      style={{
+                        background: toolMode === "polygon" ? "var(--green, #b8f36b)" : "transparent",
+                        color: toolMode === "polygon" ? "#0b140e" : "#8da294",
+                        border: "none",
+                        borderRadius: 4,
+                        padding: "4px 8px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Square size={13} style={{ transform: "rotate(45deg)" }} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Auto-Generate Semua Segmen"
+                      onClick={() => {
+                        const next = segments.map(seg => ({
+                          ...seg,
+                          panels: generatePanelsForSegment(seg, obstacles, walkways),
+                        }));
+                        setSegments(next);
+                        pushHistory(next, obstacles, walkways);
+                        saveDraft(next);
+                        setNotice("⚡ Seluruh segmen berhasil di-generate secara otomatis!");
+                      }}
+                      style={{
+                        background: "transparent",
+                        color: "var(--green, #b8f36b)",
+                        border: "none",
+                        borderRadius: 4,
+                        padding: "4px 8px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <WandSparkles size={13} />
+                    </button>
+                  </>
+                )}
 
-                <button
-                  type="button"
-                  title="Keepout / Rintangan (Skylight, Chiller)"
-                  onClick={() => setToolMode("keepout")}
-                  style={{
-                    background: toolMode === "keepout" ? "#ef4444" : "transparent",
-                    color: toolMode === "keepout" ? "#ffffff" : "#8da294",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <Ban size={14} />
-                </button>
-
-                <button
-                  type="button"
-                  title="Walkway (Jalur Inspeksi / Damkar)"
-                  onClick={() => {
-                    setToolMode("walkway");
-                    setActiveStep(3);
-                    setNotice(isId ? "Mode Walkway aktif. Seret kotak di kanvas untuk menggambar jalur." : "Walkway mode active. Drag a box on the canvas.");
-                  }}
-                  style={{
-                    background: toolMode === "walkway" ? "#ea580c" : "transparent",
-                    color: toolMode === "walkway" ? "#ffffff" : "#8da294",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <Table size={14} />
-                </button>
-
-                <button
-                  type="button"
-                  title="Auto-Populate / Generate Semua Segmen"
-                  onClick={() => {
-                    const next = segments.map(seg => ({
-                      ...seg,
-                      panels: generatePanelsForSegment(seg, obstacles, walkways),
-                    }));
-                    setSegments(next);
-                    pushHistory(next, obstacles, walkways);
-                    saveDraft(next);
-                    setNotice("⚡ Seluruh segmen berhasil di-generate secara otomatis!");
-                  }}
-                  style={{
-                    background: "transparent",
-                    color: "var(--green, #b8f36b)",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <WandSparkles size={14} />
-                </button>
+                {/* Contextual Keepout / Walkway Tools (Step 3) */}
+                {activeStep === 3 && (
+                  <>
+                    <span style={{ width: 1, background: "#233527", margin: "2px 2px" }} />
+                    <button
+                      type="button"
+                      title="Gambar Keepout / Obstacle (Skylight, Chiller, Pohon)"
+                      onClick={() => setToolMode("keepout")}
+                      style={{
+                        background: toolMode === "keepout" ? "#ef4444" : "transparent",
+                        color: toolMode === "keepout" ? "#ffffff" : "#8da294",
+                        border: "none",
+                        borderRadius: 4,
+                        padding: "4px 8px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Ban size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Gambar Walkway (Jalur Inspeksi / Maintenance)"
+                      onClick={() => setToolMode("walkway")}
+                      style={{
+                        background: toolMode === "walkway" ? "#ea580c" : "transparent",
+                        color: toolMode === "walkway" ? "#ffffff" : "#8da294",
+                        border: "none",
+                        borderRadius: 4,
+                        padding: "4px 8px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Table size={13} />
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* Zoom Controls */}
@@ -2258,6 +2330,23 @@ export default function PVLayout({
                   )
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={() => setRightPanelOpen(prev => !prev)}
+                title={rightPanelOpen ? "Sembunyikan Panel Layers" : "Tampilkan Panel Layers"}
+                style={{
+                  background: "#111a14",
+                  border: "1px solid #233527",
+                  color: rightPanelOpen ? "#b8f36b" : "#8da294",
+                  borderRadius: 6,
+                  padding: "4px 7px",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                }}
+              >
+                {rightPanelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+              </button>
             </div>
           </div>
 
@@ -3031,7 +3120,8 @@ export default function PVLayout({
           )}
         </div>
 
-        {/* ════ RIGHT COLUMN: LAYERS & DESIGN SUMMARY ════ */}
+        {/* ════ RIGHT COLUMN: LAYERS & DESIGN SUMMARY (COLLAPSIBLE) ════ */}
+        {rightPanelOpen && (
         <aside style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {/* Card 1: Layers Controller */}
           <div className="panel" style={{ padding: "14px 16px" }}>
@@ -3251,32 +3341,8 @@ export default function PVLayout({
               </tfoot>
             </table>
 
-            {/* Ekspor Button */}
-            <div style={{ marginTop: 14 }}>
-              <button
-                type="button"
-                style={{
-                  width: "100%",
-                  marginBottom: 8,
-                  background: "#1a3221",
-                  color: "var(--green, #b8f36b)",
-                  border: "1.5px solid #2f5637",
-                  borderRadius: 7,
-                  padding: "9px 12px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 7,
-                }}
-                onClick={handleManualSave}
-                disabled={isSaving}
-              >
-                <Save size={14} /> {isSaving ? "Menyimpan Desain..." : "Simpan Desain (Ctrl+S)"}
-              </button>
-
+            {/* Ekspor Buttons (Save is centralized in top-right header) */}
+            <div style={{ marginTop: 12 }}>
               <button
                 type="button"
                 style={{
@@ -3325,6 +3391,7 @@ export default function PVLayout({
             </div>
           </div>
         </aside>
+        )}
       </div>
 
       {/* Google Maps Scanner Modal */}

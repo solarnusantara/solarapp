@@ -1,6 +1,6 @@
 // ElectricalWiringPanel.tsx — HelioScope-inspired Electrical Wiring & Auto-Stringing Sidebar
 import React from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Download, RotateCcw, Share2, XCircle, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, RotateCcw, Share2, XCircle, Zap } from "lucide-react";
 import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import {
   IEC_AC_CABLES,
@@ -12,23 +12,17 @@ import {
 interface ElectricalWiringPanelProps {
   config: ElectricalDesignConfig;
   solution: ElectricalSolution;
-  viewMode: "map" | "sld";
-  onViewMode: (mode: "map" | "sld") => void;
   onChange: (patch: Partial<ElectricalDesignConfig>) => void;
   onAutoRecommend: () => void;
   onResetPins: () => void;
-  onExportSldDxf: () => void;
 }
 
 export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
   config,
   solution,
-  viewMode,
-  onViewMode,
   onChange,
   onAutoRecommend,
   onResetPins,
-  onExportSldDxf,
 }) => {
   const onePhInverters = AUTHENTIC_INVERTERS.filter((i) => i.acVoltage.includes("1-Ph"));
   const small3PhInverters = AUTHENTIC_INVERTERS.filter((i) => !i.acVoltage.includes("1-Ph") && i.ratedPowerKw < 100);
@@ -36,42 +30,6 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 11, fontSize: 11.5 }}>
-      {/* Top Map / SLD Switcher */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, background: "#0b120d", padding: 3, borderRadius: 8, border: "1px solid #1a2a1f" }}>
-        <button
-          type="button"
-          onClick={() => onViewMode("map")}
-          style={{
-            background: viewMode === "map" ? "var(--green, #b8f36b)" : "transparent",
-            color: viewMode === "map" ? "#0a130c" : "#8da092",
-            fontWeight: viewMode === "map" ? 800 : 600,
-            border: "none",
-            borderRadius: 6,
-            padding: "6px 8px",
-            fontSize: 11,
-            cursor: "pointer",
-          }}
-        >
-          Peta &amp; Kabel 2D
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewMode("sld")}
-          style={{
-            background: viewMode === "sld" ? "var(--green, #b8f36b)" : "transparent",
-            color: viewMode === "sld" ? "#0a130c" : "#8da092",
-            fontWeight: viewMode === "sld" ? 800 : 600,
-            border: "none",
-            borderRadius: 6,
-            padding: "6px 8px",
-            fontSize: 11,
-            cursor: "pointer",
-          }}
-        >
-          Preliminary SLD
-        </button>
-      </div>
-
       {/* DC / AC Nameplate Summary */}
       <div style={{ background: "#0c150f", border: "1px solid #1f3325", borderRadius: 8, padding: "9px 10px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -314,51 +272,28 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
         ))}
       </div>
 
-      {/* Pin Reset + Export SLD DXF */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <button
-          type="button"
-          onClick={onResetPins}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 5,
-            width: "100%",
-            background: "#111c15",
-            border: "1px solid #24382b",
-            color: "#b8cdc0",
-            borderRadius: 6,
-            padding: "6px 8px",
-            fontSize: 10.5,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          <RotateCcw size={12} /> Reset Posisi Pin (Auto K-Means)
-        </button>
-        <button
-          type="button"
-          onClick={onExportSldDxf}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 6,
-            width: "100%",
-            background: "var(--green, #b8f36b)",
-            border: "none",
-            color: "#09120c",
-            borderRadius: 6,
-            padding: "7px 10px",
-            fontSize: 11,
-            fontWeight: 800,
-            cursor: "pointer",
-          }}
-        >
-          <Download size={13} /> Export Preliminary SLD (.DXF)
-        </button>
-      </div>
+      {/* Pin Reset (Map/SLD & Export DXF are centralized in top canvas toolbar) */}
+      <button
+        type="button"
+        onClick={onResetPins}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 5,
+          width: "100%",
+          background: "#111c15",
+          border: "1px solid #24382b",
+          color: "#b8cdc0",
+          borderRadius: 6,
+          padding: "6px 8px",
+          fontSize: 10.5,
+          fontWeight: 600,
+          cursor: "pointer",
+        }}
+      >
+        <RotateCcw size={12} /> Reset Posisi Pin (Auto K-Means)
+      </button>
     </div>
   );
 };
