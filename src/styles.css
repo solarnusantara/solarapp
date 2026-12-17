@@ -322,9 +322,11 @@ table.pv-table td {
   aside,
   nav,
   header:not(.print-header),
+  footer,
   button,
   .no-print,
   .screen-only,
+  .app-footer,
   .app-sidebar,
   .app-header,
   .sidebar,
@@ -352,7 +354,7 @@ table.pv-table td {
     break-inside: avoid !important;
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 250mm !important;
+    min-height: 0 !important;
     height: auto !important;
     margin: 0 !important;
     padding: 6mm 8mm !important;

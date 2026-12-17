@@ -47,6 +47,12 @@ import type {
 } from "./gisSolarService";
 import { REAL_PROJECTS, getProjectDefaultLayout } from "./defaultProjectsData";
 import * as api from "./api";
+import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES } from "./pvDatabase";
+import {
+  solveElectricalDesign as computeElectricalSolution,
+  recommendInverter,
+  type ElectricalDesignConfig,
+} from "./electricalEngine";
 
 type Props = {
   lang?: "en" | "id";
@@ -55,6 +61,12 @@ type Props = {
 };
 
 const GOOGLE_MAPS_API_KEY = (typeof window !== "undefined" && (window as any).GOOGLE_MAPS_API_KEY) || "AIzaSyC6TAjg7EBuCmkaWRwl-ih0PQ_Be07rc3o";
+
+function resolveClientName(projectName?: string): string {
+  const name = (projectName || "").trim();
+  if (!name) return "PT Mas Silueta Indonesia";
+  return /^(PLTS|RS|RSAU|PT|CV|UD|Yayasan|Pemerintah)\b/i.test(name) ? name : `PT ${name}`;
+}
 
 // Precise Solar Position calculation based on NOAA solar geometry
 function computeSolarPosition(hour: number, lat: number, lng: number) {
@@ -894,7 +906,7 @@ export function Report3DViewport({
         ctx.font = "bold 13px system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(obs.label || "HVAC CHILLER", 90, 18);
+        ctx.fillText(obs.label || "OBSTACLE", 90, 18);
         const tex = new THREE.CanvasTexture(canvas);
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
         sp.scale.set(Math.max(ow * 1.2, 5), (Math.max(ow * 1.2, 5) * 36) / 180, 1);
@@ -1273,7 +1285,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       ? "PT Cikarang Multi Industri Tbk (GIIC Cikarang)"
       : isKarawang
         ? "PT Kawasan Industri Karawang (KIIC)"
-        : (activeProj?.name ? `PT ${activeProj.name}` : "PT Mas Silueta Indonesia");
+        : resolveClientName(activeProj?.name);
 
   const [client, setClient] = useState(defaultClient);
   const [prepared, setPrepared] = useState("Tim Engineering Sonus Studio");
@@ -1379,9 +1391,18 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const siteCorners = savedLayout?.site?.polygonCorners;
   const segments = Array.isArray(savedLayout?.segments) ? savedLayout.segments : [];
   const walkways = Array.isArray(savedLayout?.walkways) ? savedLayout.walkways : [];
-  const moduleW = Number(layoutSettings.moduleWidth) || 2278;
-  const moduleH = Number(layoutSettings.moduleHeight) || 1134;
+  const moduleW = Number(layoutSettings.moduleWidth) || Number(layoutSettings.panelWidth) || 2278;
+  const moduleH = Number(layoutSettings.moduleHeight) || Number(layoutSettings.panelHeight) || 1134;
   const tilt = Number(layoutSettings.tilt) || 10;
+
+  const primarySegment = segments[0];
+  const rawSettingsWatts = Number(layoutSettings.panelWatts) || Number(layoutSettings.watts) || 580;
+  const settingsModuleWatts = rawSettingsWatts > 1000 ? rawSettingsWatts / 10 : rawSettingsWatts;
+  const rawSegWatts = Number(primarySegment?.moduleWatts) || 0;
+  const normalizedSegWatts = rawSegWatts > 1000 ? rawSegWatts / 10 : rawSegWatts;
+  const moduleWatts = normalizedSegWatts || settingsModuleWatts;
+  const moduleWidth = Number(primarySegment?.moduleWidth) || moduleW;
+  const moduleHeight = Number(primarySegment?.moduleHeight) || moduleH;
 
   // Realized Layout DC Capacity (summing segments/panels exactly like PVLayout.tsx)
   const actualLayoutKwp = useMemo(() => {
@@ -1389,21 +1410,87 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       const activeSegs = savedLayout.segments.filter((s: any) => s.visible !== false);
       const totalW = activeSegs.reduce((acc: number, s: any) => {
         const pCount = Array.isArray(s.panels) ? s.panels.length : 0;
-        const watts = Number(s.moduleWatts) || 580;
+        const watts = Number(s.moduleWatts) || moduleWatts;
         return acc + pCount * watts;
       }, 0);
       if (totalW > 0) return Number((totalW / 1000).toFixed(2));
     }
     if (panels.length > 0) {
-      const rawWatts = Number(layoutSettings.watts) || Number(layoutSettings.panelWatts) || 580;
-      const normalizedWatts = rawWatts > 1000 ? rawWatts / 10 : rawWatts;
-      return Number(((panels.length * normalizedWatts) / 1000).toFixed(2));
+      return Number(((panels.length * moduleWatts) / 1000).toFixed(2));
     }
     return capacityKwp;
-  }, [savedLayout, panels, layoutSettings, capacityKwp]);
+  }, [savedLayout, panels, moduleWatts, capacityKwp]);
 
-  const totalPanels = panels.length || Math.round((actualLayoutKwp * 1000) / 580);
-  const totalModuleArea = (totalPanels * (moduleW * moduleH)) / 1_000_000;
+  const electricalPanels = useMemo(() => {
+    const segPanels = segments
+      .filter((s: any) => s.visible !== false)
+      .flatMap((s: any) => (Array.isArray(s.panels) ? s.panels : []));
+    const source = segPanels.length > 0 ? segPanels : panels;
+    return source.map((p: any, idx: number) => ({
+      id: Number.isFinite(Number(p.id)) ? Number(p.id) : idx + 1,
+      x: Number(p.x) || 0,
+      y: Number(p.y) || 0,
+      w: Number(p.w) || moduleWidth,
+      h: Number(p.h) || moduleHeight,
+    }));
+  }, [segments, panels, moduleWidth, moduleHeight]);
+
+  const totalPanels = electricalPanels.length || panels.length || Math.round((actualLayoutKwp * 1000) / Math.max(1, moduleWatts));
+  const totalModuleArea = (totalPanels * (moduleWidth * moduleHeight)) / 1_000_000;
+
+  const savedElecConfig = useMemo<Partial<ElectricalDesignConfig> | null>(() => {
+    const cfg = savedLayout?.electricalConfig;
+    return cfg && typeof cfg === "object" ? (cfg as Partial<ElectricalDesignConfig>) : null;
+  }, [savedLayout]);
+  const hasSavedElectricalConfig = Boolean(savedElecConfig);
+  const recommendedInverter = useMemo(() => recommendInverter(actualLayoutKwp), [actualLayoutKwp]);
+
+  const electricalSolution = useMemo(() => {
+    const config: ElectricalDesignConfig = {
+      inverterId: savedElecConfig?.inverterId || recommendedInverter.inverter.id,
+      inverterCount: Number(savedElecConfig?.inverterCount) || recommendedInverter.count,
+      stringCableId: savedElecConfig?.stringCableId || "4-Cu",
+      acCableId: savedElecConfig?.acCableId || "10-Cu",
+      manualModulesPerString: savedElecConfig?.manualModulesPerString ?? null,
+      tMinC: Number.isFinite(Number(savedElecConfig?.tMinC)) ? Number(savedElecConfig?.tMinC) : 15,
+      tMaxCellC: Number.isFinite(Number(savedElecConfig?.tMaxCellC)) ? Number(savedElecConfig?.tMaxCellC) : 65,
+      inverterPins: Array.isArray(savedElecConfig?.inverterPins) ? (savedElecConfig?.inverterPins ?? []) : [],
+      mdpPin: savedElecConfig?.mdpPin ?? null,
+    };
+    return computeElectricalSolution(
+      electricalPanels,
+      moduleWatts,
+      moduleWidth,
+      moduleHeight,
+      areaW,
+      areaH,
+      config
+    );
+  }, [
+    electricalPanels,
+    moduleWatts,
+    moduleWidth,
+    moduleHeight,
+    areaW,
+    areaH,
+    savedElecConfig,
+    recommendedInverter,
+  ]);
+
+  const selectedModule = useMemo(() => {
+    const exact = AUTHENTIC_PV_MODULES.find(
+      (m) =>
+        m.powerWp === moduleWatts &&
+        ((m.widthMm === moduleWidth && m.heightMm === moduleHeight) ||
+          (m.widthMm === moduleHeight && m.heightMm === moduleWidth))
+    );
+    return exact ?? electricalSolution.moduleSpec;
+  }, [moduleWatts, moduleWidth, moduleHeight, electricalSolution]);
+
+  const selectedInverter = useMemo(() => {
+    const savedId = savedElecConfig?.inverterId;
+    return (savedId && AUTHENTIC_INVERTERS.find((i) => i.id === savedId)) || electricalSolution.inverter;
+  }, [savedElecConfig?.inverterId, electricalSolution]);
 
   // GIS Solar Irradiance & Yield State
   // Production Report and Engineering Calculation need the per-hour table, sun path and shading data
@@ -1456,7 +1543,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           ? "PT Cikarang Multi Industri Tbk (GIIC Cikarang)"
           : isKar
             ? "PT Kawasan Industri Karawang (KIIC)"
-            : (activeProj?.name ? `PT ${activeProj.name}` : "PT Mas Silueta Indonesia")
+            : resolveClientName(activeProj?.name)
     );
   }, [activeProj, savedLayout]);
 
@@ -1653,12 +1740,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 120px 100px 85px", fontSize: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 195px 95px 80px", fontSize: 8 }}>
         <div style={{ padding: "4px 8px", borderRight: "1px solid #cbd5e1" }}>
           <span style={{ color: "#1e293b", fontWeight: 700 }}>JUDUL GAMBAR:</span> <strong style={{ color: "#0f172a", fontSize: 8.5 }}>{title}</strong>
         </div>
-        <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>NO. GAMBAR:</span> <strong style={{ fontFamily: "monospace", color: "#0f172a" }}>{docNo}</strong>
+        <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>
+          <span style={{ color: "#1e293b", fontWeight: 700 }}>NO. GAMBAR:</span> <strong style={{ fontFamily: "monospace", color: "#0f172a", fontSize: 7.5 }}>{docNo}</strong>
         </div>
         <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1" }}>
           <span style={{ color: "#1e293b", fontWeight: 700 }}>TANGGAL:</span> <strong style={{ color: "#0f172a" }}>{date}</strong>
@@ -1706,7 +1793,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       {/* Project Profile Table */}
       <div style={{ background: "#f8fafc", border: "1.5px solid #94a3b8", borderRadius: 5, padding: "7px 10px", marginBottom: 8, fontSize: 9.2 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: 8, alignItems: "start" }}>
           <div>
             <span style={{ color: "#1e293b", fontWeight: 700 }}>Nama Proyek: </span>
             <strong style={{ color: "#0f172a" }}>{activeProj?.name}</strong>
@@ -1859,8 +1946,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       )}
 
-      {/* Bottom Section: Loss Analysis & Grid Interconnection */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.8, color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
+      {/* Bottom Section: Loss Analysis & Equipment / Grid Summary */}
+      <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.5, color: "#0f172a", fontVariantNumeric: "tabular-nums", alignItems: "stretch" }}>
         <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
           <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 3, display: "flex", alignItems: "center", gap: 4 }}>
             <ShieldCheck size={12} style={{ color: "#065f46" }} /> Dekomposisi Rugi Daya Sistem (IEC 61724)
@@ -1890,23 +1977,42 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           </div>
         </div>
 
-        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 3, display: "flex", alignItems: "center", gap: 4 }}>
-            <Zap size={12} style={{ color: "#0369a1" }} /> Rekomendasi Titik Sambung Grid PLN
-          </div>
-          {substations.length > 0 ? (
-            substations.slice(0, 2).map((sub) => (
-              <div key={sub.name} style={{ display: "flex", justifyContent: "space-between", marginBottom: 2, color: "#0f172a" }}>
-                <span style={{ fontWeight: 600, color: "#0f172a" }}>{sub.name} ({sub.voltage})</span>
-                <strong style={{ color: "#0369a1" }}>{sub.distanceKm.toFixed(1)} km · Siap</strong>
-              </div>
-            ))
-          ) : (
-            <div style={{ fontSize: 8.8, color: "#1e293b" }}>
-              <div style={{ fontWeight: 600, color: "#0f172a" }}>Jaringan Distribusi TM 20 kV (Feeder Terdekat)</div>
-              <div style={{ fontSize: 8, color: "#475569" }}>GI transmisi &gt;35 km · Disambungkan via Feeder TM 20 kV ULP PLN setempat</div>
+        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 5 }}>
+          <div>
+            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
+              <Sliders size={11} style={{ color: "#0369a1" }} /> Peralatan Utama (PV &amp; Inverter)
             </div>
-          )}
+            <div style={{ display: "grid", gap: 1.5, lineHeight: 1.35 }}>
+              <div>
+                <span style={{ color: "#1e293b", fontWeight: 700 }}>Modul PV:</span>{" "}
+                <strong>{selectedModule?.manufacturer || "Tier-1"} {selectedModule?.model || `${moduleWatts}Wp`}</strong> ({moduleWatts} Wp)
+              </div>
+              <div>
+                <span style={{ color: "#1e293b", fontWeight: 700 }}>Inverter:</span>{" "}
+                <strong>{electricalSolution.inverterCount}× {selectedInverter?.manufacturer || ""} {selectedInverter?.model || "—"}</strong>{" "}
+                ({electricalSolution.acNameplateKw} kWac · DC/AC {(electricalSolution.dcAcRatio ?? 0).toFixed(2)})
+                {!hasSavedElectricalConfig && <span style={{ color: "#b45309", fontWeight: 700 }}> · Estimasi Auto</span>}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ borderTop: "1px solid #cbd5e1", paddingTop: 4 }}>
+            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
+              <Zap size={11} style={{ color: "#0369a1" }} /> Titik Sambung Grid PLN
+            </div>
+            {substations.length > 0 ? (
+              substations.slice(0, 1).map((sub) => (
+                <div key={sub.name} style={{ display: "flex", justifyContent: "space-between", color: "#0f172a" }}>
+                  <span style={{ fontWeight: 600 }}>{sub.name} ({sub.voltage})</span>
+                  <strong style={{ color: "#0369a1" }}>{sub.distanceKm.toFixed(1)} km · Siap</strong>
+                </div>
+              ))
+            ) : (
+              <div style={{ fontSize: 8.2, color: "#1e293b" }}>
+                <strong style={{ color: "#0f172a" }}>Feeder Distribusi TM 20 kV (ULP PLN setempat)</strong>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1946,8 +2052,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             GIS
           </div>
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>GEOLOKASI TAPAK, STUDI SHADING & LOSS BREAKDOWN</div>
-            <div style={{ fontSize: 8, color: "#0f172a", fontWeight: 600 }}>LEMBAR 2 DARI 3 · EPC DRAWING PACKAGE · REVISI 0 (IFC)</div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL</div>
           </div>
         </div>
         <div style={{ textAlign: "right", fontSize: 8.5 }}>
@@ -2303,35 +2408,57 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </tr>
           </tbody>
         </table>
-        <div style={{ fontSize: 7.5, color: "#047857", marginTop: 3, fontWeight: 800 }}>
-          ✓ Kesimpulan Shading: Jarak setback modul dari HVAC chiller (≥ 3.0 m) menjamin 0% kehilangan daya akibat bayangan pada jam produktif (09:00 - 15:00 WIB).
+        <div style={{ fontSize: 7.5, color: "#047857", marginTop: 3, fontWeight: 700 }}>
+          {obstacles.length > 0
+            ? `Catatan Shading: Terpetakan ${obstacles.length} area obstacle/keepout; jarak setback modul disiapkan untuk meminimalkan bayangan pada jam produktif (09:00–15:00 WIB) dan perlu verifikasi tinggi aktual saat site survey.`
+            : `Catatan Shading: Tidak terdapat area obstacle/keepout terpetakan; setback tepi atap 300 mm diterapkan untuk jam produktif (09:00–15:00 WIB) dan perlu verifikasi saat site survey.`}
         </div>
       </div>
 
-      {/* Loss Breakdown & Mounting Specs */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 8, marginBottom: 6, fontSize: 8 }}>
-        {/* Detailed Loss Breakdown */}
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff" }}>
+      {/* Electrical & Inverter Summary + Mounting Specs */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6, fontSize: 8, alignItems: "stretch" }}>
+        {/* Electrical & Inverter Summary */}
+        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
           <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
-            <Activity size={11} style={{ color: "#dc2626" }} /> Analisis Susut Daya Sistem Lengkap (IEC 61724)
+            <Zap size={11} style={{ color: "#0369a1" }} /> Ringkasan Elektrikal &amp; Inverter
           </div>
           <div style={{ display: "grid", gap: 3 }}>
-            {lossLines(reportData.result).map((l) => (
-              <div key={l.label} style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#0f172a", fontWeight: 600 }}>{l.label}:</span>
-                <strong style={{ color: "#dc2626" }}>{fmtNum(l.pct, 1)}%</strong>
-              </div>
-            ))}
-            {!reportData.result && <div>Belum dihitung — buka PV Layout lalu klik Hitung (SolarApp Engine)</div>}
-            <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1.5px solid #0f172a", paddingTop: 3, fontWeight: 900 }}>
-              <span style={{ color: "#0f172a" }}>Net Performance Ratio (PR):</span>
-              <strong style={{ color: "#047857", fontSize: 9.5 }}>{fmtPct(engineOut(reportData.result)?.performance_ratio_pct, 1)}</strong>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Inverter:</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.inverterCount}× {selectedInverter.manufacturer} {selectedInverter.model}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kapasitas AC:</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.acNameplateKw} kW · {selectedInverter.acVoltage}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Rasio DC/AC:</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.dcAcRatio.toFixed(2)} ({electricalSolution.dcNameplateKwp} kWp / {electricalSolution.acNameplateKw} kWac)</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Rentang MPPT:</span>
+              <strong style={{ color: "#0f172a" }}>{selectedInverter?.mpptCount ?? "—"}× ({selectedInverter?.mpptVoltageRangeV?.[0] ?? "—"}–{selectedInverter?.mpptVoltageRangeV?.[1] ?? "—"} V) · Vdc max {selectedInverter?.maxDcVoltageV ?? "—"} V</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Stringing:</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.totalStrings} × {electricalSolution.chosenModulesPerString} modul · Voc dingin {electricalSolution.stringVocColdV} V</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kabel DC (IEC):</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.stringCable.label} · Vd {electricalSolution.dcVoltageDropPct}%</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kabel AC (IEC):</span>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.acCable.label} · Vd {electricalSolution.acVoltageDropPct}%</strong>
+            </div>
+            <div style={{ fontWeight: 800, color: hasSavedElectricalConfig ? "#047857" : "#b45309" }}>
+              {hasSavedElectricalConfig ? "Konfigurasi Terkunci (Tab Electrical)" : "Estimasi Otomatis (belum dikunci di tab Electrical)"}
             </div>
           </div>
         </div>
 
         {/* Structural Mounting Specs */}
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff" }}>
+        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
           <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
             <ShieldCheck size={11} style={{ color: "#047857" }} /> Spesifikasi Mekanikal Racking
           </div>
@@ -2356,12 +2483,24 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <span style={{ color: "#0f172a", fontWeight: 600 }}>Beban Mati Total:</span>
               <strong style={{ color: "#0f172a" }}>~14.5 kg/m² (Kategori Ringan)</strong>
             </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Tipe Sistem:</span>
+              <strong style={{ color: "#0f172a" }}>{activeProj?.system || "Rooftop On-Grid"}</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Jarak Antar Baris:</span>
+              <strong style={{ color: "#0f172a" }}>800 mm (Akses Pemeliharaan)</strong>
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "#0f172a", fontWeight: 600 }}>Grounding:</span>
+              <strong style={{ color: "#0f172a" }}>Pentanahan ≤ 2 Ohm (SNI 0225:2020)</strong>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Official CAD Title Block */}
-      {renderCadTitleBlock(2, "GEOLOKASI TAPAK, STUDI SHADING & LOSS BREAKDOWN", `${docNo}-SH-002`)}
+      {renderCadTitleBlock(2, "GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL", `${docNo}-SH-002`)}
 
       {/* Sheet Footer */}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 8 }}>
@@ -2372,7 +2511,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   );
 
   // =========================================================================
-  // SUB-RENDERER: PAGE 3 (2D CAD & 3D DUAL-LAYER: SIANG & MALAM)
+  // SUB-RENDERER: PAGE 3 (2D CAD & 3D SIANG)
   // =========================================================================
   const renderPage3 = (enable3d: boolean = true) => (
     <div>
@@ -2383,8 +2522,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             2D/3D
           </div>
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D DUA LAYER (SIANG & MALAM)</div>
-            <div style={{ fontSize: 8, color: "#1e293b", fontWeight: 700 }}>LEMBAR 3 DARI 3 · EPC DRAWING PACKAGE · REVISI 0 (IFC)</div>
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)</div>
           </div>
         </div>
         <div style={{ textAlign: "right", fontSize: 8.5 }}>
@@ -2402,7 +2540,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
 
         {/* 2D CAD SVG */}
-        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 140, display: "block", background: "#ffffff", border: "1px solid #cbd5e1" }}>
+        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 205, display: "block", background: "#ffffff", border: "1px solid #cbd5e1" }}>
           <defs>
             <pattern id="cad-grid-page3" width="20" height="20" patternUnits="userSpaceOnUse">
               <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#f1f5f9" strokeWidth="0.8" />
@@ -2412,7 +2550,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
           {/* Scaled geometry */}
           {(() => {
-            const cadScale = Math.min(840 / Math.max(areaW, 1), 220 / Math.max(areaH, 1));
+            const cadScale = Math.min(840 / Math.max(areaW, 1), 240 / Math.max(areaH, 1));
             const cadOriginX = (1000 - areaW * cadScale) / 2;
             const cadOriginY = (300 - areaH * cadScale) / 2;
 
@@ -2439,30 +2577,44 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 />
 
                 {/* Obstacles */}
-                {obstacles.map((obs: any) => (
-                  <g key={obs.id}>
-                    <rect
-                      x={cadOriginX + obs.x * cadScale}
-                      y={cadOriginY + obs.y * cadScale}
-                      width={Math.max(2, obs.w * cadScale)}
-                      height={Math.max(2, obs.h * cadScale)}
-                      fill="#fee2e2"
-                      stroke="#ef4444"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={cadOriginX + (obs.x + obs.w / 2) * cadScale}
-                      y={cadOriginY + (obs.y + obs.h / 2) * cadScale}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="#dc2626"
-                      fontSize="8"
-                      fontWeight="700"
-                    >
-                      {obs.label || "OBSTACLE"}
-                    </text>
-                  </g>
-                ))}
+                {obstacles.map((obs: any) => {
+                  const boxW = Math.max(2, obs.w * cadScale);
+                  const boxH = Math.max(2, obs.h * cadScale);
+                  const rawLabel = String(obs.label || "OBSTACLE");
+                  const maxChars = Math.floor((boxW - 4) / 4.2);
+                  const showLabel = boxW >= 26 && boxH >= 10 && maxChars >= 3;
+                  const label = showLabel
+                    ? rawLabel.length > maxChars
+                      ? `${rawLabel.slice(0, Math.max(1, maxChars - 1))}…`
+                      : rawLabel
+                    : "";
+                  return (
+                    <g key={obs.id}>
+                      <rect
+                        x={cadOriginX + obs.x * cadScale}
+                        y={cadOriginY + obs.y * cadScale}
+                        width={boxW}
+                        height={boxH}
+                        fill="#fee2e2"
+                        stroke="#ef4444"
+                        strokeWidth="1.5"
+                      />
+                      {showLabel && (
+                        <text
+                          x={cadOriginX + (obs.x + obs.w / 2) * cadScale}
+                          y={cadOriginY + (obs.y + obs.h / 2) * cadScale}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fill="#dc2626"
+                          fontSize="7"
+                          fontWeight="700"
+                        >
+                          {label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
 
                 {/* Walkways */}
                 {walkways.map((w: any) => (
@@ -2516,13 +2668,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   LEBAR ATAP: {(areaW / 1000).toFixed(1)} M ({areaW.toLocaleString()} mm)
                 </text>
                 <text
-                  x={cadOriginX - 8}
+                  x={cadOriginX - 18}
                   y={cadOriginY + (areaH * cadScale) / 2}
                   textAnchor="middle"
                   fill="#0f172a"
                   fontSize="9"
                   fontWeight="700"
-                  transform={`rotate(-90 ${cadOriginX - 8} ${cadOriginY + (areaH * cadScale) / 2})`}
+                  transform={`rotate(-90 ${cadOriginX - 18} ${cadOriginY + (areaH * cadScale) / 2})`}
                 >
                   PANJANG ATAP: {(areaH / 1000).toFixed(1)} M ({areaH.toLocaleString()} mm)
                 </text>
@@ -2534,7 +2686,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         {/* Legend Strip */}
         <div style={{ display: "flex", gap: 12, fontSize: 8, marginTop: 4, color: "#334155", flexWrap: "wrap", justifyContent: "center" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, background: "#0284c7", borderRadius: 2 }} /> Modul PV 580Wp ({totalPanels} unit)
+            <span style={{ width: 10, height: 10, background: "#0284c7", borderRadius: 2 }} /> Modul PV {moduleWatts}Wp ({totalPanels} unit)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
             <span style={{ width: 10, height: 10, background: "#ecfdf5", border: "1px dashed #059669", borderRadius: 2 }} /> Batas Site Boundary Atap
@@ -2543,29 +2695,28 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             <span style={{ width: 10, height: 10, border: "1px dashed #f59e0b", borderRadius: 2 }} /> Garis Aman Setback (300 mm)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, background: "#fee2e2", border: "1px solid #ef4444", borderRadius: 2 }} /> Area Terlarang (HVAC Chiller)
+            <span style={{ width: 10, height: 10, background: "#fee2e2", border: "1px solid #ef4444", borderRadius: 2 }} /> Area Terlarang / Obstacle
           </span>
         </div>
       </div>
 
-      {/* SECTION B: 3D DUAL-LAYER VISUALIZATION (TOP: SIANG 12:00 & BOTTOM: MALAM 24:00) */}
+      {/* SECTION B: 3D VISUALIZATION (SIANG 12:00 WIB) */}
       <div style={{ border: "1.5px solid #0f172a", borderRadius: 4, background: "#f8fafc", padding: "6px 8px", marginBottom: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
-          <strong style={{ fontSize: 9, color: "#0f172a" }}>BAGIAN B: STUDI VISUALISASI 3D DUA LAYER (SIANG 12:00 WIB & MALAM 24:00 WIB)</strong>
-          <span style={{ fontSize: 8, color: "#059669", fontWeight: 700 }}>Simulasi Digital Twin Dua Layer: Puncak Surya vs Nokturnal Standby</span>
+          <strong style={{ fontSize: 9, color: "#0f172a" }}>BAGIAN B: STUDI VISUALISASI 3D (SIANG 12:00 WIB)</strong>
+          <span style={{ fontSize: 8, color: "#059669", fontWeight: 700 }}>Simulasi Digital Twin: Puncak Surya &amp; Klirens Bayangan</span>
         </div>
 
-        {/* LAYER 1 (TOP): SIANG (12:00 WIB) */}
         <div style={{ marginBottom: 6 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: "3px 3px 0 0", padding: "3px 7px" }}>
             <span style={{ fontSize: 8.5, fontWeight: 800, color: "#b45309", display: "flex", alignItems: "center", gap: 4 }}>
-              ☀️ 1. LAYER ATAS: KONDISI SIANG (12:00 WIB - Puncak Surya & Radiasi)
+              ☀️ KONDISI SIANG (12:00 WIB - Puncak Surya & Radiasi)
             </span>
             <span style={{ fontSize: 7.5, color: "#92400e", fontWeight: 700 }}>
               Elevasi: 78.1° (Zenit) · Azimuth: 18.5° · Klirens Bayangan &lt; 0.5m · Bebas Shading
             </span>
           </div>
-          <div style={{ height: 215, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
+          <div style={{ height: 295, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
             {enable3d ? (
               <Report3DViewport
                 panels={panels}
@@ -2578,7 +2729,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 siteCorners={siteCorners}
                 theme="light"
                 interactive={true}
-                height={215}
+                height={295}
                 defaultHour={12.0}
                 coords={coords}
                 hideTimeControls={true}
@@ -2597,68 +2748,14 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           </div>
         </div>
 
-        {/* LAYER 2 (BOTTOM): MALAM (24:00 WIB) */}
-        <div style={{ marginBottom: 6 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#e0e7ff", border: "1px solid #c7d2fe", borderRadius: "3px 3px 0 0", padding: "3px 7px" }}>
-            <span style={{ fontSize: 8.5, fontWeight: 800, color: "#4338ca", display: "flex", alignItems: "center", gap: 4 }}>
-              🌙 2. LAYER BAWAH: KONDISI MALAM (24:00 WIB - Simulasi Nokturnal & Standby)
-            </span>
-            <span style={{ fontSize: 7.5, color: "#3730a3", fontWeight: 700 }}>
-              Elevasi: -78.0° (Nadir) · Irradiansi: 0 W/m² · Standby Isolation (IEC 62109) · Beacon Aktif
-            </span>
+        {/* Siang Evaluation Summary */}
+        <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "5px 8px", fontSize: 8 }}>
+          <div style={{ fontWeight: 800, color: "#b45309", display: "flex", justifyContent: "space-between", fontSize: 9 }}>
+            <span>☀️ Evaluasi Kondisi Siang (12:00 WIB)</span>
+            <span style={{ color: "#047857" }}>✓ Puncak Radiasi</span>
           </div>
-          <div style={{ height: 215, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#080f1a" }}>
-            {enable3d ? (
-              <Report3DViewport
-                panels={panels}
-                obstacles={obstacles}
-                areaW={areaW}
-                areaH={areaH}
-                moduleW={moduleW}
-                moduleH={moduleH}
-                tilt={tilt}
-                siteCorners={siteCorners}
-                theme="dark"
-                interactive={true}
-                height={215}
-                defaultHour={24.0}
-                coords={coords}
-                hideTimeControls={true}
-                titleBadge="🌙 24:00 WIB - Standby Isolation Mode (IEC 62109)"
-                cameraTransform={sharedCamera}
-                onCameraChange={handleCameraChange}
-                roof3dConfig={roof3dConfig}
-                projectId={targetProjId}
-                segments={savedLayout?.segments}
-              />
-            ) : (
-              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#38bdf8", fontSize: 10, fontWeight: 600 }}>
-                🌙 Simulasi 3D Nokturnal (24:00 WIB)
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 2-Condition Comparative Analysis Summaries (Siang vs Malam) */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontSize: 8 }}>
-          <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "5px 8px" }}>
-            <div style={{ fontWeight: 800, color: "#b45309", display: "flex", justifyContent: "space-between", fontSize: 9 }}>
-              <span>☀️ Evaluasi Kondisi Siang</span>
-              <span style={{ color: "#047857" }}>✓ Efisiensi 100%</span>
-            </div>
-            <div style={{ color: "#0f172a", marginTop: 2, lineHeight: 1.35, fontWeight: 600 }}>
-              Sinar jatuh hampir tegak lurus (azimuth 18.5°). Bayangan jatuh tepat di bawah obstacle (&lt; 0.5 m). Tidak ada modul yang mengalami shading, efisiensi radiasi 100% dengan daya puncak sistem.
-            </div>
-          </div>
-
-          <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "5px 8px" }}>
-            <div style={{ fontWeight: 800, color: "#4338ca", display: "flex", justifyContent: "space-between", fontSize: 9 }}>
-              <span>🌙 Evaluasi Kondisi Malam</span>
-              <span style={{ color: "#4338ca" }}>✓ Standby Aman</span>
-            </div>
-            <div style={{ color: "#0f172a", marginTop: 2, lineHeight: 1.35, fontWeight: 600 }}>
-              Elevasi surya di bawah horizon (-78°). Irradiansi 0 W/m². Inverter string dalam status Standby Isolation (IEC 62109) untuk mencegah arus balik. Sistem penerangan perimeter aktif (&lt; 50W).
-            </div>
+          <div style={{ color: "#0f172a", marginTop: 2, lineHeight: 1.35, fontWeight: 600 }}>
+            Posisi matahari mendekati zenit (azimuth 18.5°), menghasilkan bayangan obstacle minimal (&lt; 0.5 m) pada jam puncak radiasi. Verifikasi ketinggian aktual pohon/obstacle tetap dilakukan pada tahap site survey.
           </div>
         </div>
       </div>
@@ -2666,20 +2763,20 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       {/* IFC Construction Notes */}
       <div style={{ border: "1px solid #cbd5e1", borderRadius: 4, padding: "4px 7px", background: "#ffffff", fontSize: 7.5, color: "#334155", marginBottom: 4 }}>
         <strong style={{ color: "#0f172a" }}>CATATAN TEKNIS KONSTRUKSI (IFC):</strong>
-        <div style={{ marginTop: 1, lineHeight: 1.35 }}>
-          1. Pemasangan modul mematuhi batas setback 300 mm dari tepi atap untuk akses pemeliharaan dan koridor darurat kebakaran.
-          · 2. Seluruh struktur aluminium AL6005-T5 terhubung ke sistem grounding pentanahan ≤ 2 Ohm (SNI 0225:2020).
-          · 3. Inverter ditempatkan terlindung dari cuaca langsung dengan ventilasi udara optimal.
-        </div>
+        <ol style={{ margin: "2px 0 0", paddingLeft: 14, lineHeight: 1.4 }}>
+          <li>Pemasangan modul mematuhi batas setback 300 mm dari tepi atap untuk akses pemeliharaan dan koridor darurat kebakaran.</li>
+          <li>Seluruh struktur aluminium AL6005-T5 terhubung ke sistem grounding pentanahan ≤ 2 Ohm (SNI 0225:2020).</li>
+          <li>Inverter ditempatkan terlindung dari cuaca langsung dengan ventilasi udara optimal.</li>
+        </ol>
       </div>
 
       {/* CAD Title Block */}
-      {renderCadTitleBlock(3, "DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D DUA LAYER", `${docNo}-PV-003`)}
+      {renderCadTitleBlock(3, "DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)", `${docNo}-PV-003`)}
 
       {/* Sheet Footer */}
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
         <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
-        <span>LEMBAR 3 DARI 3 (2D & 3D DUAL-LAYER)</span>
+        <span>LEMBAR 3 DARI 3 (2D LAYOUT &amp; 3D VIEW)</span>
       </div>
     </div>
   );
@@ -2709,7 +2806,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             {isId ? "Laporan Rekayasa & Estimasi Produksi PLTS" : "PV Engineering & Energy Yield Report"}
           </h1>
           <p style={{ margin: 0, color: "var(--muted, #93a69a)", fontSize: 13 }}>
-            Dokumen 3 Halaman A4: Hal 1 Ringkasan Eksekutif, Hal 2 Geolocation & Shading, Hal 3 Detail Layout 2D CAD & 3D Dua Layer (Siang & Malam).
+            Dokumen 3 Halaman A4: Hal 1 Ringkasan Eksekutif, Hal 2 Geolocation & Shading, Hal 3 Detail Layout 2D CAD & 3D Siang.
           </p>
         </div>
 
@@ -2967,7 +3064,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 <div style={{ fontSize: 22, fontWeight: 800, color: "#edf5ef", margin: "6px 0 2px" }}>
                   {actualLayoutKwp} <small style={{ fontSize: 12 }}>kWp</small>
                 </div>
-                <small style={{ color: "#94a3b8", fontSize: 11, fontWeight: 600 }}>{totalPanels.toLocaleString()} Panel Tier-1 (580 Wp)</small>
+                <small style={{ color: "#94a3b8", fontSize: 11, fontWeight: 600 }}>{totalPanels.toLocaleString()} Panel Tier-1 ({moduleWatts} Wp)</small>
               </div>
 
               <div className="pv-card" style={{ padding: 14 }}>
@@ -3462,7 +3559,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             {/* Modal Page 2 */}
             <div id="modal-page-2" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 2: GEOLOKASI TAPAK, STUDI SHADING & LOSS BREAKDOWN (A4)
+                HALAMAN 2: GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
                 {renderPage2()}
@@ -3472,7 +3569,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             {/* Modal Page 3 */}
             <div id="modal-page-3" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 3: DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D DUA LAYER (SIANG & MALAM) (A4)
+                HALAMAN 3: DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG) (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
                 {renderPage3()}
