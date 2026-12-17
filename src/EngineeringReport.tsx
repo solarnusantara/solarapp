@@ -1739,50 +1739,56 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const renderCadTitleBlock = (sheetNo: number, title: string, docNo: string) => (
     <div
       style={{
-        border: "1.5px solid #0f172a",
+        border: "1px solid #0f172a",
         marginTop: 6,
         background: "#ffffff",
-        fontSize: 9.5,
+        fontSize: 9,
         color: "#0f172a",
+        borderRadius: 2,
+        overflow: "hidden",
       }}
     >
-      <div style={{ display: "grid", gridTemplateColumns: "170px 1fr 130px", borderBottom: "1px solid #cbd5e1" }}>
-        <div style={{ padding: "5px 8px", borderRight: "1px solid #cbd5e1", display: "flex", alignItems: "center", gap: 7 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "170px 1fr 120px", borderBottom: "1px solid #e2e8f0" }}>
+        <div style={{ padding: "5px 8px", borderRight: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 7, background: "#f8fafc" }}>
           <img
             src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
             alt="Sonus Studio"
             style={{ width: 26, height: 26, borderRadius: 5, flexShrink: 0, display: "block" }}
           />
           <div>
-            <div style={{ fontWeight: 900, fontSize: 11, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
-            <div style={{ fontSize: 7.5, color: "#1e293b", fontWeight: 800 }}>ENGINEERING STUDIO</div>
+            <div style={{ fontWeight: 800, fontSize: 11, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
+            <div style={{ fontSize: 7.2, color: "#475569", fontWeight: 700, letterSpacing: 0.4 }}>SOLAR PV ENGINEERING</div>
           </div>
         </div>
 
-        <div style={{ padding: "4px 10px", borderRight: "1px solid #cbd5e1", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ fontSize: 7.5, color: "#1e293b", fontWeight: 700, textTransform: "uppercase" }}>NAMA PROYEK / FASILITAS</div>
-          <div style={{ fontWeight: 800, fontSize: 10.5, color: "#0f172a" }}>{activeProj?.name} ({actualLayoutKwp} kWp DC)</div>
-          <div style={{ fontSize: 8, color: "#0f172a" }}>KLIEN: {client} · {coords.name}{capacityKwp !== actualLayoutKwp ? ` · Target: ${capacityKwp} kWp` : ""}</div>
+        <div style={{ padding: "4px 10px", borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+          <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4 }}>NAMA PROYEK / FASILITAS</div>
+          <div style={{ fontWeight: 800, fontSize: 10, color: "#0f172a" }}>{activeProj?.name} ({actualLayoutKwp} kWp DC)</div>
+          <div style={{ fontSize: 7.6, color: "#475569" }}>KLIEN: {client} · {coords.name}{capacityKwp !== actualLayoutKwp ? ` · Target: ${capacityKwp} kWp` : ""}</div>
         </div>
 
         <div style={{ padding: "4px 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ fontSize: 7.5, color: "#1e293b", fontWeight: 700 }}>SKALA / SATUAN</div>
-          <div style={{ fontWeight: 700, fontSize: 9, color: "#0f172a" }}>NTS (1:500) · mm / meter</div>
+          <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, letterSpacing: 0.4 }}>SKALA / SATUAN</div>
+          <div style={{ fontWeight: 700, fontSize: 8.5, color: "#0f172a" }}>NTS (1:500) · mm</div>
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 215px 98px 92px", fontSize: 8 }}>
-        <div style={{ padding: "4px 8px", borderRight: "1px solid #cbd5e1" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>JUDUL GAMBAR:</span> <strong style={{ color: "#0f172a", fontSize: 8.2 }}>{title}</strong>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 215px 88px 92px", fontSize: 7.8 }}>
+        <div style={{ padding: "4px 8px", borderRight: "1px solid #e2e8f0" }}>
+          <span style={{ color: "#64748b", fontWeight: 700 }}>JUDUL GAMBAR: </span>
+          <strong style={{ color: "#0f172a", fontSize: 7.8 }}>{title}</strong>
         </div>
-        <div style={{ padding: "4px 7px", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>NO. GAMBAR:</span> <strong style={{ fontFamily: "monospace", color: "#0f172a", fontSize: 7.4 }}>{docNo}</strong>
+        <div style={{ padding: "4px 7px", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>
+          <span style={{ color: "#64748b", fontWeight: 700 }}>NO. GAMBAR: </span>
+          <strong style={{ fontFamily: "monospace", color: "#0f172a", fontSize: 7.2 }}>{docNo}</strong>
         </div>
-        <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>TGL:</span> <strong style={{ color: "#0f172a" }}>{date}</strong>
+        <div style={{ padding: "4px 6px", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>
+          <span style={{ color: "#64748b", fontWeight: 700 }}>TGL: </span>
+          <strong style={{ color: "#0f172a" }}>{date}</strong>
         </div>
         <div style={{ padding: "4px 6px", background: "#f8fafc", textAlign: "center", whiteSpace: "nowrap" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>LEMBAR:</span> <strong style={{ color: "#0f172a" }}>{sheetNo} DARI 3</strong>
+          <span style={{ color: "#64748b", fontWeight: 700 }}>LEMBAR: </span>
+          <strong style={{ color: "#0f172a" }}>{sheetNo} / 3</strong>
         </div>
       </div>
     </div>
@@ -1791,214 +1797,233 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // =========================================================================
   // SUB-RENDERER: PAGE 1 (EXECUTIVE SUMMARY & CLIMATOLOGY)
   // =========================================================================
-  const renderPage1 = () => (
-    <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-      {/* Sheet Header Kop Surat */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid #0f172a", paddingBottom: 8, marginBottom: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img
-            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
-            alt="Sonus Studio"
-            style={{ width: 36, height: 36, borderRadius: 7, flexShrink: 0, display: "block" }}
-          />
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 900, color: "#0f172a", letterSpacing: 0.5 }}>SONUS STUDIO</div>
-            <div style={{ fontSize: 9.5, color: "#065f46", fontWeight: 800, letterSpacing: 0.8 }}>SOLAR PV ENGINEERING STUDIO &amp; FEASIBILITY STUDY</div>
-          </div>
-        </div>
-        <div style={{ textAlign: "right", fontSize: 9, color: "#1e293b", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-          <div>DOKUMEN NO: <strong style={{ color: "#0f172a" }}>{docNo}</strong></div>
-          <div>REVISI: <strong style={{ color: "#0f172a" }}>{revNo}</strong></div>
-          <div>TANGGAL LAPORAN: <strong style={{ color: "#0f172a" }}>{date}</strong></div>
-        </div>
-      </div>
+  const renderPage1 = () => {
+    const kpiTop = (idx: number) => (idx % 2 === 0 ? "#047857" : "#0f172a");
+    const kpis = yieldData
+      ? [
+          { label: "Kapasitas Desain DC", value: actualLayoutKwp.toLocaleString(), unit: "kWp" },
+          { label: "Total Modul", value: totalPanels.toLocaleString(), unit: "unit" },
+          { label: "Specific Yield", value: yieldData.specificYield.toLocaleString(), unit: "kWh/kWp" },
+          { label: "Produksi Tahunan", value: yieldData.annualEnergyMwh.toLocaleString(), unit: "MWh" },
+          { label: "Performance Ratio", value: `${(yieldData.pr * 100).toFixed(1)}%`, unit: "" },
+          { label: "Reduksi CO₂", value: yieldData.carbonOffsetTons.toLocaleString(), unit: "ton" },
+        ]
+      : [];
 
-      <div style={{ textAlign: "center", marginBottom: 8 }}>
-        <h1 style={{ fontSize: 14.5, margin: "0 0 2px", color: "#0f172a", fontWeight: 800, textTransform: "uppercase" }}>
-          LAPORAN KELAYAKAN REKAYASA &amp; ESTIMASI PRODUKSI ENERGI PLTS
-        </h1>
-        <div style={{ fontSize: 9, color: "#1e293b", fontWeight: 600 }}>
-          Kalkulasi Radiasi Matahari 25 Tahun NASA POWER, Analisis Rugi Daya, Profil Energi Bulanan &amp; Titik Sambung PLN
-        </div>
-      </div>
-
-      {/* Project Profile Table */}
-      <div style={{ background: "#f8fafc", border: "1.5px solid #94a3b8", borderRadius: 5, padding: "7px 10px", marginBottom: 8, fontSize: 9.2 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: 8, alignItems: "start" }}>
-          <div>
-            <span style={{ color: "#1e293b", fontWeight: 700 }}>Nama Proyek: </span>
-            <strong style={{ color: "#0f172a" }}>{activeProj?.name}</strong>
-            <div style={{ color: "#065f46", fontWeight: 800, marginTop: 1 }}>
-              Tipe: {activeProj?.system || "Rooftop On-Grid"} — Desain: {actualLayoutKwp} kWp DC{capacityKwp !== actualLayoutKwp ? ` (Target: ${capacityKwp} kWp)` : ""}
+    return (
+      <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+        {/* Letterhead */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "3px solid #047857", paddingBottom: 7, marginBottom: 9 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <img
+              src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+              alt="Sonus Studio"
+              style={{ width: 34, height: 34, borderRadius: 6, flexShrink: 0, display: "block" }}
+            />
+            <div>
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: "#0f172a", letterSpacing: 0.6 }}>SONUS STUDIO</div>
+              <div style={{ fontSize: 7.6, color: "#475569", fontWeight: 700, letterSpacing: 0.9 }}>SOLAR PV ENGINEERING &amp; FEASIBILITY STUDIO</div>
             </div>
           </div>
-          <div>
-            <span style={{ color: "#1e293b", fontWeight: 700 }}>Klien / Pemilik: </span>
-            <strong style={{ color: "#0f172a" }}>{client}</strong>
-            <div style={{ color: "#0f172a", marginTop: 1, fontWeight: 500 }}>Lokasi: {coords.name}</div>
-          </div>
-          <div>
-            <span style={{ color: "#1e293b", fontWeight: 700 }}>Koordinat GPS: </span>
-            <strong style={{ color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>{coords.lat.toFixed(4)}°, {coords.lng.toFixed(4)}°</strong>
-            <div style={{ color: "#0f172a", marginTop: 1, fontWeight: 500 }}>Status: {status}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "2px 10px", fontSize: 7.8, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
+            <span style={{ color: "#475569", fontWeight: 600 }}>DOKUMEN NO</span>
+            <strong style={{ color: "#0f172a" }}>{docNo}</strong>
+            <span style={{ color: "#475569", fontWeight: 600 }}>REVISI</span>
+            <strong style={{ color: "#0f172a" }}>{revNo}</strong>
+            <span style={{ color: "#475569", fontWeight: 600 }}>TANGGAL</span>
+            <strong style={{ color: "#0f172a" }}>{date}</strong>
           </div>
         </div>
-      </div>
 
-      <div
-        role="note"
-        aria-label="Catatan Indikatif"
-        style={{
-          background: "#fffbeb",
-          border: "1px solid #d97706",
-          borderLeft: "4px solid #b45309",
-          borderRadius: 4,
-          padding: "6px 10px",
-          marginBottom: 8,
-          fontSize: 8.8,
-          color: "#78350f",
-          lineHeight: 1.4,
-        }}
-      >
-        <strong>⚠ CATATAN INDIKATIF:</strong> Dokumen ini merupakan proposal / estimasi teknis indikatif awal (spesifikasi inverter &amp; stringing bersifat input manual; desain belum mencakup validasi Site Survey lapangan dan Detailed Engineering Design / DED final).
-      </div>
-
-      {/* 6 Metric KPI Badges */}
-      {yieldData && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 5, marginBottom: 8, textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Kapasitas Desain DC</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{actualLayoutKwp}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>kWp</small>
-          </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Total Modul</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{totalPanels.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>unit</small>
-          </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Specific Yield</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.specificYield.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>kWh/kWp</small>
-          </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Produksi Thn</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.annualEnergyMwh.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>MWh</small>
-          </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Perf. Ratio (PR)</div>
-            <strong style={{ fontSize: 13, color: "#065f46" }}>{(yieldData.pr * 100).toFixed(1)}%</strong>
-          </div>
-          <div style={{ padding: "5px 6px", background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 4 }}>
-            <div style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 700 }}>Reduksi CO₂</div>
-            <strong style={{ fontSize: 13, color: "#0f172a" }}>{yieldData.carbonOffsetTons.toLocaleString()}</strong> <small style={{ fontSize: 8.5, color: "#065f46", fontWeight: 800 }}>ton</small>
-          </div>
-        </div>
-      )}
-
-      {/* Compact Monthly Bar Chart */}
-      {yieldData && (
-        <div
-          role="img"
-          aria-label={`Grafik profil produksi energi bulanan PLTS, total ${yieldData.annualEnergyMwh.toLocaleString()} MWh per tahun`}
-          style={{ background: "#ffffff", border: "1.5px solid #94a3b8", borderRadius: 5, padding: "6px 10px", marginBottom: 8 }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <span style={{ fontSize: 9.5, fontWeight: 800, color: "#0f172a" }}>📊 Profil Produksi Energi Bulanan (MWh)</span>
-            <span style={{ fontSize: 8.5, color: "#1e293b", fontWeight: 600 }}>Distribusi Musiman Berdasarkan Insolasi Harian NASA POWER 25 Tahun</span>
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(12, 1fr)",
-              gap: 5,
-              alignItems: "flex-end",
-              height: 76,
-              background: "repeating-linear-gradient(to top, #f8fafc 0px, #f8fafc 24px, #e2e8f0 24px, #e2e8f0 25px)",
-              borderRadius: 4,
-              padding: "6px 5px 3px",
-              border: "1px solid #cbd5e1",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {Array.isArray(yieldData.monthly) && (() => {
-              const minKwh = Math.min(...yieldData.monthly.map((x) => x.monthlyEnergyKwh));
-              const spanKwh = Math.max(1, maxMonthlyKwh - minKwh * 0.7);
-              return yieldData.monthly.map((m) => {
-                const heightPct = Math.max(22, Math.min(100, Math.round(((m.monthlyEnergyKwh - minKwh * 0.7) / spanKwh) * 100)));
-                const mwh = (m.monthlyEnergyKwh / 1000).toFixed(1);
-                return (
-                  <div key={m.month} style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end" }}>
-                    <span style={{ fontSize: 8.5, fontWeight: 800, color: "#065f46", marginBottom: 2 }}>{mwh}</span>
-                    <div style={{ width: "78%", maxWidth: 22, height: `${heightPct}%`, background: "linear-gradient(180deg, #059669 0%, #065f46 100%)", borderRadius: "2px 2px 0 0", border: "1px solid #064e3b" }} />
-                    <span style={{ fontSize: 8, color: "#0f172a", fontWeight: 700, marginTop: 2 }}>{m.month.slice(0, 3)}</span>
-                  </div>
-                );
-              });
-            })()}
-          </div>
-        </div>
-      )}
-
-      {/* Monthly Irradiance & Yield Table */}
-      {yieldData && (
+        {/* Document Title */}
         <div style={{ marginBottom: 8 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9, border: "1.5px solid #0f172a", color: "#0f172a", fontVariantNumeric: "tabular-nums" }}>
-            <thead>
-              <tr style={{ background: "#e2e8f0", color: "#0f172a" }}>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "left", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Bulan</th>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>GHI (kWh/m²/hari)</th>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Suhu (°C)</th>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Harian (kWh)</th>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Total (MWh)</th>
-                <th scope="col" style={{ padding: "4px 7px", textAlign: "right", borderBottom: "1.5px solid #0f172a", color: "#0f172a", fontWeight: 800 }}>Est. Hemat (Rp)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.isArray(yieldData.monthly) && yieldData.monthly.map((m, idx) => (
-                <tr key={m.month} style={{ background: idx % 2 === 0 ? "#ffffff" : "#f1f5f9", borderBottom: "1px solid #cbd5e1" }}>
-                  <th scope="row" style={{ padding: "3.5px 7px", textAlign: "left", fontWeight: 800, color: "#0f172a" }}>{m.month}</th>
-                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.ghi.toFixed(2)}</td>
-                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.temp.toFixed(1)} °C</td>
-                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{m.dailyEnergyKwh.toFixed(1)}</td>
-                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 800, color: "#065f46" }}>{(m.monthlyEnergyKwh / 1000).toFixed(1)}</td>
-                  <td style={{ padding: "3.5px 7px", textAlign: "right", fontWeight: 600, color: "#0f172a" }}>{Number.isFinite(m.savingsIdr) ? `Rp ${m.savingsIdr.toLocaleString()}` : DASH}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr style={{ background: "#cbd5e1", fontWeight: 900, color: "#0f172a", borderTop: "2px solid #0f172a" }}>
-                <th scope="row" style={{ padding: "4px 7px", textAlign: "left", color: "#0f172a", fontWeight: 900 }}>TOTAL / RATA-RATA</th>
-                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualGhi.toFixed(2)} PSH</td>
-                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>{yieldData.annualTemp.toFixed(1)} °C</td>
-                <td style={{ padding: "4px 7px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>—</td>
-                <td style={{ padding: "4px 7px", textAlign: "right", color: "#065f46", fontWeight: 900 }}>{yieldData.annualEnergyMwh.toLocaleString()} MWh</td>
-                <td style={{ padding: "4px 7px", textAlign: "right", color: "#065f46", fontWeight: 900 }}>Rp {yieldData.annualSavingsIdr.toLocaleString()}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-
-      {/* Bottom Section: Loss Analysis & Equipment / Grid Summary */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.5, color: "#0f172a", fontVariantNumeric: "tabular-nums", alignItems: "stretch" }}>
-        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a" }}>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 3, display: "flex", alignItems: "center", gap: 4 }}>
-            <ShieldCheck size={12} style={{ color: "#065f46" }} /> Dekomposisi Rugi Daya Sistem (IEC 61724)
+          <h1 style={{ fontSize: 13, margin: "0 0 2px", color: "#0f172a", fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.2 }}>
+            Laporan Kelayakan Rekayasa &amp; Estimasi Produksi PLTS
+          </h1>
+          <div style={{ fontSize: 8.5, color: "#475569", fontWeight: 500 }}>
+            Kalkulasi Radiasi Matahari 25 Tahun NASA POWER, Analisis Rugi Daya, Profil Energi Bulanan &amp; Titik Sambung PLN
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 6px", color: "#0f172a" }}>
-            {lossLines(reportData.result).map((l) => (
-              <div key={l.label}>{l.label}: <strong style={{ color: "#b91c1c" }}>{fmtNum(l.pct, 1)}%</strong></div>
-            ))}
-            {!reportData.result && yieldData?.losses && (
-              <>
-                <div>Suhu Operasi: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.temperature}%</strong></div>
-                <div>Soiling / Debu: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.soiling}%</strong></div>
-                <div>Mismatch Modul: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.mismatch}%</strong></div>
-                <div>Inverter Euro: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.inverter}%</strong></div>
-                <div>Kabel DC &amp; AC: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.cabling}%</strong></div>
-                <div>Shading Horizon: <strong style={{ color: "#b91c1c" }}>-{yieldData.losses.shading}%</strong></div>
-              </>
-            )}
+        </div>
+
+        {/* Project Profile Strip */}
+        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderLeft: "3px solid #047857", borderRadius: 4, padding: "7px 10px", marginBottom: 7, fontSize: 8.5 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, alignItems: "start" }}>
             <div>
-              Net PR:{" "}
+              <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 1 }}>Proyek &amp; Kapasitas</div>
+              <strong style={{ color: "#0f172a", fontSize: 9 }}>{activeProj?.name}</strong>
+              <div style={{ color: "#047857", fontWeight: 700, marginTop: 1 }}>
+                {activeProj?.system || "Rooftop On-Grid"} · {actualLayoutKwp} kWp DC{capacityKwp !== actualLayoutKwp ? ` (Target: ${capacityKwp} kWp)` : ""}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 1 }}>Klien &amp; Lokasi</div>
+              <strong style={{ color: "#0f172a", fontSize: 8.5 }}>{client}</strong>
+              <div style={{ color: "#475569", marginTop: 1 }}>{coords.name}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 1 }}>Koordinat &amp; Status</div>
+              <strong style={{ color: "#0f172a", fontSize: 8.5, fontVariantNumeric: "tabular-nums" }}>{coords.lat.toFixed(4)}°, {coords.lng.toFixed(4)}°</strong>
+              <div style={{ color: "#475569", marginTop: 1 }}>{status}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Catatan Indikatif */}
+        <div
+          role="note"
+          aria-label="Catatan Indikatif"
+          style={{
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            borderLeft: "3px solid #d97706",
+            borderRadius: 3,
+            padding: "5px 9px",
+            marginBottom: 7,
+            fontSize: 7.8,
+            color: "#78350f",
+            lineHeight: 1.4,
+          }}
+        >
+          <strong>CATATAN INDIKATIF:</strong> Dokumen ini merupakan proposal / estimasi teknis indikatif awal (spesifikasi inverter &amp; stringing bersifat input manual; desain belum mencakup validasi Site Survey lapangan dan Detailed Engineering Design / DED final).
+        </div>
+
+        {/* KPI Metric Cards */}
+        {yieldData && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6, marginBottom: 8, fontVariantNumeric: "tabular-nums" }}>
+            {kpis.map((k, idx) => (
+              <div
+                key={k.label}
+                style={{
+                  padding: "6px 7px",
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderTop: `2.5px solid ${kpiTop(idx)}`,
+                  borderRadius: 4,
+                }}
+              >
+                <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 2 }}>{k.label}</div>
+                <strong style={{ fontSize: 14, color: idx === 4 ? "#047857" : "#0f172a", lineHeight: 1.1 }}>{k.value}</strong>
+                {k.unit && <span style={{ fontSize: 8.5, color: "#047857", fontWeight: 700, marginLeft: 2 }}>{k.unit}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Monthly Bar Chart */}
+        {yieldData && (
+          <div
+            role="img"
+            aria-label={`Grafik profil produksi energi bulanan PLTS, total ${yieldData.annualEnergyMwh.toLocaleString()} MWh per tahun`}
+            style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 5, padding: "7px 10px", marginBottom: 7 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
+              <span style={{ fontSize: 9, fontWeight: 700, color: "#0f172a" }}>Profil Produksi Energi Bulanan (MWh)</span>
+              <span style={{ fontSize: 7.8, color: "#475569", fontWeight: 500 }}>Basis: NASA POWER 25-Tahun</span>
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(12, 1fr)",
+                gap: 5,
+                alignItems: "flex-end",
+                height: 74,
+                padding: "6px 5px 2px",
+                borderBottom: "1px solid #cbd5e1",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {Array.isArray(yieldData.monthly) && (() => {
+                const minKwh = Math.min(...yieldData.monthly.map((x) => x.monthlyEnergyKwh));
+                const spanKwh = Math.max(1, maxMonthlyKwh - minKwh * 0.7);
+                return yieldData.monthly.map((m) => {
+                  const heightPct = Math.max(22, Math.min(100, Math.round(((m.monthlyEnergyKwh - minKwh * 0.7) / spanKwh) * 100)));
+                  const mwh = (m.monthlyEnergyKwh / 1000).toFixed(1);
+                  return (
+                    <div key={m.month} style={{ display: "flex", flexDirection: "column", alignItems: "center", height: "100%", justifyContent: "flex-end" }}>
+                      <span style={{ fontSize: 7.8, fontWeight: 700, color: "#065f46", marginBottom: 2 }}>{mwh}</span>
+                      <div style={{ width: "78%", maxWidth: 22, height: `${heightPct}%`, background: "linear-gradient(180deg, #10b981 0%, #047857 100%)", borderRadius: "3px 3px 0 0" }} />
+                      <span style={{ fontSize: 7.5, color: "#475569", fontWeight: 700, marginTop: 2 }}>{m.month.slice(0, 3)}</span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        )}
+
+        {/* Monthly Production Table */}
+        {yieldData && (
+          <div style={{ marginBottom: 7, border: "1px solid #cbd5e1", borderRadius: 4, overflow: "hidden" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.3, color: "#0f172a", fontVariantNumeric: "tabular-nums", tableLayout: "fixed" }}>
+              <colgroup>
+                <col style={{ width: "17%" }} />
+                <col style={{ width: "17%" }} />
+                <col style={{ width: "13%" }} />
+                <col style={{ width: "16%" }} />
+                <col style={{ width: "15%" }} />
+                <col style={{ width: "22%" }} />
+              </colgroup>
+              <thead>
+                <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "left", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Bulan</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>GHI (kWh/m²/hari)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Suhu (°C)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Harian (kWh)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Total (MWh)</th>
+                  <th scope="col" style={{ padding: "5px 8px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 8 }}>Est. Hemat (Rp)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.isArray(yieldData.monthly) && yieldData.monthly.map((m, idx) => (
+                  <tr key={m.month} style={{ background: idx % 2 === 0 ? "#ffffff" : "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+                    <th scope="row" style={{ padding: "3.5px 8px", textAlign: "left", fontWeight: 700, color: "#0f172a" }}>{m.month}</th>
+                    <td style={{ padding: "3.5px 8px", textAlign: "right", fontWeight: 500, color: "#0f172a" }}>{m.ghi.toFixed(2)}</td>
+                    <td style={{ padding: "3.5px 8px", textAlign: "right", fontWeight: 500, color: "#0f172a" }}>{m.temp.toFixed(1)}</td>
+                    <td style={{ padding: "3.5px 8px", textAlign: "right", fontWeight: 500, color: "#0f172a" }}>{m.dailyEnergyKwh.toFixed(1)}</td>
+                    <td style={{ padding: "3.5px 8px", textAlign: "right", fontWeight: 700, color: "#047857" }}>{(m.monthlyEnergyKwh / 1000).toFixed(1)}</td>
+                    <td style={{ padding: "3.5px 8px", textAlign: "right", fontWeight: 500, color: "#0f172a" }}>{Number.isFinite(m.savingsIdr) ? `Rp ${m.savingsIdr.toLocaleString()}` : DASH}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr style={{ background: "#ecfdf5", borderTop: "1.5px solid #047857" }}>
+                  <th scope="row" style={{ padding: "4px 8px", textAlign: "left", color: "#0f172a", fontWeight: 800 }}>TOTAL / RATA-RATA</th>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#0f172a", fontWeight: 700 }}>{yieldData.annualGhi.toFixed(2)} PSH</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#0f172a", fontWeight: 700 }}>{yieldData.annualTemp.toFixed(1)}</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#0f172a", fontWeight: 700 }}>—</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#065f46", fontWeight: 800 }}>{yieldData.annualEnergyMwh.toLocaleString()} MWh</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#065f46", fontWeight: 800 }}>Rp {yieldData.annualSavingsIdr.toLocaleString()}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+
+        {/* Bottom Section: Loss Analysis & Equipment / Grid Summary */}
+        <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1fr", gap: 8, marginBottom: 8, fontSize: 8.3, color: "#0f172a", fontVariantNumeric: "tabular-nums", alignItems: "stretch" }}>
+          <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "7px 9px", background: "#ffffff", color: "#0f172a" }}>
+            <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
+              <ShieldCheck size={12} style={{ color: "#047857" }} /> Dekomposisi Rugi Daya (IEC 61724)
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2.5px 8px", color: "#475569" }}>
+              {lossLines(reportData.result).map((l) => (
+                <div key={l.label} style={{ display: "flex", justifyContent: "space-between", gap: 4 }}>
+                  <span>{l.label}</span><strong style={{ color: "#0f172a" }}>{fmtNum(l.pct, 1)}%</strong>
+                </div>
+              ))}
+              {!reportData.result && yieldData?.losses && (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Suhu Operasi</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.temperature}%</strong></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Soiling / Debu</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.soiling}%</strong></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mismatch Modul</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.mismatch}%</strong></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Inverter Euro</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.inverter}%</strong></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Kabel DC &amp; AC</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.cabling}%</strong></div>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><span>Shading Horizon</span><strong style={{ color: "#0f172a" }}>-{yieldData.losses.shading}%</strong></div>
+                </>
+              )}
+            </div>
+            <div style={{ marginTop: 5, display: "inline-flex", alignItems: "center", gap: 5, background: "#ecfdf5", border: "1px solid #bbf7d0", borderRadius: 3, padding: "2px 8px", fontSize: 8.2 }}>
+              <span style={{ color: "#475569", fontWeight: 700 }}>Net PR:</span>
               <strong style={{ color: "#065f46" }}>
                 {engineOut(reportData.result)?.performance_ratio_pct != null
                   ? fmtPct(engineOut(reportData.result)?.performance_ratio_pct, 1)
@@ -2006,75 +2031,73 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               </strong>
             </div>
           </div>
-        </div>
 
-        <div style={{ border: "1.5px solid #94a3b8", borderRadius: 4, padding: "6px 8px", background: "#ffffff", color: "#0f172a", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 5 }}>
-          <div>
-            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
-              <Sliders size={11} style={{ color: "#0369a1" }} /> Peralatan Utama (PV &amp; Inverter)
-            </div>
-            <div style={{ display: "grid", gap: 1.5, lineHeight: 1.35 }}>
-              <div>
-                <span style={{ color: "#1e293b", fontWeight: 700 }}>Modul PV:</span>{" "}
-                <strong>{selectedModule?.manufacturer || "Tier-1"} {selectedModule?.model || `${moduleWatts}Wp`}</strong> ({moduleWatts} Wp)
+          <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "7px 9px", background: "#ffffff", color: "#0f172a", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 5 }}>
+            <div>
+              <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 3, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
+                <Sliders size={11} style={{ color: "#047857" }} /> Peralatan Utama (PV &amp; Inverter)
               </div>
-              <div>
-                <span style={{ color: "#1e293b", fontWeight: 700 }}>Inverter:</span>{" "}
-                <strong>{electricalSolution.inverterSummaryLabel}</strong>{" "}
-                ({electricalSolution.acNameplateKw} kWac · {electricalSolution.totalMpptCount} MPPT · DC/AC {(electricalSolution.dcAcRatio ?? 0).toFixed(2)})
-                {!hasSavedElectricalConfig && <span style={{ color: "#b45309", fontWeight: 700 }}> · Estimasi Auto</span>}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ borderTop: "1px solid #cbd5e1", paddingTop: 4 }}>
-            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4 }}>
-              <Zap size={11} style={{ color: "#0369a1" }} /> Titik Sambung Grid PLN
-            </div>
-            {substations.length > 0 ? (
-              substations.slice(0, 1).map((sub) => (
-                <div key={sub.name} style={{ display: "flex", justifyContent: "space-between", color: "#0f172a" }}>
-                  <span style={{ fontWeight: 600 }}>{sub.name} ({sub.voltage})</span>
-                  <strong style={{ color: "#0369a1" }}>{sub.distanceKm.toFixed(1)} km · Siap</strong>
+              <div style={{ display: "grid", gap: 2, lineHeight: 1.4, color: "#475569" }}>
+                <div>
+                  <span style={{ fontWeight: 700 }}>Modul PV:</span>{" "}
+                  <strong style={{ color: "#0f172a" }}>{selectedModule?.manufacturer || "Tier-1"} {selectedModule?.model || `${moduleWatts}Wp`}</strong> ({moduleWatts} Wp)
                 </div>
-              ))
-            ) : (
-              <div style={{ fontSize: 8.2, color: "#1e293b" }}>
-                <strong style={{ color: "#0f172a" }}>Feeder Distribusi TM 20 kV (ULP PLN setempat)</strong>
+                <div>
+                  <span style={{ fontWeight: 700 }}>Inverter:</span>{" "}
+                  <strong style={{ color: "#0f172a" }}>{electricalSolution.inverterSummaryLabel}</strong>{" "}
+                  ({electricalSolution.acNameplateKw} kWac · {electricalSolution.totalMpptCount} MPPT · DC/AC {(electricalSolution.dcAcRatio ?? 0).toFixed(2)})
+                  {!hasSavedElectricalConfig && <span style={{ color: "#b45309", fontWeight: 700 }}> · Estimasi Auto</span>}
+                </div>
               </div>
-            )}
-          </div>
-        </div>
-      </div>
+            </div>
 
-      {/* Bottom Pinned: Approval / Signatures & Sheet Footer */}
-      <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 10 }}>
-        {/* Approval / Signatures */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 36, fontSize: 8.5 }}>
-          <div>
-            <div style={{ color: "#1e293b", fontWeight: 700, fontSize: 8, letterSpacing: 0.3 }}>DISUSUN &amp; DISETUJUI OLEH:</div>
-            <div style={{ height: 46 }} />
-            <div style={{ borderBottom: "1.2px solid #0f172a", width: "78%", marginBottom: 4 }} />
-            <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 9 }}>{prepared}</div>
-            <div style={{ fontSize: 7.8, color: "#334155", fontWeight: 600 }}>{preparedRole}</div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", textAlign: "right" }}>
-            <div style={{ color: "#1e293b", fontWeight: 700, fontSize: 8, letterSpacing: 0.3 }}>DISETUJUI OLEH KLIEN / FASILITAS:</div>
-            <div style={{ height: 46 }} />
-            <div style={{ borderBottom: "1.2px solid #0f172a", width: "78%", marginBottom: 4 }} />
-            <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 9 }}>{client}</div>
-            <div style={{ fontSize: 7.8, color: "#334155", fontWeight: 600 }}>{clientRole}</div>
+            <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: 4 }}>
+              <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 2, display: "flex", alignItems: "center", gap: 4, fontSize: 8.8 }}>
+                <Zap size={11} style={{ color: "#047857" }} /> Titik Sambung Grid PLN
+              </div>
+              {substations.length > 0 ? (
+                substations.slice(0, 1).map((sub) => (
+                  <div key={sub.name} style={{ display: "flex", justifyContent: "space-between", color: "#0f172a" }}>
+                    <span style={{ fontWeight: 600 }}>{sub.name} ({sub.voltage})</span>
+                    <strong style={{ color: "#047857" }}>{sub.distanceKm.toFixed(1)} km · Siap</strong>
+                  </div>
+                ))
+              ) : (
+                <div style={{ fontSize: 8, color: "#475569" }}>
+                  <strong style={{ color: "#0f172a" }}>Feeder Distribusi TM 20 kV (ULP PLN setempat)</strong>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Sheet Footer */}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#0f172a", fontWeight: 700, borderTop: "1.5px solid #0f172a", paddingTop: 5, marginTop: 10 }}>
-          <span>SONUS STUDIO · DOKUMEN RAHASIA TEKNIS EPC</span>
-          <span>LEMBAR 1 DARI 3 (EXECUTIVE SUMMARY)</span>
+        {/* Bottom Pinned: Approval / Signatures & Sheet Footer */}
+        <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 36, fontSize: 8.2 }}>
+            <div>
+              <div style={{ color: "#475569", fontWeight: 700, fontSize: 7.5, letterSpacing: 0.4, textTransform: "uppercase" }}>Disusun &amp; Disetujui Oleh:</div>
+              <div style={{ height: 46 }} />
+              <div style={{ borderBottom: "1px solid #0f172a", width: "78%", marginBottom: 4 }} />
+              <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 8.8 }}>{prepared}</div>
+              <div style={{ fontSize: 7.5, color: "#475569" }}>{preparedRole}</div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", textAlign: "right" }}>
+              <div style={{ color: "#475569", fontWeight: 700, fontSize: 7.5, letterSpacing: 0.4, textTransform: "uppercase" }}>Disetujui Oleh Klien / Fasilitas:</div>
+              <div style={{ height: 46 }} />
+              <div style={{ borderBottom: "1px solid #0f172a", width: "78%", marginBottom: 4 }} />
+              <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 8.8 }}>{client}</div>
+              <div style={{ fontSize: 7.5, color: "#475569" }}>{clientRole}</div>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 7.5, color: "#475569", fontWeight: 700, borderTop: "1px solid #0f172a", paddingTop: 5, marginTop: 10 }}>
+            <span>SONUS STUDIO · DOKUMEN RAHASIA TEKNIS EPC</span>
+            <span>LEMBAR 1 DARI 3 (EXECUTIVE SUMMARY)</span>
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // =========================================================================
   // SUB-RENDERER: PAGE 2 (GEOLOCATION, SATELLITE MAP, SHADING & LOSS BREAKDOWN)
@@ -2082,17 +2105,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const renderPage2 = () => (
     <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2.5px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ width: 26, height: 26, background: "#0284c7", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 11 }}>
-            GIS
-          </div>
-          <div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL</div>
-          </div>
+          <div style={{ width: 24, height: 24, background: "#0f172a", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 10 }}>02</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a", letterSpacing: 0.1 }}>GEOLOKASI TAPAK, STUDI SHADING &amp; RINGKASAN ELEKTRIKAL</div>
         </div>
-        <div style={{ textAlign: "right", fontSize: 8.5 }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>METODE: </span><strong style={{ color: "#0f172a" }}>GIS & 3D RAY-TRACING</strong>
+        <div style={{ textAlign: "right", fontSize: 8 }}>
+          <span style={{ color: "#475569", fontWeight: 600 }}>METODE: </span><strong style={{ color: "#0f172a" }}>GIS &amp; 3D RAY-TRACING</strong>
         </div>
       </div>
 
@@ -2100,7 +2119,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       {(() => {
         const siteWidthM = areaW / 1000;
         const siteHeightM = areaH / 1000;
-        // Tight 16:9 satellite framing centered on the building footprint
         const tightSpanM = Math.max(siteWidthM, siteHeightM, 80) * 1.4;
         const totalHeightM = tightSpanM;
         const totalWidthM = totalHeightM * (800 / 450);
@@ -2118,27 +2136,21 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           return normalized > 180 ? normalized - 360 : normalized;
         })();
 
-        // Exact overlay bounding percentage matching the real site dimensions on the satellite map
-        const overlayWidthPct = Math.min(94, Math.max(15, (siteWidthM / totalWidthM) * 100)).toFixed(1);
-        const overlayHeightPct = Math.min(94, Math.max(15, (siteHeightM / totalHeightM) * 100)).toFixed(1);
-        const overlayLeftPct = ((100 - Number(overlayWidthPct)) / 2).toFixed(1);
-        const overlayTopPct = ((100 - Number(overlayHeightPct)) / 2).toFixed(1);
-
         return (
-          <div style={{ border: "1.5px solid #0f172a", borderRadius: 4, background: "#f8fafc", padding: 8, marginBottom: 8 }}>
+          <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, background: "#ffffff", padding: 8, marginBottom: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                <MapPin size={13} style={{ color: "#0284c7" }} />
-                <strong style={{ fontSize: 10, color: "#0f172a" }}>Citra Satelit & Peta Geolokasi Tapak Bangunan</strong>
+                <MapPin size={12} style={{ color: "#047857" }} />
+                <strong style={{ fontSize: 9, color: "#0f172a" }}>Citra Satelit &amp; Peta Geolokasi Tapak Bangunan</strong>
               </div>
-              <span style={{ fontSize: 8, color: "#059669", fontWeight: 700 }}>
+              <span style={{ fontSize: 7.5, color: "#047857", fontWeight: 600 }}>
                 Resolusi Citra 0.5m/px · High-Res Satellite Ground Truth
               </span>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 10, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 8, alignItems: "stretch" }}>
               {/* Satellite Map with L1 Satellite Photo + L2 Transparent Vector Overlay */}
-              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1.5px solid #94a3b8", background: "#f1f5f9" }}>
+              <div style={{ position: "relative", height: 265, borderRadius: 4, overflow: "hidden", border: "1px solid #cbd5e1", background: "#f1f5f9" }}>
                 {/* Layer 1 (Bottom): Satellite Photo */}
                 <img
                   src={activeSatUrl}
@@ -2174,7 +2186,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                       viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
                       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }}
                     >
-                      {/* 1. Outer Facility Perimeter (Green Dashed Boundary) */}
+                      {/* 1. Outer Facility Perimeter */}
                       <rect
                         x={originX}
                         y={originY}
@@ -2187,7 +2199,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         rx="4"
                       />
 
-                      {/* 3. Walkways (Orange Maintenance Corridors) */}
+                      {/* 3. Walkways */}
                       {walkways.map((w: any) => (
                         <g key={w.id}>
                           <rect
@@ -2290,7 +2302,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                               strokeWidth="1.5"
                               strokeDasharray="6 4"
                             />
-                            {/* PV Panels within segment */}
                             {seg.panels?.map((p: any) => (
                               <rect
                                 key={p.id}
@@ -2308,7 +2319,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         );
                       })}
 
-                      {/* 6. True North Compass Rose (Rotated by -svgRotateAngle) */}
+                      {/* 6. True North Compass Rose */}
                       <g transform={`translate(${viewBoxW - 48}, 42)`}>
                         <circle cx="0" cy="0" r="18" fill="rgba(15, 23, 42, 0.92)" stroke="#38bdf8" strokeWidth="1.5" />
                         <g transform={`rotate(${-svgRotateAngle})`}>
@@ -2321,71 +2332,60 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   );
                 })()}
 
-                {/* Floating Badge Tag matching GIS status */}
-                <div
-                  style={{
-                    position: "absolute",
-                    top: 8,
-                    left: 8,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    zIndex: 4,
-                    pointerEvents: "none",
-                  }}
-                >
-                  <span style={{ fontSize: 8.5, fontWeight: 800, color: "#0f172a", background: "rgba(255,255,255,0.92)", padding: "3px 8px", borderRadius: 3, border: "1px solid #059669", boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
+                {/* Floating Badge Tag */}
+                <div style={{ position: "absolute", top: 8, left: 8, display: "flex", alignItems: "center", gap: 6, zIndex: 4, pointerEvents: "none" }}>
+                  <span style={{ fontSize: 8, fontWeight: 700, color: "#0f172a", background: "rgba(255,255,255,0.94)", padding: "3px 8px", borderRadius: 3, border: "1px solid #047857", boxShadow: "0 2px 6px rgba(15,23,42,0.14)" }}>
                     TAPAK PLTS: {segments.length > 0 ? `${segments.length} Segmen Atap · ${totalPanels} Modul (${actualLayoutKwp.toFixed(2)} kWp)` : `${(areaW / 1000).toFixed(0)}m × ${(areaH / 1000).toFixed(0)}m`}
                   </span>
                 </div>
 
-                {/* North Indicator Badge in Top Right */}
-                <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(255,255,255,0.92)", padding: "3px 7px", borderRadius: 3, fontSize: 8, fontWeight: 700, color: "#0f172a", border: "1px solid #0284c7", display: "flex", alignItems: "center", gap: 4, zIndex: 4, boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
-                  <Compass size={11} style={{ color: "#0284c7", transform: `rotate(${-mapRotationDeg}deg)` }} />
+                {/* North Indicator Badge */}
+                <div style={{ position: "absolute", top: 8, right: 8, background: "rgba(255,255,255,0.94)", padding: "3px 7px", borderRadius: 3, fontSize: 7.5, fontWeight: 700, color: "#0f172a", border: "1px solid #cbd5e1", display: "flex", alignItems: "center", gap: 4, zIndex: 4, boxShadow: "0 2px 6px rgba(15,23,42,0.14)" }}>
+                  <Compass size={10} style={{ color: "#047857", transform: `rotate(${-mapRotationDeg}deg)` }} />
                   UTARA (N) · {savedLayout?.site?.rotationDeg ? `${savedLayout.site.rotationDeg}°` : "0°"}
                 </div>
 
-                {/* Satellite Metadata Bar at Bottom */}
-                <div style={{ position: "absolute", bottom: 6, left: 6, right: 6, display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.92)", padding: "3px 8px", borderRadius: 3, fontSize: 7.5, color: "#0f172a", zIndex: 4, border: "1px solid #94a3b8", boxShadow: "0 2px 6px rgba(15,23,42,0.18)" }}>
-                  <span>📍 GPS: {coords.lat.toFixed(5)}° S, {coords.lng.toFixed(5)}° E</span>
+                {/* Satellite Metadata Bar */}
+                <div style={{ position: "absolute", bottom: 6, left: 6, right: 6, display: "flex", justifyContent: "space-between", alignItems: "center", background: "rgba(255,255,255,0.94)", padding: "3px 8px", borderRadius: 3, fontSize: 7.3, color: "#0f172a", zIndex: 4, border: "1px solid #cbd5e1", boxShadow: "0 2px 6px rgba(15,23,42,0.14)", fontVariantNumeric: "tabular-nums" }}>
+                  <span>GPS: {coords.lat.toFixed(5)}° S, {coords.lng.toFixed(5)}° E</span>
                   <span>Orientasi Rotasi: {savedLayout?.site?.rotationDeg || 0}° CW · Resolusi Citra 0.5m/px</span>
                 </div>
               </div>
 
               {/* Geolocation Coordinates & Site Data */}
-              <div style={{ display: "grid", gridTemplateRows: "auto 1fr 1fr 1fr", gap: 6, fontSize: 8, height: 265 }}>
-                <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                  <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Nama Lokasi & Fasilitas</div>
-                  <strong style={{ color: "#0f172a", fontSize: 9 }}>{coords.name}</strong>
+              <div style={{ display: "grid", gridTemplateRows: "auto 1fr 1fr 1fr", gap: 6, fontSize: 7.8, height: 265 }}>
+                <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                  <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Nama Lokasi &amp; Fasilitas</div>
+                  <strong style={{ color: "#0f172a", fontSize: 8.6 }}>{coords.name}</strong>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Latitude (Lintang)</div>
-                    <strong style={{ color: "#0369a1", fontWeight: 800 }}>{coords.lat.toFixed(5)}° S</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, height: "100%" }}>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Latitude (Lintang)</div>
+                    <strong style={{ color: "#047857", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{coords.lat.toFixed(5)}° S</strong>
                   </div>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Longitude (Bujur)</div>
-                    <strong style={{ color: "#0369a1", fontWeight: 800 }}>{coords.lng.toFixed(5)}° E</strong>
-                  </div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Elevasi Tapak (DEM)</div>
-                    <strong style={{ color: "#0f172a", fontWeight: 800 }}>+34.2 m dpl</strong>
-                  </div>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Luas Tapak Bangunan</div>
-                    <strong style={{ color: "#047857", fontWeight: 800 }}>{((areaW * areaH) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 0 })} m²</strong>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Longitude (Bujur)</div>
+                    <strong style={{ color: "#047857", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{coords.lng.toFixed(5)}° E</strong>
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, height: "100%" }}>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Orientasi Utama</div>
-                    <strong style={{ color: "#0f172a", fontWeight: 800 }}>Hadap Khatulistiwa</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, height: "100%" }}>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Elevasi Tapak (DEM)</div>
+                    <strong style={{ color: "#0f172a", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>+34.2 m dpl</strong>
                   </div>
-                  <div style={{ background: "#ffffff", padding: "6px 8px", border: "1.5px solid #cbd5e1", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                    <div style={{ color: "#1e293b", fontSize: 7.5, fontWeight: 700 }}>Status Verifikasi</div>
-                    <strong style={{ color: "#047857", fontWeight: 800 }}>✓ Ground Truth OK</strong>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Luas Tapak Bangunan</div>
+                    <strong style={{ color: "#047857", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{((areaW * areaH) / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 0 })} m²</strong>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, height: "100%" }}>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Orientasi Utama</div>
+                    <strong style={{ color: "#0f172a", fontWeight: 700 }}>Hadap Khatulistiwa</strong>
+                  </div>
+                  <div style={{ background: "#f8fafc", padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                    <div style={{ color: "#64748b", fontSize: 7, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3 }}>Status Verifikasi</div>
+                    <strong style={{ color: "#047857", fontWeight: 700 }}>Ground Truth OK</strong>
                   </div>
                 </div>
                 <a
@@ -2398,17 +2398,17 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                     alignItems: "center",
                     justifyContent: "center",
                     gap: 5,
-                    background: "#0284c7",
+                    background: "#047857",
                     color: "#ffffff",
                     padding: "5px 8px",
                     borderRadius: 3,
-                    fontSize: 8.5,
+                    fontSize: 8,
                     fontWeight: 700,
                     textDecoration: "none",
                     marginTop: 2,
                   }}
                 >
-                  <MapPin size={11} /> Buka Lokasi di Google Maps ↗
+                  <MapPin size={10} /> Buka Lokasi di Google Maps ↗
                 </a>
               </div>
             </div>
@@ -2417,49 +2417,65 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       })()}
 
       {/* Shading Analysis Matrix */}
-      <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 9px", background: "#f8fafc", marginBottom: 8 }}>
-        <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 4, fontSize: 9 }}>
-          <Clock size={12} style={{ color: "#d97706" }} /> Matriks Evaluasi Shading & Sudut Jatuh Bayangan Obstacle
+      <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: 8, background: "#ffffff", marginBottom: 8 }}>
+        <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 5, display: "flex", alignItems: "center", gap: 4, fontSize: 9 }}>
+          <Clock size={12} style={{ color: "#047857" }} /> Matriks Evaluasi Shading
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.5, border: "1.5px solid #0f172a", color: "#0f172a" }}>
-          <thead>
-            <tr style={{ background: "#e2e8f0", color: "#0f172a" }}>
-              <th style={{ padding: "4px 6px", textAlign: "left", color: "#0f172a", fontWeight: 800 }}>Waktu (WIB)</th>
-              <th style={{ padding: "4px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800 }}>Elevasi</th>
-              <th style={{ padding: "4px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800 }}>Azimuth</th>
-              <th style={{ padding: "4px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800 }}>Arah Bayangan</th>
-              <th style={{ padding: "4px 6px", textAlign: "center", color: "#0f172a", fontWeight: 800 }}>Panjang Relatif</th>
-              <th style={{ padding: "4px 6px", textAlign: "right", color: "#0f172a", fontWeight: 800 }}>Status Klirens</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#ffffff" }}>
-              <td style={{ padding: "4px 6px", fontWeight: 800, color: "#0f172a" }}>☀️ Pagi 09:00 WIB</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>42.5°</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>68.2° (Timur-Laut)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>Barat Daya (248.2°)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>1.10 × H (~2.6 m)</td>
-              <td style={{ padding: "4px 6px", textAlign: "right", color: "#047857", fontWeight: 800 }}>✓ Bebas Shading</td>
-            </tr>
-            <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#f8fafc" }}>
-              <td style={{ padding: "4px 6px", fontWeight: 800, color: "#0f172a" }}>☀️ Siang 12:00 WIB (Puncak)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>78.1°</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>18.5° (Utara)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>Selatan (198.5°)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>0.21 × H (~0.5 m)</td>
-              <td style={{ padding: "4px 6px", textAlign: "right", color: "#047857", fontWeight: 800 }}>✓ Puncak Radiasi</td>
-            </tr>
-            <tr style={{ background: "#ffffff" }}>
-              <td style={{ padding: "4px 6px", fontWeight: 800, color: "#0f172a" }}>☀️ Sore 15:00 WIB</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>44.0°</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>285.3° (Barat-Laut)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>Tenggara (105.3°)</td>
-              <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 700, color: "#0f172a" }}>1.04 × H (~2.5 m)</td>
-              <td style={{ padding: "4px 6px", textAlign: "right", color: "#047857", fontWeight: 800 }}>✓ Bebas Shading</td>
-            </tr>
-          </tbody>
-        </table>
-        <div style={{ fontSize: 7.5, color: "#047857", marginTop: 3, fontWeight: 700 }}>
+        <div style={{ border: "1px solid #cbd5e1", borderRadius: 4, overflow: "hidden" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.1, color: "#0f172a", fontVariantNumeric: "tabular-nums", tableLayout: "fixed" }}>
+            <colgroup>
+              <col style={{ width: "22%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "19%" }} />
+              <col style={{ width: "19%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "14%" }} />
+            </colgroup>
+            <thead>
+              <tr style={{ background: "#0f172a", color: "#ffffff" }}>
+                <th style={{ padding: "4.5px 7px", textAlign: "left", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Waktu (WIB)</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Elevasi</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Azimuth</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Arah Bayangan</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "center", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Panjang Relatif</th>
+                <th style={{ padding: "4.5px 6px", textAlign: "right", color: "#ffffff", fontWeight: 700, fontSize: 7.8 }}>Status Klirens</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#ffffff" }}>
+                <td style={{ padding: "4px 7px", fontWeight: 700, color: "#0f172a" }}>Pagi 09:00 WIB</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>42.5°</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>68.2° (Timur-Laut)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>Barat Daya (248.2°)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>1.10 × H (~2.6 m)</td>
+                <td style={{ padding: "4px 6px", textAlign: "right" }}>
+                  <span style={{ background: "#ecfdf5", color: "#047857", fontWeight: 700, fontSize: 7.2, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>Bebas Shading</span>
+                </td>
+              </tr>
+              <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                <td style={{ padding: "4px 7px", fontWeight: 700, color: "#0f172a" }}>Siang 12:00 WIB (Puncak)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>78.1°</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>18.5° (Utara)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>Selatan (198.5°)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>0.21 × H (~0.5 m)</td>
+                <td style={{ padding: "4px 6px", textAlign: "right" }}>
+                  <span style={{ background: "#ecfdf5", color: "#047857", fontWeight: 700, fontSize: 7.2, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>Puncak Radiasi</span>
+                </td>
+              </tr>
+              <tr style={{ background: "#ffffff" }}>
+                <td style={{ padding: "4px 7px", fontWeight: 700, color: "#0f172a" }}>Sore 15:00 WIB</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>44.0°</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>285.3° (Barat-Laut)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 500, color: "#475569" }}>Tenggara (105.3°)</td>
+                <td style={{ padding: "4px 6px", textAlign: "center", fontWeight: 600, color: "#0f172a" }}>1.04 × H (~2.5 m)</td>
+                <td style={{ padding: "4px 6px", textAlign: "right" }}>
+                  <span style={{ background: "#ecfdf5", color: "#047857", fontWeight: 700, fontSize: 7.2, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>Bebas Shading</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div style={{ fontSize: 7.3, color: "#065f46", marginTop: 4, fontWeight: 500, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 3, padding: "4px 8px" }}>
           {obstacles.length > 0
             ? `Catatan Shading: Terpetakan ${obstacles.length} area obstacle/keepout; jarak setback modul disiapkan untuk meminimalkan bayangan pada jam produktif (09:00–15:00 WIB) dan perlu verifikasi tinggi aktual saat site survey.`
             : `Catatan Shading: Tidak terdapat area obstacle/keepout terpetakan; setback tepi atap 300 mm diterapkan untuk jam produktif (09:00–15:00 WIB) dan perlu verifikasi saat site survey.`}
@@ -2467,83 +2483,81 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       </div>
 
       {/* Electrical & Inverter Summary + Mounting Specs */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6, fontSize: 8, alignItems: "stretch" }}>
-        {/* Electrical & Inverter Summary */}
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
-            <Zap size={11} style={{ color: "#0369a1" }} /> Ringkasan Elektrikal &amp; Inverter
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6, fontSize: 7.9, alignItems: "stretch" }}>
+        <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "8px 10px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
+          <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.6 }}>
+            <Zap size={11} style={{ color: "#047857" }} /> Ringkasan Elektrikal &amp; Inverter
           </div>
-          <div style={{ display: "grid", gap: 3 }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Inverter:</span>
-              <strong style={{ color: "#0f172a" }}>{electricalSolution.inverterSummaryLabel}</strong>
+          <div style={{ display: "grid", gap: 2.5, fontVariantNumeric: "tabular-nums" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Inverter</span>
+              <strong style={{ color: "#0f172a", textAlign: "right" }}>{electricalSolution.inverterSummaryLabel}</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kapasitas AC:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Kapasitas AC</span>
               <strong style={{ color: "#0f172a" }}>{electricalSolution.acNameplateKw} kW · {selectedInverter.acVoltage}</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Rasio DC/AC:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Rasio DC/AC</span>
               <strong style={{ color: "#0f172a" }}>{electricalSolution.dcAcRatio.toFixed(2)} ({electricalSolution.dcNameplateKwp} kWp / {electricalSolution.acNameplateKw} kWac)</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>MPPT / Input:</span>
-              <strong style={{ color: "#0f172a" }}>{electricalSolution.totalMpptCount} MPPT · {electricalSolution.totalDcInputsCount} Input · ({selectedInverter?.mpptVoltageRangeV?.[0] ?? "—"}–{selectedInverter?.mpptVoltageRangeV?.[1] ?? "—"} V) · Vdc max {selectedInverter?.maxDcVoltageV ?? "—"} V</strong>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>MPPT / Input</span>
+              <strong style={{ color: "#0f172a", textAlign: "right" }}>{electricalSolution.totalMpptCount} MPPT · {electricalSolution.totalDcInputsCount} Input · ({selectedInverter?.mpptVoltageRangeV?.[0] ?? "—"}–{selectedInverter?.mpptVoltageRangeV?.[1] ?? "—"} V) · Vdc max {selectedInverter?.maxDcVoltageV ?? "—"} V</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Stringing:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Stringing</span>
               <strong style={{ color: "#0f172a" }}>{electricalSolution.totalStrings} × {electricalSolution.chosenModulesPerString} modul · Voc dingin {electricalSolution.stringVocColdV} V</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kabel DC (IEC):</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Kabel DC (IEC)</span>
               <strong style={{ color: "#0f172a" }}>{electricalSolution.stringCable.label} · Vd {electricalSolution.dcVoltageDropPct}%</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kabel AC (IEC):</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Kabel AC (IEC)</span>
               <strong style={{ color: "#0f172a" }}>{electricalSolution.acCable.label} · Vd {electricalSolution.acVoltageDropPct}%</strong>
             </div>
-            <div style={{ fontWeight: 800, color: hasSavedElectricalConfig ? "#047857" : "#b45309" }}>
+            <div style={{ fontWeight: 700, color: hasSavedElectricalConfig ? "#047857" : "#b45309", paddingTop: 2 }}>
               {hasSavedElectricalConfig ? "Konfigurasi Terkunci (Tab Electrical)" : "Estimasi Otomatis (belum dikunci di tab Electrical)"}
             </div>
           </div>
         </div>
 
-        {/* Structural Mounting Specs */}
-        <div style={{ border: "1.5px solid #cbd5e1", borderRadius: 5, padding: "7px 8px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4, display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, padding: "8px 10px", background: "#ffffff", display: "flex", flexDirection: "column" }}>
+          <div style={{ fontWeight: 700, color: "#0f172a", marginBottom: 4, paddingBottom: 3, borderBottom: "1px solid #f1f5f9", display: "flex", alignItems: "center", gap: 4, fontSize: 8.6 }}>
             <ShieldCheck size={11} style={{ color: "#047857" }} /> Spesifikasi Mekanikal Racking
           </div>
-          <div style={{ display: "grid", gap: 3 }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Material Rail:</span>
+          <div style={{ display: "grid", gap: 2.5 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Material Rail</span>
               <strong style={{ color: "#0f172a" }}>Aluminium AL6005-T5</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Fastener & Baut:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Fastener &amp; Baut</span>
               <strong style={{ color: "#0f172a" }}>Stainless SUS304 Anti-Karat</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Kemiringan (Tilt):</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Kemiringan (Tilt)</span>
               <strong style={{ color: "#0f172a" }}>{tilt}° (Hadap Khatulistiwa)</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Beban Angin SNI:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Beban Angin SNI</span>
               <strong style={{ color: "#0f172a" }}>120 km/jam (SNI 1727:2020)</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Beban Mati Total:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Beban Mati Total</span>
               <strong style={{ color: "#0f172a" }}>~14.5 kg/m² (Kategori Ringan)</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Tipe Sistem:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Tipe Sistem</span>
               <strong style={{ color: "#0f172a" }}>{activeProj?.system || "Rooftop On-Grid"}</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Jarak Antar Baris:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Jarak Antar Baris</span>
               <strong style={{ color: "#0f172a" }}>800 mm (Akses Pemeliharaan)</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span style={{ color: "#0f172a", fontWeight: 600 }}>Grounding:</span>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ color: "#475569", fontWeight: 600 }}>Grounding</span>
               <strong style={{ color: "#0f172a" }}>Pentanahan ≤ 2 Ohm (SNI 0225:2020)</strong>
             </div>
           </div>
@@ -2554,10 +2568,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 8 }}>
         {renderCadTitleBlock(2, "GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL", `${docNo}-SH-002`)}
 
-        {/* Sheet Footer */}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 7.5, color: "#475569", fontWeight: 700, borderTop: "1px solid #0f172a", paddingTop: 5, marginTop: 6 }}>
           <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
-          <span>LEMBAR 2 DARI 3 (GEOLOCATION & SHADING)</span>
+          <span>LEMBAR 2 DARI 3 (GEOLOCATION &amp; SHADING)</span>
         </div>
       </div>
     </div>
@@ -2569,39 +2582,34 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const renderPage3 = (enable3d: boolean = true) => (
     <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2.5px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ width: 26, height: 26, background: "#f59e0b", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 11 }}>
-            2D/3D
-          </div>
-          <div>
-            <div style={{ fontSize: 12.5, fontWeight: 800, color: "#0f172a" }}>DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)</div>
-          </div>
+          <div style={{ width: 24, height: 24, background: "#0f172a", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 800, fontSize: 10 }}>03</div>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a", letterSpacing: 0.1 }}>DETAIL TATA LETAK MODUL PV 2D &amp; VISUALISASI 3D (SIANG)</div>
         </div>
-        <div style={{ textAlign: "right", fontSize: 8.5 }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>SKALA: </span><strong style={{ color: "#0f172a" }}>NTS (1:500)</strong>
+        <div style={{ textAlign: "right", fontSize: 8 }}>
+          <span style={{ color: "#475569", fontWeight: 600 }}>SKALA: </span><strong style={{ color: "#0f172a" }}>NTS (1:500)</strong>
         </div>
       </div>
 
       {/* SECTION A: CAD 2D DRAWING CANVAS */}
-      <div style={{ border: "1.5px solid #0f172a", borderRadius: 4, background: "#f8fafc", padding: "6px 8px", marginBottom: 6, position: "relative" }}>
+      <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, background: "#ffffff", padding: "7px 9px", marginBottom: 6, position: "relative" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-          <strong style={{ fontSize: 9, color: "#0f172a" }}>BAGIAN A: GAMBAR TATA LETAK MODUL PV 2D & SITE BOUNDARY</strong>
-          <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 8, color: "#0284c7", fontWeight: 700 }}>
-            <Compass size={11} /> UTARA (N)
+          <strong style={{ fontSize: 8.6, color: "#0f172a" }}>BAGIAN A: GAMBAR TATA LETAK MODUL PV 2D &amp; SITE BOUNDARY</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 7.6, color: "#047857", fontWeight: 700 }}>
+            <Compass size={10} /> UTARA (N)
           </div>
         </div>
 
         {/* 2D CAD SVG */}
-        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 185, display: "block", background: "#ffffff", border: "1px solid #cbd5e1" }}>
+        <svg viewBox="0 0 1000 300" style={{ width: "100%", height: 185, display: "block", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 3 }}>
           <defs>
             <pattern id="cad-grid-page3" width="20" height="20" patternUnits="userSpaceOnUse">
               <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#f1f5f9" strokeWidth="0.8" />
             </pattern>
           </defs>
-          <rect width="1000" height="300" fill="url(#cad-grid-page3)" stroke="#cbd5e1" strokeWidth="1" />
+          <rect width="1000" height="300" fill="url(#cad-grid-page3)" stroke="#e2e8f0" strokeWidth="1" />
 
-          {/* Scaled geometry */}
           {(() => {
             const cadScale = Math.min(840 / Math.max(areaW, 1), 240 / Math.max(areaH, 1));
             const cadOriginX = (1000 - areaW * cadScale) / 2;
@@ -2614,10 +2622,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
             return (
               <g>
-                {/* Boundary Polygon */}
                 <polygon points={polyPoints} fill="#ecfdf5" stroke="#059669" strokeWidth="2.5" strokeDasharray="6 3" />
 
-                {/* Setback Line */}
                 <rect
                   x={cadOriginX + 5}
                   y={cadOriginY + 5}
@@ -2629,7 +2635,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   strokeDasharray="3 3"
                 />
 
-                {/* Obstacles */}
                 {obstacles.map((obs: any) => {
                   const boxW = Math.max(2, obs.w * cadScale);
                   const boxH = Math.max(2, obs.h * cadScale);
@@ -2669,7 +2674,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   );
                 })}
 
-                {/* Walkways */}
                 {walkways.map((w: any) => (
                   <rect
                     key={w.id}
@@ -2684,7 +2688,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   />
                 ))}
 
-                {/* Segments */}
                 {segments.map((seg: any) => {
                   if (seg.visible === false || !seg.polygon || seg.polygon.length < 3) return null;
                   const ptsStr = seg.polygon.map((p: any) => `${cadOriginX + p.x * cadScale},${cadOriginY + p.y * cadScale}`).join(" ");
@@ -2701,7 +2704,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   );
                 })}
 
-                {/* PV Modules */}
                 {panels.map((p: any, idx: number) => (
                   <rect
                     key={p.id || idx}
@@ -2716,7 +2718,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   />
                 ))}
 
-                {/* Dimension Labels */}
                 <text x={cadOriginX + (areaW * cadScale) / 2} y={Math.max(14, cadOriginY - 6)} textAnchor="middle" fill="#0f172a" fontSize="9" fontWeight="700">
                   LEBAR ATAP: {(areaW / 1000).toFixed(1)} M ({areaW.toLocaleString()} mm)
                 </text>
@@ -2737,39 +2738,39 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </svg>
 
         {/* Legend Strip */}
-        <div style={{ display: "flex", gap: 12, fontSize: 8, marginTop: 4, color: "#334155", flexWrap: "wrap", justifyContent: "center" }}>
+        <div style={{ display: "flex", gap: 12, fontSize: 7.5, marginTop: 5, color: "#475569", flexWrap: "wrap", justifyContent: "center" }}>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, background: "#0284c7", borderRadius: 2 }} /> Modul PV {moduleWatts}Wp ({totalPanels} unit)
+            <span style={{ width: 9, height: 9, background: "#0284c7", borderRadius: 2 }} /> Modul PV {moduleWatts}Wp ({totalPanels} unit)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, background: "#ecfdf5", border: "1px dashed #059669", borderRadius: 2 }} /> Batas Site Boundary Atap
+            <span style={{ width: 9, height: 9, background: "#ecfdf5", border: "1px dashed #059669", borderRadius: 2 }} /> Batas Site Boundary Atap
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, border: "1px dashed #f59e0b", borderRadius: 2 }} /> Garis Aman Setback (300 mm)
+            <span style={{ width: 9, height: 9, border: "1px dashed #f59e0b", borderRadius: 2 }} /> Garis Aman Setback (300 mm)
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ width: 10, height: 10, background: "#fee2e2", border: "1px solid #ef4444", borderRadius: 2 }} /> Area Terlarang / Obstacle
+            <span style={{ width: 9, height: 9, background: "#fee2e2", border: "1px solid #ef4444", borderRadius: 2 }} /> Area Terlarang / Obstacle
           </span>
         </div>
       </div>
 
       {/* SECTION B: 3D VISUALIZATION (SIANG 12:00 WIB) */}
-      <div style={{ border: "1.5px solid #0f172a", borderRadius: 4, background: "#f8fafc", padding: "6px 8px", marginBottom: 6 }}>
+      <div style={{ border: "1px solid #e2e8f0", borderRadius: 5, background: "#ffffff", padding: "7px 9px", marginBottom: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
-          <strong style={{ fontSize: 9, color: "#0f172a" }}>BAGIAN B: STUDI VISUALISASI 3D (SIANG 12:00 WIB)</strong>
-          <span style={{ fontSize: 8, color: "#059669", fontWeight: 700 }}>Simulasi Digital Twin: Puncak Surya &amp; Klirens Bayangan</span>
+          <strong style={{ fontSize: 8.6, color: "#0f172a" }}>BAGIAN B: STUDI VISUALISASI 3D (SIANG 12:00 WIB)</strong>
+          <span style={{ fontSize: 7.6, color: "#047857", fontWeight: 600 }}>Simulasi Digital Twin: Puncak Surya &amp; Klirens Bayangan</span>
         </div>
 
         <div style={{ marginBottom: 6 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#fef3c7", border: "1px solid #fcd34d", borderRadius: "3px 3px 0 0", padding: "3px 7px" }}>
-            <span style={{ fontSize: 8.5, fontWeight: 800, color: "#b45309", display: "flex", alignItems: "center", gap: 4 }}>
-              ☀️ KONDISI SIANG (12:00 WIB - Puncak Surya & Radiasi)
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", border: "1px solid #e2e8f0", borderBottom: "1px solid #e2e8f0", borderRadius: "4px 4px 0 0", padding: "4px 8px" }}>
+            <span style={{ fontSize: 8, fontWeight: 700, color: "#0f172a" }}>
+              KONDISI SIANG 12:00 WIB · Puncak Surya
             </span>
-            <span style={{ fontSize: 7.5, color: "#92400e", fontWeight: 700 }}>
-              Elevasi: 78.1° (Zenit) · Azimuth: 18.5° · Klirens Bayangan &lt; 0.5m · Bebas Shading
+            <span style={{ fontSize: 7.4, color: "#475569", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+              Elevasi <strong style={{ color: "#047857" }}>78.1°</strong> · Azimuth <strong style={{ color: "#047857" }}>18.5°</strong> · Klirens Bayangan &lt; 0.5m
             </span>
           </div>
-          <div style={{ height: 365, width: "100%", borderRadius: "0 0 3px 3px", overflow: "hidden", border: "1.5px solid #0f172a", borderTop: "none", background: "#e0f2fe" }}>
+          <div style={{ height: 355, width: "100%", borderRadius: "0 0 4px 4px", overflow: "hidden", border: "1px solid #cbd5e1", borderTop: "none", background: "#e0f2fe" }}>
             {isPrinting && print3dSnapshot ? (
               <img
                 src={print3dSnapshot}
@@ -2788,11 +2789,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 siteCorners={siteCorners}
                 theme="light"
                 interactive={true}
-                height={295}
+                height={355}
                 defaultHour={12.0}
                 coords={coords}
                 hideTimeControls={true}
-                titleBadge="☀️ 12:00 WIB - Puncak Surya & Klirens Bayangan"
+                titleBadge="12:00 WIB · Puncak Surya & Klirens Bayangan"
                 cameraTransform={sharedCamera}
                 onCameraChange={handleCameraChange}
                 roof3dConfig={roof3dConfig}
@@ -2800,29 +2801,29 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 segments={savedLayout?.segments}
               />
             ) : (
-              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#0369a1", fontSize: 10, fontWeight: 600 }}>
-                ☀️ Simulasi 3D Puncak Surya (12:00 WIB)
+              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#475569", fontSize: 9.5, fontWeight: 600 }}>
+                Simulasi 3D Puncak Surya (12:00 WIB)
               </div>
             )}
           </div>
         </div>
 
         {/* Siang Evaluation Summary */}
-        <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: 4, padding: "5px 8px", fontSize: 8 }}>
-          <div style={{ fontWeight: 800, color: "#b45309", display: "flex", justifyContent: "space-between", fontSize: 9 }}>
-            <span>☀️ Evaluasi Kondisi Siang (12:00 WIB)</span>
-            <span style={{ color: "#047857" }}>✓ Puncak Radiasi</span>
+        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderLeft: "3px solid #047857", borderRadius: 3, padding: "5px 9px", fontSize: 7.8 }}>
+          <div style={{ fontWeight: 700, color: "#0f172a", display: "flex", justifyContent: "space-between", fontSize: 8.4 }}>
+            <span>Evaluasi Kondisi Siang (12:00 WIB)</span>
+            <span style={{ color: "#047857", fontWeight: 700 }}>Puncak Radiasi</span>
           </div>
-          <div style={{ color: "#0f172a", marginTop: 2, lineHeight: 1.35, fontWeight: 600 }}>
+          <div style={{ color: "#475569", marginTop: 2, lineHeight: 1.4 }}>
             Posisi matahari mendekati zenit (azimuth 18.5°), menghasilkan bayangan obstacle minimal (&lt; 0.5 m) pada jam puncak radiasi. Verifikasi ketinggian aktual pohon/obstacle tetap dilakukan pada tahap site survey.
           </div>
         </div>
       </div>
 
       {/* IFC Construction Notes */}
-      <div style={{ border: "1px solid #cbd5e1", borderRadius: 4, padding: "4px 7px", background: "#ffffff", fontSize: 7.5, color: "#334155", marginBottom: 4 }}>
-        <strong style={{ color: "#0f172a" }}>CATATAN TEKNIS KONSTRUKSI (IFC):</strong>
-        <ol style={{ margin: "2px 0 0", paddingLeft: 14, lineHeight: 1.4 }}>
+      <div style={{ border: "1px solid #e2e8f0", borderLeft: "3px solid #0f172a", borderRadius: 3, padding: "5px 9px", background: "#f8fafc", fontSize: 7.4, color: "#475569", marginBottom: 4 }}>
+        <strong style={{ color: "#0f172a", fontSize: 7.8, letterSpacing: 0.2 }}>CATATAN TEKNIS KONSTRUKSI (IFC):</strong>
+        <ol style={{ margin: "2px 0 0", paddingLeft: 14, lineHeight: 1.45 }}>
           <li>Pemasangan modul mematuhi batas setback 300 mm dari tepi atap untuk akses pemeliharaan dan koridor darurat kebakaran.</li>
           <li>Seluruh struktur aluminium AL6005-T5 terhubung ke sistem grounding pentanahan ≤ 2 Ohm (SNI 0225:2020).</li>
           <li>Inverter ditempatkan terlindung dari cuaca langsung dengan ventilasi udara optimal.</li>
@@ -2833,14 +2834,14 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 6 }}>
         {renderCadTitleBlock(3, "DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)", `${docNo}-PV-003`)}
 
-        {/* Sheet Footer */}
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 7.5, color: "#475569", fontWeight: 700, borderTop: "1px solid #0f172a", paddingTop: 5, marginTop: 6 }}>
           <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
           <span>LEMBAR 3 DARI 3 (2D LAYOUT &amp; 3D VIEW)</span>
         </div>
       </div>
     </div>
   );
+
 
   // Legacy ReportsHost early return disabled to keep unified 3-Page EPC report
 
