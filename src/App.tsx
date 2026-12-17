@@ -15,6 +15,7 @@ import MountingDesign from "./MountingDesign";
 import SurveyReport from "./SurveyReport";
 import EngineeringReport from "./EngineeringReport";
 import ComponentLibrary from "./ComponentLibrary";
+import AdminStudio from "./AdminStudio";
 import ErrorBoundary from "./ErrorBoundary";
 import { EngineBadge, EngineSwitch, StringingPanel, WireSchedulePanel, ProtectionPanel, DrawingsPanel } from "./engine/EngineElectrical";
 import BOQ from "./BOQ";
@@ -29,7 +30,7 @@ import {
 } from "lucide-react";
 
 type Lang = "id" | "en";
-type ModuleId = "dashboard" | "projects" | "layout" | "layout3d" | "electrical" | "cable" | "protection" | "structure" | "cad" | "boq" | "survey" | "tray" | "breaker" | "mounting" | "report" | "components" | "settings";
+type ModuleId = "dashboard" | "projects" | "layout" | "layout3d" | "electrical" | "cable" | "protection" | "structure" | "cad" | "boq" | "survey" | "tray" | "breaker" | "mounting" | "report" | "components" | "settings" | "admin";
 
 const copy = {
   id: {
@@ -86,13 +87,14 @@ const moduleIcons: Record<ModuleId, any> = {
   report: FileText,
   components: Database,
   settings: Settings2,
+  admin: ShieldCheck,
 };
 
 
 const VALID_MODULES: ModuleId[] = [
   "dashboard", "projects", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "survey", "tray", "breaker",
-  "mounting", "report", "components", "settings"
+  "mounting", "report", "components", "settings", "admin"
 ];
 
 function parseUrlRoute(projs: Project[]): {
@@ -213,8 +215,20 @@ export default function App() {
 
   useEffect(() => {
     async function init() {
-      const u = api.getCurrentUser();
-      setUser(u);
+      const baseUser = api.getCurrentUser();
+      let resolvedUser: SonusUser = baseUser;
+      try {
+        const studio = await api.fetchStudioMe();
+        if (studio) {
+          resolvedUser = {
+            ...baseUser,
+            ...studio,
+            name: studio.name || baseUser.name,
+            email: studio.email || baseUser.email,
+          };
+        }
+      } catch {}
+      setUser(resolvedUser);
 
       api.fetchCatalog().catch(() => {});
 
@@ -272,6 +286,8 @@ export default function App() {
 
   const unreadNotifications = notifications.filter(n => !n.read).length;
   const t = copy[lang];
+  const isAdmin = Boolean(user.isAdmin || user.role === "admin" || user.role === "owner");
+  const canEditCatalog = Boolean(user.canEditCatalog || isAdmin || user.role === "engineer");
 
   function toggleFullscreen() {
     setIsFullscreen(prev => !prev);
@@ -317,6 +333,7 @@ export default function App() {
     report: lang === "id" ? "Laporan Engineering" : "Engineering Report",
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
+    admin: "Admin Studio",
   };
 
     function openModule(id: ModuleId) {
@@ -326,6 +343,8 @@ export default function App() {
       navigateTo("projects", null);
     } else if (id === "settings") {
       navigateTo("settings", activeProject);
+    } else if (id === "admin") {
+      navigateTo("admin", null);
     } else {
       const targetProj = activeProject || (projects.length > 0 ? projects[0] : null);
       navigateTo(id, targetProj);
@@ -510,6 +529,19 @@ export default function App() {
               })}
             </div>
           ))}
+          {isAdmin && (
+            <div className="nav-group">
+              {!sidebarCollapsed && <div className="nav-heading">ADMIN</div>}
+              <button
+                className={`nav-item ${active === "admin" ? "active" : ""}`}
+                onClick={() => openModule("admin")}
+                title="Admin Studio"
+              >
+                <ShieldCheck size={16} />
+                {!sidebarCollapsed && <span>Admin Studio</span>}
+              </button>
+            </div>
+          )}
         </nav>
 
         {!sidebarCollapsed && (
@@ -853,6 +885,7 @@ export default function App() {
             <ComponentLibrary
               lang={lang}
               activeProject={activeProject}
+              canEditCatalog={canEditCatalog}
               onNavigateToLayout={() => openModule("layout")}
               onApplyModuleToLayout={(mod) => {
                 if (activeProject?.id) {
@@ -860,6 +893,11 @@ export default function App() {
                 }
                 openModule("layout");
               }}
+            />
+          ) : active === "admin" && isAdmin ? (
+            <AdminStudio
+              currentUserId={user.id}
+              onOpenCatalog={() => openModule("components")}
             />
           ) : active === "settings" ? (
             <section className="panel module-page">
