@@ -354,7 +354,7 @@ table.pv-table td {
     break-inside: avoid !important;
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 0 !important;
+    min-height: 274mm !important;
     height: auto !important;
     margin: 0 !important;
     padding: 6mm 8mm !important;
@@ -362,8 +362,18 @@ table.pv-table td {
     border-radius: 0 !important;
     background: #ffffff !important;
     color: #0f172a !important;
-    display: block !important;
+    display: flex !important;
+    flex-direction: column !important;
     box-sizing: border-box !important;
+  }
+  .a4-sheet-inner {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+  }
+  .a4-sheet-bottom {
+    margin-top: auto !important;
+    padding-top: 8px !important;
   }
   .a4-page-sheet:last-child {
     page-break-after: auto !important;

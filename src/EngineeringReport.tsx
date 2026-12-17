@@ -1771,17 +1771,17 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 195px 95px 80px", fontSize: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 215px 98px 92px", fontSize: 8 }}>
         <div style={{ padding: "4px 8px", borderRight: "1px solid #cbd5e1" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>JUDUL GAMBAR:</span> <strong style={{ color: "#0f172a", fontSize: 8.5 }}>{title}</strong>
+          <span style={{ color: "#1e293b", fontWeight: 700 }}>JUDUL GAMBAR:</span> <strong style={{ color: "#0f172a", fontSize: 8.2 }}>{title}</strong>
+        </div>
+        <div style={{ padding: "4px 7px", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>
+          <span style={{ color: "#1e293b", fontWeight: 700 }}>NO. GAMBAR:</span> <strong style={{ fontFamily: "monospace", color: "#0f172a", fontSize: 7.4 }}>{docNo}</strong>
         </div>
         <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1", whiteSpace: "nowrap" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>NO. GAMBAR:</span> <strong style={{ fontFamily: "monospace", color: "#0f172a", fontSize: 7.5 }}>{docNo}</strong>
+          <span style={{ color: "#1e293b", fontWeight: 700 }}>TGL:</span> <strong style={{ color: "#0f172a" }}>{date}</strong>
         </div>
-        <div style={{ padding: "4px 6px", borderRight: "1px solid #cbd5e1" }}>
-          <span style={{ color: "#1e293b", fontWeight: 700 }}>TANGGAL:</span> <strong style={{ color: "#0f172a" }}>{date}</strong>
-        </div>
-        <div style={{ padding: "4px 6px", background: "#f8fafc", textAlign: "center" }}>
+        <div style={{ padding: "4px 6px", background: "#f8fafc", textAlign: "center", whiteSpace: "nowrap" }}>
           <span style={{ color: "#1e293b", fontWeight: 700 }}>LEMBAR:</span> <strong style={{ color: "#0f172a" }}>{sheetNo} DARI 3</strong>
         </div>
       </div>
@@ -1792,7 +1792,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // SUB-RENDERER: PAGE 1 (EXECUTIVE SUMMARY & CLIMATOLOGY)
   // =========================================================================
   const renderPage1 = () => (
-    <div>
+    <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header Kop Surat */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid #0f172a", paddingBottom: 8, marginBottom: 10 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -2047,26 +2047,31 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
-      {/* Approval / Signatures */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, fontSize: 8.5, marginTop: 4 }}>
-        <div>
-          <div style={{ color: "#1e293b", fontWeight: 700 }}>DISUSUN & DISETUJUI OLEH:</div>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{prepared}</div>
-          <div style={{ fontSize: 8, color: "#0f172a", fontWeight: 600 }}>{preparedRole}</div>
-          <div style={{ marginTop: 12, borderBottom: "1.5px solid #0f172a", width: "70%" }} />
+      {/* Bottom Pinned: Approval / Signatures & Sheet Footer */}
+      <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 10 }}>
+        {/* Approval / Signatures */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 36, fontSize: 8.5 }}>
+          <div>
+            <div style={{ color: "#1e293b", fontWeight: 700, fontSize: 8, letterSpacing: 0.3 }}>DISUSUN &amp; DISETUJUI OLEH:</div>
+            <div style={{ height: 46 }} />
+            <div style={{ borderBottom: "1.2px solid #0f172a", width: "78%", marginBottom: 4 }} />
+            <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 9 }}>{prepared}</div>
+            <div style={{ fontSize: 7.8, color: "#334155", fontWeight: 600 }}>{preparedRole}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", textAlign: "right" }}>
+            <div style={{ color: "#1e293b", fontWeight: 700, fontSize: 8, letterSpacing: 0.3 }}>DISETUJUI OLEH KLIEN / FASILITAS:</div>
+            <div style={{ height: 46 }} />
+            <div style={{ borderBottom: "1.2px solid #0f172a", width: "78%", marginBottom: 4 }} />
+            <div style={{ fontWeight: 800, color: "#0f172a", fontSize: 9 }}>{client}</div>
+            <div style={{ fontSize: 7.8, color: "#334155", fontWeight: 600 }}>{clientRole}</div>
+          </div>
         </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ color: "#1e293b", fontWeight: 700 }}>DISETUJUI OLEH KLIEN / FASILITAS:</div>
-          <div style={{ fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{client}</div>
-          <div style={{ fontSize: 8, color: "#0f172a", fontWeight: 600 }}>{clientRole}</div>
-          <div style={{ marginTop: 12, borderBottom: "1.5px solid #0f172a", width: "70%", marginLeft: "auto" }} />
-        </div>
-      </div>
 
-      {/* Sheet Footer */}
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#0f172a", fontWeight: 700, borderTop: "1.5px solid #0f172a", paddingTop: 5, marginTop: 10 }}>
-        <span>SONUS STUDIO · DOKUMEN RAHASIA TEKNIS EPC</span>
-        <span>LEMBAR 1 DARI 3 (EXECUTIVE SUMMARY)</span>
+        {/* Sheet Footer */}
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#0f172a", fontWeight: 700, borderTop: "1.5px solid #0f172a", paddingTop: 5, marginTop: 10 }}>
+          <span>SONUS STUDIO · DOKUMEN RAHASIA TEKNIS EPC</span>
+          <span>LEMBAR 1 DARI 3 (EXECUTIVE SUMMARY)</span>
+        </div>
       </div>
     </div>
   );
@@ -2075,7 +2080,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // SUB-RENDERER: PAGE 2 (GEOLOCATION, SATELLITE MAP, SHADING & LOSS BREAKDOWN)
   // =========================================================================
   const renderPage2 = () => (
-    <div>
+    <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2545,13 +2550,15 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
       </div>
 
-      {/* Official CAD Title Block */}
-      {renderCadTitleBlock(2, "GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL", `${docNo}-SH-002`)}
+      {/* Bottom Pinned: Official CAD Title Block & Sheet Footer */}
+      <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 8 }}>
+        {renderCadTitleBlock(2, "GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL", `${docNo}-SH-002`)}
 
-      {/* Sheet Footer */}
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 8 }}>
-        <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
-        <span>LEMBAR 2 DARI 3 (GEOLOCATION & SHADING)</span>
+        {/* Sheet Footer */}
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
+          <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
+          <span>LEMBAR 2 DARI 3 (GEOLOCATION & SHADING)</span>
+        </div>
       </div>
     </div>
   );
@@ -2560,7 +2567,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // SUB-RENDERER: PAGE 3 (2D CAD & 3D SIANG)
   // =========================================================================
   const renderPage3 = (enable3d: boolean = true) => (
-    <div>
+    <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2822,13 +2829,15 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </ol>
       </div>
 
-      {/* CAD Title Block */}
-      {renderCadTitleBlock(3, "DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)", `${docNo}-PV-003`)}
+      {/* Bottom Pinned: CAD Title Block & Sheet Footer */}
+      <div className="a4-sheet-bottom" style={{ marginTop: "auto", paddingTop: 6 }}>
+        {renderCadTitleBlock(3, "DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG)", `${docNo}-PV-003`)}
 
-      {/* Sheet Footer */}
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
-        <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
-        <span>LEMBAR 3 DARI 3 (2D LAYOUT &amp; 3D VIEW)</span>
+        {/* Sheet Footer */}
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: "#1e293b", fontWeight: 700, borderTop: "1.5px solid #cbd5e1", paddingTop: 5, marginTop: 6 }}>
+          <span>SONUS STUDIO · DOKUMEN GAMBAR TEKNIS DED</span>
+          <span>LEMBAR 3 DARI 3 (2D LAYOUT &amp; 3D VIEW)</span>
+        </div>
       </div>
     </div>
   );
