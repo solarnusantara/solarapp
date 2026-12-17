@@ -216,6 +216,8 @@ export default function App() {
       const u = api.getCurrentUser();
       setUser(u);
 
+      api.fetchCatalog().catch(() => {});
+
       const projs = await api.fetchProjects();
       setProjects(projs);
 

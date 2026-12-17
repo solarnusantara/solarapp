@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   Sun,
   Zap,
@@ -15,20 +15,184 @@ import {
   ArrowRight,
   Info,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  Plus,
+  Pencil,
+  Trash2,
+  X
 } from "lucide-react";
+import * as api from "./api";
 import {
   AUTHENTIC_PV_MODULES,
   AUTHENTIC_INVERTERS,
   AUTHENTIC_BATTERIES,
   parsePanFile,
-  parseOndFile
+  parseOndFile,
+  useCatalogVersion
 } from "./pvDatabase";
 import type {
   PVModuleSpec,
   InverterSpec,
   BatterySpec
 } from "./pvDatabase";
+
+interface ModuleFormState {
+  manufacturer: string;
+  model: string;
+  series: string;
+  powerWp: string;
+  cellType: PVModuleSpec["cellType"];
+  widthMm: string;
+  heightMm: string;
+  weightKg: string;
+  vmp: string;
+  imp: string;
+  voc: string;
+  isc: string;
+  efficiencyPct: string;
+  tempCoeffPmax: string;
+  tempCoeffVoc: string;
+  maxSystemVoltage: string;
+  sourceRef: string;
+}
+
+interface InverterFormState {
+  manufacturer: string;
+  model: string;
+  type: InverterSpec["type"];
+  ratedPowerKw: string;
+  acVoltage: string;
+  maxDcVoltageV: string;
+  mpptMinV: string;
+  mpptMaxV: string;
+  mpptCount: string;
+  inputsPerMppt: string;
+  maxDcCurrentA: string;
+  maxEfficiencyPct: string;
+  weightKg: string;
+  ipRating: string;
+  sourceRef: string;
+}
+
+type EditorState =
+  | { kind: "module"; mode: "add" | "edit"; original?: PVModuleSpec; form: ModuleFormState }
+  | { kind: "inverter"; mode: "add" | "edit"; original?: InverterSpec; form: InverterFormState };
+
+function emptyModuleForm(): ModuleFormState {
+  return {
+    manufacturer: "",
+    model: "",
+    series: "",
+    powerWp: "",
+    cellType: "N-Type TOPCon",
+    widthMm: "",
+    heightMm: "",
+    weightKg: "",
+    vmp: "",
+    imp: "",
+    voc: "",
+    isc: "",
+    efficiencyPct: "",
+    tempCoeffPmax: "-0.29",
+    tempCoeffVoc: "-0.25",
+    maxSystemVoltage: "1500",
+    sourceRef: "",
+  };
+}
+
+function moduleToForm(m: PVModuleSpec): ModuleFormState {
+  return {
+    manufacturer: m.manufacturer,
+    model: m.model,
+    series: m.series,
+    powerWp: String(m.powerWp),
+    cellType: m.cellType,
+    widthMm: String(m.widthMm),
+    heightMm: String(m.heightMm),
+    weightKg: String(m.weightKg),
+    vmp: String(m.vmp),
+    imp: String(m.imp),
+    voc: String(m.voc),
+    isc: String(m.isc),
+    efficiencyPct: String(m.efficiencyPct),
+    tempCoeffPmax: String(m.tempCoeffPmax),
+    tempCoeffVoc: String(m.tempCoeffVoc),
+    maxSystemVoltage: String(m.maxSystemVoltage),
+    sourceRef: m.sourceRef,
+  };
+}
+
+function emptyInverterForm(): InverterFormState {
+  return {
+    manufacturer: "",
+    model: "",
+    type: "String Inverter",
+    ratedPowerKw: "",
+    acVoltage: "400 Vac 3-Ph",
+    maxDcVoltageV: "1100",
+    mpptMinV: "200",
+    mpptMaxV: "1000",
+    mpptCount: "2",
+    inputsPerMppt: "2",
+    maxDcCurrentA: "",
+    maxEfficiencyPct: "98.6",
+    weightKg: "",
+    ipRating: "IP66",
+    sourceRef: "",
+  };
+}
+
+function inverterToForm(inv: InverterSpec): InverterFormState {
+  return {
+    manufacturer: inv.manufacturer,
+    model: inv.model,
+    type: inv.type,
+    ratedPowerKw: String(inv.ratedPowerKw),
+    acVoltage: inv.acVoltage,
+    maxDcVoltageV: String(inv.maxDcVoltageV),
+    mpptMinV: String(inv.mpptVoltageRangeV[0]),
+    mpptMaxV: String(inv.mpptVoltageRangeV[1]),
+    mpptCount: String(inv.mpptCount),
+    inputsPerMppt: String(inv.inputsPerMppt),
+    maxDcCurrentA: String(inv.maxDcCurrentA),
+    maxEfficiencyPct: String(inv.maxEfficiencyPct),
+    weightKg: String(inv.weightKg),
+    ipRating: inv.ipRating,
+    sourceRef: inv.sourceRef,
+  };
+}
+
+function slugify(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "item";
+}
+
+const modalInputStyle: React.CSSProperties = {
+  width: "100%",
+  background: "#080d09",
+  border: "1px solid #223628",
+  borderRadius: 6,
+  padding: "7px 9px",
+  color: "#edf5ef",
+  fontSize: 12,
+  boxSizing: "border-box",
+};
+
+const modalLabelStyle: React.CSSProperties = {
+  display: "block",
+  fontSize: 10,
+  color: "#8aa092",
+  marginBottom: 4,
+  fontWeight: 600,
+};
+
+function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label style={modalLabelStyle}>{label}</label>
+      {children}
+    </div>
+  );
+}
 
 interface Props {
   lang?: "id" | "en";
@@ -44,38 +208,37 @@ export default function ComponentLibrary({
   onNavigateToLayout
 }: Props) {
   const isId = lang === "id";
+  const catalogVersion = useCatalogVersion();
   const [activeTab, setActiveTab] = useState<"modules" | "inverters" | "batteries">("modules");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBrand, setSelectedBrand] = useState("all");
-  const [selectedModule, setSelectedModule] = useState<PVModuleSpec | null>(AUTHENTIC_PV_MODULES[0]);
-  const [selectedInverter, setSelectedInverter] = useState<InverterSpec | null>(AUTHENTIC_INVERTERS[0]);
-  const [selectedBattery, setSelectedBattery] = useState<BatterySpec | null>(AUTHENTIC_BATTERIES[0]);
-  
-  // Custom uploaded items
-  const [customModules, setCustomModules] = useState<PVModuleSpec[]>(() => {
-    try {
-      const saved = localStorage.getItem("solar-apps-custom-modules");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [customInverters, setCustomInverters] = useState<InverterSpec[]>(() => {
-    try {
-      const saved = localStorage.getItem("solar-apps-custom-inverters");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
+  const [selectedModule, setSelectedModule] = useState<PVModuleSpec | null>(AUTHENTIC_PV_MODULES[0] ?? null);
+  const [selectedInverter, setSelectedInverter] = useState<InverterSpec | null>(AUTHENTIC_INVERTERS[0] ?? null);
+  const [selectedBattery, setSelectedBattery] = useState<BatterySpec | null>(AUTHENTIC_BATTERIES[0] ?? null);
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Combine built-in with custom
-  const allModules = useMemo(() => [...AUTHENTIC_PV_MODULES, ...customModules], [customModules]);
-  const allInverters = useMemo(() => [...AUTHENTIC_INVERTERS, ...customInverters], [customInverters]);
+  useEffect(() => {
+    api.fetchCatalog().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setSelectedModule((prev) => {
+      const next = prev ? AUTHENTIC_PV_MODULES.find((m) => m.id === prev.id) : undefined;
+      return next ?? AUTHENTIC_PV_MODULES[0] ?? null;
+    });
+    setSelectedInverter((prev) => {
+      const next = prev ? AUTHENTIC_INVERTERS.find((i) => i.id === prev.id) : undefined;
+      return next ?? AUTHENTIC_INVERTERS[0] ?? null;
+    });
+  }, [catalogVersion]);
+
+  // Live catalog stores hydrated from PostgreSQL
+  const allModules = useMemo(() => [...AUTHENTIC_PV_MODULES], [catalogVersion]);
+  const allInverters = useMemo(() => [...AUTHENTIC_INVERTERS], [catalogVersion]);
   const allBatteries = AUTHENTIC_BATTERIES;
 
   // Filter lists
@@ -116,13 +279,13 @@ export default function ComponentLibrary({
   const moduleBrands = useMemo(() => Array.from(new Set(allModules.map(m => m.manufacturer))), [allModules]);
   const inverterBrands = useMemo(() => Array.from(new Set(allInverters.map(i => i.manufacturer))), [allInverters]);
 
-  // Handle PAN/OND File Upload
+  // Handle PAN/OND File Upload -> persist directly to PostgreSQL
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result as string;
       if (!text) return;
 
@@ -130,30 +293,212 @@ export default function ComponentLibrary({
         const parsed = parsePanFile(text);
         if (parsed && parsed.model) {
           const newMod = { ...parsed, sourceRef: `File Unggahan: ${file.name}` } as PVModuleSpec;
-          const next = [newMod, ...customModules];
-          setCustomModules(next);
-          localStorage.setItem("solar-apps-custom-modules", JSON.stringify(next));
-          setSelectedModule(newMod);
-          setActiveTab("modules");
-          setAppliedNotice(isId ? `✅ Berhasil mengimpor modul "${newMod.model}" dari file .PAN!` : `✅ Successfully imported "${newMod.model}" from .PAN file!`);
-          setTimeout(() => setAppliedNotice(null), 5000);
+          try {
+            const saved = await api.saveCatalogPvModule(newMod);
+            setSelectedModule(saved);
+            setActiveTab("modules");
+            setAppliedNotice(
+              isId
+                ? `✅ Tersimpan ke PostgreSQL — "${saved.model}" langsung aktif di 2D, Electrical & PDF tanpa rebuild!`
+                : `✅ Saved to PostgreSQL — "${saved.model}" is live in 2D, Electrical & PDF with no rebuild!`
+            );
+          } catch (err) {
+            setAppliedNotice(
+              isId
+                ? `❌ Gagal menyimpan modul "${newMod.model}" ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+                : `❌ Failed to save module "${newMod.model}" to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+            );
+          }
+          setTimeout(() => setAppliedNotice(null), 6000);
         }
       } else if (file.name.toLowerCase().endsWith(".ond")) {
         const parsed = parseOndFile(text);
         if (parsed && parsed.model) {
           const newInv = { ...parsed, sourceRef: `File Unggahan: ${file.name}` } as InverterSpec;
-          const next = [newInv, ...customInverters];
-          setCustomInverters(next);
-          localStorage.setItem("solar-apps-custom-inverters", JSON.stringify(next));
-          setSelectedInverter(newInv);
-          setActiveTab("inverters");
-          setAppliedNotice(isId ? `✅ Berhasil mengimpor inverter "${newInv.model}" dari file .OND!` : `✅ Successfully imported "${newInv.model}" from .OND file!`);
-          setTimeout(() => setAppliedNotice(null), 5000);
+          try {
+            const saved = await api.saveCatalogInverter(newInv);
+            setSelectedInverter(saved);
+            setActiveTab("inverters");
+            setAppliedNotice(
+              isId
+                ? `✅ Tersimpan ke PostgreSQL — "${saved.model}" langsung aktif di 2D, Electrical & PDF tanpa rebuild!`
+                : `✅ Saved to PostgreSQL — "${saved.model}" is live in 2D, Electrical & PDF with no rebuild!`
+            );
+          } catch (err) {
+            setAppliedNotice(
+              isId
+                ? `❌ Gagal menyimpan inverter "${newInv.model}" ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+                : `❌ Failed to save inverter "${newInv.model}" to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+            );
+          }
+          setTimeout(() => setAppliedNotice(null), 6000);
         }
       }
     };
     reader.readAsText(file);
     e.target.value = "";
+  };
+
+  const openAddModule = () => {
+    setFormError(null);
+    setEditor({ kind: "module", mode: "add", form: emptyModuleForm() });
+  };
+
+  const openEditModule = (mod: PVModuleSpec) => {
+    setFormError(null);
+    setEditor({ kind: "module", mode: "edit", original: mod, form: moduleToForm(mod) });
+  };
+
+  const openAddInverter = () => {
+    setFormError(null);
+    setEditor({ kind: "inverter", mode: "add", form: emptyInverterForm() });
+  };
+
+  const openEditInverter = (inv: InverterSpec) => {
+    setFormError(null);
+    setEditor({ kind: "inverter", mode: "edit", original: inv, form: inverterToForm(inv) });
+  };
+
+  const handleSaveEditor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editor || saving) return;
+
+    if (!editor.form.manufacturer.trim() || !editor.form.model.trim()) {
+      setFormError(isId ? "Pabrikan dan Model wajib diisi." : "Manufacturer and Model are required.");
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      if (editor.kind === "module") {
+        const f = editor.form;
+        const original = editor.original;
+        const mod: PVModuleSpec = {
+          ...(original ?? {}),
+          id: original?.id ?? `custom-pv-${Date.now()}-${slugify(f.model)}`,
+          manufacturer: f.manufacturer.trim(),
+          model: f.model.trim(),
+          series: f.series.trim() || "Custom PV Module",
+          powerWp: Number(f.powerWp) || 0,
+          cellType: f.cellType,
+          bifacial: original?.bifacial ?? false,
+          bifacialityFactor: original?.bifacialityFactor ?? 0,
+          widthMm: Number(f.widthMm) || 0,
+          heightMm: Number(f.heightMm) || 0,
+          depthMm: original?.depthMm ?? 30,
+          weightKg: Number(f.weightKg) || 0,
+          vmp: Number(f.vmp) || 0,
+          imp: Number(f.imp) || 0,
+          voc: Number(f.voc) || 0,
+          isc: Number(f.isc) || 0,
+          efficiencyPct: Number(f.efficiencyPct) || 0,
+          tempCoeffPmax: Number(f.tempCoeffPmax) || 0,
+          tempCoeffVoc: Number(f.tempCoeffVoc) || 0,
+          tempCoeffIsc: original?.tempCoeffIsc ?? 0.045,
+          maxSystemVoltage: Number(f.maxSystemVoltage) || 1500,
+          maxSeriesFuse: original?.maxSeriesFuse ?? 25,
+          sourceRef: f.sourceRef.trim() || "Input Manual (Katalog Komponen)",
+        };
+        const saved = await api.saveCatalogPvModule(mod);
+        setSelectedModule(saved);
+        setActiveTab("modules");
+      } else {
+        const f = editor.form;
+        const original = editor.original;
+        const rated = Number(f.ratedPowerKw) || 0;
+        const mpptCount = Math.max(1, Math.round(Number(f.mpptCount) || 1));
+        const inputsPerMppt = Math.max(1, Math.round(Number(f.inputsPerMppt) || 1));
+        const maxEff = Number(f.maxEfficiencyPct) || 0;
+        const acCurrent =
+          original?.maxAcCurrentA ??
+          (f.acVoltage.includes("1-Ph") ? (rated * 1000) / 230 : (rated * 1000) / (Math.sqrt(3) * 400));
+        const inv: InverterSpec = {
+          ...(original ?? {}),
+          id: original?.id ?? `custom-inverter-${Date.now()}-${slugify(f.model)}`,
+          manufacturer: f.manufacturer.trim(),
+          model: f.model.trim(),
+          type: f.type,
+          ratedPowerKw: rated,
+          maxPowerKw: original?.maxPowerKw ?? Number((rated * 1.1).toFixed(1)),
+          acVoltage: f.acVoltage,
+          maxAcCurrentA: Number(acCurrent.toFixed(1)),
+          maxDcVoltageV: Number(f.maxDcVoltageV) || 0,
+          mpptVoltageRangeV: [Number(f.mpptMinV) || 0, Number(f.mpptMaxV) || 0],
+          nominalDcVoltageV: original?.nominalDcVoltageV ?? 600,
+          mpptCount,
+          inputsPerMppt,
+          totalDcInputs: mpptCount * inputsPerMppt,
+          maxDcCurrentA: Number(f.maxDcCurrentA) || 0,
+          maxEfficiencyPct: maxEff,
+          euroEfficiencyPct: original?.euroEfficiencyPct ?? Number(Math.max(0, maxEff - 0.4).toFixed(1)),
+          dimensionsMm: original?.dimensionsMm ?? [500, 500, 200],
+          weightKg: Number(f.weightKg) || 0,
+          ipRating: f.ipRating.trim() || "IP65",
+          sourceRef: f.sourceRef.trim() || "Input Manual (Katalog Komponen)",
+        };
+        const saved = await api.saveCatalogInverter(inv);
+        setSelectedInverter(saved);
+        setActiveTab("inverters");
+      }
+      setEditor(null);
+      setAppliedNotice(
+        isId
+          ? "✅ Tersimpan ke PostgreSQL — langsung aktif di 2D, Electrical & PDF tanpa rebuild!"
+          : "✅ Saved to PostgreSQL — live in 2D, Electrical & PDF with no rebuild!"
+      );
+      setTimeout(() => setAppliedNotice(null), 5000);
+    } catch (err) {
+      setFormError(
+        isId
+          ? `Gagal menyimpan ke PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+          : `Failed to save to PostgreSQL: ${err instanceof Error ? err.message : "unknown error"}`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteModule = async (mod: PVModuleSpec) => {
+    if (!window.confirm(isId ? `Hapus modul "${mod.manufacturer} ${mod.model}" dari PostgreSQL?` : `Delete module "${mod.model}" from PostgreSQL?`)) return;
+    try {
+      await api.deleteCatalogPvModule(mod.id);
+      setAppliedNotice(isId ? `🗑️ Modul "${mod.model}" dihapus dari PostgreSQL.` : `🗑️ Module "${mod.model}" deleted from PostgreSQL.`);
+    } catch (err) {
+      setAppliedNotice(
+        isId
+          ? `❌ Gagal menghapus modul: ${err instanceof Error ? err.message : "unknown error"}`
+          : `❌ Failed to delete module: ${err instanceof Error ? err.message : "unknown error"}`
+      );
+    }
+    setTimeout(() => setAppliedNotice(null), 5000);
+  };
+
+  const handleDeleteInverter = async (inv: InverterSpec) => {
+    if (!window.confirm(isId ? `Hapus inverter "${inv.manufacturer} ${inv.model}" dari PostgreSQL?` : `Delete inverter "${inv.model}" from PostgreSQL?`)) return;
+    try {
+      await api.deleteCatalogInverter(inv.id);
+      setAppliedNotice(isId ? `🗑️ Inverter "${inv.model}" dihapus dari PostgreSQL.` : `🗑️ Inverter "${inv.model}" deleted from PostgreSQL.`);
+    } catch (err) {
+      setAppliedNotice(
+        isId
+          ? `❌ Gagal menghapus inverter: ${err instanceof Error ? err.message : "unknown error"}`
+          : `❌ Failed to delete inverter: ${err instanceof Error ? err.message : "unknown error"}`
+      );
+    }
+    setTimeout(() => setAppliedNotice(null), 5000);
+  };
+
+  const updateModuleForm = (patch: Partial<ModuleFormState>) => {
+    setEditor((prev) =>
+      prev && prev.kind === "module" ? { ...prev, form: { ...prev.form, ...patch } } : prev
+    );
+  };
+
+  const updateInverterForm = (patch: Partial<InverterFormState>) => {
+    setEditor((prev) =>
+      prev && prev.kind === "inverter" ? { ...prev, form: { ...prev.form, ...patch } } : prev
+    );
   };
 
   const handleApplyModule = (mod: PVModuleSpec) => {
@@ -203,7 +548,29 @@ export default function ComponentLibrary({
         </div>
 
         {/* Action Button: Upload .PAN/.OND */}
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {activeTab === "modules" && (
+            <button
+              type="button"
+              className="primary-button"
+              style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 14px" }}
+              onClick={openAddModule}
+            >
+              <Plus size={14} />
+              {isId ? "Tambah Modul PV" : "Add PV Module"}
+            </button>
+          )}
+          {activeTab === "inverters" && (
+            <button
+              type="button"
+              className="primary-button"
+              style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 14px" }}
+              onClick={openAddInverter}
+            >
+              <Plus size={14} />
+              {isId ? "Tambah Inverter" : "Add Inverter"}
+            </button>
+          )}
           <button
             type="button"
             className="secondary-button"
@@ -535,16 +902,34 @@ export default function ComponentLibrary({
                 </div>
               </div>
 
-              {/* Action: Apply to Active Layout */}
-              <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
+              {/* Action: Apply to Active Layout + Edit/Delete */}
+              <div style={{ display: "flex", gap: 8, marginBottom: 18, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="primary-button"
-                  style={{ flex: 1, padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13 }}
+                  style={{ flex: 1, minWidth: 200, padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 13 }}
                   onClick={() => handleApplyModule(selectedModule)}
                 >
                   <Check size={16} />
                   {isId ? "Terapkan Modul Ini ke Layout Proyek Aktif" : "Apply to Active Project Layout"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#111c14", border: "1px solid #2a4a33", color: "#b8f36b" }}
+                  onClick={() => openEditModule(selectedModule)}
+                >
+                  <Pencil size={14} />
+                  {isId ? "Edit" : "Edit"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171" }}
+                  onClick={() => handleDeleteModule(selectedModule)}
+                >
+                  <Trash2 size={14} />
+                  {isId ? "Hapus" : "Delete"}
                 </button>
               </div>
 
@@ -664,6 +1049,28 @@ export default function ComponentLibrary({
                     Maks: {selectedInverter.maxPowerKw} kWac
                   </div>
                 </div>
+              </div>
+
+              {/* Action: Edit/Delete Inverter */}
+              <div style={{ display: "flex", gap: 8, marginBottom: 18, justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ padding: "9px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#111c14", border: "1px solid #2a4a33", color: "#b8f36b" }}
+                  onClick={() => openEditInverter(selectedInverter)}
+                >
+                  <Pencil size={14} />
+                  {isId ? "Edit" : "Edit"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  style={{ padding: "9px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171" }}
+                  onClick={() => handleDeleteInverter(selectedInverter)}
+                >
+                  <Trash2 size={14} />
+                  {isId ? "Hapus" : "Delete"}
+                </button>
               </div>
 
               {/* Technical Parameter Tables */}
@@ -814,6 +1221,186 @@ export default function ComponentLibrary({
         </div>
 
       </div>
+
+      {editor && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: 20 }}
+          onClick={() => { if (!saving) setEditor(null); }}
+        >
+          <form
+            onSubmit={handleSaveEditor}
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 780, maxHeight: "90vh", overflowY: "auto", background: "#0d1410", border: "1px solid #223628", borderRadius: 12, padding: 22, color: "#edf5ef", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, borderBottom: "1px solid #1b2f22", paddingBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "#edf5ef" }}>
+                {editor.kind === "module"
+                  ? editor.mode === "add"
+                    ? isId ? "Tambah Modul PV" : "Add PV Module"
+                    : isId ? "Edit Modul PV" : "Edit PV Module"
+                  : editor.mode === "add"
+                    ? isId ? "Tambah Inverter" : "Add Inverter"
+                    : isId ? "Edit Inverter" : "Edit Inverter"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => { if (!saving) setEditor(null); }}
+                style={{ background: "transparent", border: "none", color: "#8aa092", cursor: "pointer", padding: 4 }}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {formError && (
+              <div style={{ background: "#2a1313", border: "1px solid #7f1d1d", borderRadius: 6, padding: "8px 12px", marginBottom: 14, color: "#fca5a5", fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
+                <AlertCircle size={14} />
+                {formError}
+              </div>
+            )}
+
+            {editor.kind === "module" ? (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <FormField label={isId ? "Pabrikan" : "Manufacturer"}>
+                  <input style={modalInputStyle} value={editor.form.manufacturer} onChange={(e) => updateModuleForm({ manufacturer: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Model" : "Model"}>
+                  <input style={modalInputStyle} value={editor.form.model} onChange={(e) => updateModuleForm({ model: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Seri" : "Series"}>
+                  <input style={modalInputStyle} value={editor.form.series} onChange={(e) => updateModuleForm({ series: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Daya (Wp)" : "Power (Wp)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.powerWp} onChange={(e) => updateModuleForm({ powerWp: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Tipe Sel" : "Cell Type"}>
+                  <select style={modalInputStyle} value={editor.form.cellType} onChange={(e) => updateModuleForm({ cellType: e.target.value as PVModuleSpec["cellType"] })}>
+                    <option value="N-Type TOPCon">N-Type TOPCon</option>
+                    <option value="P-Type PERC">P-Type PERC</option>
+                    <option value="HJT">HJT</option>
+                    <option value="HPBC / BC">HPBC / BC</option>
+                  </select>
+                </FormField>
+                <FormField label={isId ? "Lebar (mm)" : "Width (mm)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.widthMm} onChange={(e) => updateModuleForm({ widthMm: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Panjang (mm)" : "Height (mm)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.heightMm} onChange={(e) => updateModuleForm({ heightMm: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Berat (kg)" : "Weight (kg)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.weightKg} onChange={(e) => updateModuleForm({ weightKg: e.target.value })} />
+                </FormField>
+                <FormField label="Vmp (V)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.vmp} onChange={(e) => updateModuleForm({ vmp: e.target.value })} />
+                </FormField>
+                <FormField label="Imp (A)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.imp} onChange={(e) => updateModuleForm({ imp: e.target.value })} />
+                </FormField>
+                <FormField label="Voc (V)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.voc} onChange={(e) => updateModuleForm({ voc: e.target.value })} />
+                </FormField>
+                <FormField label="Isc (A)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.isc} onChange={(e) => updateModuleForm({ isc: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Efisiensi (%)" : "Efficiency (%)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.efficiencyPct} onChange={(e) => updateModuleForm({ efficiencyPct: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Koef. Suhu Pmax (%/°C)" : "Temp Coeff Pmax (%/°C)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.tempCoeffPmax} onChange={(e) => updateModuleForm({ tempCoeffPmax: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Koef. Suhu Voc (%/°C)" : "Temp Coeff Voc (%/°C)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.tempCoeffVoc} onChange={(e) => updateModuleForm({ tempCoeffVoc: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Tegangan Sistem Maks (V)" : "Max System Voltage (V)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxSystemVoltage} onChange={(e) => updateModuleForm({ maxSystemVoltage: e.target.value })} />
+                </FormField>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <FormField label={isId ? "Sumber / Referensi Datasheet" : "Source / Datasheet Ref"}>
+                    <input style={modalInputStyle} value={editor.form.sourceRef} onChange={(e) => updateModuleForm({ sourceRef: e.target.value })} />
+                  </FormField>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <FormField label={isId ? "Pabrikan" : "Manufacturer"}>
+                  <input style={modalInputStyle} value={editor.form.manufacturer} onChange={(e) => updateInverterForm({ manufacturer: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Model" : "Model"}>
+                  <input style={modalInputStyle} value={editor.form.model} onChange={(e) => updateInverterForm({ model: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Tipe" : "Type"}>
+                  <select style={modalInputStyle} value={editor.form.type} onChange={(e) => updateInverterForm({ type: e.target.value as InverterSpec["type"] })}>
+                    <option value="String Inverter">String Inverter</option>
+                    <option value="Hybrid / Storage Inverter">Hybrid / Storage Inverter</option>
+                    <option value="Central Inverter">Central Inverter</option>
+                  </select>
+                </FormField>
+                <FormField label={isId ? "Daya Nominal (kWac)" : "Rated Power (kWac)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.ratedPowerKw} onChange={(e) => updateInverterForm({ ratedPowerKw: e.target.value })} required />
+                </FormField>
+                <FormField label={isId ? "Tegangan AC" : "AC Voltage"}>
+                  <select style={modalInputStyle} value={editor.form.acVoltage} onChange={(e) => updateInverterForm({ acVoltage: e.target.value })}>
+                    <option value="400 Vac 3-Ph">400 Vac 3-Ph</option>
+                    <option value="230 Vac 1-Ph">230 Vac 1-Ph</option>
+                  </select>
+                </FormField>
+                <FormField label={isId ? "Tegangan DC Maks (V)" : "Max DC Voltage (V)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxDcVoltageV} onChange={(e) => updateInverterForm({ maxDcVoltageV: e.target.value })} />
+                </FormField>
+                <FormField label="MPPT Min (V)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMinV} onChange={(e) => updateInverterForm({ mpptMinV: e.target.value })} />
+                </FormField>
+                <FormField label="MPPT Max (V)">
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.mpptMaxV} onChange={(e) => updateInverterForm({ mpptMaxV: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Jumlah MPPT" : "MPPT Count"}>
+                  <input type="number" step="1" style={modalInputStyle} value={editor.form.mpptCount} onChange={(e) => updateInverterForm({ mpptCount: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Input per MPPT" : "Inputs/MPPT"}>
+                  <input type="number" step="1" style={modalInputStyle} value={editor.form.inputsPerMppt} onChange={(e) => updateInverterForm({ inputsPerMppt: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Arus DC Maks (A)" : "Max DC Current (A)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxDcCurrentA} onChange={(e) => updateInverterForm({ maxDcCurrentA: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Efisiensi Maks (%)" : "Max Efficiency (%)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.maxEfficiencyPct} onChange={(e) => updateInverterForm({ maxEfficiencyPct: e.target.value })} />
+                </FormField>
+                <FormField label={isId ? "Berat (kg)" : "Weight (kg)"}>
+                  <input type="number" step="any" style={modalInputStyle} value={editor.form.weightKg} onChange={(e) => updateInverterForm({ weightKg: e.target.value })} />
+                </FormField>
+                <FormField label="IP Rating">
+                  <input style={modalInputStyle} value={editor.form.ipRating} onChange={(e) => updateInverterForm({ ipRating: e.target.value })} />
+                </FormField>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <FormField label={isId ? "Sumber / Referensi Datasheet" : "Source / Datasheet Ref"}>
+                    <input style={modalInputStyle} value={editor.form.sourceRef} onChange={(e) => updateInverterForm({ sourceRef: e.target.value })} />
+                  </FormField>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 20, borderTop: "1px solid #1b2f22", paddingTop: 14 }}>
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={saving}
+                onClick={() => setEditor(null)}
+                style={{ padding: "8px 16px", fontSize: 12, background: "#111c14", border: "1px solid #223628", color: "#8aa092", borderRadius: 6, cursor: saving ? "not-allowed" : "pointer" }}
+              >
+                {isId ? "Batal" : "Cancel"}
+              </button>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={saving}
+                style={{ padding: "8px 16px", fontSize: 12, borderRadius: 6, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.7 : 1 }}
+              >
+                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan ke PostgreSQL" : "Save to PostgreSQL")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

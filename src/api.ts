@@ -1,4 +1,6 @@
 import { REAL_PROJECTS } from "./defaultProjectsData";
+import { hydrateCatalogFromRemote } from "./pvDatabase";
+import type { InverterSpec, PVModuleSpec } from "./pvDatabase";
 
 export type SonusUser = {
   id: string;
@@ -250,4 +252,74 @@ export async function saveProjectBoq(projectId: string, boqData: any): Promise<b
     console.warn("Failed to save remote boq:", err);
     return false;
   }
+}
+
+export async function fetchCatalog(): Promise<{
+  modules: PVModuleSpec[];
+  inverters: InverterSpec[];
+} | null> {
+  try {
+    const res = await fetch("/api/design/catalog", { credentials: "same-origin" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const modules = Array.isArray(data?.modules) ? (data.modules as PVModuleSpec[]) : [];
+    const inverters = Array.isArray(data?.inverters) ? (data.inverters as InverterSpec[]) : [];
+    hydrateCatalogFromRemote(modules, inverters);
+    return { modules, inverters };
+  } catch (err) {
+    console.warn("Could not fetch remote catalog, keeping built-in fallback:", err);
+    return null;
+  }
+}
+
+export async function saveCatalogPvModule(mod: PVModuleSpec): Promise<PVModuleSpec> {
+  const res = await fetch("/api/design/catalog/pv", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(mod),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save PV module (${res.status})`);
+  }
+  const data = await res.json().catch(() => null);
+  await fetchCatalog();
+  return (data?.module as PVModuleSpec | undefined) ?? mod;
+}
+
+export async function deleteCatalogPvModule(id: string): Promise<void> {
+  const res = await fetch(`/api/design/catalog/pv/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to delete PV module (${res.status})`);
+  }
+  await fetchCatalog();
+}
+
+export async function saveCatalogInverter(inv: InverterSpec): Promise<InverterSpec> {
+  const res = await fetch("/api/design/catalog/inverter", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(inv),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to save inverter (${res.status})`);
+  }
+  const data = await res.json().catch(() => null);
+  await fetchCatalog();
+  return (data?.inverter as InverterSpec | undefined) ?? inv;
+}
+
+export async function deleteCatalogInverter(id: string): Promise<void> {
+  const res = await fetch(`/api/design/catalog/inverter/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to delete inverter (${res.status})`);
+  }
+  await fetchCatalog();
 }

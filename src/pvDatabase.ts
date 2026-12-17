@@ -1,5 +1,6 @@
 // pvDatabase.ts — Authentic Solar PV, Inverter, and BESS Component Library
 // Built from official manufacturer datasheets, PVsyst .PAN files, and .OND files.
+import { useEffect, useState } from "react";
 
 export interface PVModuleSpec {
   id: string;
@@ -944,7 +945,41 @@ export const AUTHENTIC_BATTERIES: BatterySpec[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// 4. PARSER HELPERS FOR PVSYST .PAN AND .OND FILES
+// 4. LIVE CATALOG HYDRATION (PostgreSQL -> in-place mutable stores)
+// ---------------------------------------------------------------------------
+export const CATALOG_UPDATED_EVENT = "sonus-catalog-updated";
+
+export function hydrateCatalogFromRemote(
+  modules?: PVModuleSpec[],
+  inverters?: InverterSpec[]
+): void {
+  if (Array.isArray(modules) && modules.length > 0) {
+    AUTHENTIC_PV_MODULES.splice(0, AUTHENTIC_PV_MODULES.length, ...modules);
+  }
+
+  if (Array.isArray(inverters) && inverters.length > 0) {
+    AUTHENTIC_INVERTERS.splice(0, AUTHENTIC_INVERTERS.length, ...inverters);
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(CATALOG_UPDATED_EVENT));
+  }
+}
+
+export function useCatalogVersion(): number {
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    const handleUpdated = () => setVersion((v) => v + 1);
+    window.addEventListener(CATALOG_UPDATED_EVENT, handleUpdated);
+    return () => window.removeEventListener(CATALOG_UPDATED_EVENT, handleUpdated);
+  }, []);
+
+  return version;
+}
+
+// ---------------------------------------------------------------------------
+// 5. PARSER HELPERS FOR PVSYST .PAN AND .OND FILES
 // ---------------------------------------------------------------------------
 
 /**

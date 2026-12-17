@@ -60,6 +60,7 @@ import {
 } from "./pv/keepoutModel";
 import { normalizeOverlay, type Overlay } from "./pv/overlayModel";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "./engine/types/local";
+import { AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
 
 type Lang = "en" | "id";
 export type Panel = { id: number; x: number; y: number; w: number; h: number; segmentId?: string };
@@ -147,16 +148,6 @@ const defaults = {
   moduleId: "",
 };
 
-const MODULE_PRESETS: Record<string, { moduleId: string; width: number; height: number; watts: number }> = {
-  "sk-625": { moduleId: "solar-karya-sk-625-132m", width: 2382, height: 1134, watts: 625 },
-  "tongwei-625": { moduleId: "tongwei-twmnh-66hd625", width: 2382, height: 1134, watts: 625 },
-  "longi-620": { moduleId: "longi-lr8-66hgd-620", width: 2382, height: 1134, watts: 620 },
-  "longi-580": { moduleId: "longi-lr5-72hth-580m", width: 2278, height: 1134, watts: 580 },
-  "jinko-620": { moduleId: "jinko-jkm620n-72hl4-bdv", width: 2382, height: 1134, watts: 620 },
-  "trina-660": { moduleId: "trina-tsm-neg21c20-660", width: 2384, height: 1303, watts: 660 },
-  "canadian-600": { moduleId: "canadian-cs6w-600t", width: 2278, height: 1134, watts: 600 },
-  "ja-585": { moduleId: "ja-solar-jam72d40-585", width: 2278, height: 1134, watts: 585 },
-};
 
 function storageKey(userId: string, projectId: string | null) {
   return `${STORAGE_KEY}:${userId}:${projectId ?? "unassigned"}`;
@@ -412,6 +403,7 @@ export default function PVLayout({
   onNavigateToReport?: () => void;
 }) {
   const saved = useMemo(() => loadSaved(userId, projectId), [userId, projectId]);
+  useCatalogVersion();
   const isId = lang === "id";
   const [engineInputs, setEngineInputsState] = useState<EngineInputs>({ ...EMPTY_ENGINE_INPUTS, ...(saved?.engine_inputs ?? {}) });
   const engineInputsRef = useRef<EngineInputs>(engineInputs);
@@ -1059,18 +1051,20 @@ export default function PVLayout({
     saveDraft(next);
   };
 
-  const handleSelectModulePreset = (presetKey: string) => {
-    const preset = MODULE_PRESETS[presetKey];
-    if (!preset || !activeSegment) return;
-    const nextSettings = { ...settings, moduleId: preset.moduleId };
+  const handleSelectModulePreset = (moduleId: string) => {
+    const mod = AUTHENTIC_PV_MODULES.find(m => m.id === moduleId);
+    if (!mod || !activeSegment) return;
+    const width = Math.max(mod.widthMm, mod.heightMm);
+    const height = Math.min(mod.widthMm, mod.heightMm);
+    const nextSettings = { ...settings, moduleId: mod.id };
     const next = segments.map(s =>
       s.id === activeSegment.id
         ? {
             ...s,
-            moduleId: preset.moduleId,
-            moduleWidth: preset.width,
-            moduleHeight: preset.height,
-            moduleWatts: preset.watts,
+            moduleId: mod.id,
+            moduleWidth: width,
+            moduleHeight: height,
+            moduleWatts: mod.powerWp,
           }
         : s
     );
@@ -1952,17 +1946,16 @@ export default function PVLayout({
               <div>
                 <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Pilih Model Presets</label>
                 <select
+                  value={activeSegment?.moduleId || settings.moduleId || ""}
                   style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "7px 9px", color: "#edf5ef", fontSize: 11 }}
                   onChange={e => handleSelectModulePreset(e.target.value)}
                 >
-                  <option value="sk-625">Solar Karya SK-625-132M (625W · 2382×1134 mm)</option>
-                  <option value="tongwei-625">Tongwei TWMNH-66HD625 (625W · 2382×1134 mm)</option>
-                  <option value="longi-620">⭐ Longi LR8-66HGD-620 Wp (620W · 2382×1134 mm)</option>
-                  <option value="longi-580">LONGi Hi-MO 6 Explorer (580W · 2278×1134 mm)</option>
-                  <option value="jinko-620">Jinko Tiger Neo N-Type (620W · 2382×1134 mm)</option>
-                  <option value="trina-660">Trina Solar Vertex Ultra (660W · 2384×1303 mm)</option>
-                  <option value="canadian-600">Canadian Solar TOPHiKu6 (600W · 2278×1134 mm)</option>
-                  <option value="ja-585">JA Solar DeepBlue 4.0 Pro (585W · 2278×1134 mm)</option>
+                  <option value="" disabled>— Pilih Modul PV —</option>
+                  {AUTHENTIC_PV_MODULES.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {`${m.manufacturer} ${m.model} (${m.powerWp}W · ${m.heightMm}×${m.widthMm} mm)`}
+                    </option>
+                  ))}
                 </select>
               </div>
 
