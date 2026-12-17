@@ -155,22 +155,84 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
     }
   };
 
-  // Debounced free OpenStreetMap Nominatim search (avoids legacy Google Places API errors & billing)
+  // Parse direct decimal ("-3.44471, 114.74466") or DMS ("3°26'40.94\"S 114°44'40.76\"E") coordinates
+  const parseCoordinatesQuery = (raw: string): { lat: number; lng: number } | null => {
+    const s = raw.trim();
+    // 1. Decimal lat, lng
+    const dec = s.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+    if (dec) {
+      const lat = parseFloat(dec[1]);
+      const lng = parseFloat(dec[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+    }
+    // 2. DMS: e.g. 3°26'40.94"S 114°44'40.76"E
+    const dms = s.match(
+      /(\d{1,2})\s*[°d]\s*(\d{1,2})\s*['’′m]\s*(\d{1,2}(?:\.\d+)?)\s*["”″s]?\s*([NSns])\s*[,;\s]+\s*(\d{1,3})\s*[°d]\s*(\d{1,2})\s*['’′m]\s*(\d{1,2}(?:\.\d+)?)\s*["”″s]?\s*([EWew])/
+    );
+    if (dms) {
+      let lat = parseFloat(dms[1]) + parseFloat(dms[2]) / 60 + parseFloat(dms[3]) / 3600;
+      if (dms[4].toUpperCase() === "S") lat = -lat;
+      let lng = parseFloat(dms[5]) + parseFloat(dms[6]) / 60 + parseFloat(dms[7]) / 3600;
+      if (dms[8].toUpperCase() === "W") lng = -lng;
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+    }
+    return null;
+  };
+
+  // Debounced search: Direct Coordinates -> OpenStreetMap Nominatim -> Google Geocoder fallback
   useEffect(() => {
     const q = query.trim();
     if (q.length < 3) {
       setHits([]);
       return;
     }
+    const parsedCoords = parseCoordinatesQuery(q);
+    if (parsedCoords) {
+      setHits([
+        {
+          display_name: `📍 Koordinat GPS (${parsedCoords.lat.toFixed(5)}, ${parsedCoords.lng.toFixed(5)}) — Klik untuk langsung ke titik ini`,
+          lat: String(parsedCoords.lat),
+          lon: String(parsedCoords.lng),
+        },
+      ]);
+      return;
+    }
+
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
         const res = await fetch(
           `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=id&limit=5&q=${encodeURIComponent(q)}`
         );
+        let list: SearchHit[] = [];
         if (res.ok) {
-          const data: SearchHit[] = await res.json();
-          setHits(Array.isArray(data) ? data : []);
+          const data = await res.json();
+          if (Array.isArray(data)) list = data;
+        }
+        if (list.length > 0) {
+          setHits(list);
+        } else if (geocoderRef.current) {
+          // Fallback to Google Geocoder when Nominatim has no matching POI
+          geocoderRef.current.geocode(
+            { address: q, componentRestrictions: { country: "ID" } },
+            (results: any[], status: string) => {
+              if (status === "OK" && Array.isArray(results) && results.length > 0) {
+                setHits(
+                  results.slice(0, 5).map((r) => ({
+                    display_name: r.formatted_address,
+                    lat: String(r.geometry.location.lat()),
+                    lon: String(r.geometry.location.lng()),
+                  }))
+                );
+              } else {
+                setHits([]);
+              }
+              setSearching(false);
+            }
+          );
+          return;
+        } else {
+          setHits([]);
         }
       } catch {
         setHits([]);
