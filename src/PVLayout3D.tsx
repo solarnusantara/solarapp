@@ -123,6 +123,12 @@ export default function PVLayout3D({
   const [roofPitchDeg, setRoofPitchDeg] = useState<number>(10);
   const [activeBuildingDim, setActiveBuildingDim] = useState<{ w: number; h: number }>({ w: 65, h: 35 });
 
+  // 3-Option CAD / 3D Creation Mode
+  const [cad3dMode, setCad3dMode] = useState<"manual" | "dxf" | "mcp">("manual");
+  const [dxfImportMsg, setDxfImportMsg] = useState<string>("");
+  const [mcpJsonInput, setMcpJsonInput] = useState<string>("");
+  const [mcpStatusMsg, setMcpStatusMsg] = useState<string>("");
+
   // Persistence & Save State
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
@@ -392,9 +398,20 @@ export default function PVLayout3D({
       buildingW = customRoofW > 0 ? customRoofW : Math.max(10, Math.round(panelSpanW + 6));
       buildingH = customRoofH > 0 ? customRoofH : Math.max(10, Math.round(panelSpanH + 6));
     } else {
-      // full-site (canvas boundary)
-      buildingW = areaW;
-      buildingH = areaH;
+      // full-site: prefer exact Site GIS building crop box (excluding outer crop margin)
+      const gisBoxW = Number(savedAny?.site?.boxes?.[0]?.widthM) || 0;
+      const gisBoxH = Number(savedAny?.site?.boxes?.[0]?.heightM) || 0;
+      const padM = Number(savedAny?.site?.cropPaddingM ?? 0);
+      if (gisBoxW >= 5 && gisBoxH >= 5) {
+        buildingW = Math.round(gisBoxW);
+        buildingH = Math.round(gisBoxH);
+      } else if (padM > 0 && areaW > padM * 2 + 5 && areaH > padM * 2 + 5) {
+        buildingW = Math.round(areaW - padM * 2);
+        buildingH = Math.round(areaH - padM * 2);
+      } else {
+        buildingW = areaW;
+        buildingH = areaH;
+      }
     }
 
     setActiveBuildingDim({ w: buildingW, h: buildingH });
@@ -434,7 +451,7 @@ export default function PVLayout3D({
     const sun = solarPosition(currentDateObj, lat, lng);
     setSunInfo(sun);
 
-    const rawWatts = Number(settings.watts) || Number(settings.panelWatts) || 580;
+    const rawWatts = Number(visibleSegments[0]?.moduleWatts) || Number(settings.panelWatts) || Number(settings.watts) || 580;
     const watts = rawWatts > 1000 ? rawWatts / 10 : rawWatts; // Protect against 7440 Wp typo
     const tilt = Math.max(0, Math.min(60, Number(settings.tilt) || 10));
     setPanelCount(panels.length);
@@ -943,7 +960,7 @@ export default function PVLayout3D({
           const bayIdx = Math.floor(zNorm / bayH);
           const bayCenterZ = (bayIdx + 0.5) * bayH - halfH;
           const deltaZ = z - bayCenterZ;
-          euler.x = deltaZ < 0 ? roofPitch : -roofPitch;
+          euler.x = deltaZ < 0 ? -roofPitch : roofPitch;
           euler.z = 0;
         }
       } else {
@@ -1207,6 +1224,162 @@ export default function PVLayout3D({
             {id ? "Muat Ulang" : "Reload"}
           </button>
         </div>
+      </div>
+
+      {/* 3-Option CAD / 3D Building Source Selector */}
+      <div style={{ background: "#0d1624", border: "1px solid #22344d", borderRadius: 10, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: "#93c5fd", letterSpacing: 0.4 }}>
+            METODE PEMODELAN BANGUNAN 3D (CAD)
+          </div>
+          <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setCad3dMode("manual")}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                background: cad3dMode === "manual" ? "#1e3a5f" : "#111c2d",
+                border: `1px solid ${cad3dMode === "manual" ? "#38bdf8" : "#26354a"}`,
+                color: cad3dMode === "manual" ? "#e0f2fe" : "#94a3b8",
+              }}
+            >
+              1. Buat Manual di Studio (Beta)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCad3dMode("dxf")}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                background: cad3dMode === "dxf" ? "#3b1d5e" : "#111c2d",
+                border: `1px solid ${cad3dMode === "dxf" ? "#c084fc" : "#26354a"}`,
+                color: cad3dMode === "dxf" ? "#f3e8ff" : "#94a3b8",
+              }}
+            >
+              2. Import AutoCAD (.DXF)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCad3dMode("mcp")}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 7,
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                background: cad3dMode === "mcp" ? "#143d2c" : "#111c2d",
+                border: `1px solid ${cad3dMode === "mcp" ? "#34d399" : "#26354a"}`,
+                color: cad3dMode === "mcp" ? "#d1fae5" : "#94a3b8",
+              }}
+            >
+              3. AI MCP (Three.js Builder)
+            </button>
+          </div>
+        </div>
+
+        {cad3dMode === "manual" && (
+          <div style={{ background: "#231a0d", border: "1px solid #784814", borderRadius: 7, padding: "8px 12px", fontSize: 11.5, color: "#fde68a", lineHeight: 1.45 }}>
+            <strong>Disclaimer (Tahap Pengembangan / Beta):</strong> Pemodelan 3D manual di Sonus Studio ditujukan untuk pra-desain cepat (atap pelana, datar, multi-bay, courtyard) dan masih memiliki keterbatasan untuk bentuk atap tidak simetris, parapet rumit, atau banyak obstacle. Untuk presisi gambar kerja (DED), gunakan opsi <strong>Import AutoCAD (.DXF)</strong> atau <strong>AI MCP</strong>.
+          </div>
+        )}
+
+        {cad3dMode === "dxf" && (
+          <div style={{ background: "#161124", border: "1px solid #4c2d73", borderRadius: 7, padding: "10px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ fontSize: 11.5, color: "#e9d5ff", maxWidth: 640 }}>
+              <strong>Import Denah Atap AutoCAD (.DXF):</strong> Unggah file <code>.dxf</code> hasil survey/AutoCAD. Sistem akan membaca dimensi bounding box <code>P × L</code> aktual bangunan (mm/m) dan menerapkannya langsung ke model 3D.
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#6d28d9", color: "#fff", padding: "7px 14px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}>
+              Pilih File .DXF
+              <input
+                type="file"
+                accept=".dxf"
+                style={{ display: "none" }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const lines = text.split(/\r?\n/);
+                    const xs: number[] = [];
+                    const ys: number[] = [];
+                    for (let idx = 0; idx < lines.length - 1; idx++) {
+                      const code = lines[idx].trim();
+                      const val = parseFloat(lines[idx + 1].trim());
+                      if (!Number.isFinite(val)) continue;
+                      if (code === "10" || code === "11") xs.push(val);
+                      if (code === "20" || code === "21") ys.push(val);
+                    }
+                    if (xs.length >= 2 && ys.length >= 2) {
+                      let dx = Math.max(...xs) - Math.min(...xs);
+                      let dy = Math.max(...ys) - Math.min(...ys);
+                      if (dx > 500 || dy > 500) { dx = dx / 1000; dy = dy / 1000; }
+                      const wM = Math.max(5, Math.round(dx));
+                      const hM = Math.max(5, Math.round(dy));
+                      setCustomRoofW(wM);
+                      setCustomRoofH(hM);
+                      setRoofFitMode("custom");
+                      setDxfImportMsg(`✅ ${file.name} terbaca: dimensi bangunan ${wM}m × ${hM}m diterapkan ke 3D. Klik "Simpan Konfigurasi 3D" untuk menyimpan.`);
+                    } else {
+                      setDxfImportMsg(`⚠️ Tidak ditemukan entitas geometri X/Y yang valid pada ${file.name}.`);
+                    }
+                  } catch {
+                    setDxfImportMsg("⚠️ Gagal membaca file .DXF.");
+                  }
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {dxfImportMsg && <div style={{ width: "100%", fontSize: 11, color: "#d8b4fe", fontWeight: 600 }}>{dxfImportMsg}</div>}
+          </div>
+        )}
+
+        {cad3dMode === "mcp" && (
+          <div style={{ background: "#0c1f18", border: "1px solid #1e5b42", borderRadius: 7, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontSize: 11.5, color: "#a7f3d0", lineHeight: 1.45 }}>
+              <strong>AI MCP Three.js Builder:</strong> Gunakan MCP / AI agent untuk men-generate parameter bangunan 3D persis dari citra satelit, lalu tempel JSON spesifikasi 3D di bawah ini untuk langsung merender &amp; menyimpan ke PostgreSQL.
+            </div>
+            <div style={{ fontSize: 10.5, color: "#6ee7b7", fontFamily: "monospace", background: "#07140f", padding: "6px 9px", borderRadius: 5, border: "1px solid #164431" }}>
+              Project: {projectId || "default"} · Gedung Aktif: {activeBuildingDim.w}m × {activeBuildingDim.h}m · Modul: {panelCount} ({capacity.toFixed(2)} kWp)
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+              <textarea
+                rows={2}
+                value={mcpJsonInput}
+                onChange={(e) => setMcpJsonInput(e.target.value)}
+                placeholder='{"surfaceMode":"roof-gable","ridgeAxis":"WE","customRoofW":45,"customRoofH":29,"wallHeight":8,"roofPitchDeg":10}'
+                style={{ flex: "1 1 360px", background: "#07140f", border: "1px solid #1e5b42", borderRadius: 6, padding: "6px 8px", color: "#ecfdf5", fontSize: 11, fontFamily: "monospace" }}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const spec = JSON.parse(mcpJsonInput);
+                    if (spec.surfaceMode) setSurfaceMode(spec.surfaceMode);
+                    if (spec.ridgeAxis === "NS" || spec.ridgeAxis === "WE") setRidgeAxis(spec.ridgeAxis);
+                    if (Number(spec.customRoofW) > 0) { setCustomRoofW(Number(spec.customRoofW)); setRoofFitMode("custom"); }
+                    if (Number(spec.customRoofH) > 0) { setCustomRoofH(Number(spec.customRoofH)); setRoofFitMode("custom"); }
+                    if (Number(spec.wallHeight) > 0) setWallHeight(Number(spec.wallHeight));
+                    if (Number.isFinite(Number(spec.roofPitchDeg))) setRoofPitchDeg(Number(spec.roofPitchDeg));
+                    setMcpStatusMsg("✅ Spesifikasi 3D dari AI MCP berhasil diterapkan ke scene Three.js. Klik 'Simpan Konfigurasi 3D' untuk menyimpan ke Cloud.");
+                  } catch {
+                    setMcpStatusMsg("⚠️ Format JSON tidak valid. Pastikan JSON sesuai contoh placeholder.");
+                  }
+                }}
+                style={{ background: "#059669", color: "#fff", border: "none", borderRadius: 7, padding: "8px 14px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
+              >
+                Terapkan JSON 3D
+              </button>
+            </div>
+            {mcpStatusMsg && <div style={{ fontSize: 11, color: "#6ee7b7", fontWeight: 600 }}>{mcpStatusMsg}</div>}
+          </div>
+        )}
       </div>
 
       {/* Top Stats & Surface Settings */}
