@@ -2152,17 +2152,56 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         <pattern id="page2-light-grid" width="24" height="24" patternUnits="userSpaceOnUse">
                           <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" strokeWidth="0.9" />
                         </pattern>
+                        <clipPath id="page2-site-boundary-clip">
+                          <rect
+                            x={originX}
+                            y={originY}
+                            width={siteW * scale}
+                            height={siteH * scale}
+                            rx="4"
+                          />
+                        </clipPath>
                       </defs>
                       <rect width={viewBoxW} height={viewBoxH} fill="#f8fafc" />
                       <rect width={viewBoxW} height={viewBoxH} fill="url(#page2-light-grid)" />
                       <g>
+                      {/* 0. Cropped Satellite Map Background (identical alignment to layout?step=mechanical) */}
+                      {savedLayout?.backgroundImage && savedLayout?.layers?.satellite !== false && (() => {
+                        const rotDeg = savedLayout?.site?.rotationDeg || 0;
+                        const centerX = savedLayout?.site?.imageCenterMm
+                          ? originX + savedLayout.site.imageCenterMm.x * scale
+                          : originX + (siteW * scale) / 2;
+                        const centerY = savedLayout?.site?.imageCenterMm
+                          ? originY + savedLayout.site.imageCenterMm.y * scale
+                          : originY + (siteH * scale) / 2;
+                        const spanM = savedLayout?.site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
+                        const imgPixelSize = spanM * 1000 * scale;
+                        const normalizedAngle = ((rotDeg % 360) + 360) % 360;
+                        const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+                        const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.85;
+                        return (
+                          <g clipPath="url(#page2-site-boundary-clip)">
+                            <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
+                              <image
+                                href={savedLayout.backgroundImage}
+                                x={centerX - imgPixelSize / 2}
+                                y={centerY - imgPixelSize / 2}
+                                width={imgPixelSize}
+                                height={imgPixelSize}
+                                preserveAspectRatio="xMidYMid meet"
+                                opacity={imgOpacity}
+                              />
+                            </g>
+                          </g>
+                        );
+                      })()}
                       {/* 1. Outer Facility Perimeter */}
                       <rect
                         x={originX}
                         y={originY}
                         width={siteW * scale}
                         height={siteH * scale}
-                        fill="rgba(34, 197, 94, 0.05)"
+                        fill={savedLayout?.backgroundImage ? "none" : "rgba(34, 197, 94, 0.05)"}
                         stroke="#22c55e"
                         strokeWidth="2.5"
                         strokeDasharray="8 5"
@@ -2297,7 +2336,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 {/* Floating Badge Tag */}
                 <div style={{ position: "absolute", top: 8, left: 8, display: "flex", alignItems: "center", gap: 6, zIndex: 4, pointerEvents: "none" }}>
                   <span style={{ fontSize: 8, fontWeight: 700, color: "#0f172a", background: "rgba(255,255,255,0.94)", padding: "3px 8px", borderRadius: 3, border: "1px solid #047857", boxShadow: "0 2px 6px rgba(15,23,42,0.14)" }}>
-                    TAPAK PLTS: {segments.length > 0 ? `${segments.length} Segmen Atap · ${totalPanels} Modul (${actualLayoutKwp.toFixed(2)} kWp)` : `${(areaW / 1000).toFixed(0)}m × ${(areaH / 1000).toFixed(0)}m`}
+                    TAPAK PLTS: {segments.length > 0 ? `${segments.length} ${layoutSettings.system === "Ground-mounted" ? "Blok Ground Mount" : "Segmen Atap"} · ${totalPanels} Modul (${actualLayoutKwp.toFixed(2)} kWp)` : `${(areaW / 1000).toFixed(0)}m × ${(areaH / 1000).toFixed(0)}m`}
                   </span>
                 </div>
 
