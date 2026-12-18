@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { createRendererSafe, releaseRenderer } from "./webglSafe";
 
@@ -17,6 +17,7 @@ type Props = {
   locationLabel: string;
   pageNumber?: number;
   totalPages?: number;
+  titleBlock?: ReactNode;
 };
 
 /**
@@ -189,6 +190,7 @@ export default function MountingReportPage({
   locationLabel,
   pageNumber = 4,
   totalPages = 4,
+  titleBlock,
 }: Props) {
   const modW = Math.max(0.5, moduleWidthMm / 1000);
   const modH = Math.max(1.0, moduleHeightMm / 1000);
@@ -440,21 +442,25 @@ export default function MountingReportPage({
         </div>
       </div>
 
-      {/* Bottom-pinned A4 Footer */}
+      {/* Bottom-pinned A4 Footer / Official CAD Kop Gambar */}
       <div style={{ flex: 1 }} />
-      <div
-        style={{
-          borderTop: "1px solid #cbd5e1",
-          paddingTop: 6,
-          display: "flex",
-          justifyContent: "space-between",
-          fontSize: 8.5,
-          color: "#64748b",
-        }}
-      >
-        <span>Sonus Studio · PT Solar Nusantara Indonesia — Pra-Desain Struktur Mounting &amp; Fondasi (SNI 1727:2020)</span>
-        <span>Halaman {pageNumber} dari {totalPages}</span>
-      </div>
+      {titleBlock ? (
+        titleBlock
+      ) : (
+        <div
+          style={{
+            borderTop: "1px solid #cbd5e1",
+            paddingTop: 6,
+            display: "flex",
+            justifyContent: "space-between",
+            fontSize: 8.5,
+            color: "#64748b",
+          }}
+        >
+          <span>Sonus Studio · PT Solar Nusantara Indonesia — Pra-Desain Struktur Mounting &amp; Fondasi (SNI 1727:2020)</span>
+          <span>Halaman {pageNumber} dari {totalPages}</span>
+        </div>
+      )}
     </div>
   );
 }

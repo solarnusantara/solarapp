@@ -1737,7 +1737,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     }, 250);
   };
 
-  // Reusable Kop Gambar / CAD Title Block for Pages 2 & 3
+  // Reusable Kop Gambar / CAD Title Block for Pages 2, 3 & 4
+  const isGroundMountReport = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
+  const totalReportPages = isGroundMountReport ? 4 : 3;
   const renderCadTitleBlock = (sheetNo: number, title: string, docNo: string) => (
     <div
       style={{
@@ -1790,7 +1792,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </div>
         <div style={{ padding: "4px 6px", background: "#f8fafc", textAlign: "center", whiteSpace: "nowrap" }}>
           <span style={{ color: "#64748b", fontWeight: 700 }}>LEMBAR: </span>
-          <strong style={{ color: "#0f172a" }}>{sheetNo} / 3</strong>
+          <strong style={{ color: "#0f172a" }}>{sheetNo} / {totalReportPages}</strong>
         </div>
       </div>
     </div>
@@ -3465,7 +3467,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
               locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
               pageNumber={4}
-              totalPages={4}
+              totalPages={totalReportPages}
+              titleBlock={renderCadTitleBlock(4, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
             />
           </section>
         )}
@@ -3701,7 +3704,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                     systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
                     locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
                     pageNumber={4}
-                    totalPages={4}
+                    totalPages={totalReportPages}
+                    titleBlock={renderCadTitleBlock(4, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
                   />
                 </div>
               </div>
