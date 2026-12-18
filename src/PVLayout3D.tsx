@@ -671,13 +671,19 @@ export default function PVLayout3D({
       const roofMat = new THREE.MeshStandardMaterial({ color: 0x94a8bc, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
       const gableMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
 
-      // Green courtyard / site ground pad
+      // Green courtyard pad fitted strictly inside the building wing perimeter
+      const wMinX = Math.min(...wingBoxes.map(wb => wb.cx - wb.w / 2));
+      const wMaxX = Math.max(...wingBoxes.map(wb => wb.cx + wb.w / 2));
+      const wMinZ = Math.min(...wingBoxes.map(wb => wb.cz - wb.h / 2));
+      const wMaxZ = Math.max(...wingBoxes.map(wb => wb.cz + wb.h / 2));
+      const courtW = Math.max(1, wMaxX - wMinX - 0.6);
+      const courtH = Math.max(1, wMaxZ - wMinZ - 0.6);
       const groundPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(buildingW + 14, buildingH + 14),
+        new THREE.PlaneGeometry(courtW, courtH),
         new THREE.MeshStandardMaterial({ color: 0x1e3a28, roughness: 0.95 })
       );
       groundPad.rotation.x = -Math.PI / 2;
-      groundPad.position.y = 0.01;
+      groundPad.position.set((wMinX + wMaxX) / 2, 0.01, (wMinZ + wMaxZ) / 2);
       groundPad.receiveShadow = true;
       scene.add(groundPad);
 

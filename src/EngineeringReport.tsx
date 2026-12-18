@@ -648,13 +648,19 @@ export function Report3DViewport({
         roughness: 0.82,
         side: THREE.DoubleSide,
       });
-      // Green courtyard pad under the building footprint
+      // Green courtyard pad fitted strictly inside the building wing perimeter
+      const wMinX = Math.min(...wingBoxes.map(wb => wb.cx - wb.w / 2));
+      const wMaxX = Math.max(...wingBoxes.map(wb => wb.cx + wb.w / 2));
+      const wMinZ = Math.min(...wingBoxes.map(wb => wb.cz - wb.h / 2));
+      const wMaxZ = Math.max(...wingBoxes.map(wb => wb.cz + wb.h / 2));
+      const courtW = Math.max(1, wMaxX - wMinX - 0.6);
+      const courtH = Math.max(1, wMaxZ - wMinZ - 0.6);
       const courtPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(buildingW + 10, buildingH + 10),
+        new THREE.PlaneGeometry(courtW, courtH),
         new THREE.MeshStandardMaterial({ color: isNight ? 0x0d2118 : 0x4d7c58, roughness: 0.95 })
       );
       courtPad.rotation.x = -Math.PI / 2;
-      courtPad.position.y = 0.01;
+      courtPad.position.set((wMinX + wMaxX) / 2, 0.01, (wMinZ + wMaxZ) / 2);
       courtPad.receiveShadow = true;
       scene.add(courtPad);
 
@@ -925,9 +931,9 @@ export function Report3DViewport({
     animate();
 
     const handleResize = () => {
-      if (!mount) return;
-      const nw = mount.clientWidth;
-      const nh = typeof height === "number" ? height : (mount.clientHeight || 220);
+      if (!mount || disposed) return;
+      const nw = mount.clientWidth || 800;
+      const nh = mount.clientHeight || (typeof height === "number" ? height : 220);
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
