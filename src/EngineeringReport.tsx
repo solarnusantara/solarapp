@@ -38,6 +38,7 @@ import ReportsHost, { type ReportView } from "./reports/ReportsHost";
 import ProductionReport from "./reports/ProductionReport";
 import EngineeringCalc from "./reports/EngineeringCalc";
 import "./reports/reports.css";
+import MountingReportPage from "./MountingReportPage";
 import { useReportData } from "./reports/useReportData";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
@@ -1303,7 +1304,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // View & Preview States
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewTab, setPreviewTab] = useState<1 | 2 | 3>(1);
+  const [previewTab, setPreviewTab] = useState<1 | 2 | 3 | 4>(1);
   const [viewMode, setViewMode] = useState<"screen" | "a4-light">("screen");
   const [activeReportTab, setActiveReportTab] = useState<"epc" | "production" | "conditions" | "calc">("epc");
   const [active3DHour, setActive3DHour] = useState<number>(12.0);
@@ -3408,6 +3409,27 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         <section className="a4-page-sheet" id="report-page-3">
           {renderPage3(viewMode === "a4-light" || isPrinting)}
         </section>
+
+        {(layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted") && (
+          <section className="a4-page-sheet" id="report-page-4">
+            <MountingReportPage
+              projectName={activeProj?.name || "PLTS Ground Mount"}
+              projectCode={`${docNo}-MT-004`}
+              docDate={new Date().toISOString().slice(0, 10)}
+              revision={revNo || "0"}
+              totalModules={totalPanels}
+              moduleWatts={moduleWatts}
+              moduleWidthMm={Math.min(moduleWidth, moduleHeight)}
+              moduleHeightMm={Math.max(moduleWidth, moduleHeight)}
+              tiltDeg={tilt}
+              frontClearanceM={Number(layoutSettings.roof3d?.wallHeightM) || 1.05}
+              systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
+              locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
+              pageNumber={4}
+              totalPages={4}
+            />
+          </section>
+        )}
       </div>
         </>
       )}
@@ -3510,8 +3532,29 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   fontWeight: previewTab === 3 ? 700 : 400,
                 }}
               >
-                Halaman 3: CAD 2D & 3D Waktu
+                Halaman 3: CAD 2D &amp; 3D Waktu
               </button>
+              {(layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewTab(4);
+                    document.getElementById("modal-page-4")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  style={{
+                    padding: "6px 14px",
+                    fontSize: 11,
+                    borderRadius: 4,
+                    border: "none",
+                    background: previewTab === 4 ? "#1e3a5f" : "transparent",
+                    color: previewTab === 4 ? "#38bdf8" : "#94a3b8",
+                    cursor: "pointer",
+                    fontWeight: previewTab === 4 ? 700 : 400,
+                  }}
+                >
+                  Halaman 4: Mounting 2D &amp; 3D
+                </button>
+              )}
             </div>
 
             {/* Print & Close Actions */}
@@ -3591,12 +3634,39 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             {/* Modal Page 3 */}
             <div id="modal-page-3" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 3: DETAIL TATA LETAK MODUL PV 2D & VISUALISASI 3D (SIANG) (A4)
+                HALAMAN 3: DETAIL TATA LETAK MODUL PV 2D &amp; VISUALISASI 3D (SIANG) (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
                 {renderPage3()}
               </div>
             </div>
+
+            {/* Modal Page 4: Ground Mount Structure & Foundation */}
+            {(layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted") && (
+              <div id="modal-page-4" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
+                  HALAMAN 4: DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME &amp; FONDASI (A4)
+                </div>
+                <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
+                  <MountingReportPage
+                    projectName={activeProj?.name || "PLTS Ground Mount"}
+                    projectCode={`${docNo}-MT-004`}
+                    docDate={new Date().toISOString().slice(0, 10)}
+                    revision={revNo || "0"}
+                    totalModules={totalPanels}
+                    moduleWatts={moduleWatts}
+                    moduleWidthMm={Math.min(moduleWidth, moduleHeight)}
+                    moduleHeightMm={Math.max(moduleWidth, moduleHeight)}
+                    tiltDeg={tilt}
+                    frontClearanceM={Number(layoutSettings.roof3d?.wallHeightM) || 1.05}
+                    systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
+                    locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
+                    pageNumber={4}
+                    totalPages={4}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

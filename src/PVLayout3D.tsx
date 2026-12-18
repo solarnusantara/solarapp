@@ -890,19 +890,52 @@ export default function PVLayout3D({
 
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const n = panels.length;
-    const supportHeight = system === "Ground-mounted" ? 1.05 : 0.35;
+    const isGroundMount = system === "Ground-mounted";
+    const supportHeight = isGroundMount ? 1.05 : 0.35;
     const panelIM = new THREE.InstancedMesh(unitBox, panelMat, n);
     const railIM = new THREE.InstancedMesh(unitBox, frameMat, n * 2);
     const legIM = new THREE.InstancedMesh(unitBox, supportMat, n * 2);
+    const footingMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.88, metalness: 0.05 });
+    const braceIM = isGroundMount ? new THREE.InstancedMesh(unitBox, supportMat, n) : null;
+    const footingIM = isGroundMount ? new THREE.InstancedMesh(unitBox, footingMat, n) : null;
     panelIM.castShadow = panelIM.receiveShadow = railIM.castShadow = legIM.castShadow = true;
+    if (braceIM) braceIM.castShadow = true;
+    if (footingIM) {
+      footingIM.castShadow = true;
+      footingIM.receiveShadow = true;
+    }
 
     const groupM = new THREE.Matrix4(), partM = new THREE.Matrix4(), outM = new THREE.Matrix4();
     const euler = new THREE.Euler(), quat = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     const pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const dirVec = new THREE.Vector3();
+    const p1Vec = new THREE.Vector3();
+    const p2Vec = new THREE.Vector3();
+    const midVec = new THREE.Vector3();
 
     const put = (im: THREE.InstancedMesh, i: number, px: number, py: number, pz: number, sx: number, sy: number, sz: number) => {
       partM.compose(pos.set(px, py, pz), quat.identity(), scl.set(sx, sy, sz));
       im.setMatrixAt(i, outM.multiplyMatrices(groupM, partM));
+    };
+
+    const putWorldBox = (im: THREE.InstancedMesh, i: number, px: number, py: number, pz: number, sx: number, sy: number, sz: number) => {
+      partM.compose(pos.set(px, py, pz), quat.identity(), scl.set(sx, sy, sz));
+      im.setMatrixAt(i, partM);
+    };
+
+    const putWorldBeam = (im: THREE.InstancedMesh, i: number, a: THREE.Vector3, b: THREE.Vector3, thick: number) => {
+      dirVec.subVectors(b, a);
+      const len = dirVec.length();
+      if (len < 0.01) {
+        im.setMatrixAt(i, zeroM);
+        return;
+      }
+      midVec.copy(a).addScaledVector(dirVec, 0.5);
+      quat.setFromUnitVectors(upVec, dirVec.normalize());
+      partM.compose(midVec, quat, scl.set(thick, len, thick));
+      im.setMatrixAt(i, partM);
     };
 
     panels.forEach((p, i) => {
@@ -969,13 +1002,43 @@ export default function PVLayout3D({
 
       groupM.compose(pos.set(x, base, z), quat.setFromEuler(euler), one);
       put(panelIM, i, 0, 0, 0, w, 0.055, h);
-      put(railIM, i * 2, 0, -0.045, -h * 0.32, w * 0.96, 0.04, 0.05);
-      put(railIM, i * 2 + 1, 0, -0.045, h * 0.32, w * 0.96, 0.04, 0.05);
-      put(legIM, i * 2, -w * 0.35, -supportHeight / 2 - 0.06, 0, 0.055, supportHeight, 0.055);
-      put(legIM, i * 2 + 1, w * 0.35, -supportHeight / 2 - 0.06, 0, 0.055, supportHeight, 0.055);
+      put(railIM, i * 2, 0, -0.045, -h * 0.32, isGroundMount ? w * 1.03 : w * 0.96, 0.04, 0.05);
+      put(railIM, i * 2 + 1, 0, -0.045, h * 0.32, isGroundMount ? w * 1.03 : w * 0.96, 0.04, 0.05);
+
+      if (isGroundMount && braceIM && footingIM) {
+        // Space A-frame leg sets realistically (~every 2 panels = ~2.3m-3m bay span)
+        if (i % 2 === 0) {
+          const groundLvl = surfaceY(x, z);
+          const tiltRad = Math.abs(euler.x) || tilt * (Math.PI / 180);
+          const zFront = z + h * 0.3;
+          const zRear = z - h * 0.3;
+          const yFrontTop = Math.max(groundLvl + 0.3, base - Math.sin(tiltRad) * (h * 0.3) - 0.06);
+          const yRearTop = Math.max(groundLvl + 0.4, base + Math.sin(tiltRad) * (h * 0.3) - 0.06);
+          const hFront = Math.max(0.2, yFrontTop - groundLvl);
+          const hRear = Math.max(0.2, yRearTop - groundLvl);
+          // Front & Rear vertical HDG posts
+          putWorldBox(legIM, i * 2, x, groundLvl + hFront / 2, zFront, 0.075, hFront, 0.075);
+          putWorldBox(legIM, i * 2 + 1, x, groundLvl + hRear / 2, zRear, 0.075, hRear, 0.075);
+          // Diagonal A-Frame bracing strut
+          p1Vec.set(x, groundLvl + 0.18, zFront);
+          p2Vec.set(x, yRearTop - 0.08, zRear);
+          putWorldBeam(braceIM, i, p1Vec, p2Vec, 0.045);
+          // Concrete strip/pad footing resting on ground
+          putWorldBox(footingIM, i, x, groundLvl + 0.11, z, 0.36, 0.22, h * 0.78);
+        } else {
+          legIM.setMatrixAt(i * 2, zeroM);
+          legIM.setMatrixAt(i * 2 + 1, zeroM);
+          braceIM.setMatrixAt(i, zeroM);
+          footingIM.setMatrixAt(i, zeroM);
+        }
+      } else {
+        put(legIM, i * 2, -w * 0.35, -supportHeight / 2 - 0.06, 0, 0.055, supportHeight, 0.055);
+        put(legIM, i * 2 + 1, w * 0.35, -supportHeight / 2 - 0.06, 0, 0.055, supportHeight, 0.055);
+      }
     });
 
-    for (const im of [panelIM, railIM, legIM]) {
+    const instancedList = [panelIM, railIM, legIM, ...(braceIM ? [braceIM] : []), ...(footingIM ? [footingIM] : [])];
+    for (const im of instancedList) {
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
       scene.add(im);
