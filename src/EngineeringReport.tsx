@@ -2104,7 +2104,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   // =========================================================================
   // SUB-RENDERER: PAGE 2 (GEOLOCATION, SATELLITE MAP, SHADING & LOSS BREAKDOWN)
   // =========================================================================
-  const renderPage2 = () => (
+  const renderPage2 = (clipSuffix: string = "main") => (
     <div className="a4-sheet-inner" style={{ display: "flex", flexDirection: "column", flex: 1 }}>
       {/* Sheet Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2.5px solid #0f172a", paddingBottom: 6, marginBottom: 8 }}>
@@ -2152,7 +2152,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         <pattern id="page2-light-grid" width="24" height="24" patternUnits="userSpaceOnUse">
                           <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#e2e8f0" strokeWidth="0.9" />
                         </pattern>
-                        <clipPath id="page2-site-boundary-clip">
+                        <clipPath id={`page2-site-boundary-clip-${clipSuffix}`}>
                           <rect
                             x={originX}
                             y={originY}
@@ -2180,7 +2180,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
                         const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.85;
                         return (
-                          <g clipPath="url(#page2-site-boundary-clip)">
+                          <g clipPath={`url(#page2-site-boundary-clip-${clipSuffix})`}>
                             <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
                               <image
                                 href={savedLayout.backgroundImage}
@@ -3442,7 +3442,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         </section>
 
         <section className="a4-page-sheet" id="report-page-2">
-          {renderPage2()}
+          {renderPage2("print")}
         </section>
 
         <section className="a4-page-sheet" id="report-page-3">
@@ -3666,7 +3666,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 HALAMAN 2: GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
-                {renderPage2()}
+                {renderPage2("modal")}
               </div>
             </div>
 
