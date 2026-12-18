@@ -1695,6 +1695,10 @@ export default function PVLayout({
                 {segments.map(seg => {
                   const isActive = seg.id === activeSegment?.id;
                   const kwp = ((seg.panels.length * (seg.moduleWatts || 580)) / 1000).toFixed(2);
+                  const segXs = (seg.polygon || []).map(pt => pt.x);
+                  const segYs = (seg.polygon || []).map(pt => pt.y);
+                  const segWm = segXs.length >= 2 ? ((Math.max(...segXs) - Math.min(...segXs)) / 1000).toFixed(1) : "0.0";
+                  const segHm = segYs.length >= 2 ? ((Math.max(...segYs) - Math.min(...segYs)) / 1000).toFixed(1) : "0.0";
                   return (
                     <div
                       key={seg.id}
@@ -1706,7 +1710,7 @@ export default function PVLayout({
                         <div>
                           <div style={{ fontSize: 12.5, fontWeight: 800, color: "#edf5ef" }}>{seg.name}</div>
                           <div style={{ fontSize: 10, color: "#8ca293", marginTop: 2 }}>
-                            {seg.panels.length} modul · {kwp} kWp
+                            {segWm}×{segHm} m · {seg.panels.length} modul · {kwp} kWp
                           </div>
                         </div>
                       </div>
@@ -1839,8 +1843,46 @@ export default function PVLayout({
 
                   {/* Dimensi & Posisi Box Area Segmen (m) */}
                   <div style={{ borderTop: "1px solid #1f3325", paddingTop: 8, marginTop: 2 }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--green, #b8f36b)", marginBottom: 6 }}>
-                      Dimensi & Posisi Box Area (m)
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--green, #b8f36b)" }}>
+                        Dimensi &amp; Posisi Box Area (m)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const padM = Number(site?.cropPaddingM ?? 5);
+                          const gisW = Number(site?.boxes?.[0]?.widthM) || Math.max(5, settings.areaWidth / 1000 - padM * 2);
+                          const gisH = Number(site?.boxes?.[0]?.heightM) || Math.max(5, settings.areaHeight / 1000 - padM * 2);
+                          const ox = Math.max(0, (settings.areaWidth / 1000 - gisW) / 2);
+                          const oy = Math.max(0, (settings.areaHeight / 1000 - gisH) / 2);
+                          handleUpdateSegmentGeometry(ox, oy, gisW, gisH);
+                          setNotice(isId ? `✅ Ukuran segmen di-fit ke area crop GIS (${gisW.toFixed(1)}m × ${gisH.toFixed(1)}m).` : `✅ Segment fitted to GIS crop (${gisW.toFixed(1)}m × ${gisH.toFixed(1)}m).`);
+                        }}
+                        style={{
+                          background: "#132619",
+                          border: "1px solid #2b5438",
+                          color: "#b8f36b",
+                          borderRadius: 4,
+                          padding: "2px 6px",
+                          fontSize: 9.5,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                        title="Samakan P × L segmen dengan ukuran area crop dari Site (GIS)"
+                      >
+                        Fit Crop GIS
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 9.5, color: "#8aa092", background: "#0b130e", border: "1px solid #1b2e21", borderRadius: 5, padding: "4px 7px", marginBottom: 6, display: "flex", justifyContent: "space-between" }}>
+                      <span>Crop GIS:</span>
+                      <strong style={{ color: "#d4e6da" }}>
+                        {(() => {
+                          const padM = Number(site?.cropPaddingM ?? 5);
+                          const gisW = Number(site?.boxes?.[0]?.widthM) || Math.max(0, settings.areaWidth / 1000 - padM * 2);
+                          const gisH = Number(site?.boxes?.[0]?.heightM) || Math.max(0, settings.areaHeight / 1000 - padM * 2);
+                          return `${gisW.toFixed(1)} × ${gisH.toFixed(1)} m (Kanvas ${(settings.areaWidth / 1000).toFixed(0)}×${(settings.areaHeight / 1000).toFixed(0)}m)`;
+                        })()}
+                      </strong>
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6 }}>
                       <div>
