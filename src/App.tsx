@@ -874,7 +874,7 @@ export default function App() {
           ) : active === "breaker" ? (
             <><EngineBadge /><BreakerSizing lang={lang} /></>
           ) : active === "mounting" ? (
-            <><EngineBadge /><MountingDesign lang={lang} /></>
+            <><EngineBadge /><MountingDesign lang={lang} projectId={activeProject?.id ?? null} projectName={activeProject?.name ?? null} /></>
           ) : active === "survey" ? (
             <SurveyReport lang={lang} />
           ) : active === "report" ? (
