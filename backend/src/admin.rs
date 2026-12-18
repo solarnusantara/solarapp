@@ -85,7 +85,7 @@ pub async fn overview(
     }
 
     let project_rows = sqlx::query(
-        "SELECT id, COALESCE(name, '') AS name, COALESCE(client_name, '') AS client_name, COALESCE(project_type, 'Rooftop') AS project_type, COALESCE(capacity_kwp, 0)::double precision AS capacity_kwp, COALESCE(status, 'Planning') AS status, COALESCE(visibility, 'private') AS visibility, owner_user_id, updated_at FROM solar_studio_projects ORDER BY updated_at DESC NULLS LAST LIMIT 100",
+        "SELECT id, COALESCE(name, '') AS name, COALESCE(client_name, '') AS client_name, COALESCE(project_type, 'Rooftop') AS project_type, COALESCE(capacity, 0)::double precision AS capacity_kwp, COALESCE(status, 'Planning') AS status, COALESCE(visibility, 'private') AS visibility, owner_user_id, updated_at FROM solar_studio_projects ORDER BY updated_at DESC NULLS LAST LIMIT 100",
     )
     .fetch_all(&state.pg)
     .await
@@ -94,7 +94,7 @@ pub async fn overview(
     let mut projects = Vec::with_capacity(project_rows.len());
     for row in &project_rows {
         projects.push(json!({
-            "id": row.try_get::<Uuid, _>("id").map_err(internal_error)?,
+            "id": row.try_get::<String, _>("id").map_err(internal_error)?,
             "name": row.try_get::<String, _>("name").unwrap_or_default(),
             "clientName": row.try_get::<String, _>("client_name").unwrap_or_default(),
             "projectType": row.try_get::<String, _>("project_type").unwrap_or_else(|_| "Rooftop".to_string()),

@@ -1207,7 +1207,7 @@ export default function GoogleMapsModal({
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#edf5ef" }}>
-                  🛰️ Google Maps Scanner — Presisi Box 90° & Multi-Atap
+                  🛰️ Site (GIS) — Pin Lokasi &amp; Crop Citra Satelit
                 </h2>
                 <span
                   style={{
@@ -1714,7 +1714,7 @@ export default function GoogleMapsModal({
                   </>
                 ) : (
                   <>
-                    <Check size={14} /> Terapkan ke Layout Atap ({boxes.length} Box)
+                    <Check size={14} /> Terapkan Lokasi &amp; Crop Satelit
                   </>
                 )}
               </button>

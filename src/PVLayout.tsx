@@ -670,7 +670,26 @@ export default function PVLayout({
   );
 
   // UI state
-  const [activeStep, setActiveStep] = useState<number>(2); // 1: Site GIS, 2: Mechanical, 3: Keepouts, 4: Electrical, 5: Advanced
+  const STEP_SLUGS: Record<number, string> = { 1: "site", 2: "mechanical", 3: "keepouts", 4: "electrical", 5: "advanced" };
+  const SLUG_TO_STEP: Record<string, number> = { site: 1, mechanical: 2, keepouts: 3, electrical: 4, advanced: 5 };
+  const [activeStep, setActiveStep] = useState<number>(() => {
+    try {
+      const s = new URLSearchParams(window.location.search).get("step")?.toLowerCase() || "";
+      if (s && SLUG_TO_STEP[s]) return SLUG_TO_STEP[s];
+    } catch {}
+    return 2;
+  }); // 1: Site GIS, 2: Mechanical, 3: Keepouts, 4: Electrical, 5: Advanced
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      const slug = STEP_SLUGS[activeStep] || "mechanical";
+      if (url.searchParams.get("step") !== slug) {
+        url.searchParams.set("step", slug);
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
+    } catch {}
+  }, [activeStep]);
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
   const [electricalViewMode, setElectricalViewMode] = useState<"map" | "sld">("map");
@@ -1189,33 +1208,20 @@ export default function PVLayout({
     setSite(nextSite);
     if (data.imageSrc) {
       setBackgroundImage(data.imageSrc);
+      setLayers(prev => ({ ...prev, satellite: true }));
     }
 
-    let nextSegments = segments;
-    if (data.segmentsData && data.segmentsData.length > 0) {
-      nextSegments = data.segmentsData.map(sd => ({
-        id: sd.id,
-        name: sd.name,
-        color: sd.color,
-        polygon: sd.polygonCornersMm,
-        orientation: "landscape",
-        tilt: 10,
-        azimuth: 0,
-        gap: 20,
-        setback: 300,
-        moduleWatts: 580,
-        moduleWidth: 2278,
-        moduleHeight: 1134,
-        panels: [],
-        visible: true,
-      }));
-      setSegments(nextSegments);
-      setActiveSegmentId(nextSegments[0]?.id || "");
-    }
-
+    // Site (GIS) only marks GPS location & crops satellite imagery — keep existing Field Segments & panels intact!
+    const nextSegments = segments;
     pushHistory(nextSegments, obstacles, walkways);
     saveDraft(nextSegments, obstacles, walkways, nextSite, data.imageSrc);
-    setNotice(isId ? `Peta satelit Google & ${nextSegments.length} box atap (90° presisi) berhasil diterapkan!` : `Applied satellite map with ${nextSegments.length} 90° roof boxes!`);
+    setActiveStep(2);
+    setActiveLeftTab("segment");
+    setNotice(
+      isId
+        ? "✅ Titik lokasi & citra satelit berhasil di-crop! Silakan atur atau edit bidang atap di Field Segment."
+        : "✅ Location & cropped satellite image applied! Edit roof areas in Field Segment."
+    );
   };
 
   // Keyboard listeners (Space to pan, Ctrl+Z, Ctrl+Y, Ctrl+A, Delete)
