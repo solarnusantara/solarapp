@@ -8,7 +8,6 @@ import {
   RefreshCw,
   Layers,
   Zap,
-  Plus,
   Trash2,
   RotateCw,
   RotateCcw,
@@ -951,7 +950,7 @@ export default function GoogleMapsModal({
   }
 
   // Add new box (e.g. for small roofs)
-  function handleAddBox() {
+  function _handleAddBox() {
     if (!mapInstance) return;
     const count = boxes.length;
     const letter = String.fromCharCode(65 + count);
@@ -1002,7 +1001,7 @@ export default function GoogleMapsModal({
     pushModalHistory(nextBoxes, newId, cropPaddingM);
   }
 
-  function handleDeleteBox(id: string) {
+  function _handleDeleteBox(id: string) {
     if (boxes.length <= 1) return;
     const target = boxes.find(b => b.id === id);
     if (target?.poly) {
@@ -1160,8 +1159,6 @@ export default function GoogleMapsModal({
   if (!isOpen) return null;
 
   const totalAreaM2 = boxes.reduce((sum, b) => sum + Math.round(b.widthM * b.heightM), 0);
-  const approxTotalPanels = Math.floor((totalAreaM2 * 0.65) / 2.58);
-  const approxTotalKwp = Math.round((approxTotalPanels * 580) / 1000);
 
   return (
     <div className="modal-backdrop" style={{ zIndex: 100000, padding: 16 }}>
@@ -1205,26 +1202,11 @@ export default function GoogleMapsModal({
               <Layers size={18} />
             </div>
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#edf5ef" }}>
-                  🛰️ Site (GIS) — Pin Lokasi &amp; Crop Citra Satelit
-                </h2>
-                <span
-                  style={{
-                    background: "#1e3825",
-                    color: "#b8f36b",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "2px 6px",
-                    borderRadius: 4,
-                    border: "1px solid #2f5637",
-                  }}
-                >
-                  Strict 90° Rectangle
-                </span>
-              </div>
-              <p style={{ margin: 0, fontSize: 11, color: "var(--muted, #93a69a)" }}>
-                Setiap atap dikunci <strong>persegi panjang 90° presisi</strong>. Modul PV otomatis tersusun rapi searah derajat kemiringan box.
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "#edf5ef" }}>
+                Site (GIS) — Pin Lokasi &amp; Crop Citra Satelit
+              </h2>
+              <p style={{ margin: "2px 0 0", fontSize: 11, color: "var(--muted, #93a69a)" }}>
+                Tentukan titik lokasi, ukuran area crop, dan rotasi peta satelit. Desain atap &amp; panel dilakukan di <strong>Field Segment</strong>.
               </p>
             </div>
           </div>
@@ -1238,334 +1220,145 @@ export default function GoogleMapsModal({
           </button>
         </div>
 
-        {/* Toolbar: Search, Active Box Controls, Rotation, Add Box */}
+        {/* Single Compact Toolbar: Search, Area Crop Size, Rotation, Margin, Undo/Redo */}
         <div
           style={{
-            padding: "8px 20px",
-            background: "#121b14",
-            borderBottom: "1px solid #202d23",
+            padding: "8px 16px",
+            background: "#101812",
+            borderBottom: "1px solid #1e2d22",
             display: "flex",
-            gap: 12,
+            gap: 8,
             alignItems: "center",
             flexWrap: "wrap",
-            justifyContent: "space-between",
           }}
         >
-          {/* Autocomplete Search Input */}
           <div
             ref={searchContainerRef}
-            style={{
-              position: "relative",
-              flex: "1 1 260px",
-              minWidth: 240,
-              maxWidth: 420,
-            }}
+            style={{ position: "relative", flex: "1 1 220px", minWidth: 200, maxWidth: 340 }}
           >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                background: "#0c120e",
-                border: "1px solid #223528",
-                borderRadius: 6,
-                padding: "5px 10px",
-              }}
-            >
-              <Search size={14} style={{ color: "#7b9181", flexShrink: 0 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 7, background: "#0a100c", border: "1px solid #223528", borderRadius: 6, padding: "5px 9px" }}>
+              <Search size={13} style={{ color: "#7b9181", flexShrink: 0 }} />
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Cari lokasi, kota, kawasan industri..."
+                placeholder="Cari alamat, lokasi, atau kawasan..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  outline: "none",
-                  color: "#edf5ef",
-                  fontSize: 12,
-                  width: "100%",
-                }}
+                style={{ background: "transparent", border: "none", outline: "none", color: "#edf5ef", fontSize: 11.5, width: "100%" }}
               />
               {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  style={{ background: "transparent", border: "none", color: "#6c8072", cursor: "pointer", padding: 0 }}
-                >
-                  <X size={13} />
+                <button type="button" onClick={() => setSearchQuery("")} style={{ background: "transparent", border: "none", color: "#6c8072", cursor: "pointer", padding: 0 }}>
+                  <X size={12} />
                 </button>
               )}
             </div>
           </div>
 
-          {/* Undo / Redo Buttons */}
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          {activeBox && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#0a100c", padding: "4px 9px", borderRadius: 6, border: "1px solid #223528" }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#8aa092" }}>Area (m):</span>
+              <input
+                type="number"
+                step="1"
+                value={activeBox.widthM}
+                min="5"
+                onChange={e => updateActiveBoxProps({ widthM: Math.max(5, Number(e.target.value)) })}
+                style={{ width: 50, background: "#142018", border: "1px solid #284430", color: "#edf5ef", fontSize: 11, fontWeight: 700, padding: "2px 4px", borderRadius: 4, textAlign: "center" }}
+                title="Panjang area crop (meter)"
+              />
+              <span style={{ fontSize: 10.5, color: "#6c8072" }}>×</span>
+              <input
+                type="number"
+                step="1"
+                value={activeBox.heightM}
+                min="5"
+                onChange={e => updateActiveBoxProps({ heightM: Math.max(5, Number(e.target.value)) })}
+                style={{ width: 50, background: "#142018", border: "1px solid #284430", color: "#edf5ef", fontSize: 11, fontWeight: 700, padding: "2px 4px", borderRadius: 4, textAlign: "center" }}
+                title="Lebar area crop (meter)"
+              />
+            </div>
+          )}
+
+          {activeBox && (
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#0a100c", padding: "3px 8px", borderRadius: 6, border: "1px solid #223528" }}>
+              <Compass size={12} style={{ color: "#8aa092" }} />
+              <button type="button" className="secondary-button" style={{ padding: "2px 6px", fontSize: 10.5, height: 24 }} onClick={() => rotateActiveBoxBy(-5)} title="Putar -5°">
+                <RotateCcw size={10} /> 5°
+              </button>
+              <input
+                type="number"
+                min="0"
+                max="360"
+                step="1"
+                value={activeBox.rotationAngle}
+                onChange={e => updateActiveBoxProps({ rotationAngle: Number(e.target.value) })}
+                style={{ width: 48, background: "#142018", border: "1px solid #3c6b48", borderRadius: 4, padding: "2px 3px", color: "#b8f36b", fontSize: 11, fontWeight: 800, textAlign: "center", outline: "none" }}
+                title="Sudut rotasi peta (°)"
+              />
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#b8f36b" }}>°</span>
+              <button type="button" className="secondary-button" style={{ padding: "2px 6px", fontSize: 10.5, height: 24 }} onClick={() => rotateActiveBoxBy(5)} title="Putar +5°">
+                <RotateCw size={10} /> 5°
+              </button>
+            </div>
+          )}
+
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#0a100c", padding: "3px 8px", borderRadius: 6, border: "1px solid #223528" }}>
+            <Crop size={12} style={{ color: "#22c55e" }} />
+            <span style={{ fontSize: 10.5, color: "#8aa092" }}>Margin:</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="5"
+              value={cropPaddingM}
+              onChange={e => setCropPaddingM(Math.max(0, Number(e.target.value)))}
+              style={{ width: 42, background: "#142018", border: "1px solid #284430", color: "#b8f36b", fontSize: 11, fontWeight: 700, padding: "2px 3px", borderRadius: 4, textAlign: "center" }}
+              title="Margin tambahan area crop (m)"
+            />
+            <span style={{ fontSize: 10, color: "#6c8072" }}>m</span>
+            {[5, 15, 30].map(pad => (
+              <button
+                key={pad}
+                type="button"
+                onClick={() => setCropPaddingM(pad)}
+                style={{
+                  background: cropPaddingM === pad ? "#1f3a25" : "#121c14",
+                  border: "1px solid " + (cropPaddingM === pad ? "#4ade80" : "#253629"),
+                  color: cropPaddingM === pad ? "#b8f36b" : "#8aa092",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: "2px 5px",
+                  borderRadius: 4,
+                  cursor: "pointer",
+                }}
+              >
+                +{pad}m
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: "auto" }}>
             <button
               type="button"
               className="secondary-button"
               onClick={handleUndo}
               disabled={historyIndex <= 0}
-              style={{
-                padding: "3px 8px",
-                fontSize: 11,
-                height: 27,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
-                background: historyIndex > 0 ? "#19281d" : "#0d140f",
-                border: "1px solid " + (historyIndex > 0 ? "#2f5238" : "#1a261d"),
-                color: historyIndex > 0 ? "#edf5ef" : "#495a4e",
-                cursor: historyIndex > 0 ? "pointer" : "default",
-                borderRadius: 5,
-              }}
-              title="Undo perubahan box (Ctrl+Z)"
+              style={{ padding: "3px 7px", height: 26, background: historyIndex > 0 ? "#19281d" : "#0d140f", border: "1px solid " + (historyIndex > 0 ? "#2f5238" : "#1a261d"), color: historyIndex > 0 ? "#edf5ef" : "#495a4e", cursor: historyIndex > 0 ? "pointer" : "default", borderRadius: 5 }}
+              title="Undo (Ctrl+Z)"
             >
-              <Undo2 size={12} /> Undo
+              <Undo2 size={12} />
             </button>
             <button
               type="button"
               className="secondary-button"
               onClick={handleRedo}
               disabled={historyIndex >= history.length - 1}
-              style={{
-                padding: "3px 8px",
-                fontSize: 11,
-                height: 27,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
-                background: historyIndex < history.length - 1 ? "#19281d" : "#0d140f",
-                border: "1px solid " + (historyIndex < history.length - 1 ? "#2f5238" : "#1a261d"),
-                color: historyIndex < history.length - 1 ? "#edf5ef" : "#495a4e",
-                cursor: historyIndex < history.length - 1 ? "pointer" : "default",
-                borderRadius: 5,
-              }}
-              title="Redo perubahan box (Ctrl+Y)"
+              style={{ padding: "3px 7px", height: 26, background: historyIndex < history.length - 1 ? "#19281d" : "#0d140f", border: "1px solid " + (historyIndex < history.length - 1 ? "#2f5238" : "#1a261d"), color: historyIndex < history.length - 1 ? "#edf5ef" : "#495a4e", cursor: historyIndex < history.length - 1 ? "pointer" : "default", borderRadius: 5 }}
+              title="Redo (Ctrl+Y)"
             >
-              <Redo2 size={12} /> Redo
+              <Redo2 size={12} />
             </button>
           </div>
-
-          {/* Active Box Size Controls */}
-          {activeBox && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#0c140f", padding: "4px 10px", borderRadius: 6, border: "1px solid #233829" }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: activeBox.color }}>
-                {activeBox.name}:
-              </span>
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <span style={{ fontSize: 10, color: "#8aa092" }}>Panjang (m):</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={activeBox.widthM}
-                  min="0"
-                  onChange={e => updateActiveBoxProps({ widthM: Math.max(0, Number(e.target.value)) })}
-                  style={{ width: 55, background: "#162319", border: "1px solid #284430", color: "#edf5ef", fontSize: 11, padding: "2px 5px", borderRadius: 4 }}
-                />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <span style={{ fontSize: 10, color: "#8aa092" }}>Lebar (m):</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={activeBox.heightM}
-                  min="0"
-                  onChange={e => updateActiveBoxProps({ heightM: Math.max(0, Number(e.target.value)) })}
-                  style={{ width: 55, background: "#162319", border: "1px solid #284430", color: "#edf5ef", fontSize: 11, padding: "2px 5px", borderRadius: 4 }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Quick Rotation Buttons */}
-          {activeBox && (
-            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-              <span style={{ fontSize: 11, color: "#7a8a7f", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                <Compass size={12} /> Rotasi:
-              </span>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 6px", fontSize: 11, height: 26 }}
-                onClick={() => rotateActiveBoxBy(-15)}
-                title="Putar -15 derajat"
-              >
-                <RotateCcw size={11} /> 15°
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 6px", fontSize: 11, height: 26 }}
-                onClick={() => rotateActiveBoxBy(-5)}
-                title="Putar -5 derajat"
-              >
-                <RotateCcw size={11} /> 5°
-              </button>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
-                <input
-                  type="number"
-                  min="0"
-                  max="360"
-                  step="1"
-                  value={activeBox.rotationAngle}
-                  onChange={e => updateActiveBoxProps({ rotationAngle: Number(e.target.value) })}
-                  style={{
-                    width: 58,
-                    background: "#162319",
-                    border: "1.5px solid var(--green, #b8f36b)",
-                    borderRadius: 4,
-                    padding: "2px 4px",
-                    color: "var(--green, #b8f36b)",
-                    fontSize: 12,
-                    fontWeight: 800,
-                    textAlign: "center",
-                    outline: "none",
-                  }}
-                  title="Ketik manual sudut rotasi (misal 334 atau 24)"
-                />
-                <span style={{ fontSize: 11, fontWeight: 800, color: "var(--green, #b8f36b)" }}>°</span>
-              </div>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 6px", fontSize: 11, height: 26 }}
-                onClick={() => rotateActiveBoxBy(5)}
-                title="Putar +5 derajat"
-              >
-                <RotateCw size={11} /> 5°
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ padding: "4px 6px", fontSize: 11, height: 26 }}
-                onClick={() => rotateActiveBoxBy(15)}
-                title="Putar +15 derajat"
-              >
-                <RotateCw size={11} /> 15°
-              </button>
-            </div>
-          )}
-
-          {/* Custom Crop Area Size / Padding Controls */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6, background: "#0c140f", padding: "4px 10px", borderRadius: 6, border: "1px solid #233829" }}>
-            <span style={{ fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
-              <Crop size={12} style={{ color: "#22c55e" }} /> Margin Crop:
-            </span>
-            <input
-              type="number"
-              min="0"
-              max="200"
-              step="5"
-              value={cropPaddingM}
-              onChange={e => setCropPaddingM(Math.max(0, Number(e.target.value)))}
-              style={{ width: 46, background: "#162319", border: "1px solid #284430", color: "#22c55e", fontSize: 11, fontWeight: 800, padding: "2px 4px", borderRadius: 4, textAlign: "center" }}
-              title="Margin area crop di sekeliling atap (meter)"
-            />
-            <span style={{ fontSize: 10, color: "#8aa092" }}>m</span>
-            <div style={{ display: "flex", gap: 3 }}>
-              {[5, 10, 20, 40].map(pad => (
-                <button
-                  key={pad}
-                  type="button"
-                  onClick={() => setCropPaddingM(pad)}
-                  style={{
-                    background: cropPaddingM === pad ? "#1f3a25" : "#141e16",
-                    border: "1px solid " + (cropPaddingM === pad ? "#4ade80" : "#28392c"),
-                    color: cropPaddingM === pad ? "#b8f36b" : "#8aa092",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    padding: "2px 6px",
-                    borderRadius: 4,
-                    cursor: "pointer",
-                  }}
-                  title={`Set margin crop ${pad} meter`}
-                >
-                  +{pad}m
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Multi-Box Chips Bar */}
-        <div
-          style={{
-            padding: "8px 20px",
-            background: "#0c1510",
-            borderBottom: "1px solid #1c2a1f",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            overflowX: "auto",
-          }}
-        >
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#8da294", whiteSpace: "nowrap" }}>
-            Daftar Box Atap ({boxes.length}):
-          </span>
-
-          {boxes.map((b, idx) => (
-            <div
-              key={b.id}
-              onClick={() => {
-                activeBoxIdRef.current = b.id;
-                setActiveBoxId(b.id);
-                const cur = boxesRef.current.find(box => box.id === b.id);
-                syncHandlesForActiveBox(cur || b);
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "4px 10px",
-                borderRadius: 6,
-                background: b.id === activeBoxId ? "#1a2f21" : "#121b15",
-                border: `1.5px solid ${b.id === activeBoxId ? b.color : "#273a2c"}`,
-                color: b.id === activeBoxId ? "#ffffff" : "#99aba0",
-                fontSize: 11,
-                fontWeight: b.id === activeBoxId ? 800 : 600,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                transition: "all 0.15s ease",
-              }}
-            >
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: b.color }} />
-              <span>{b.name} ({b.widthM}m × {b.heightM}m)</span>
-              {boxes.length > 1 && (
-                <span
-                  onClick={(e) => { e.stopPropagation(); handleDeleteBox(b.id); }}
-                  style={{ marginLeft: 3, color: "#f87171", cursor: "pointer", fontSize: 12, fontWeight: 700 }}
-                  title="Hapus box atap ini"
-                >
-                  ×
-                </span>
-              )}
-            </div>
-          ))}
-
-          {/* Button + Tambah Box Atap */}
-          <button
-            type="button"
-            onClick={handleAddBox}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "5px 12px",
-              borderRadius: 6,
-              background: "var(--green, #b8f36b)",
-              color: "#0a150d",
-              border: "none",
-              fontSize: 11,
-              fontWeight: 800,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              boxShadow: "0 2px 8px rgba(184, 243, 107, 0.25)",
-            }}
-          >
-            <Plus size={13} /> Tambah Box Atap ({String.fromCharCode(65 + boxes.length)})
-          </button>
         </div>
 
         {/* Google Maps Container */}
@@ -1633,68 +1426,37 @@ export default function GoogleMapsModal({
               boxShadow: "0 10px 30px #00000088",
             }}
           >
-            {/* Aggregate Stats */}
+            {/* Clean Crop Summary */}
             <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontSize: 9.5, color: "#8a9c90", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                  Total Box Atap
+                  Area Crop Satelit
                 </div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: "var(--green, #b8f36b)" }}>
-                  {boxes.length} Box (90° Presisi)
-                </div>
-              </div>
-
-              <div style={{ borderLeft: "1px solid #2b3d30", height: 26 }} />
-
-              <div>
-                <div style={{ fontSize: 9.5, color: "#8a9c90", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                  Total Luas Atap
-                </div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "#edf5ef" }}>
-                  {totalAreaM2.toLocaleString()} m²
+                <div style={{ fontSize: 14, fontWeight: 800, color: "#edf5ef" }}>
+                  {activeBox ? `${activeBox.widthM}m × ${activeBox.heightM}m` : "—"} ·{" "}
+                  <span style={{ color: "var(--green, #b8f36b)" }}>{totalAreaM2.toLocaleString()} m²</span>
                 </div>
               </div>
 
-              <div style={{ borderLeft: "1px solid #2b3d30", height: 26 }} />
+              <div style={{ borderLeft: "1px solid #2b3d30", height: 24 }} />
 
               <div>
                 <div style={{ fontSize: 9.5, color: "#8a9c90", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                  Est. Kapasitas Total
+                  Rotasi Peta
                 </div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: "var(--green, #b8f36b)" }}>
-                  ~{approxTotalKwp} kWp{" "}
-                  <small style={{ fontSize: 10.5, color: "#93a69a" }}>({approxTotalPanels} panel)</small>
+                <div style={{ fontSize: 14, fontWeight: 800, color: "var(--green, #b8f36b)" }}>
+                  {activeBox?.rotationAngle ?? 0}°
                 </div>
               </div>
 
-              <div style={{ borderLeft: "1px solid #2b3d30", height: 26 }} />
+              <div style={{ borderLeft: "1px solid #2b3d30", height: 24 }} />
 
               <div>
                 <div style={{ fontSize: 9.5, color: "#8a9c90", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                  Orientasi Box Aktif
+                  Koordinat GPS
                 </div>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 3, marginTop: 2 }}>
-                  <input
-                    type="number"
-                    min="0"
-                    max="360"
-                    step="1"
-                    value={activeBox?.rotationAngle ?? 24}
-                    onChange={e => updateActiveBoxProps({ rotationAngle: Number(e.target.value) })}
-                    style={{
-                      width: 54,
-                      background: "#162319",
-                      border: "1px solid #36553e",
-                      borderRadius: 4,
-                      padding: "2px 4px",
-                      color: activeBox?.color || "var(--green, #b8f36b)",
-                      fontSize: 13,
-                      fontWeight: 800,
-                      textAlign: "center",
-                      outline: "none",
-                    }}
-                  />
-                  <span style={{ fontSize: 12, fontWeight: 800, color: activeBox?.color || "var(--green, #b8f36b)" }}>°</span>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: "#cbd5e1", fontVariantNumeric: "tabular-nums" }}>
+                  {centerCoords.lat.toFixed(5)}, {centerCoords.lng.toFixed(5)}
                 </div>
               </div>
             </div>
@@ -1736,7 +1498,7 @@ export default function GoogleMapsModal({
           }}
         >
           <span>
-            🎨 <strong>Canva-Style Editing:</strong> Tarik <strong>4 sudut putih</strong> dengan mouse untuk resize panjang/lebar • Tarik <strong>knob ↺ hijau</strong> di atas box untuk memutar rotasi • Kotak hijau garis-putus menunjukkan <strong>area crop peta</strong> yang akan diekspor.
+            Tarik <strong>4 sudut putih</strong> untuk ubah ukuran crop • Tarik <strong>knob hijau</strong> di atas kotak untuk putar rotasi • Garis hijau putus-putus adalah <strong>area citra satelit</strong> yang diekspor ke Field Segment.
           </span>
           <span style={{ color: "#5d7063", whiteSpace: "nowrap" }}>
             Lat: {centerCoords.lat.toFixed(5)}, Lng: {centerCoords.lng.toFixed(5)}
