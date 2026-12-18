@@ -522,8 +522,8 @@ export default function PVLayout({
 
       const localCandidate = saved;
 
-      if (remoteLayout && isLayoutRicher(remoteLayout, localCandidate)) {
-        // Server has richer layout (e.g. team member worked on it from another device)
+      if (remoteLayout && (Array.isArray(remoteLayout.segments) || Array.isArray(remoteLayout.panels))) {
+        // PostgreSQL Cloud Server is always the single source of truth
         applyLayoutData(remoteLayout);
         setCloudSynced(true);
         if (remoteLayout.savedAt) setLastSavedTime(remoteLayout.savedAt);
@@ -533,20 +533,15 @@ export default function PVLayout({
         } catch {}
         setNotice(isId ? "✅ Desain terbaru berhasil disinkronkan dari Cloud Server Sonus." : "Latest layout synced from Sonus Cloud Server.");
       } else if (localCandidate && isLayoutRicher(localCandidate, remoteLayout)) {
-        // Local machine has richer work than server (e.g. local draft had panels before server had it)
-        // Automatically sync UP to server so the whole team can see it!
-        setNotice(isId ? "🔄 Memulihkan data desain lengkap ke Cloud Server agar bisa dilihat tim..." : "Restoring rich local layout to Cloud Server for team access...");
+        // Only upload local draft if server has no layout yet
+        setNotice(isId ? "🔄 Menyimpan draft lokal ke Cloud Server..." : "Uploading local draft to Cloud Server...");
         const ok = await api.saveProjectLayout(projectId, localCandidate);
         if (ok && isMounted) {
           setCloudSynced(true);
           const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           setLastSavedTime(nowStr);
-          setNotice(isId ? `✅ Desain lengkap berhasil disinkronkan ke Cloud Server (${nowStr})!` : `Complete design synced to Cloud Server (${nowStr})!`);
+          setNotice(isId ? `✅ Desain berhasil disinkronkan ke Cloud Server (${nowStr})!` : `Design synced to Cloud Server (${nowStr})!`);
         }
-      } else if (remoteLayout) {
-        applyLayoutData(remoteLayout);
-        setCloudSynced(true);
-        if (remoteLayout.savedAt) setLastSavedTime(remoteLayout.savedAt);
       }
     }).catch(err => {
       console.warn("Could not sync remote layout:", err);
