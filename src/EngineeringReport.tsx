@@ -39,6 +39,7 @@ import ProductionReport from "./reports/ProductionReport";
 import EngineeringCalc from "./reports/EngineeringCalc";
 import "./reports/reports.css";
 import MountingReportPage from "./MountingReportPage";
+import { EditorialPage1, EditorialPage2, EditorialPage3 } from "./EditorialReportPages";
 import { useReportData } from "./reports/useReportData";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
@@ -2876,6 +2877,316 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     </div>
   );
 
+  // =========================================================================
+  // NEW SONUS STUDIO EDITORIAL TEMPLATE (4 PAGES — template uiux.pdf style)
+  // =========================================================================
+  const systemLabelText = isGroundMountReport
+    ? `Ground-Mounted ${(activeProj as any)?.connection_type || "On-Grid"}`
+    : (activeProj?.system || `Rooftop ${(activeProj as any)?.connection_type || "On-Grid"}`);
+
+  const renderEditorialPage1 = () => {
+    const annualKwh = engineOut(reportData.result)?.annual_energy_kwh ?? (yieldData?.annualEnergyMwh ? yieldData.annualEnergyMwh * 1000 : actualLayoutKwp * 1380);
+    const prRatio = engineOut(reportData.result)?.performance_ratio_pct != null
+      ? Number(engineOut(reportData.result)?.performance_ratio_pct)
+      : (yieldData?.pr ?? 0.84) * 100;
+    const p90Kwh = yieldData?.p90EnergyMwh ? yieldData.p90EnergyMwh * 1000 : annualKwh * 0.925;
+    const specYield = yieldData?.specificYield ?? (actualLayoutKwp > 0 ? annualKwh / actualLayoutKwp : 1380);
+    const co2Ton = yieldData?.carbonOffsetTons ?? (annualKwh * 0.87) / 1000;
+    const monthlyArr = (yieldData?.monthly || []).map((m) => ({
+      month: m.month,
+      kwh: m.monthlyEnergyKwh,
+      ghi: m.ghi,
+      tempC: m.temp,
+    }));
+    const modLabel = electricalSolution?.moduleSpec
+      ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
+      : `Modul PV ${moduleWatts} Wp`;
+
+    return (
+      <EditorialPage1
+        projectName={activeProj?.name || "PLTS Sonus Studio"}
+        clientName={client || activeProj?.name || "Klien"}
+        locationName={savedLayout?.site?.address || coords.name || "Indonesia"}
+        systemLabel={systemLabelText}
+        capacityKwp={actualLayoutKwp}
+        totalModules={totalPanels}
+        moduleLabel={modLabel}
+        moduleWatts={moduleWatts}
+        inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+        stringSummary={`${electricalSolution?.totalStrings || 0} string × ${electricalSolution?.chosenModulesPerString || 0} modul`}
+        dcAcRatio={electricalSolution?.dcAcRatio || 1.0}
+        acPowerKw={electricalSolution?.acNameplateKw || actualLayoutKwp}
+        segmentCount={Math.max(1, segments.length)}
+        tiltDeg={tilt}
+        azimuthDeg={Number(primarySegment?.azimuth ?? layoutSettings.azimuth ?? 0)}
+        annualKwhP50={annualKwh}
+        annualKwhP90={p90Kwh}
+        specificYield={specYield}
+        prPct={prRatio}
+        co2TonYr={co2Ton}
+        monthly={monthlyArr}
+        losses={{
+          temperature: yieldData?.losses?.temperature ?? 5.5,
+          soiling: yieldData?.losses?.soiling ?? 2.2,
+          mismatch: yieldData?.losses?.mismatch ?? 1.2,
+          inverter: yieldData?.losses?.inverter ?? 1.7,
+          cabling: yieldData?.losses?.cabling ?? 1.6,
+          shading: yieldData?.losses?.shading ?? 0.8,
+        }}
+        docNo={docNo}
+        revNo={revNo}
+        docDate={date}
+        preparedBy={prepared || "Sonus Studio"}
+        checkedBy=""
+        approvedBy=""
+        totalPages={totalReportPages}
+      />
+    );
+  };
+
+  const renderEditorialPage2 = (clipSuffix: string = "main") => {
+    const viewBoxW = 540;
+    const viewBoxH = 260;
+    const padX = 24;
+    const padY = 18;
+    const siteW = Math.max(1000, areaW);
+    const siteH = Math.max(1000, areaH);
+    const scale = Math.min((viewBoxW - padX * 2) / siteW, (viewBoxH - padY * 2) / siteH);
+    const originX = (viewBoxW - siteW * scale) / 2;
+    const originY = (viewBoxH - siteH * scale) / 2;
+
+    const mapSvg = (
+      <svg viewBox={`0 0 ${viewBoxW} ${viewBoxH}`} style={{ width: "100%", height: "100%", display: "block" }}>
+        <defs>
+          <clipPath id={`ed-p2-clip-${clipSuffix}`}>
+            <rect x={originX} y={originY} width={siteW * scale} height={siteH * scale} rx="3" />
+          </clipPath>
+        </defs>
+        <rect width={viewBoxW} height={viewBoxH} fill="#f8fafc" />
+        {savedLayout?.backgroundImage && savedLayout?.layers?.satellite !== false && (() => {
+          const rotDeg = savedLayout?.site?.rotationDeg || 0;
+          const centerX = savedLayout?.site?.imageCenterMm ? originX + savedLayout.site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
+          const centerY = savedLayout?.site?.imageCenterMm ? originY + savedLayout.site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
+          const spanM = savedLayout?.site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
+          const imgPixelSize = spanM * 1000 * scale;
+          const normalizedAngle = ((rotDeg % 360) + 360) % 360;
+          const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+          const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.85;
+          return (
+            <g clipPath={`url(#ed-p2-clip-${clipSuffix})`}>
+              <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
+                <image
+                  href={savedLayout.backgroundImage}
+                  x={centerX - imgPixelSize / 2}
+                  y={centerY - imgPixelSize / 2}
+                  width={imgPixelSize}
+                  height={imgPixelSize}
+                  preserveAspectRatio="xMidYMid meet"
+                  opacity={imgOpacity}
+                />
+              </g>
+            </g>
+          );
+        })()}
+        <rect
+          x={originX}
+          y={originY}
+          width={siteW * scale}
+          height={siteH * scale}
+          fill={savedLayout?.backgroundImage ? "none" : "rgba(92, 141, 47, 0.06)"}
+          stroke="#5c8d2f"
+          strokeWidth="1.6"
+          strokeDasharray="6 4"
+          rx="3"
+        />
+        {walkways.map((w: any) => (
+          <rect
+            key={w.id}
+            x={originX + w.x * scale}
+            y={originY + w.y * scale}
+            width={Math.max(1, w.w * scale)}
+            height={Math.max(1, w.h * scale)}
+            fill="#d97706"
+            fillOpacity="0.45"
+          />
+        ))}
+        {segments.map((seg: any) =>
+          seg.visible === false
+            ? null
+            : (seg.panels || []).map((p: any) => (
+                <rect
+                  key={p.id}
+                  x={originX + p.x * scale}
+                  y={originY + p.y * scale}
+                  width={Math.max(0.8, p.w * scale)}
+                  height={Math.max(0.8, p.h * scale)}
+                  fill="#2563eb"
+                  stroke="#1d4ed8"
+                  strokeWidth="0.3"
+                />
+              ))
+        )}
+      </svg>
+    );
+
+    const inv = electricalSolution?.inverter;
+    const mpptCount = Math.max(1, electricalSolution?.totalMpptCount || inv?.mpptCount || 6);
+    const maxStringsPerMppt = Math.ceil((electricalSolution?.totalStrings || 1) / mpptCount);
+    const modIsc = electricalSolution?.moduleSpec?.isc || 16.1;
+    const actualIscPerMppt = maxStringsPerMppt * modIsc;
+    const maxIscPerMppt = inv ? inv.maxDcCurrentA / Math.max(1, inv.mpptCount) : 65;
+    const nearestGi = substations[0]
+      ? `${substations[0].name} (${substations[0].voltage} · ${substations[0].distanceKm.toFixed(1)} km)`
+      : "Jaringan Distribusi PLN 20 kV / 400 V";
+
+    return (
+      <EditorialPage2
+        projectName={activeProj?.name || "PLTS Sonus Studio"}
+        capacityKwp={actualLayoutKwp}
+        locationName={savedLayout?.site?.address || coords.name || "Indonesia"}
+        lat={coords.lat}
+        lng={coords.lng}
+        annualGhi={(yieldData?.annualGhi || 5.0) * 365}
+        avgTempC={yieldData?.annualTemp || 27.5}
+        nearestSubstation={nearestGi}
+        mapSvgSlot={mapSvg}
+        modulesPerString={electricalSolution?.chosenModulesPerString || 20}
+        totalStrings={electricalSolution?.totalStrings || 16}
+        vocColdV={electricalSolution?.stringVocColdV || 991}
+        vocStcV={(electricalSolution?.chosenModulesPerString || 20) * (electricalSolution?.moduleSpec?.voc || 48.98)}
+        vmpHotV={electricalSolution?.stringVmpHotV || 730}
+        vmpStcV={electricalSolution?.stringVmpNomV || 822}
+        mpptMinV={inv?.mpptVoltageRangeV?.[0] || 200}
+        mpptMaxV={inv?.mpptVoltageRangeV?.[1] || 1000}
+        maxDcV={inv?.maxDcVoltageV || 1100}
+        maxCurrentPerMpptA={maxIscPerMppt}
+        actualCurrentPerMpptA={actualIscPerMppt}
+        dcAcRatio={electricalSolution?.dcAcRatio || 1.0}
+        dcDropPct={electricalSolution?.dcVoltageDropPct ?? 1.1}
+        acDropPct={electricalSolution?.acVoltageDropPct ?? 0.6}
+        dcCableMm2={electricalSolution?.stringCable?.sizeMm2 || 6}
+        acCableMm2={electricalSolution?.acCable?.sizeMm2 || 185}
+        docNo={docNo}
+        revNo={revNo}
+        docDate={date}
+        totalPages={totalReportPages}
+      />
+    );
+  };
+
+  const renderEditorialPage3 = (enable3d: boolean = true) => {
+    const cadW = 700;
+    const cadH = 285;
+    const cadScale = Math.min((cadW - 60) / Math.max(1000, areaW), (cadH - 44) / Math.max(1000, areaH));
+    const cadOriginX = (cadW - areaW * cadScale) / 2;
+    const cadOriginY = (cadH - areaH * cadScale) / 2 + 6;
+    const cadSvg = (
+      <svg viewBox="0 0 700 285" style={{ width: "100%", height: 245, display: "block", background: "#ffffff" }}>
+        <rect
+          x={cadOriginX}
+          y={cadOriginY}
+          width={areaW * cadScale}
+          height={areaH * cadScale}
+          fill="#fafafa"
+          stroke="#18181b"
+          strokeWidth="1.2"
+          strokeDasharray="6 4"
+        />
+        {walkways.map((w: any) => (
+          <rect
+            key={w.id}
+            x={cadOriginX + w.x * cadScale}
+            y={cadOriginY + w.y * cadScale}
+            width={Math.max(1, w.w * cadScale)}
+            height={Math.max(1, w.h * cadScale)}
+            fill="#f59e0b"
+            fillOpacity={0.35}
+            stroke="#d97706"
+            strokeWidth={0.8}
+          />
+        ))}
+        {obstacles.map((obs: any) => (
+          <rect
+            key={obs.id}
+            x={cadOriginX + obs.x * cadScale}
+            y={cadOriginY + obs.y * cadScale}
+            width={Math.max(2, obs.w * cadScale)}
+            height={Math.max(2, obs.h * cadScale)}
+            fill="#fee2e2"
+            stroke="#dc2626"
+            strokeWidth={1}
+          />
+        ))}
+        {panels.map((p: any, idx: number) => (
+          <rect
+            key={p.id || idx}
+            x={cadOriginX + p.x * cadScale}
+            y={cadOriginY + p.y * cadScale}
+            width={Math.max(1, p.w * cadScale)}
+            height={Math.max(1, p.h * cadScale)}
+            fill="#5c8d2f"
+            fillOpacity={0.88}
+            stroke="#3f6212"
+            strokeWidth="0.4"
+            rx="0.4"
+          />
+        ))}
+        <text x={cadOriginX + (areaW * cadScale) / 2} y={Math.max(13, cadOriginY - 6)} textAnchor="middle" fill="#18181b" fontSize="8.5" fontWeight="700">
+          {(areaW / 1000).toFixed(1)} m × {(areaH / 1000).toFixed(1)} m ({totalPanels} modul · {actualLayoutKwp.toFixed(2)} kWp)
+        </text>
+      </svg>
+    );
+
+    const model3d = isPrinting && print3dSnapshot ? (
+      <img src={print3dSnapshot} alt="Model 3D PLTS" style={{ width: "100%", height: 320, objectFit: "cover", display: "block" }} />
+    ) : enable3d ? (
+      <Report3DViewport
+        panels={panels}
+        obstacles={obstacles}
+        areaW={areaW}
+        areaH={areaH}
+        moduleW={moduleW}
+        moduleH={moduleH}
+        tilt={tilt}
+        siteCorners={siteCorners}
+        theme="light"
+        interactive={true}
+        height={320}
+        defaultHour={12.0}
+        coords={coords}
+        hideTimeControls={true}
+        titleBadge="12:00 WIB · Puncak Surya"
+        cameraTransform={sharedCamera}
+        onCameraChange={handleCameraChange}
+        roof3dConfig={roof3dConfig}
+        projectId={targetProjId}
+        segments={savedLayout?.segments}
+      />
+    ) : (
+      <div style={{ height: 320, display: "grid", placeItems: "center", fontSize: 10, color: "#71717a" }}>
+        Simulasi 3D Puncak Surya (12:00 WIB)
+      </div>
+    );
+
+    return (
+      <EditorialPage3
+        projectName={activeProj?.name || "PLTS Sonus Studio"}
+        capacityKwp={actualLayoutKwp}
+        totalModules={totalPanels}
+        segmentCount={Math.max(1, segments.length)}
+        tiltDeg={tilt}
+        azimuthDeg={Number(primarySegment?.azimuth ?? layoutSettings.azimuth ?? 0)}
+        areaLabel={`${(areaW / 1000).toFixed(1)} m × ${(areaH / 1000).toFixed(1)} m`}
+        cad2dSlot={cadSvg}
+        model3dSlot={model3d}
+        docNo={docNo}
+        revNo={revNo}
+        docDate={date}
+        totalPages={totalReportPages}
+      />
+    );
+  };
+
 
   // Legacy ReportsHost early return disabled to keep unified 3-Page EPC report
 
@@ -3472,15 +3783,15 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         }}
       >
         <section className="a4-page-sheet" id="report-page-1">
-          {renderPage1()}
+          {renderEditorialPage1()}
         </section>
 
         <section className="a4-page-sheet" id="report-page-2">
-          {renderPage2("print")}
+          {renderEditorialPage2("print")}
         </section>
 
         <section className="a4-page-sheet" id="report-page-3">
-          {renderPage3(viewMode === "a4-light" || isPrinting)}
+          {renderEditorialPage3(viewMode === "a4-light" || isPrinting)}
         </section>
 
         {(layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted") && (
@@ -3691,27 +4002,27 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 HALAMAN 1: EXECUTIVE ENGINEERING SUMMARY & CLIMATOLOGY (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
-                {renderPage1()}
+                {renderEditorialPage1()}
               </div>
             </div>
 
             {/* Modal Page 2 */}
             <div id="modal-page-2" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 2: GEOLOKASI TAPAK, STUDI SHADING & RINGKASAN ELEKTRIKAL (A4)
+                HALAMAN 2: GEOLOKASI, BAYANGAN &amp; PERHITUNGAN STRING (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
-                {renderPage2("modal")}
+                {renderEditorialPage2("modal")}
               </div>
             </div>
 
             {/* Modal Page 3 */}
             <div id="modal-page-3" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 3: DETAIL TATA LETAK MODUL PV 2D &amp; VISUALISASI 3D (SIANG) (A4)
+                HALAMAN 3: DENAH TATA LETAK 2D &amp; MODEL 3D BAYANGAN (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
-                {renderPage3()}
+                {renderEditorialPage3()}
               </div>
             </div>
 

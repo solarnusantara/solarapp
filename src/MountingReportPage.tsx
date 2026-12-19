@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { createRendererSafe, releaseRenderer } from "./webglSafe";
+import { EDITORIAL_COLORS, EditorialPageShell, EditorialSectionTitle } from "./EditorialReportPages";
 
 type Props = {
   projectName: string;
@@ -269,155 +270,148 @@ export default function MountingReportPage({
   const pxMidY = (pxFrontY + pxRearY) / 2;
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        minHeight: "272mm",
-        color: "#0f172a",
-        fontFamily: "'Inter', system-ui, sans-serif",
-        boxSizing: "border-box",
-      }}
+    <EditorialPageShell
+      projectName={projectName}
+      capacityKwp={m.totalKw}
+      docNo={projectCode}
+      revNo={revision}
+      docDate={docDate}
+      pageNumber={pageNumber}
+      totalPages={totalPages}
     >
-      {/* Top Executive Header */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          borderBottom: "2px solid #0f172a",
-          paddingBottom: 8,
-          marginBottom: 12,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img
-            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
-            alt="Sonus Studio"
-            style={{ width: 32, height: 32, borderRadius: 6, flexShrink: 0, display: "block" }}
-          />
-          <div>
-            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: "#0369a1", textTransform: "uppercase" }}>
-              DESAIN STRUKTUR MOUNTING &amp; FONDASI ({systemType.toUpperCase()})
+      <EditorialSectionTitle
+        num="04"
+        title="Struktur mounting & fondasi"
+        lead={`${m.tableCount} meja (${m.rowsPerTable}P × ${m.colsPerTable} kolom = ${totalModules} modul) dirancang memakai rangka A-Frame baja HDG ≥ 85 µm + baut SUS316 sesuai beban angin SNI 1727:2020 (V = 32 m/s), dengan elevasi bawah ${clearM.toFixed(2)} m untuk antisipasi genangan.`}
+      />
+
+      {/* 4 Top-Rule KPIs */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 14 }}>
+        {[
+          { label: "Konfigurasi meja", val: `${m.tableCount} meja`, unit: `${m.rowsPerTable}P × ${m.colsPerTable}` },
+          { label: "Rangka & base plate", val: `${m.totalFrames} set`, unit: `${m.totalBasePlates} base` },
+          { label: "Rail & clamp", val: `${m.railSticks} btg`, unit: `${m.endClamps + m.midClamps} clamp` },
+          { label: "Estimasi berat baja", val: `${m.estSteelTon.toFixed(2)}`, unit: "ton (36 kg/kWp)" },
+        ].map((k) => (
+          <div key={k.label} style={{ borderTop: `2px solid ${EDITORIAL_COLORS.borderDark}`, paddingTop: 6 }}>
+            <div style={{ fontSize: 8.4, color: EDITORIAL_COLORS.muted, marginBottom: 3 }}>{k.label}</div>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 4, fontVariantNumeric: "tabular-nums" }}>
+              <strong style={{ fontSize: 15.5, fontWeight: 800, color: EDITORIAL_COLORS.ink }}>{k.val}</strong>
+              <span style={{ fontSize: 8.5, color: EDITORIAL_COLORS.muted }}>{k.unit}</span>
             </div>
-            <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{projectName}</div>
-            <div style={{ fontSize: 9.5, color: "#475569" }}>{locationLabel}</div>
           </div>
-        </div>
-        <div style={{ textAlign: "right", fontSize: 9.5, color: "#334155", lineHeight: 1.45 }}>
-          <div><strong>Doc:</strong> {projectCode} · Rev {revision}</div>
-          <div><strong>Tanggal:</strong> {docDate}</div>
-          <div><strong>Halaman {pageNumber} dari {totalPages}</strong></div>
-        </div>
+        ))}
       </div>
 
       {/* 2-Column Visuals: 2D Cross Section + 3D A-Frame */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-        {/* Left: 2D Engineering Cross Section */}
-        <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, overflow: "hidden", background: "#ffffff" }}>
-          <div style={{ background: "#f1f5f9", borderBottom: "1px solid #cbd5e1", padding: "5px 10px", fontSize: 10, fontWeight: 700, color: "#0f172a" }}>
-            A. Potongan Samping 2D — Rangka A-Frame ({m.rowsPerTable}P · Tilt {tilt}°)
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+        <div>
+          <div style={{ fontSize: 9.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
+            Gambar 4.1 — Potongan samping 2D A-Frame (tilt {tilt}°)
           </div>
-          <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: 215, display: "block" }}>
-            <rect x="0" y={groundY} width={svgW} height={svgH - groundY} fill="#f1f5f9" />
-            <line x1="12" y1={groundY} x2={svgW - 12} y2={groundY} stroke="#334155" strokeWidth="2" />
+          <div style={{ border: `1px solid ${EDITORIAL_COLORS.border}`, borderRadius: 4, overflow: "hidden", background: "#ffffff" }}>
+            <svg viewBox={`0 0 ${svgW} ${svgH}`} style={{ width: "100%", height: 195, display: "block" }}>
+              <rect x="0" y={groundY} width={svgW} height={svgH - groundY} fill="#f4f4f5" />
+              <line x1="12" y1={groundY} x2={svgW - 12} y2={groundY} stroke="#3f3f46" strokeWidth="1.8" />
 
-            {/* Concrete Strip / Bored Pile */}
-            <rect x={pxFrontPostX - 11} y={groundY - 6} width={22} height={44} fill="#cbd5e1" stroke="#475569" strokeWidth="1.2" />
-            <rect x={pxRearPostX - 11} y={groundY - 6} width={22} height={44} fill="#cbd5e1" stroke="#475569" strokeWidth="1.2" />
-            <text x={pxMidX} y={groundY + 52} textAnchor="middle" fill="#334155" fontSize="9.5" fontWeight="600">
-              Kondisi I: Anchor M12/M16 (Beton) · Kondisi II: Bored Pile Ø300 / Blok Strip K-300
-            </text>
+              {/* Concrete Footing / Bored Pile */}
+              <rect x={pxFrontPostX - 11} y={groundY - 6} width={22} height={42} fill="#d4d4d8" stroke="#52525b" strokeWidth="1" />
+              <rect x={pxRearPostX - 11} y={groundY - 6} width={22} height={42} fill="#d4d4d8" stroke="#52525b" strokeWidth="1" />
+              <text x={pxMidX} y={groundY + 50} textAnchor="middle" fill="#52525b" fontSize="9" fontWeight="600">
+                Kondisi I: Anchor M12/M16 (Beton) · Kondisi II: Bored Pile Ø300 / Blok Strip K-300
+              </text>
 
-            {/* Steel A-Frame Posts & Braces */}
-            <line x1={pxFrontPostX} y1={groundY - 3} x2={pxFrontPostX} y2={pxFrontPostY + 5} stroke="#475569" strokeWidth="5.5" />
-            <line x1={pxRearPostX} y1={groundY - 3} x2={pxRearPostX} y2={pxRearPostY + 5} stroke="#475569" strokeWidth="5.5" />
-            <line x1={pxFrontPostX} y1={groundY - 14} x2={pxRearPostX} y2={pxRearPostY + 14} stroke="#64748b" strokeWidth="3" />
-            <line x1={pxRearPostX} y1={groundY - 10} x2={pxMidX} y2={pxMidY + 6} stroke="#64748b" strokeWidth="3" />
-            <rect x={pxFrontPostX - 11} y={groundY - 6} width={22} height={6} fill="#0f172a" />
-            <rect x={pxRearPostX - 11} y={groundY - 6} width={22} height={6} fill="#0f172a" />
+              {/* Steel A-Frame Posts & Braces */}
+              <line x1={pxFrontPostX} y1={groundY - 3} x2={pxFrontPostX} y2={pxFrontPostY + 5} stroke="#52525b" strokeWidth="5.5" />
+              <line x1={pxRearPostX} y1={groundY - 3} x2={pxRearPostX} y2={pxRearPostY + 5} stroke="#52525b" strokeWidth="5.5" />
+              <line x1={pxFrontPostX} y1={groundY - 14} x2={pxRearPostX} y2={pxRearPostY + 14} stroke="#71717a" strokeWidth="3" />
+              <line x1={pxRearPostX} y1={groundY - 10} x2={pxMidX} y2={pxMidY + 6} stroke="#71717a" strokeWidth="3" />
+              <rect x={pxFrontPostX - 11} y={groundY - 6} width={22} height={6} fill="#18181b" />
+              <rect x={pxRearPostX - 11} y={groundY - 6} width={22} height={6} fill="#18181b" />
 
-            {/* Rafter & 4 Rails */}
-            <line x1={pxFrontX} y1={pxFrontY + 6} x2={pxRearX} y2={pxRearY + 6} stroke="#334155" strokeWidth="4.5" />
-            {[0.12, 0.38, 0.62, 0.88].map((f, idx) => {
-              const rx = pxFrontX + (pxRearX - pxFrontX) * f;
-              const ry = pxFrontY + (pxRearY - pxFrontY) * f + 2;
-              return <rect key={idx} x={rx - 3} y={ry - 3} width={6} height={6} fill="#0f172a" />;
-            })}
+              {/* Rafter & 4 Rails */}
+              <line x1={pxFrontX} y1={pxFrontY + 6} x2={pxRearX} y2={pxRearY + 6} stroke="#3f3f46" strokeWidth="4.5" />
+              {[0.12, 0.38, 0.62, 0.88].map((f, idx) => {
+                const rx = pxFrontX + (pxRearX - pxFrontX) * f;
+                const ry = pxFrontY + (pxRearY - pxFrontY) * f + 2;
+                return <rect key={idx} x={rx - 3} y={ry - 3} width={6} height={6} fill="#18181b" />;
+              })}
 
-            {/* PV Module 2P Stack */}
-            <line x1={pxFrontX} y1={pxFrontY - 2} x2={pxRearX} y2={pxRearY - 2} stroke="#0284c7" strokeWidth="6.5" strokeLinecap="round" />
+              {/* PV Module 2P Stack (Olive accent!) */}
+              <line x1={pxFrontX} y1={pxFrontY - 2} x2={pxRearX} y2={pxRearY - 2} stroke={EDITORIAL_COLORS.olive} strokeWidth="6.5" strokeLinecap="round" />
 
-            {/* Dimensions */}
-            <line x1={pxFrontX - 24} y1={groundY} x2={pxFrontX - 24} y2={pxFrontY} stroke="#0369a1" strokeWidth="1.2" strokeDasharray="3,2" />
-            <text x={pxFrontX - 29} y={(groundY + pxFrontY) / 2 + 2} textAnchor="end" fill="#0369a1" fontSize="9.5" fontWeight="700">
-              H1={clearM.toFixed(2)}m
-            </text>
-            <line x1={pxRearX + 24} y1={groundY} x2={pxRearX + 24} y2={pxRearY} stroke="#0369a1" strokeWidth="1.2" strokeDasharray="3,2" />
-            <text x={pxRearX + 29} y={(groundY + pxRearY) / 2 + 2} fill="#0369a1" fontSize="9.5" fontWeight="700">
-              H2={m.rearHeightM.toFixed(2)}m
-            </text>
-            <text x={pxMidX} y={pxMidY - 16} textAnchor="middle" fill="#0f172a" fontSize="9.5" fontWeight="700">
-              {m.rowsPerTable}P ({m.slopeLenM.toFixed(2)}m) · Tilt {tilt}° · Pitch {m.pitchM.toFixed(2)}m
-            </text>
-            <text x={14} y={20} fill="#475569" fontSize="8.5" fontWeight="600">
-              Beban Angin SNI 1727:2020 (V=32 m/s) · Proteksi Pesisir HDG ≥ 85 µm + SUS316
-            </text>
-          </svg>
+              {/* Dimensions */}
+              <line x1={pxFrontX - 24} y1={groundY} x2={pxFrontX - 24} y2={pxFrontY} stroke={EDITORIAL_COLORS.olive} strokeWidth="1.2" strokeDasharray="3,2" />
+              <text x={pxFrontX - 29} y={(groundY + pxFrontY) / 2 + 2} textAnchor="end" fill={EDITORIAL_COLORS.olive} fontSize="9.5" fontWeight="700">
+                H1={clearM.toFixed(2)}m
+              </text>
+              <line x1={pxRearX + 24} y1={groundY} x2={pxRearX + 24} y2={pxRearY} stroke={EDITORIAL_COLORS.olive} strokeWidth="1.2" strokeDasharray="3,2" />
+              <text x={pxRearX + 29} y={(groundY + pxRearY) / 2 + 2} fill={EDITORIAL_COLORS.olive} fontSize="9.5" fontWeight="700">
+                H2={m.rearHeightM.toFixed(2)}m
+              </text>
+              <text x={pxMidX} y={pxMidY - 16} textAnchor="middle" fill="#18181b" fontSize="9.5" fontWeight="700">
+                {m.rowsPerTable}P ({m.slopeLenM.toFixed(2)}m) · Tilt {tilt}° · Pitch {m.pitchM.toFixed(2)}m
+              </text>
+              <text x={14} y={18} fill="#71717a" fontSize="8.3" fontWeight="600">
+                SNI 1727:2020 (V=32 m/s) · ISO 1461 HDG ≥ 85 µm + SUS316
+              </text>
+            </svg>
+          </div>
         </div>
 
-        {/* Right: 3D A-Frame Snapshot */}
-        <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, overflow: "hidden", background: "#f8fafc" }}>
-          <div style={{ background: "#f1f5f9", borderBottom: "1px solid #cbd5e1", padding: "5px 10px", fontSize: 10, fontWeight: 700, color: "#0f172a" }}>
-            B. Visualisasi 3D Struktur Mounting (1 Bay Representatif)
+        <div>
+          <div style={{ fontSize: 9.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
+            Gambar 4.2 — Model 3D rangka A-Frame (1 bay representatif)
           </div>
-          {snapshotUrl ? (
-            <img
-              src={snapshotUrl}
-              alt="3D A-Frame Mounting Structure"
-              style={{ width: "100%", height: 215, objectFit: "cover", display: "block" }}
-            />
-          ) : (
-            <div style={{ height: 215, display: "grid", placeItems: "center", fontSize: 11, color: "#64748b" }}>
-              Render 3D Struktur A-Frame
-            </div>
-          )}
+          <div style={{ border: `1px solid ${EDITORIAL_COLORS.border}`, borderRadius: 4, overflow: "hidden", background: "#f8fafc" }}>
+            {snapshotUrl ? (
+              <img
+                src={snapshotUrl}
+                alt="3D A-Frame Mounting Structure"
+                style={{ width: "100%", height: 195, objectFit: "cover", display: "block" }}
+              />
+            ) : (
+              <div style={{ height: 195, display: "grid", placeItems: "center", fontSize: 10, color: EDITORIAL_COLORS.muted }}>
+                Render 3D Struktur A-Frame
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Mounting BoQ Summary Table */}
-      <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0f172a", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
-          1. Ringkasan Bill of Quantities (BoQ) Struktur Mounting — {m.tableCount} Meja ({m.rowsPerTable}P × {m.colsPerTable} Kolom = {totalModules} Modul / {m.totalKw.toFixed(2)} kWp)
+      {/* Mounting BoQ Summary Table (Clean Editorial Style) */}
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 10, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
+          Ringkasan Bill of Quantities (BoQ) struktur mounting
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.5 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.6 }}>
           <thead>
-            <tr style={{ background: "#f1f5f9", borderTop: "1.5px solid #334155", borderBottom: "1.5px solid #334155" }}>
-              <th style={{ padding: "5px 6px", textAlign: "left" }}>Kode</th>
-              <th style={{ padding: "5px 6px", textAlign: "left" }}>Komponen Mounting</th>
-              <th style={{ padding: "5px 6px", textAlign: "right" }}>Per Meja</th>
-              <th style={{ padding: "5px 6px", textAlign: "right" }}>Total</th>
-              <th style={{ padding: "5px 6px", textAlign: "left" }}>Satuan</th>
-              <th style={{ padding: "5px 6px", textAlign: "left" }}>Spesifikasi Teknis</th>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.muted, textAlign: "left" }}>
+              <th style={{ padding: "5px 6px 5px 0", fontWeight: 600 }}>Kode</th>
+              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Komponen</th>
+              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 600 }}>Per Meja</th>
+              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 600 }}>Total</th>
+              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Satuan</th>
+              <th style={{ padding: "5px 0", fontWeight: 600 }}>Spesifikasi</th>
             </tr>
           </thead>
           <tbody>
             {[
-              ["M-01", "Rangka Kaki Segitiga A-Frame (Posts + Rafter + Bracing + Jointer)", m.framesPerTable, m.totalFrames, "set", "Baja HDG ≥ 85 µm / Zn-Al-Mg (Span ~3,05 m)"],
-              ["M-02", "Adjustable Base Plate (Sepatu Tiang HDG + Baut SUS316)", m.framesPerTable * 2, m.totalBasePlates, "pcs", "Pelat baja HDG ≥ 8 mm, 2 kaki/rangka"],
-              ["M-03", "Rail / Purlin Horizontal (@ 4,2 m, incl. 5% waste)", Math.ceil(m.railSticks / m.tableCount), m.railSticks, "btg", `Total ${m.totalRailM.toFixed(0)} m · Alu 6005-T5 Anodized`],
-              ["M-04", "Rail Splice / Connector Kit", Math.ceil(m.railSplices / m.tableCount), m.railSplices, "pcs", "Alu 6005-T5 + baut SUS316"],
-              ["M-05", "End Clamp Kit (Penjepit Ujung Modul)", 8, m.endClamps, "pcs", "Anodized Alu + baut SUS316"],
+              ["M-01", "Rangka Kaki Segitiga A-Frame (Posts + Rafter + Bracing + Jointer)", m.framesPerTable, m.totalFrames, "set", "Baja HDG ≥ 85 µm (span ~3,05 m)"],
+              ["M-02", "Adjustable Base Plate (Sepatu Tiang HDG + Baut SUS316)", m.framesPerTable * 2, m.totalBasePlates, "pcs", "Pelat HDG ≥ 8 mm, 2 kaki/rangka"],
+              ["M-03", "Rail / Purlin Horizontal (@ 4,2 m, incl. 5% waste)", Math.ceil(m.railSticks / m.tableCount), m.railSticks, "btg", `Total ${m.totalRailM.toFixed(0)} m · Alu 6005-T5`],
+              ["M-04", "Rail Splice / Connector Kit", Math.ceil(m.railSplices / m.tableCount), m.railSplices, "pcs", "Alu 6005-T5 + SUS316"],
+              ["M-05", "End Clamp Kit (Penjepit Ujung Modul)", 8, m.endClamps, "pcs", "Anodized Alu + SUS316"],
               ["M-06", "Inter / Mid Clamp Kit (Penjepit Tengah Modul)", (m.colsPerTable - 1) * 4, m.midClamps, "pcs", "Anodized Alu + grounding pin"],
               ["M-07", "Grounding Lug & Earthing Hardware", 4, m.groundingLugs, "pcs", "Tembaga tinned / SUS316"],
             ].map(([code, name, perT, tot, unit, spec]) => (
-              <tr key={String(code)} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                <td style={{ padding: "4.5px 6px", fontWeight: 700, color: "#0369a1" }}>{code}</td>
-                <td style={{ padding: "4.5px 6px", fontWeight: 600 }}>{name}</td>
-                <td style={{ padding: "4.5px 6px", textAlign: "right" }}>{perT}</td>
-                <td style={{ padding: "4.5px 6px", textAlign: "right", fontWeight: 700 }}>{tot}</td>
-                <td style={{ padding: "4.5px 6px" }}>{unit}</td>
-                <td style={{ padding: "4.5px 6px", color: "#475569" }}>{spec}</td>
+              <tr key={String(code)} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
+                <td style={{ padding: "4.5px 6px 4.5px 0", fontFamily: "monospace", fontWeight: 700, color: EDITORIAL_COLORS.olive }}>{code}</td>
+                <td style={{ padding: "4.5px 6px", fontWeight: 500, color: EDITORIAL_COLORS.ink }}>{name}</td>
+                <td style={{ padding: "4.5px 6px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{perT}</td>
+                <td style={{ padding: "4.5px 6px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{tot}</td>
+                <td style={{ padding: "4.5px 6px", color: EDITORIAL_COLORS.muted }}>{unit}</td>
+                <td style={{ padding: "4.5px 0", color: EDITORIAL_COLORS.subInk }}>{spec}</td>
               </tr>
             ))}
           </tbody>
@@ -425,49 +419,26 @@ export default function MountingReportPage({
       </div>
 
       {/* Foundation Comparison: Kondisi I vs Kondisi II */}
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0f172a", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
-          2. Metode Fondasi &amp; Proteksi Korosi Pesisir (Estimasi Berat Struktur: ~{m.estSteelTon.toFixed(2)} Ton / 36 kg per kWp)
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 9.5 }}>
-          <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "8px 10px", background: "#f8fafc" }}>
-            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>Kondisi I: Lahan Ber-beton (Pelat Eksisting)</div>
-            <ul style={{ margin: 0, paddingLeft: 14, lineHeight: 1.45, color: "#334155" }}>
-              <li><strong>Metode:</strong> Chemical Anchor Bolt M12/M16 SUS316 ({m.totalBasePlates} titik base plate), tanpa pembongkaran pelat.</li>
-              <li><strong>Syarat:</strong> Verifikasi ketebalan pelat ≥ 15 cm &amp; mutu ≥ K-250 saat survei.</li>
-              <li><strong>Alternatif:</strong> Ballast beton pracetak K-300 jika pelat tidak diizinkan dibor.</li>
-            </ul>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, fontSize: 8.6, borderTop: `1px solid ${EDITORIAL_COLORS.border}`, paddingTop: 10 }}>
+        <div>
+          <div style={{ fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 4 }}>
+            Kondisi I — Lahan Ber-beton (Pelat Eksisting)
           </div>
-          <div style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "8px 10px", background: "#f8fafc" }}>
-            <div style={{ fontWeight: 800, color: "#0f172a", marginBottom: 4 }}>Kondisi II: Lahan Non-Beton (Tanah Aluvial Pesisir)</div>
-            <ul style={{ margin: 0, paddingLeft: 14, lineHeight: 1.45, color: "#334155" }}>
-              <li><strong>Metode Utama:</strong> Bored Pile beton bertulang Ø300 mm × kedalaman 1,5–2,5 m, mutu K-300 tahan sulfat ({m.totalBasePlates} titik) atau {m.totalFrames} blok beton strip.</li>
-              <li><strong>Genangan:</strong> Elevasi tepi bawah modul {clearM.toFixed(2)} m di atas muka tanah.</li>
-              <li><strong>Validasi:</strong> Kedalaman final dikunci setelah uji tanah Sondir/CPT.</li>
-            </ul>
+          <div style={{ color: EDITORIAL_COLORS.subInk, lineHeight: 1.48 }}>
+            <strong>Chemical Anchor Bolt M12/M16 SUS316</strong> ({m.totalBasePlates} titik base plate) tanpa pembongkaran pelat. Syarat: verifikasi tebal pelat ≥ 15 cm &amp; mutu ≥ K-250 saat survei (alternatif: ballast beton pracetak K-300 bila tidak boleh dibor).
+          </div>
+        </div>
+        <div>
+          <div style={{ fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 4 }}>
+            Kondisi II — Lahan Non-Beton (Tanah Aluvial Pesisir)
+          </div>
+          <div style={{ color: EDITORIAL_COLORS.subInk, lineHeight: 1.48 }}>
+            <strong>Bored Pile beton bertulang Ø300 mm × 1,5–2,5 m</strong> mutu K-300 tahan sulfat ({m.totalBasePlates} titik) atau {m.totalFrames} blok beton strip. Kedalaman final &amp; kekuatan struktur dikunci melalui uji tanah Sondir/CPT &amp; analisis SAP2000/STAAD.
           </div>
         </div>
       </div>
 
-      {/* Bottom-pinned A4 Footer / Official CAD Kop Gambar */}
-      <div style={{ flex: 1 }} />
-      {titleBlock ? (
-        titleBlock
-      ) : (
-        <div
-          style={{
-            borderTop: "1px solid #cbd5e1",
-            paddingTop: 6,
-            display: "flex",
-            justifyContent: "space-between",
-            fontSize: 8.5,
-            color: "#64748b",
-          }}
-        >
-          <span>Sonus Studio · PT Solar Nusantara Indonesia — Pra-Desain Struktur Mounting &amp; Fondasi (SNI 1727:2020)</span>
-          <span>Halaman {pageNumber} dari {totalPages}</span>
-        </div>
-      )}
-    </div>
+      {titleBlock ? <div style={{ display: "none" }}>{titleBlock}</div> : null}
+    </EditorialPageShell>
   );
 }
