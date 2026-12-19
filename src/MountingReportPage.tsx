@@ -384,15 +384,15 @@ export default function MountingReportPage({
         <div style={{ fontSize: 10, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
           Ringkasan Bill of Quantities (BoQ) struktur mounting
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.6 }}>
-          <thead>
-            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.muted, textAlign: "left" }}>
-              <th style={{ padding: "5px 6px 5px 0", fontWeight: 600 }}>Kode</th>
-              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Komponen</th>
-              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 600 }}>Per Meja</th>
-              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 600 }}>Total</th>
-              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Satuan</th>
-              <th style={{ padding: "5px 0", fontWeight: 600 }}>Spesifikasi</th>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.4, background: "#ffffff" }}>
+          <thead style={{ background: "#ffffff" }}>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, background: "#ffffff", color: EDITORIAL_COLORS.subInk, textAlign: "left" }}>
+              <th style={{ padding: "5px 6px 5px 0", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "8%" }}>Kode</th>
+              <th style={{ padding: "5px 6px", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "40%" }}>Komponen</th>
+              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "10%" }}>Per Meja</th>
+              <th style={{ padding: "5px 6px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "9%" }}>Total</th>
+              <th style={{ padding: "5px 6px", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "8%" }}>Satuan</th>
+              <th style={{ padding: "5px 0", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "25%" }}>Spesifikasi</th>
             </tr>
           </thead>
           <tbody>

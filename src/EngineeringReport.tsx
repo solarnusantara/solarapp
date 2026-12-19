@@ -49,7 +49,7 @@ import type {
 } from "./gisSolarService";
 import { REAL_PROJECTS, getProjectDefaultLayout } from "./defaultProjectsData";
 import * as api from "./api";
-import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, isDesignableInverter } from "./pvDatabase";
+import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, isDesignableInverter, useCatalogVersion } from "./pvDatabase";
 import {
   solveElectricalDesign as computeElectricalSolution,
   recommendInverter,
@@ -1447,12 +1447,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const totalPanels = electricalPanels.length || panels.length || Math.round((actualLayoutKwp * 1000) / Math.max(1, moduleWatts));
   const totalModuleArea = (totalPanels * (moduleWidth * moduleHeight)) / 1_000_000;
 
+  const catalogVersion = useCatalogVersion();
   const savedElecConfig = useMemo<Partial<ElectricalDesignConfig> | null>(() => {
     const cfg = savedLayout?.electricalConfig;
     return cfg && typeof cfg === "object" ? (cfg as Partial<ElectricalDesignConfig>) : null;
   }, [savedLayout]);
   const hasSavedElectricalConfig = Boolean(savedElecConfig);
-  const recommendedInverter = useMemo(() => recommendInverter(actualLayoutKwp), [actualLayoutKwp]);
+  const recommendedInverter = useMemo(() => recommendInverter(actualLayoutKwp), [actualLayoutKwp, catalogVersion]);
 
   const electricalSolution = useMemo(() => {
     const config: ElectricalDesignConfig = {
@@ -1460,10 +1461,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       inverterCount: Number(savedElecConfig?.inverterCount) || recommendedInverter.count,
       secondaryInverterId: savedElecConfig?.secondaryInverterId ?? null,
       secondaryInverterCount: Number(savedElecConfig?.secondaryInverterCount) || 0,
-      stringCableId: savedElecConfig?.stringCableId || "4-Cu",
-      acCableId: savedElecConfig?.acCableId || "10-Cu",
-      manualModulesPerString: savedElecConfig?.manualModulesPerString ?? null,
-      tMinC: Number.isFinite(Number(savedElecConfig?.tMinC)) ? Number(savedElecConfig?.tMinC) : 15,
+      stringCableId: savedElecConfig?.stringCableId || "6-Cu",
+      acCableId: savedElecConfig?.acCableId || "185-Cu",
+      manualModulesPerString: savedElecConfig?.manualModulesPerString ?? (savedElecConfig as any)?.modulesPerString ?? null,
+      tMinC: Number.isFinite(Number(savedElecConfig?.tMinC)) ? Number(savedElecConfig?.tMinC) : 20,
       tMaxCellC: Number.isFinite(Number(savedElecConfig?.tMaxCellC)) ? Number(savedElecConfig?.tMaxCellC) : 65,
       inverterPins: Array.isArray(savedElecConfig?.inverterPins) ? (savedElecConfig?.inverterPins ?? []) : [],
       mdpPin: savedElecConfig?.mdpPin ?? null,
@@ -1486,6 +1487,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     areaH,
     savedElecConfig,
     recommendedInverter,
+    catalogVersion,
   ]);
 
   const selectedModule = useMemo(() => {
@@ -1501,7 +1503,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           (m.widthMm === moduleHeight && m.heightMm === moduleWidth))
     );
     return exact ?? electricalSolution.moduleSpec;
-  }, [savedLayout, primarySegment?.moduleId, moduleWatts, moduleWidth, moduleHeight, electricalSolution]);
+  }, [savedLayout, primarySegment?.moduleId, moduleWatts, moduleWidth, moduleHeight, electricalSolution, catalogVersion]);
 
   const selectedInverter = useMemo(() => {
     const savedId = savedElecConfig?.inverterId;

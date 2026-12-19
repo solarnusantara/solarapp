@@ -43,6 +43,9 @@ export function EditorialPageShell({
         display: "flex",
         flexDirection: "column",
         minHeight: "268mm",
+        width: "100%",
+        maxWidth: "100%",
+        overflow: "hidden",
         background: EDITORIAL_COLORS.paper,
         color: EDITORIAL_COLORS.ink,
         fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
@@ -305,42 +308,42 @@ export function EditorialPage1(props: {
         </div>
       </div>
 
-      {/* Full-Width 2-Column System Specifications (clean & spacious) */}
+      {/* Full-Width 2-Column System Specifications (clean, fixed layout so never clips A4 right edge) */}
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
           Spesifikasi Sistem
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0 22px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.3 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0 18px" }}>
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.1, background: "#ffffff" }}>
             <tbody>
               {[
                 ["Klien / Lokasi", `${props.clientName} · ${props.locationName}`],
                 ["Modul PV", `${props.totalModules} × ${props.moduleLabel} (${props.moduleWatts} Wp)`],
                 ["Inverter", props.inverterSummary],
               ].map(([k, v]) => (
-                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
-                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "30%", verticalAlign: "top" }}>
+                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}`, background: "#ffffff" }}>
+                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "30%", verticalAlign: "top", background: "#ffffff" }}>
                     {k}
                   </td>
-                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500 }}>
+                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500, wordBreak: "break-word", background: "#ffffff" }}>
                     {v}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.3 }}>
+          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.1, background: "#ffffff" }}>
             <tbody>
               {[
                 ["Konfigurasi String", props.stringSummary],
                 ["Kapasitas DC / AC", `${fmtIdNum(props.capacityKwp, 2)} kWp / ${fmtIdNum(props.acPowerKw, 1)} kWac (rasio ${fmtIdNum(props.dcAcRatio, 2)})`],
                 ["Orientasi Array", `${props.segmentCount} blok · Tilt ${props.tiltDeg}° · Azimut ${props.azimuthDeg}°`],
               ].map(([k, v]) => (
-                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
-                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "34%", verticalAlign: "top" }}>
+                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}`, background: "#ffffff" }}>
+                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "36%", verticalAlign: "top", background: "#ffffff" }}>
                     {k}
                   </td>
-                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500 }}>
+                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500, wordBreak: "break-word", background: "#ffffff" }}>
                     {v}
                   </td>
                 </tr>
@@ -355,15 +358,15 @@ export function EditorialPage1(props: {
         <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
           Tabel Estimasi Iradiasi &amp; Produksi Bulanan (NASA POWER)
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.1, fontVariantNumeric: "tabular-nums" }}>
-          <thead>
-            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.muted }}>
-              <th style={{ padding: "4px 4px 4px 0", textAlign: "left", fontWeight: 600 }}>Bulan</th>
-              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 600 }}>GHI (kWh/m²/hr)</th>
-              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 600 }}>Suhu (°C)</th>
-              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 600 }}>Harian (kWh)</th>
-              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 600 }}>Total (MWh)</th>
-              <th style={{ padding: "4px 0 4px 4px", textAlign: "right", fontWeight: 600 }}>Est. Hemat (Rp)</th>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.1, fontVariantNumeric: "tabular-nums", background: "#ffffff" }}>
+          <thead style={{ background: "#ffffff" }}>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, background: "#ffffff", color: EDITORIAL_COLORS.subInk }}>
+              <th style={{ padding: "4px 4px 4px 0", textAlign: "left", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "15%" }}>Bulan</th>
+              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "18%" }}>GHI (kWh/m²/hr)</th>
+              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "12%" }}>Suhu (°C)</th>
+              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "16%" }}>Harian (kWh)</th>
+              <th style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "15%" }}>Total (MWh)</th>
+              <th style={{ padding: "4px 0 4px 4px", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "24%" }}>Est. Hemat (Rp)</th>
             </tr>
           </thead>
           <tbody>
@@ -576,13 +579,13 @@ export function EditorialPage2(props: {
         <div style={{ fontSize: 10.2, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 6 }}>
           Pemeriksaan kelistrikan (IEC 62548)
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.6 }}>
-          <thead>
-            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.muted, textAlign: "left" }}>
-              <th style={{ padding: "5px 6px 5px 0", fontWeight: 600 }}>Pemeriksaan</th>
-              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Hasil</th>
-              <th style={{ padding: "5px 6px", fontWeight: 600 }}>Batas Desain</th>
-              <th style={{ padding: "5px 0", textAlign: "right", fontWeight: 600 }}>Status</th>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.6, background: "#ffffff" }}>
+          <thead style={{ background: "#ffffff" }}>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, background: "#ffffff", color: EDITORIAL_COLORS.subInk, textAlign: "left" }}>
+              <th style={{ padding: "5px 6px 5px 0", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "42%" }}>Pemeriksaan</th>
+              <th style={{ padding: "5px 6px", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "24%" }}>Hasil</th>
+              <th style={{ padding: "5px 6px", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "22%" }}>Batas Desain</th>
+              <th style={{ padding: "5px 0", textAlign: "right", fontWeight: 700, background: "#ffffff", color: EDITORIAL_COLORS.subInk, width: "12%" }}>Status</th>
             </tr>
           </thead>
           <tbody>
