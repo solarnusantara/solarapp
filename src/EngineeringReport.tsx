@@ -1579,8 +1579,24 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       if (helio) {
         setYieldData(helio);
       } else {
-        const cond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-        const clim = await fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, cond);
+        const baseCond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
+        const isGround = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
+        const matchedMod = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId));
+        const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
+        const dcDrop = electricalSolution?.dcVoltageDropPct != null ? Math.min(3.0, Math.max(0.5, Number(electricalSolution.dcVoltageDropPct.toFixed(1)))) : baseCond.dcWiringLossPct;
+        const acDrop = electricalSolution?.acVoltageDropPct != null ? Math.min(3.0, Math.max(0.4, Number(electricalSolution.acVoltageDropPct.toFixed(1)))) : baseCond.acWiringLossPct;
+        const dynCond = {
+          ...baseCond,
+          rackingType: isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const),
+          cellTempCoeffPctPerC: matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35,
+          tempLossPct: undefined, // always compute dynamically from NASA POWER temp + rackingType + module tempCoeffPmax
+          inverterEfficiencyPct: invEuroEff,
+          dcWiringLossPct: dcDrop,
+          acWiringLossPct: acDrop,
+          soilingFlatPct: isGround ? 2.2 : baseCond.soilingFlatPct ?? 2.8,
+          shadingLossPct: isGround ? (obstacles.length <= 1 ? 0.8 : 1.2) : (obstacles.length > 0 ? 2.2 : 1.5),
+        };
+        const clim = await fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, dynCond);
         setYieldData(clim);
       }
     } catch (err: any) {
@@ -1596,8 +1612,24 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     if (helio) {
       setYieldData(helio);
     } else {
-      const cond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-      fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, cond)
+      const baseCond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
+      const isGround = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
+      const matchedMod = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId));
+      const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
+      const dcDrop = electricalSolution?.dcVoltageDropPct != null ? Math.min(3.0, Math.max(0.5, Number(electricalSolution.dcVoltageDropPct.toFixed(1)))) : baseCond.dcWiringLossPct;
+      const acDrop = electricalSolution?.acVoltageDropPct != null ? Math.min(3.0, Math.max(0.4, Number(electricalSolution.acVoltageDropPct.toFixed(1)))) : baseCond.acWiringLossPct;
+      const dynCond = {
+        ...baseCond,
+        rackingType: isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const),
+        cellTempCoeffPctPerC: matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35,
+        tempLossPct: undefined,
+        inverterEfficiencyPct: invEuroEff,
+        dcWiringLossPct: dcDrop,
+        acWiringLossPct: acDrop,
+        soilingFlatPct: isGround ? 2.2 : baseCond.soilingFlatPct ?? 2.8,
+        shadingLossPct: isGround ? (obstacles.length <= 1 ? 0.8 : 1.2) : (obstacles.length > 0 ? 2.2 : 1.5),
+      };
+      fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, dynCond)
         .then(res => setYieldData(res))
         .catch(err => console.warn("NASA POWER fetch fallback failed:", err));
     }
@@ -1856,7 +1888,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <div style={{ fontSize: 6.8, color: "#64748b", fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 1 }}>Proyek &amp; Kapasitas</div>
               <strong style={{ color: "#0f172a", fontSize: 9 }}>{activeProj?.name}</strong>
               <div style={{ color: "#047857", fontWeight: 700, marginTop: 1 }}>
-                {activeProj?.system || "Rooftop On-Grid"} · {actualLayoutKwp} kWp DC{capacityKwp !== actualLayoutKwp ? ` (Target: ${capacityKwp} kWp)` : ""}
+                {isGroundMountReport ? `Ground-Mounted ${(activeProj as any)?.connection_type || "On-Grid"}` : (activeProj?.system || `Rooftop ${(activeProj as any)?.connection_type || "On-Grid"}`)} · {actualLayoutKwp} kWp DC{capacityKwp !== actualLayoutKwp ? ` (Target: ${capacityKwp} kWp)` : ""}
               </div>
             </div>
             <div>
@@ -2552,11 +2584,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Tipe Sistem</span>
-              <strong style={{ color: "#0f172a" }}>{activeProj?.system || "Rooftop On-Grid"}</strong>
+              <strong style={{ color: "#0f172a" }}>{isGroundMountReport ? `Ground-Mounted ${(activeProj as any)?.connection_type || "On-Grid"}` : (activeProj?.system || `Rooftop ${(activeProj as any)?.connection_type || "On-Grid"}`)}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Jarak Antar Baris</span>
-              <strong style={{ color: "#0f172a" }}>800 mm (Akses Pemeliharaan)</strong>
+              <strong style={{ color: "#0f172a" }}>{isGroundMountReport ? "2.000 mm (Anti-Shading & Akses)" : "800 mm (Akses Pemeliharaan)"}</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Grounding</span>
@@ -3068,7 +3100,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             <div>
               <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
                 <span className="pv-badge" style={{ background: "#163820", color: "#b8f36b", borderColor: "#285836" }}>
-                  {activeProj?.system || "Rooftop On-Grid"}
+                  {isGroundMountReport ? `Ground-Mounted ${(activeProj as any)?.connection_type || "On-Grid"}` : (activeProj?.system || `Rooftop ${(activeProj as any)?.connection_type || "On-Grid"}`)}
                 </span>
                 <span className="pv-badge" style={{ background: "#172738", color: "#38bdf8", borderColor: "#2b4666" }}>
                   {status}

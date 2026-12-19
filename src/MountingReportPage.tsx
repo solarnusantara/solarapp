@@ -290,12 +290,19 @@ export default function MountingReportPage({
           marginBottom: 12,
         }}
       >
-        <div>
-          <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: "#0369a1", textTransform: "uppercase" }}>
-            DESAIN STRUKTUR MOUNTING &amp; FONDASI ({systemType.toUpperCase()})
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <img
+            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+            alt="Sonus Studio"
+            style={{ width: 32, height: 32, borderRadius: 6, flexShrink: 0, display: "block" }}
+          />
+          <div>
+            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.4, color: "#0369a1", textTransform: "uppercase" }}>
+              DESAIN STRUKTUR MOUNTING &amp; FONDASI ({systemType.toUpperCase()})
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{projectName}</div>
+            <div style={{ fontSize: 9.5, color: "#475569" }}>{locationLabel}</div>
           </div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{projectName}</div>
-          <div style={{ fontSize: 9.5, color: "#475569" }}>{locationLabel}</div>
         </div>
         <div style={{ textAlign: "right", fontSize: 9.5, color: "#334155", lineHeight: 1.45 }}>
           <div><strong>Doc:</strong> {projectCode} · Rev {revision}</div>

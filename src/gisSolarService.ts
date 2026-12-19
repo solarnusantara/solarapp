@@ -78,13 +78,12 @@ export type SolarYieldResult = {
 
 export const DEFAULT_CONDITION_PRESETS: Record<string, ConditionSetSettings> = {
   tropical_flush: {
-    name: "Standar Tropis Indonesia (Flush Mount Atap Seng)",
+    name: "Standar Tropis Indonesia (Dinamis NASA POWER)",
     weatherDataset: "nasa",
     rackingType: "flush",
     soilingMode: "flat",
     soilingFlatPct: 2.8,
     cellTempCoeffPctPerC: -0.35,
-    tempLossPct: 8.8,
     dcWiringLossPct: 1.5,
     acWiringLossPct: 1.0,
     inverterEfficiencyPct: 98.4,
