@@ -183,7 +183,10 @@ export function EditorialPage1(props: {
   specificYield: number;
   prPct: number;
   co2TonYr: number;
-  monthly: Array<{ month: string; kwh: number; ghi: number; tempC: number }>;
+  monthly: Array<{ month: string; kwh: number; dailyKwh: number; ghi: number; tempC: number; savingsIdr: number }>;
+  annualGhiAvg: number;
+  annualTempAvg: number;
+  annualSavingsIdr: number;
   losses: {
     temperature: number;
     soiling: number;
@@ -230,54 +233,51 @@ export function EditorialPage1(props: {
     >
       <EditorialSectionTitle
         num="01"
-        title="Ringkasan"
-        lead={`PLTS ${props.systemLabel} ${fmtIdNum(props.capacityKwp, 2)} kWp ini diperkirakan mengirim ${fmtIdNum(mwhP50, 1)} MWh ke jaringan pada tahun pertama. Dengan peluang 90% (P90), produksinya tidak kurang dari ${fmtIdNum(mwhP90, 1)} MWh/tahun.`}
+        title="Ringkasan Eksekutif & Estimasi Produksi"
+        lead={`Estimasi produksi tahun pertama sistem PLTS ${props.systemLabel} ${fmtIdNum(props.capacityKwp, 2)} kWp sebesar ${fmtIdNum(mwhP50, 1)} MWh (P50) dan ${fmtIdNum(mwhP90, 1)} MWh (P90), dengan Performance Ratio indikatif ${fmtIdNum(props.prPct, 1)}%.`}
       />
 
-      {/* 4 Open-Air Top-Rule KPIs (Signature template uiux.pdf) */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 18 }}>
+      {/* 4 Open-Air Top-Rule KPIs */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 12 }}>
         {[
-          { label: "Energi P50, tahun 1", val: fmtIdNum(mwhP50, 1), unit: "MWh" },
-          { label: "Energi P90, tahun 1", val: fmtIdNum(mwhP90, 1), unit: "MWh" },
-          { label: "Yield spesifik", val: fmtIdNum(props.specificYield, 0), unit: "kWh/kWp" },
-          { label: "Performance ratio", val: fmtIdNum(props.prPct, 1), unit: "%" },
+          { label: "Estimasi Energi P50 (Thn 1)", val: fmtIdNum(mwhP50, 1), unit: "MWh" },
+          { label: "Estimasi Energi P90 (Thn 1)", val: fmtIdNum(mwhP90, 1), unit: "MWh" },
+          { label: "Specific Yield", val: fmtIdNum(props.specificYield, 0), unit: "kWh/kWp" },
+          { label: "Performance Ratio (PR)", val: fmtIdNum(props.prPct, 1), unit: "%" },
         ].map((k) => (
-          <div key={k.label} style={{ borderTop: `2px solid ${EDITORIAL_COLORS.borderDark}`, paddingTop: 7 }}>
-            <div style={{ fontSize: 8.8, color: EDITORIAL_COLORS.muted, marginBottom: 4 }}>{k.label}</div>
+          <div key={k.label} style={{ borderTop: `2px solid ${EDITORIAL_COLORS.borderDark}`, paddingTop: 5 }}>
+            <div style={{ fontSize: 8.2, color: EDITORIAL_COLORS.muted, marginBottom: 2 }}>{k.label}</div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 4, fontVariantNumeric: "tabular-nums" }}>
-              <strong style={{ fontSize: 19, fontWeight: 800, color: EDITORIAL_COLORS.ink, letterSpacing: -0.4 }}>
+              <strong style={{ fontSize: 17, fontWeight: 800, color: EDITORIAL_COLORS.ink, letterSpacing: -0.3 }}>
                 {k.val}
               </strong>
-              <span style={{ fontSize: 9.5, color: EDITORIAL_COLORS.muted, fontWeight: 500 }}>{k.unit}</span>
+              <span style={{ fontSize: 8.8, color: EDITORIAL_COLORS.muted, fontWeight: 500 }}>{k.unit}</span>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Horizontal Energy Loss Bar ("Ke mana energi nameplate pergi") */}
-      <div style={{ marginBottom: 18 }}>
-        <div style={{ fontSize: 10.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 2 }}>
-          Ke mana energi nameplate pergi (IEC 61724)
-        </div>
-        <div style={{ fontSize: 8.8, color: EDITORIAL_COLORS.muted, marginBottom: 8 }}>
-          Rugi suhu, kabel, efisiensi inverter, dan bayangan dihitung dinamis dari cuaca NASA POWER serta spesifikasi modul &amp; inverter proyek.
+      {/* Performance Ratio (PR) & Loss Breakdown with Formal Disclaimer */}
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
+          Dekomposisi Performance Ratio (PR) &amp; Rugi Daya (IEC 61724)
         </div>
 
-        <div style={{ display: "flex", height: 24, width: "100%", borderRadius: 2, overflow: "hidden", gap: 1.5, background: "#ffffff" }}>
+        <div style={{ display: "flex", height: 21, width: "100%", borderRadius: 2, overflow: "hidden", gap: 1.5, background: "#ffffff" }}>
           <div
             style={{
               width: `${netWidthPct}%`,
               background: EDITORIAL_COLORS.olive,
               color: "#ffffff",
-              fontSize: 9.2,
+              fontSize: 8.6,
               fontWeight: 700,
               display: "flex",
               alignItems: "center",
-              paddingLeft: 10,
+              paddingLeft: 9,
               whiteSpace: "nowrap",
             }}
           >
-            {fmtIdNum(mwhP50, 1)} MWh sampai ke jaringan ({fmtIdNum(props.prPct, 1)}%)
+            Performance Ratio (PR): {fmtIdNum(props.prPct, 1)}% · Energi Bersih: {fmtIdNum(mwhP50, 1)} MWh/tahun
           </div>
           {lossItems.map((l) => (
             <div
@@ -291,26 +291,28 @@ export function EditorialPage1(props: {
           ))}
         </div>
 
-        {/* Clean Loss Legend Row */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginTop: 7, fontSize: 8.6, color: EDITORIAL_COLORS.subInk }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: 5, fontSize: 8.2, color: EDITORIAL_COLORS.subInk }}>
           {lossItems.map((l) => (
-            <span key={l.label} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <span style={{ width: 8, height: 8, background: l.color, borderRadius: 1.5, display: "inline-block" }} />
+            <span key={l.label} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span style={{ width: 7, height: 7, background: l.color, borderRadius: 1.5, display: "inline-block" }} />
               <span>{l.label}</span>
               <strong style={{ color: EDITORIAL_COLORS.ink }}>−{fmtIdNum(l.pct, 1)}%</strong>
             </span>
           ))}
         </div>
+
+        <div style={{ fontSize: 7.6, color: EDITORIAL_COLORS.muted, marginTop: 4, lineHeight: 1.4 }}>
+          <strong>Disclaimer PR:</strong> Nilai Performance Ratio ({fmtIdNum(props.prPct, 1)}%) merupakan estimasi pra-desain berdasarkan klimatologi satelit NASA POWER dan parameter datasheet komponen. Rugi transformator, derating termal inverter, dan penguatan bifacial sisi belakang belum diperhitungkan; kinerja aktual bergantung pada kondisi lapangan dan verifikasi survei.
+        </div>
       </div>
 
-      {/* 2-Column Middle: Monthly Production Bar Chart + System Specs */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.05fr 1fr", gap: 22, marginBottom: 18 }}>
-        {/* Left: Monthly Bar Chart */}
+      {/* 2-Column Middle: Minimal Monthly Chart + System Specifications */}
+      <div style={{ display: "grid", gridTemplateColumns: "0.95fr 1.15fr", gap: 18, marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 10.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 10 }}>
-            Produksi per bulan, MWh
+          <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 6 }}>
+            Profil Produksi Bulanan (MWh)
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 5, alignItems: "end", height: 112, paddingTop: 14 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 4, alignItems: "end", height: 90, paddingTop: 12 }}>
             {props.monthly.map((m) => {
               const isPeak = m.month === maxMonth.month;
               const isMin = m.month === minMonth.month;
@@ -320,7 +322,7 @@ export function EditorialPage1(props: {
                   {(isPeak || isMin) && (
                     <span
                       style={{
-                        fontSize: 7.5,
+                        fontSize: 7,
                         fontWeight: 700,
                         color: isPeak ? EDITORIAL_COLORS.olive : EDITORIAL_COLORS.subInk,
                         marginBottom: 2,
@@ -338,42 +340,37 @@ export function EditorialPage1(props: {
                       borderRadius: "2px 2px 0 0",
                     }}
                   />
-                  <span style={{ fontSize: 7.8, color: EDITORIAL_COLORS.muted, marginTop: 4 }}>
+                  <span style={{ fontSize: 7.3, color: EDITORIAL_COLORS.muted, marginTop: 3 }}>
                     {m.month.slice(0, 1)}
                   </span>
                 </div>
               );
             })}
           </div>
-          <div style={{ fontSize: 8.5, color: EDITORIAL_COLORS.muted, marginTop: 8, lineHeight: 1.45 }}>
-            {maxMonth.month} tertinggi ({fmtIdNum(maxMonth.kwh / 1000, 1)} MWh) karena iradiasi puncak.{" "}
-            {minMonth.month} terendah ({fmtIdNum(minMonth.kwh / 1000, 1)} MWh). Estimasi reduksi emisi:{" "}
-            <strong style={{ color: EDITORIAL_COLORS.ink }}>{fmtIdNum(props.co2TonYr, 1)} ton CO₂/tahun</strong>.
+          <div style={{ fontSize: 7.8, color: EDITORIAL_COLORS.muted, marginTop: 5, lineHeight: 1.4 }}>
+            Puncak: {maxMonth.month} ({fmtIdNum(maxMonth.kwh / 1000, 1)} MWh) · Terendah: {minMonth.month} ({fmtIdNum(minMonth.kwh / 1000, 1)} MWh) · Reduksi CO₂: <strong style={{ color: EDITORIAL_COLORS.ink }}>{fmtIdNum(props.co2TonYr, 1)} t/thn</strong>.
           </div>
         </div>
 
-        {/* Right: Clean Borderless-Vertical System Table */}
         <div>
-          <div style={{ fontSize: 10.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 6 }}>
-            Sistem
+          <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 4 }}>
+            Spesifikasi Sistem
           </div>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.8 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.2 }}>
             <tbody>
               {[
-                ["Klien", props.clientName],
-                ["Lokasi", props.locationName],
-                ["Modul", `${props.totalModules} × ${props.moduleLabel} (${props.moduleWatts} Wp)`],
+                ["Klien / Lokasi", `${props.clientName} · ${props.locationName}`],
+                ["Modul PV", `${props.totalModules} × ${props.moduleLabel} (${props.moduleWatts} Wp)`],
                 ["Inverter", props.inverterSummary],
-                ["Konfigurasi", props.stringSummary],
-                ["DC dan AC", `${fmtIdNum(props.capacityKwp, 2)} kWp / ${fmtIdNum(props.acPowerKw, 1)} kWac (rasio ${fmtIdNum(props.dcAcRatio, 2)})`],
-                ["Bidang modul", `${props.segmentCount} blok, tilt ${props.tiltDeg}°, azimut ${props.azimuthDeg}°`],
-                ["Cuaca", "NASA POWER Climatology (1984–2023)"],
+                ["Stringing", props.stringSummary],
+                ["Kapasitas DC / AC", `${fmtIdNum(props.capacityKwp, 2)} kWp / ${fmtIdNum(props.acPowerKw, 1)} kWac (rasio ${fmtIdNum(props.dcAcRatio, 2)})`],
+                ["Orientasi Array", `${props.segmentCount} blok · Tilt ${props.tiltDeg}° · Azimut ${props.azimuthDeg}°`],
               ].map(([k, v]) => (
                 <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
-                  <td style={{ padding: "4.5px 6px 4.5px 0", color: EDITORIAL_COLORS.muted, width: "31%", verticalAlign: "top" }}>
+                  <td style={{ padding: "3.5px 6px 3.5px 0", color: EDITORIAL_COLORS.muted, width: "30%", verticalAlign: "top" }}>
                     {k}
                   </td>
-                  <td style={{ padding: "4.5px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500 }}>
+                  <td style={{ padding: "3.5px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500 }}>
                     {v}
                   </td>
                 </tr>
@@ -383,37 +380,59 @@ export function EditorialPage1(props: {
         </div>
       </div>
 
-      {/* Engineering Notice (Template Page 2 "Yang perlu diketahui") */}
-      <div style={{ borderTop: `1px solid ${EDITORIAL_COLORS.border}`, paddingTop: 10, marginBottom: 14 }}>
-        <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 6 }}>
-          Yang perlu diketahui sebelum menyetujui
+      {/* Minimal & Elegant 12-Month Climatology & Production Table */}
+      <div style={{ marginBottom: 10 }}>
+        <div style={{ fontSize: 9.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 4 }}>
+          Tabel Estimasi Iradiasi &amp; Produksi Bulanan (NASA POWER)
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 18px", fontSize: 8.5, color: EDITORIAL_COLORS.subInk, lineHeight: 1.45 }}>
-          <div>
-            <strong style={{ color: EDITORIAL_COLORS.amber }}>●</strong>{" "}
-            <strong style={{ color: EDITORIAL_COLORS.ink }}>Tahap pra-desain (budgetary).</strong> Nilai energi berbasis data satelit NASA POWER; verifikasi akhir dilakukan setelah survei lokasi &amp; uji tanah.
-          </div>
-          <div>
-            <strong style={{ color: EDITORIAL_COLORS.amber }}>●</strong>{" "}
-            <strong style={{ color: EDITORIAL_COLORS.ink }}>Gain sisi belakang bifacial konservatif.</strong> Gain bifacial belum ditambahkan ke angka P50 sehingga estimasi produksi lebih konservatif.
-          </div>
-        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 7.9, fontVariantNumeric: "tabular-nums" }}>
+          <thead>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.muted }}>
+              <th style={{ padding: "3.5px 4px 3.5px 0", textAlign: "left", fontWeight: 600 }}>Bulan</th>
+              <th style={{ padding: "3.5px 4px", textAlign: "right", fontWeight: 600 }}>GHI (kWh/m²/hr)</th>
+              <th style={{ padding: "3.5px 4px", textAlign: "right", fontWeight: 600 }}>Suhu (°C)</th>
+              <th style={{ padding: "3.5px 4px", textAlign: "right", fontWeight: 600 }}>Harian (kWh)</th>
+              <th style={{ padding: "3.5px 4px", textAlign: "right", fontWeight: 600 }}>Total (MWh)</th>
+              <th style={{ padding: "3.5px 0 3.5px 4px", textAlign: "right", fontWeight: 600 }}>Est. Hemat (Rp)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {props.monthly.map((m) => (
+              <tr key={m.month} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
+                <td style={{ padding: "2.6px 4px 2.6px 0", fontWeight: 600, color: EDITORIAL_COLORS.ink }}>{m.month}</td>
+                <td style={{ padding: "2.6px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{m.ghi.toFixed(2)}</td>
+                <td style={{ padding: "2.6px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{m.tempC.toFixed(1)}</td>
+                <td style={{ padding: "2.6px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{fmtIdNum(m.dailyKwh, 1)}</td>
+                <td style={{ padding: "2.6px 4px", textAlign: "right", fontWeight: 700, color: EDITORIAL_COLORS.ink }}>{fmtIdNum(m.kwh / 1000, 1)}</td>
+                <td style={{ padding: "2.6px 0 2.6px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>Rp {Math.round(m.savingsIdr).toLocaleString("id-ID")}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr style={{ borderTop: `1.5px solid ${EDITORIAL_COLORS.olive}`, background: EDITORIAL_COLORS.oliveBg }}>
+              <td style={{ padding: "4px 4px 4px 4px", fontWeight: 800, color: EDITORIAL_COLORS.ink }}>TOTAL / RATA-RATA</td>
+              <td style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, color: EDITORIAL_COLORS.ink }}>{props.annualGhiAvg.toFixed(2)} PSH</td>
+              <td style={{ padding: "4px 4px", textAlign: "right", fontWeight: 700, color: EDITORIAL_COLORS.ink }}>{props.annualTempAvg.toFixed(1)}</td>
+              <td style={{ padding: "4px 4px", textAlign: "right", color: EDITORIAL_COLORS.muted }}>—</td>
+              <td style={{ padding: "4px 4px", textAlign: "right", fontWeight: 800, color: EDITORIAL_COLORS.olive }}>{fmtIdNum(mwhP50, 1)} MWh</td>
+              <td style={{ padding: "4px 4px", textAlign: "right", fontWeight: 800, color: EDITORIAL_COLORS.ink }}>Rp {Math.round(props.annualSavingsIdr).toLocaleString("id-ID")}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
-      {/* Clean 3-Column Signature Block (Template Page 1 / 14 style) */}
-      <div style={{ marginTop: "auto", paddingTop: 10, borderTop: `1px solid ${EDITORIAL_COLORS.border}` }}>
-        <div style={{ fontSize: 9.5, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 10 }}>Pengesahan</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 22, fontSize: 8.5 }}>
+      {/* Clean 3-Column Signature Block */}
+      <div style={{ marginTop: "auto", paddingTop: 6, borderTop: `1px solid ${EDITORIAL_COLORS.border}` }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, fontSize: 8 }}>
           {[
-            { role: "Disiapkan", org: props.preparedBy || "Sonus Studio" },
-            { role: "Diperiksa", org: props.checkedBy || "" },
-            { role: "Disetujui", org: props.approvedBy || "" },
+            { role: "Disiapkan oleh", org: props.preparedBy || "Sonus Studio" },
+            { role: "Diperiksa oleh", org: props.checkedBy || "" },
+            { role: "Disetujui oleh", org: props.approvedBy || "" },
           ].map((s) => (
             <div key={s.role}>
-              <div style={{ color: EDITORIAL_COLORS.muted, marginBottom: 2 }}>{s.role}</div>
-              <div style={{ fontWeight: 700, color: EDITORIAL_COLORS.ink, minHeight: 14 }}>{s.org}</div>
-              <div style={{ height: 34, borderBottom: `1px solid #a1a1aa` }} />
-              <div style={{ fontSize: 7.8, color: EDITORIAL_COLORS.muted, marginTop: 3 }}>Nama, jabatan, tanda tangan &amp; tanggal</div>
+              <div style={{ color: EDITORIAL_COLORS.muted }}>{s.role}: <strong style={{ color: EDITORIAL_COLORS.ink }}>{s.org}</strong></div>
+              <div style={{ height: 26, borderBottom: `1px solid #a1a1aa` }} />
+              <div style={{ fontSize: 7.3, color: EDITORIAL_COLORS.muted, marginTop: 2 }}>Nama, jabatan, tanda tangan &amp; tanggal</div>
             </div>
           ))}
         </div>
@@ -476,8 +495,8 @@ export function EditorialPage2(props: {
     >
       <EditorialSectionTitle
         num="02"
-        title="Geolokasi & perhitungan string"
-        lead={`String ${props.modulesPerString} modul seri (${props.totalStrings} string total) aman di suhu terdingin dan terpanas lokasi. Tegangan tertinggi ${fmtIdNum(props.vocColdV, 1)} V masih ${fmtIdNum(marginV, 1)} V di bawah batas DC inverter ${props.maxDcV} V.`}
+        title="Geolokasi Tapak & Verifikasi Elektrikal"
+        lead={`Konfigurasi ${props.totalStrings} string × ${props.modulesPerString} modul seri memenuhi batas tegangan DC inverter (${props.maxDcV} V) dengan margin keamanan ${fmtIdNum(marginV, 1)} V pada kondisi suhu minimum.`}
       />
 
       {/* Top Row: Satellite Crop Map + Site & Grid Data */}
@@ -647,8 +666,8 @@ export function EditorialPage3(props: {
     >
       <EditorialSectionTitle
         num="03"
-        title="Denah 2D & model 3D"
-        lead={`${props.totalModules} modul (${fmtIdNum(props.capacityKwp, 2)} kWp) tersusun pada ${props.segmentCount} blok dengan kemiringan ${props.tiltDeg}° (azimut ${props.azimuthDeg}°). Area tapak terukur: ${props.areaLabel}.`}
+        title="Tata Letak Modul 2D (CAD) & Simulasi 3D"
+        lead={`Susunan ${props.totalModules} modul (${fmtIdNum(props.capacityKwp, 2)} kWp) pada ${props.segmentCount} blok dengan kemiringan ${props.tiltDeg}° dan azimut ${props.azimuthDeg}° di atas area ${props.areaLabel}.`}
       />
 
       {/* Top: 2D CAD Array Plan */}

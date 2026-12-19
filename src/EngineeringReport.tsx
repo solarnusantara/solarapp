@@ -2895,8 +2895,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const monthlyArr = (yieldData?.monthly || []).map((m) => ({
       month: m.month,
       kwh: m.monthlyEnergyKwh,
+      dailyKwh: m.dailyEnergyKwh,
       ghi: m.ghi,
       tempC: m.temp,
+      savingsIdr: m.savingsIdr,
     }));
     const modLabel = electricalSolution?.moduleSpec
       ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
@@ -2925,6 +2927,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         prPct={prRatio}
         co2TonYr={co2Ton}
         monthly={monthlyArr}
+        annualGhiAvg={yieldData?.annualGhi ?? 5.0}
+        annualTempAvg={yieldData?.annualTemp ?? 27.0}
+        annualSavingsIdr={yieldData?.annualSavingsIdr ?? 0}
         losses={{
           temperature: yieldData?.losses?.temperature ?? 5.5,
           soiling: yieldData?.losses?.soiling ?? 2.2,

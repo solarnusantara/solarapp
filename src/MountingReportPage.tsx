@@ -281,8 +281,8 @@ export default function MountingReportPage({
     >
       <EditorialSectionTitle
         num="04"
-        title="Struktur mounting & fondasi"
-        lead={`${m.tableCount} meja (${m.rowsPerTable}P × ${m.colsPerTable} kolom = ${totalModules} modul) dirancang memakai rangka A-Frame baja HDG ≥ 85 µm + baut SUS316 sesuai beban angin SNI 1727:2020 (V = 32 m/s), dengan elevasi bawah ${clearM.toFixed(2)} m untuk antisipasi genangan.`}
+        title="Desain Struktur Mounting & Fondasi"
+        lead={`Konfigurasi ${m.tableCount} meja (${m.rowsPerTable}P × ${m.colsPerTable} kolom, ${totalModules} modul) menggunakan rangka A-Frame baja HDG ≥ 85 µm dan baut SUS316 mengacu pada SNI 1727:2020 (V = 32 m/s), dengan elevasi bawah ${clearM.toFixed(2)} m.`}
       />
 
       {/* 4 Top-Rule KPIs */}
