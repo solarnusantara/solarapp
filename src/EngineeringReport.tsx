@@ -1448,6 +1448,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const totalModuleArea = (totalPanels * (moduleWidth * moduleHeight)) / 1_000_000;
 
   const catalogVersion = useCatalogVersion();
+  useEffect(() => {
+    api.fetchCatalog().catch(() => {});
+  }, []);
   const savedElecConfig = useMemo<Partial<ElectricalDesignConfig> | null>(() => {
     const cfg = savedLayout?.electricalConfig;
     return cfg && typeof cfg === "object" ? (cfg as Partial<ElectricalDesignConfig>) : null;
@@ -2902,7 +2905,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       tempC: m.temp,
       savingsIdr: m.savingsIdr,
     }));
-    const modLabel = electricalSolution?.moduleSpec
+    const modLabel = selectedModule
+      ? `${selectedModule.manufacturer} ${selectedModule.model}`
+      : electricalSolution?.moduleSpec
       ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
       : `Modul PV ${moduleWatts} Wp`;
 

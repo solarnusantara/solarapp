@@ -308,49 +308,32 @@ export function EditorialPage1(props: {
         </div>
       </div>
 
-      {/* Full-Width 2-Column System Specifications (clean, fixed layout so never clips A4 right edge) */}
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
+      {/* Clean 6-Row System Specifications Table (full width, zero crowding) */}
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 4 }}>
           Spesifikasi Sistem
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "0 18px" }}>
-          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.1, background: "#ffffff" }}>
-            <tbody>
-              {[
-                ["Klien / Lokasi", `${props.clientName} · ${props.locationName}`],
-                ["Modul PV", `${props.totalModules} × ${props.moduleLabel} (${props.moduleWatts} Wp)`],
-                ["Inverter", props.inverterSummary],
-              ].map(([k, v]) => (
-                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}`, background: "#ffffff" }}>
-                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "30%", verticalAlign: "top", background: "#ffffff" }}>
-                    {k}
-                  </td>
-                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500, wordBreak: "break-word", background: "#ffffff" }}>
-                    {v}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.1, background: "#ffffff" }}>
-            <tbody>
-              {[
-                ["Konfigurasi String", props.stringSummary],
-                ["Kapasitas DC / AC", `${fmtIdNum(props.capacityKwp, 2)} kWp / ${fmtIdNum(props.acPowerKw, 1)} kWac (rasio ${fmtIdNum(props.dcAcRatio, 2)})`],
-                ["Orientasi Array", `${props.segmentCount} blok · Tilt ${props.tiltDeg}° · Azimut ${props.azimuthDeg}°`],
-              ].map(([k, v]) => (
-                <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}`, background: "#ffffff" }}>
-                  <td style={{ padding: "4px 6px 4px 0", color: EDITORIAL_COLORS.muted, width: "36%", verticalAlign: "top", background: "#ffffff" }}>
-                    {k}
-                  </td>
-                  <td style={{ padding: "4px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500, wordBreak: "break-word", background: "#ffffff" }}>
-                    {v}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.2, background: "#ffffff" }}>
+          <tbody>
+            {[
+              ["Klien / Lokasi", `${props.clientName} · ${props.locationName}`],
+              ["Modul PV", `${props.totalModules} × ${props.moduleLabel} (${props.moduleWatts} Wp)`],
+              ["Inverter", props.inverterSummary],
+              ["Konfigurasi String", props.stringSummary],
+              ["Kapasitas DC / AC", `${fmtIdNum(props.capacityKwp, 2)} kWp / ${fmtIdNum(props.acPowerKw, 1)} kWac (rasio DC/AC ${fmtIdNum(props.dcAcRatio, 2)})`],
+              ["Orientasi Array", `${props.segmentCount} blok · Tilt ${props.tiltDeg}° · Azimut ${props.azimuthDeg}°`],
+            ].map(([k, v]) => (
+              <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}`, background: "#ffffff" }}>
+                <td style={{ padding: "3.5px 8px 3.5px 0", color: EDITORIAL_COLORS.muted, width: "24%", verticalAlign: "top", background: "#ffffff" }}>
+                  {k}
+                </td>
+                <td style={{ padding: "3.5px 0", color: EDITORIAL_COLORS.ink, fontWeight: 500, wordBreak: "break-word", background: "#ffffff" }}>
+                  {v}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       {/* Minimal & Elegant 12-Month Climatology & Production Table */}

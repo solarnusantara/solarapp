@@ -360,19 +360,44 @@ export async function fetchCatalog(): Promise<{
   modules: PVModuleSpec[];
   inverters: InverterSpec[];
 } | null> {
+  const mergedModules: PVModuleSpec[] = [];
+  const mergedInverters: InverterSpec[] = [];
+  const mergedUnmodeled: any[] = [];
+
+  // 1. Primary Source of Truth: PostgreSQL Studio Catalog (/api/design/catalog)
+  try {
+    const res = await fetch("/api/design/catalog", { credentials: "include" });
+    if (res.ok) {
+      const pg = await res.json();
+      if (Array.isArray(pg?.modules)) mergedModules.push(...pg.modules);
+      if (Array.isArray(pg?.inverters)) mergedInverters.push(...pg.inverters);
+      if (mergedModules.length > 0 || mergedInverters.length > 0) {
+        upsertHelioCatalog({ modules: mergedModules, inverters: mergedInverters }, false);
+      }
+    }
+  } catch (err) {
+    console.warn("Could not fetch PostgreSQL studio catalog:", err);
+  }
+
+  // 2. Optional Secondary Source: Helio catalog (if available)
   try {
     const [mods, invs] = await Promise.all([fetchHelioPage("module"), fetchHelioPage("inverter")]);
     const m = mapHelioItems("module", mods.items);
     const i = mapHelioItems("inverter", invs.items);
+    mergedModules.push(...m.modules);
+    mergedInverters.push(...i.inverters);
+    mergedUnmodeled.push(...m.unmodeled, ...i.unmodeled);
     upsertHelioCatalog(
-      { modules: m.modules, inverters: i.inverters, unmodeled: [...m.unmodeled, ...i.unmodeled] },
+      { modules: m.modules, inverters: i.inverters, unmodeled: mergedUnmodeled },
       true,
     );
-    return { modules: m.modules, inverters: i.inverters };
   } catch (err) {
-    console.warn("Could not fetch helio catalog, keeping built-in fallback:", err);
-    return null;
+    console.warn("Could not fetch helio catalog, keeping PostgreSQL + built-in catalog:", err);
   }
+
+  return mergedModules.length > 0 || mergedInverters.length > 0
+    ? { modules: mergedModules, inverters: mergedInverters }
+    : null;
 }
 
 /** Manual datasheet form -> helio. Refetches the catalog afterwards. */
