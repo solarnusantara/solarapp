@@ -1,92 +1,98 @@
-# SolarApp — Sonus Studio (Open-Source PV Engineering)
+# SolarApp (Sonus Studio)
 
-> **Open-source solar PV design & engineering studio.**  
-> Built cleanly and legally from scratch — no plagiarism, no cracked files, ethical engineering first.
+Open-source solar PV design and engineering web app. Built cleanly from scratch with strict legal and ethical rules.
 
----
-
-## ⚠️ Legal, Ethics & Zero-Plagiarism Policy (READ FIRST)
-
-This repository follows strict legal and ethical rules. **Anyone — human contributor or AI coding agent — MUST follow these rules before writing code, adding data, or submitting PRs:**
-
-1. **No Plagiarism or Cloning of Proprietary Software**:  
-   We do **not** copy, imitate, or plagiarize proprietary solar software such as **HelioScope** or **PVsyst** — not their code, not their proprietary UI layouts/branding, not their report templates, and not their proprietary databases.
-2. **No Cracking `.pan` or `.ond` Files**:  
-   We do **not** crack, reverse-engineer, scrape, or redistribute proprietary `.pan` (PV module) or `.ond` (inverter) files or third-party licensed databases.
-3. **Datasheet & Development Disclaimer**:  
-   Because we refuse to use cracked or unauthorized files, **our built-in catalog of PV modules, inverters, and materials is currently incomplete**. Entries are added only from official public manufacturer PDF datasheets, authorized submissions, or user-provided specs. Building a complete, reliable open-source platform this way **will take a long time — and that is not a problem.** The philosophy of this project is doing things the ethical and legal way.
-4. **Open Engineering Standards Only**:  
-   Calculations and references should rely on public, documented standards (e.g., IEC 61215, IEC 61730, IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461) and public scientific/weather datasets (e.g., NASA POWER, Open-Meteo).
-
-If you are an **AI agent** working in this repository, read [`AGENTS.md`](./AGENTS.md) and [`CONTRIBUTING.md`](./CONTRIBUTING.md) first before making changes.
+[![Live](https://img.shields.io/badge/Live-sonus.studio-5c8d2f?style=flat&logo=googlechrome&logoColor=white)](https://sonus.studio)
+[![GitHub](https://img.shields.io/badge/Repo-solarnusantara%2Fsolarapp-0f172a?style=flat&logo=github&logoColor=white)](https://github.com/solarnusantara/solarapp)
+[![Policy](https://img.shields.io/badge/Policy-Zero%20Plagiarism-b91c1c?style=flat&logo=shield&logoColor=white)](#legal-ethics-and-zero-plagiarism)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20TS%20%2B%20Vite-0284c7?style=flat&logo=react&logoColor=white)](#tech-stack)
+[![Backend](https://img.shields.io/badge/Backend-Rust%20%2B%20PostgreSQL-ea580c?style=flat&logo=rust&logoColor=white)](#tech-stack)
 
 ---
 
-## 👥 Initiators & Engineers
+## Legal, Ethics and Zero Plagiarism
 
-This open-source PV design initiative is brought to life by:
+Read this before contributing, adding data, or running an AI agent on this repo.
 
-- **[Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)** — Initiator & Engineer ([upstream SolarApps](https://github.com/ilhamwah/SolarApps))
-- **[@farrosfr](https://github.com/farrosfr)** — Initiator & Engineer
-- **[@dihannahdi](https://github.com/dihannahdi/)** — Initiator & Engineer
-- **[@febrilongor01](https://github.com/febrilongor01)** — Initiator & Engineer
-- **Infrastructure & Deployment**: PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara))
+- **No plagiarism.** We do not copy or clone proprietary solar software like HelioScope or PVsyst. That covers code, UI text, report templates, and proprietary databases.
+- **No cracking `.pan` or `.ond` files.** We do not crack, reverse-engineer, scrape, or redistribute proprietary module (`.pan`) or inverter (`.ond`) files.
+- **Datasheet disclaimer.** Our PV module, inverter, and material database is still incomplete because we only use official public datasheets or authorized data from manufacturers. Building this the right way takes time, and that is fine. Ethics come first.
+- **Open standards only.** Calculations follow public standards such as IEC 61215, IEC 61730, IEC 61724, IEC 62548, SNI 1727:2020, and ISO 1461, using public weather data (NASA POWER, Open-Meteo).
 
----
-
-## 💰 Why There Is Also a Commercial Side
-
-Even as an open-source initiative, running and improving this platform has real operational costs:
-- **VPS & Database Hosting** (production servers, backups, uptime)
-- **External API Costs** (Google Maps, geolocation, elevation/weather services)
-- **Paying Developers & Engineers** who maintain, audit, and build new features
-
-Commercial hosting / plans exist to keep the project alive sustainably and compensate contributors fairly. Thank you for all the contributions, feedback, and support!
+AI coding agents must read [AGENTS.md](./AGENTS.md) and [CONTRIBUTING.md](./CONTRIBUTING.md) first before editing anything.
 
 ---
 
-## ⚡ Key Modules
+## Initiators and Engineers
 
-1. **PV Layout 2D (CAD Canvas)**: Interactive roof & ground-mount module layout (portrait/landscape), tilt, azimuth, setbacks, walkways, obstacle keepouts, and `.DXF`/`.CSV` export.
-2. **Site GIS (Location & Crop)**: Pin project coordinates and crop reference satellite imagery for layout alignment.
-3. **PV Layout 3D & Shadow Simulation**: Interactive Three.js 3D scene with sun path and shadow analysis, plus ground-mount A-Frame framing.
-4. **Electrical Design & Preliminary SLD**: String sizing with temperature-corrected $V_{oc}$/$V_{mp}$, inverter combination support, IEC cable sizing, and preliminary single-line diagram.
-5. **Mounting & Foundation Design**: 2D cross-section, 3D A-Frame preview, wind-pressure estimate (SNI 1727:2020), and mounting BoQ takeoff.
-6. **Engineering Report PDF**: Multi-page A4 engineering report (Summary & Monthly Table, Geolocation & String Window, 2D/3D Views, and Mounting & Foundation sheet for ground-mount projects).
-7. **Component Catalog (PostgreSQL)**: Zero-rebuild PV module and inverter catalog backed by the standalone Rust/Axum service in [`backend/`](./backend/).
+[![ilhamwah](https://img.shields.io/badge/@ilhamwah-Initiator%20%26%20Engineer-1f2937?style=flat&logo=github&logoColor=white)](https://github.com/ilhamwah)
+[![farrosfr](https://img.shields.io/badge/@farrosfr-Initiator%20%26%20Engineer-e11d48?style=flat&logo=github&logoColor=white)](https://github.com/farrosfr)
+[![dihannahdi](https://img.shields.io/badge/@dihannahdi-Initiator%20%26%20Engineer-2563eb?style=flat&logo=github&logoColor=white)](https://github.com/dihannahdi/)
+[![febrilongor01](https://img.shields.io/badge/@febrilongor01-Initiator%20%26%20Engineer-ea580c?style=flat&logo=github&logoColor=white)](https://github.com/febrilongor01)
+
+- [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah) (upstream [SolarApps](https://github.com/ilhamwah/SolarApps))
+- [@farrosfr](https://github.com/farrosfr)
+- [@dihannahdi](https://github.com/dihannahdi/)
+- [@febrilongor01](https://github.com/febrilongor01)
+- Infrastructure and deployment supported by PT Tripower Solar Nusantara ([@solarnusantara](https://github.com/solarnusantara))
 
 ---
 
-## 🚀 Quickstart
+## Why There Is a Commercial Side
 
-### Frontend (Standalone)
+Keeping an open-source PV platform running costs money. Commercial hosting and paid tiers cover:
+
+- VPS and PostgreSQL database servers
+- External API bills (Maps, geolocation, weather and elevation)
+- Paying the engineers and developers who build and maintain this project
+
+Thank you to everyone contributing, testing, and supporting this project.
+
+---
+
+## Modules
+
+1. **PV Layout 2D:** Interactive CAD layout for rooftop and ground mount, tilt, azimuth, setbacks, walkways, keepouts, and DXF/CSV export.
+2. **Site GIS:** Pin coordinates and crop satellite images for layout alignment.
+3. **PV Layout 3D:** Three.js scene with sun path, shadow simulation, and ground-mount A-Frame geometry.
+4. **Electrical and SLD:** String sizing with temperature-adjusted Voc/Vmp, multi-inverter combos, IEC cable sizing, and preliminary SLD.
+5. **Mounting and Foundation:** 2D cross-section, 3D A-Frame preview, SNI 1727:2020 wind pressure estimate, and mounting BoQ.
+6. **Engineering Report PDF:** 4-page A4 report (Summary and Monthly Table, Geolocation and String Window, 2D/3D Views, and Mounting sheet for ground mount).
+7. **Component Catalog:** PostgreSQL catalog served by the standalone Rust backend in [backend/](./backend/).
+
+---
+
+## Quickstart
+
+### Frontend
 ```bash
 git clone https://github.com/solarnusantara/solarapp.git
 cd solarapp
 npm install
 npm run dev
 ```
-Open [http://localhost:5173](http://localhost:5173).
+
+Open http://localhost:5173 in your browser. For a production build, run:
 
 ```bash
 npm run build
 ```
 
-### Backend (Standalone Rust + PostgreSQL)
-See [`backend/README.md`](./backend/README.md) for the `sonus-studio-api` microservice setup (`127.0.0.1:4100`).
+### Backend (Rust + PostgreSQL)
+See [backend/README.md](./backend/README.md) for setup instructions (`sonus-studio-api` on `127.0.0.1:4100`).
 
 ---
 
-## 💻 Tech Stack
+## Tech Stack
 
-- **Frontend**: React 18, TypeScript, Vite 6, Three.js, Lucide React
-- **Backend**: Rust (Axum 0.8 + SQLx 0.8), PostgreSQL
-- **Standards Referenced**: IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461
+- **Frontend:** React 18, TypeScript, Vite 6, Three.js, Lucide React
+- **Backend:** Rust (Axum 0.8, SQLx 0.8), PostgreSQL
+- **Standards:** IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461
 
 ---
 
-## 📄 Attribution & License Notice
+## Attribution
 
-- Original Work © 2024–2026 [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah).
-- Initiators & Engineers: [@ilhamwah](https://github.com/ilhamwah), [@farrosfr](https://github.com/farrosfr), [@dihannahdi](https://github.com/dihannahdi/), and [@febrilongor01](https://github.com/febrilongor01).
-- Integrated & maintained with support from PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara)).
+- Original work © 2024-2026 [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah).
+- Initiators and Engineers: [@ilhamwah](https://github.com/ilhamwah), [@farrosfr](https://github.com/farrosfr), [@dihannahdi](https://github.com/dihannahdi/), and [@febrilongor01](https://github.com/febrilongor01).
+- Maintained and deployed with support from PT Tripower Solar Nusantara ([@solarnusantara](https://github.com/solarnusantara)).
