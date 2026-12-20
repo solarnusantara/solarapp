@@ -1,6 +1,6 @@
 # Contributing to SolarApp / Sonus Studio
 
-Thank you for contributing to this open-source PV design initiative, started by **[@ilhamwah](https://github.com/ilhamwah)** and **[@farrosfr](https://github.com/farrosfr)**, with system build support from **[@dihannahdi](https://github.com/dihannahdi/)**.
+Thank you for contributing to this open-source PV design initiative, started by **[@ilhamwah](https://github.com/ilhamwah)**, **[@farrosfr](https://github.com/farrosfr)**, **[@dihannahdi](https://github.com/dihannahdi/)**, and **[@febrilongor01](https://github.com/febrilongor01)** (Initiators & Engineers).
 
 ## Ethical & Legal Guidelines (Mandatory)
 

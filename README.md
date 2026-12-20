@@ -22,17 +22,15 @@ If you are an **AI agent** working in this repository, read [`AGENTS.md`](./AGEN
 
 ---
 
-## 👥 Initiators & Contributors
+## 👥 Initiators & Engineers
 
 This open-source PV design initiative is brought to life by:
 
-- **Initiators / Engineers**:
-  - **[Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)** — Original author & main engineer ([upstream SolarApps](https://github.com/ilhamwah/SolarApps))
-  - **[@farrosfr](https://github.com/farrosfr)** — Co-initiator & PV engineering / product direction
-- **System Build Support**:
-  - **[@dihannahdi](https://github.com/dihannahdi/)** — System build & engineering support
-- **Infrastructure & Deployment**:
-  - PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara))
+- **[Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)** — Initiator & Engineer ([upstream SolarApps](https://github.com/ilhamwah/SolarApps))
+- **[@farrosfr](https://github.com/farrosfr)** — Initiator & Engineer
+- **[@dihannahdi](https://github.com/dihannahdi/)** — Initiator & Engineer
+- **[@febrilongor01](https://github.com/febrilongor01)** — Initiator & Engineer
+- **Infrastructure & Deployment**: PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara))
 
 ---
 
@@ -90,5 +88,5 @@ See [`backend/README.md`](./backend/README.md) for the `sonus-studio-api` micros
 ## 📄 Attribution & License Notice
 
 - Original Work © 2024–2026 [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah).
-- Co-initiated with [@farrosfr](https://github.com/farrosfr), system build support by [@dihannahdi](https://github.com/dihannahdi/).
+- Initiators & Engineers: [@ilhamwah](https://github.com/ilhamwah), [@farrosfr](https://github.com/farrosfr), [@dihannahdi](https://github.com/dihannahdi/), and [@febrilongor01](https://github.com/febrilongor01).
 - Integrated & maintained with support from PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara)).

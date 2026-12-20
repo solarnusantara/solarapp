@@ -4,7 +4,7 @@
 
 ## Non-Negotiable Ethical & Legal Rules
 
-This is an **open-source PV design project** initiated by **[@ilhamwah](https://github.com/ilhamwah)** and **[@farrosfr](https://github.com/farrosfr)**, with system build support from **[@dihannahdi](https://github.com/dihannahdi/)**.
+This is an **open-source PV design project** initiated by **[@ilhamwah](https://github.com/ilhamwah)**, **[@farrosfr](https://github.com/farrosfr)**, **[@dihannahdi](https://github.com/dihannahdi/)**, and **[@febrilongor01](https://github.com/febrilongor01)** (Initiators & Engineers).
 
 Every AI coding agent working in this repository MUST strictly obey:
 
