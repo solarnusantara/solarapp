@@ -5,6 +5,7 @@ Open-source solar PV design and engineering web app. Built cleanly from scratch 
 [![Live](https://img.shields.io/badge/Live-sonus.studio-5c8d2f?style=flat&logo=googlechrome&logoColor=white)](https://sonus.studio)
 [![GitHub](https://img.shields.io/badge/Repo-solarnusantara%2Fsolarapp-0f172a?style=flat&logo=github&logoColor=white)](https://github.com/solarnusantara/solarapp)
 [![Policy](https://img.shields.io/badge/Policy-Zero%20Plagiarism-b91c1c?style=flat&logo=shield&logoColor=white)](#legal-ethics-and-zero-plagiarism)
+[![Contributors](https://img.shields.io/badge/Contributors-Welcome-16a34a?style=flat&logo=opensourceinitiative&logoColor=white)](#open-for-contributors)
 [![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20TS%20%2B%20Vite-0284c7?style=flat&logo=react&logoColor=white)](#tech-stack)
 [![Backend](https://img.shields.io/badge/Backend-Rust%20%2B%20PostgreSQL-ea580c?style=flat&logo=rust&logoColor=white)](#tech-stack)
 
@@ -35,6 +36,14 @@ AI coding agents must read [AGENTS.md](./AGENTS.md) and [CONTRIBUTING.md](./CONT
 - [@dihannahdi](https://github.com/dihannahdi/)
 - [@febrilongor01](https://github.com/febrilongor01)
 - Infrastructure and deployment supported by PT Tripower Solar Nusantara ([@solarnusantara](https://github.com/solarnusantara))
+
+---
+
+## Open for Contributors
+
+This project is open for contributors: engineers, developers, designers, and researchers. Let's build better solar and renewable energy tools so we can move toward clean energy that protects the environment, instead of relying on coal (batu bara), palm oil (sawit), and other energy sources that cause environmental damage and deforestation.
+
+If you want to contribute, read [CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md) first, then open an issue or pull request.
 
 ---
 

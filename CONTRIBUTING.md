@@ -2,6 +2,8 @@
 
 Thanks for contributing to this open-source PV design project, initiated by [@ilhamwah](https://github.com/ilhamwah), [@farrosfr](https://github.com/farrosfr), [@dihannahdi](https://github.com/dihannahdi/), and [@febrilongor01](https://github.com/febrilongor01), with infrastructure support from PT Tripower Solar Nusantara.
 
+We are open for contributors. Our goal is to make solar and renewable energy design better and more accessible so communities can move toward clean energy instead of coal (batu bara), palm oil (sawit), and other sources that harm the environment and cause deforestation.
+
 ## Rules Before Opening a PR
 
 - **No plagiarism.** Do not copy code, UI text, report formats, or databases from proprietary software such as HelioScope or PVsyst.
