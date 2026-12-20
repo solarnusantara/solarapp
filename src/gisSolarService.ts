@@ -116,8 +116,8 @@ export const DEFAULT_CONDITION_PRESETS: Record<string, ConditionSetSettings> = {
     weatherVariabilityPct: 6.0,
     systemVariabilityPct: 1.5,
   },
-  helioscope_parity: {
-    name: "HelioScope Parity Standard",
+  sonus_tilted_optimal: {
+    name: "Standar Optimasi Tropis (Tilted / Open-Rack)",
     weatherDataset: "meteonorm",
     rackingType: "tilted",
     soilingMode: "flat",

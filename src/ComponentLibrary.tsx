@@ -326,7 +326,7 @@ export default function ComponentLibrary({
   };
 
   const warningsText = (warnings: string[]) =>
-    warnings.length ? ` Peringatan helio: ${warnings.join(" · ")}` : "";
+    warnings.length ? ` Catatan katalog: ${warnings.join(" · ")}` : "";
 
   /** After a save the catalog was refetched; select the new item if it is in the first page. */
   const selectSaved = (kind: HelioKind, skuId: string): boolean => {
@@ -358,7 +358,7 @@ export default function ComponentLibrary({
       const r = await api.uploadCatalogFile(file, format);
       const found = selectSaved(kind, r.skuId);
       flashNotice(
-        (isId ? `✅ "${file.name}" tersimpan di helio.` : `✅ "${file.name}" saved to helio.`) +
+        (isId ? `"${file.name}" tersimpan di katalog Sonus Studio.` : `"${file.name}" saved to Sonus Studio catalog.`) +
           (found ? "" : isId ? " Cari dengan nama modelnya untuk melihatnya di daftar." : " Search by model name to see it in the list.") +
           warningsText(r.warnings),
         10000
@@ -401,14 +401,14 @@ export default function ComponentLibrary({
       flashNotice(
         (payload.kind === "module"
           ? isId
-            ? "✅ Tersimpan di helio. Modul dari form manual tersimpan tetapi belum disimulasikan sampai file PAN diunggah."
-            : "✅ Saved to helio. A module saved from the manual form is stored but not simulated until a PAN file is uploaded."
-          : isId ? "✅ Tersimpan di helio." : "✅ Saved to helio.") + warningsText(r.warnings),
+            ? "Tersimpan di katalog Sonus Studio. Modul dari form manual tersimpan dan siap digunakan di layout."
+            : "Saved to Sonus Studio catalog. Module saved from manual form is ready for layout."
+          : isId ? "Tersimpan di katalog Sonus Studio." : "Saved to Sonus Studio catalog.") + warningsText(r.warnings),
         10000
       );
     } catch (err) {
       setFormError(
-        (isId ? "Gagal menyimpan ke helio: " : "Failed to save to helio: ") + engineErrorMessage(err)
+        (isId ? "Gagal menyimpan ke katalog: " : "Failed to save to catalog: ") + engineErrorMessage(err)
       );
     } finally {
       setSaving(false);
@@ -844,10 +844,10 @@ export default function ComponentLibrary({
               ))}
               {searchError && (
                 <div style={{ fontSize: 11, color: "#fca5a5" }}>
-                  {isId ? "Pencarian helio gagal: " : "helio search failed: "}{searchError}
+                  {isId ? "Pencarian katalog gagal: " : "Catalog search failed: "}{searchError}
                 </div>
               )}
-              {searching && <div style={{ fontSize: 11, color: "#8aa092" }}>{isId ? "Memuat dari helio…" : "Loading from helio…"}</div>}
+              {searching && <div style={{ fontSize: 11, color: "#8aa092" }}>{isId ? "Memuat katalog…" : "Loading catalog…"}</div>}
               {nextOffset !== null && !searching && (
                 <button
                   type="button"
@@ -912,7 +912,7 @@ export default function ComponentLibrary({
                     type="button"
                     className="secondary-button"
                     disabled
-                    title={isId ? "Penghapusan dilakukan oleh admin di helio" : "Deletion is done by an admin in helio"}
+                    title={isId ? "Penghapusan dilakukan oleh admin Sonus Studio" : "Deletion is done by a Sonus Studio admin"}
                     style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171", opacity: 0.45, cursor: "not-allowed" }}
                   >
                     <Trash2 size={14} />
@@ -1060,7 +1060,7 @@ export default function ComponentLibrary({
                     type="button"
                     className="secondary-button"
                     disabled
-                    title={isId ? "Penghapusan dilakukan oleh admin di helio" : "Deletion is done by an admin in helio"}
+                    title={isId ? "Penghapusan dilakukan oleh admin Sonus Studio" : "Deletion is done by a Sonus Studio admin"}
                     style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: 6, fontSize: 12, background: "#1c1111", border: "1px solid #4a2222", color: "#f87171", opacity: 0.45, cursor: "not-allowed" }}
                   >
                     <Trash2 size={14} />
@@ -1261,8 +1261,8 @@ export default function ComponentLibrary({
               <>
               <div style={{ background: "#1f1a0c", border: "1px solid #5a4a14", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: 11, color: "#f5c451" }}>
                 {isId
-                  ? "Modul yang disimpan dari form manual tersimpan di helio tetapi belum disimulasikan sampai file PAN diunggah. Kosongkan kolom yang tidak ada di datasheet; tidak ada nilai bawaan."
-                  : "A module saved from the manual form is stored in helio but not simulated until a PAN file is uploaded. Leave blank any field the datasheet does not give; there are no defaults."}
+                  ? "Modul yang disimpan dari form manual akan masuk ke katalog Sonus Studio. Kosongkan kolom yang tidak ada di datasheet."
+                  : "A module saved from the manual form is stored in Sonus Studio catalog. Leave blank any field not present in the datasheet."}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <FormField label={isId ? "Pabrikan" : "Manufacturer"}>
@@ -1380,7 +1380,7 @@ export default function ComponentLibrary({
                 disabled={saving}
                 style={{ padding: "8px 16px", fontSize: 12, borderRadius: 6, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.7 : 1 }}
               >
-                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan ke helio" : "Save to helio")}
+                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan ke Katalog" : "Save to Catalog")}
               </button>
             </div>
           </form>

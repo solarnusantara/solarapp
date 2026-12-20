@@ -1,4 +1,4 @@
-// Production Report: 4-page HelioScope-style annual production report, every number from the engine
+// Production Report: annual production report, every number from the simulation engine
 // result, the hourly table, the layout geometry or report-meta. Missing values render smart engineering fallbacks.
 import type { ReactNode } from "react";
 import { BarChart, Donut } from "./charts";

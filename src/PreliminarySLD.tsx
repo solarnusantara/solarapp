@@ -457,7 +457,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
         </svg>
       </div>
 
-      {/* 3 Bottom Specification Tables (HelioScope-style, IEC units) */}
+      {/* 3 Bottom Specification Tables (IEC units) */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.35fr", gap: 10, fontSize: 10 }}>
         {/* Module Specs */}
         <table style={{ width: "100%", borderCollapse: "collapse", background: "#ffffff", border: "1px solid #94a3b8" }}>

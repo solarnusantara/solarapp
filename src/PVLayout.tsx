@@ -2003,7 +2003,7 @@ export default function PVLayout({
                 </select>
                 {AUTHENTIC_PV_MODULES.some(m => m.widthMm === undefined || m.heightMm === undefined) && (
                   <div style={{ fontSize: 10, color: "#f59e0b", marginTop: 4 }}>
-                    {AUTHENTIC_PV_MODULES.filter(m => m.widthMm === undefined || m.heightMm === undefined).length} modul helio tidak ditampilkan: dimensi tidak ada di datasheet — lengkapi di Katalog Komponen.
+                    {AUTHENTIC_PV_MODULES.filter(m => m.widthMm === undefined || m.heightMm === undefined).length} modul katalog tidak ditampilkan: dimensi tidak ada di datasheet — lengkapi di Katalog Komponen.
                   </div>
                 )}
               </div>

@@ -230,7 +230,7 @@ export default function WeatherPanel({ latLon, choice, onChoice }: {
       <div style={{ ...grid, marginTop: 8 }}>
         <L label="Sumber"><select style={inp} value={kind} onChange={(e) => { setKind(e.target.value as Kind); setMsg(null); }}>
           {KINDS.map((k) => <option key={k.v} value={k.v}>{k.label}</option>)}</select></L>
-        <L label="Nama (opsional)"><input style={inp} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "upload" ? "default: nama file" : "default dari helio"} /></L>
+        <L label="Nama (opsional)"><input style={inp} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "upload" ? "default: nama file" : "default otomatis"} /></L>
         <L label="UTC offset situs (jam)"><input style={inp} type="number" step="any" value={utc} onChange={(e) => setUtc(e.target.value)} />
           {utcHint && <span style={small}>acuan: {utcHint}</span>}</L>
         {kind === "pvgis_series" && <>

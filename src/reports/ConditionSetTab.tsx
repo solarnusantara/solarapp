@@ -204,11 +204,11 @@ export default function ConditionSetTab({
           </button>
           <button
             type="button"
-            onClick={() => handleApplyPreset("helioscope_parity")}
+            onClick={() => handleApplyPreset("sonus_tilted_optimal")}
             className="secondary-button"
             style={{ fontSize: 11, padding: "5px 10px" }}
           >
-            🌐 HelioScope Parity
+            Optimasi Tilted / Open-Rack
           </button>
 
           <button
@@ -277,7 +277,7 @@ export default function ConditionSetTab({
                   }}
                 >
                   <option value="nasa">NASA POWER 25-Year Climatology (1998-2022) [Rekomendasi Indonesia]</option>
-                  <option value="meteonorm">Meteonorm 8 (TMY, 10km Grid) [HelioScope Parity]</option>
+                  <option value="meteonorm">Meteonorm 8 (TMY, 10km Grid)</option>
                   <option value="pvgis">PVGIS-SARAH2 TMY (European Commission JRC)</option>
                 </select>
               </label>
@@ -305,7 +305,7 @@ export default function ConditionSetTab({
             </div>
           </div>
 
-          {/* Card 2: Production Probability (HelioScope Parity P50 / P90 / P95) */}
+          {/* Card 2: Production Probability (P50 / P90 / P95) */}
           <div className="pv-card" style={{ padding: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
