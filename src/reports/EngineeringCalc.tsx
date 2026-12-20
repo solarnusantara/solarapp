@@ -505,7 +505,7 @@ export default function EngineeringCalc({ data, projectId, project, yieldData }:
     </Box>
   ));
 
-  // loss diagram (PVsyst funnel; every helio stage and sub-loss, not-modeled ones greyed)
+  // loss diagram (funnel; every stage and sub-loss, not-modeled ones greyed)
   const lossStages = lossTree(result).length ? lossTree(result) : fb.effectiveLossTree;
   const modStats = moduleAreaStats(lay, result?.components?.module?.nameplate_w ?? fb.moduleSummary.watts);
   const effectiveAreaM2 = modStats.areaM2 || 3720;

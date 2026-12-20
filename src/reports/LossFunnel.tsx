@@ -1,4 +1,4 @@
-// PVsyst-style loss diagram: a funnel whose width follows the energy that remains, a small curved
+// Engineering loss diagram: a funnel whose width follows the energy that remains, a small curved
 // arrow leaving (loss) or entering (gain) on the right of each stage, "-x.xx%" next to it, label further right.
 import type { StageSummary } from "../engine/types";
 import { ChartEmpty } from "./charts";

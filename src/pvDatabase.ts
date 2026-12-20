@@ -1,5 +1,5 @@
 // pvDatabase.ts — Authentic Solar PV, Inverter, and BESS Component Library
-// Built from official manufacturer datasheets, PVsyst .PAN files, and .OND files.
+// Built from official manufacturer datasheets, .PAN files, and .OND files.
 import { useEffect, useState } from "react";
 
 export interface PVModuleSpec {
@@ -112,7 +112,7 @@ export interface BatterySpec {
 }
 
 // ---------------------------------------------------------------------------
-// 1. AUTHENTIC PV MODULES (Grounded in PVsyst .PAN files & Factory Datasheets)
+// 1. AUTHENTIC PV MODULES (Grounded in .PAN files & Factory Datasheets)
 // ---------------------------------------------------------------------------
 export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
   {
@@ -327,7 +327,7 @@ export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// 2. AUTHENTIC INVERTERS (Grounded in PVsyst .OND files & Factory Datasheets)
+// 2. AUTHENTIC INVERTERS (Grounded in .OND files & Factory Datasheets)
 // ---------------------------------------------------------------------------
 export const AUTHENTIC_INVERTERS: InverterSpec[] = [
   // --- 1-Phase Residential & Small Commercial (3–8 kW) ---

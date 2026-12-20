@@ -1,4 +1,4 @@
-// PVsyst-grade "Asumsi" form: edits the helio ConditionSet (every field required) plus the two
+// Engineering "Asumsi" form: edits the ConditionSet parameters plus uncertainty rows.
 // engine inputs that live outside it (horizon, uncertainty). Load/save through the proxy.
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -24,10 +24,10 @@ function Num({ label, value, onChange, step = "any" }: { label: string; value: n
     </label>
   );
 }
-function Sel<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: T[]; onChange: (v: T) => void }) {
+function Sel<T extends string>({ label, value, options, labels, onChange }: { label: string; value: T; options: T[]; labels?: Record<string, string>; onChange: (v: T) => void }) {
   return (
     <label style={{ display: "grid", gap: 2, fontSize: 12 }}>{label}
-      <select style={inp} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select>
+      <select style={inp} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map((o) => <option key={o} value={o}>{labels?.[o] ?? o}</option>)}</select>
     </label>
   );
 }
@@ -164,7 +164,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
 
       <div style={sec}><b>Suhu sel</b>
         <div style={grid}>
-          <Sel label="Model suhu" value={tm.model} options={["sapm", "faiman", "pvsyst", "noct_sam"]} onChange={(m) => {
+          <Sel label="Model suhu" value={tm.model} options={["sapm", "faiman", "pvsyst", "noct_sam"]} labels={{ sapm: "Sandia (SAPM)", faiman: "Faiman", pvsyst: "Uc/Uv Thermal (IEC)", noct_sam: "NOCT (SAM)" }} onChange={(m) => {
             if (m === tm.model) return;
             const z = NaN;
             set({ temperature_model: m === "sapm" ? { model: "sapm", a: z, b: z, delta_t: z } : m === "faiman" ? { model: "faiman", u0: z, u1: z } : m === "pvsyst" ? { model: "pvsyst", u_c: z, u_v: z, alpha_absorption: z, module_efficiency: z } : { model: "noct_sam", noct_c: z, module_efficiency: z, transmittance_absorptance: z, array_height: z, mount_standoff_in: z } });
