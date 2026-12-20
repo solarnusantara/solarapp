@@ -1,5 +1,7 @@
 # Electrical Design & Automatic SLD — Phase 0 Read-Only Audit
 
+> **Ethics & Legal Notice (READ FIRST):** No plagiarism of proprietary software (HelioScope/PVsyst) and no cracking of `.pan`/`.ond` files. Only official public datasheets and open engineering standards are allowed. AI agents: read [`../AGENTS.md`](../AGENTS.md) first.
+
 **Date:** 2026-11-06
 **Repo:** `D:\PROCOD\solarapp` (branch `main`, HEAD `5ec08d7`)
 **Baseline:** `npm ci` OK; `npx tsc -b` exit 0; `npx vite build` exit 0 (1.20 MB JS chunk, 28.6 kB CSS).

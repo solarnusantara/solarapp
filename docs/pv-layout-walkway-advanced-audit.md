@@ -1,5 +1,7 @@
 # PV Layout 2D — Keepouts, Walkway & Advanced — Phase 0 Audit
 
+> **Ethics & Legal Notice (READ FIRST):** No plagiarism of proprietary software (HelioScope/PVsyst) and no cracking of `.pan`/`.ond` files. Only official public datasheets and open engineering standards are allowed. AI agents: read [`../AGENTS.md`](../AGENTS.md) first.
+
 **Date:** 2026-11-06
 **Repository:** `D:\PROCOD\solarapp`
 **Branch:** `feat/electrical-sld` (HEAD `a0a9313`, clean working tree)

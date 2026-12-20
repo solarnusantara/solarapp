@@ -1,112 +1,94 @@
-# SolarApp — Solar PV Engineering Studio
+# SolarApp — Sonus Studio (Open-Source PV Engineering)
 
-> **Dedicated Solar PV CAD, Sizing & BoQ Engineering Suite for SonusID**  
-> Part of the [SonusID SuperApp](https://app.sonus.id) ecosystem by PT Solar Nusantara Indonesia.
-
----
-
-## 👨‍💻 Origin & Main Developer
-
-- **Main Developer & Author**: **[Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)**
-- **Upstream Source Repository**: **[https://github.com/ilhamwah/SolarApps](https://github.com/ilhamwah/SolarApps)**
-- **Enterprise Integration & Deployment**: PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara)) for [SonusID SuperApp](https://app.sonus.id)
-
-This repository is derived from and builds upon the foundational SolarApps platform developed by **[@ilhamwah](https://github.com/ilhamwah)**, integrating enterprise CAD 2D/3D workflows, Google Maps satellite measurements, and automated BoQ take-off into the SonusID SuperApp ecosystem.
+> **Open-source solar PV design & engineering studio.**  
+> Built cleanly and legally from scratch — no plagiarism, no cracked files, ethical engineering first.
 
 ---
 
-## ⚡ Overview
+## ⚠️ Legal, Ethics & Zero-Plagiarism Policy (READ FIRST)
 
-**SolarApp** is an independent, high-performance web engineering suite purpose-built for solar photovoltaic (PLTS) engineers. It empowers EPC teams to perform complete rooftop and ground-mounted solar feasibility, CAD layout generation, 3D shadow analysis, electrical string configuration, engineering sizing, and automated Bill of Quantities (BoQ) calculation without needing desktop CAD licenses.
+This repository follows strict legal and ethical rules. **Anyone — human contributor or AI coding agent — MUST follow these rules before writing code, adding data, or submitting PRs:**
 
-This repository (`solarnusantara/solarapp`) serves as the dedicated frontend codebase for the solar engineering team led by **[@ilhamwah](https://github.com/ilhamwah)**. It can be developed, tested, and previewed completely standalone with zero backend dependencies, or embedded as a Git submodule inside the `erpsonus` monolith serving `app.sonus.id/design`.
+1. **No Plagiarism or Cloning of Proprietary Software**:  
+   We do **not** copy, imitate, or plagiarize proprietary solar software such as **HelioScope** or **PVsyst** — not their code, not their proprietary UI layouts/branding, not their report templates, and not their proprietary databases.
+2. **No Cracking `.pan` or `.ond` Files**:  
+   We do **not** crack, reverse-engineer, scrape, or redistribute proprietary `.pan` (PV module) or `.ond` (inverter) files or third-party licensed databases.
+3. **Datasheet & Development Disclaimer**:  
+   Because we refuse to use cracked or unauthorized files, **our built-in catalog of PV modules, inverters, and materials is currently incomplete**. Entries are added only from official public manufacturer PDF datasheets, authorized submissions, or user-provided specs. Building a complete, reliable open-source platform this way **will take a long time — and that is not a problem.** The philosophy of this project is doing things the ethical and legal way.
+4. **Open Engineering Standards Only**:  
+   Calculations and references should rely on public, documented standards (e.g., IEC 61215, IEC 61730, IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461) and public scientific/weather datasets (e.g., NASA POWER, Open-Meteo).
 
----
-
-## 🛠️ Key Capabilities & Modules
-
-1. **PV Layout 2D (CAD Canvas)**:
-   - Interactive high-speed 2D canvas editor for module placement (portrait / landscape).
-   - Real-time azimuth, tilt, row pitch, and setback margin adjustments.
-   - Polygon obstacle placement (HVAC units, skylights, parapet walls) with automatic collision filtering.
-   - Export drawings to DXF (AutoCAD compatible), CSV module schedules, and high-res PNG.
-2. **Google Maps Satellite Scanner**:
-   - Integrated Google Maps Satellite viewer for Indonesian industrial estates (GIIC Cikarang, KIIC Karawang, MM2100 Cibitung, Suryacipta, Krakatau Cilegon, SIER Surabaya).
-   - Interactive bounding box scanner to measure factory roof dimensions directly from satellite imagery with automated scale calculation.
-3. **PV Layout 3D & Shadow Simulation**:
-   - Three.js interactive 3D scene modeling building geometry and solar module arrays.
-   - Solar trajectory simulator based on location latitude, longitude, and day of year.
-   - Visual shadow projection and shading loss estimation.
-4. **Electrical Design (String & Inverter Sizing)**:
-   - Dynamic PV module library (Trina, Jinko, Canadian Solar, Longi, etc.).
-   - Temperature-corrected $V_{oc\text{ cold}}$ and $V_{mp\text{ hot}}$ calculation.
-   - MPPT voltage window and maximum input current verification.
-5. **Engineering Calculations**:
-   - **Cable Sizing**: DC string and AC feeder voltage drop ($\Delta V \le 1.5\%$) and current carrying capacity (CCC) per IEC 60364.
-   - **Protection & Grounding**: DC/AC surge protection devices (Type 1/2 SPD), earthing resistance calculation ($R \le 5\ \Omega$), grounding rod sizing.
-   - **Mounting & Structural**: Aluminum rail, mid-clamp, end-clamp, tile/corrugated roof hooks, wind speed & dead load calculations.
-   - **Cable Tray Sizing**: Ladder/perforated cable tray fill ratio calculator according to PUIL 2011 / IEC.
-   - **Breaker Sizing**: AC/DC MCB, MCCB, and ACB sizing with safety margin factors.
-6. **Automated Bill of Quantities (BoQ)**:
-   - Instant multi-category material take-off (Panels, Inverters, Structures, DC/AC Cables, Cable Trays, Protection).
-   - Real-time costing and SCM procurement code linkage.
+If you are an **AI agent** working in this repository, read [`AGENTS.md`](./AGENTS.md) and [`CONTRIBUTING.md`](./CONTRIBUTING.md) first before making changes.
 
 ---
 
-## 🚀 Quickstart for Solar Engineering Team
+## 👥 Initiators & Contributors
 
-### Prerequisites
-- [Node.js](https://nodejs.org/) v18.0.0 or v20.x
-- [npm](https://www.npmjs.com/) v9+
+This open-source PV design initiative is brought to life by:
 
-### 1. Clone & Install
+- **Initiators / Engineers**:
+  - **[Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)** — Original author & main engineer ([upstream SolarApps](https://github.com/ilhamwah/SolarApps))
+  - **[@farrosfr](https://github.com/farrosfr)** — Co-initiator & PV engineering / product direction
+- **System Build Support**:
+  - **[@dihannahdi](https://github.com/dihannahdi/)** — System build & engineering support
+- **Infrastructure & Deployment**:
+  - PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara))
+
+---
+
+## 💰 Why There Is Also a Commercial Side
+
+Even as an open-source initiative, running and improving this platform has real operational costs:
+- **VPS & Database Hosting** (production servers, backups, uptime)
+- **External API Costs** (Google Maps, geolocation, elevation/weather services)
+- **Paying Developers & Engineers** who maintain, audit, and build new features
+
+Commercial hosting / plans exist to keep the project alive sustainably and compensate contributors fairly. Thank you for all the contributions, feedback, and support!
+
+---
+
+## ⚡ Key Modules
+
+1. **PV Layout 2D (CAD Canvas)**: Interactive roof & ground-mount module layout (portrait/landscape), tilt, azimuth, setbacks, walkways, obstacle keepouts, and `.DXF`/`.CSV` export.
+2. **Site GIS (Location & Crop)**: Pin project coordinates and crop reference satellite imagery for layout alignment.
+3. **PV Layout 3D & Shadow Simulation**: Interactive Three.js 3D scene with sun path and shadow analysis, plus ground-mount A-Frame framing.
+4. **Electrical Design & Preliminary SLD**: String sizing with temperature-corrected $V_{oc}$/$V_{mp}$, inverter combination support, IEC cable sizing, and preliminary single-line diagram.
+5. **Mounting & Foundation Design**: 2D cross-section, 3D A-Frame preview, wind-pressure estimate (SNI 1727:2020), and mounting BoQ takeoff.
+6. **Engineering Report PDF**: Multi-page A4 engineering report (Summary & Monthly Table, Geolocation & String Window, 2D/3D Views, and Mounting & Foundation sheet for ground-mount projects).
+7. **Component Catalog (PostgreSQL)**: Zero-rebuild PV module and inverter catalog backed by the standalone Rust/Axum service in [`backend/`](./backend/).
+
+---
+
+## 🚀 Quickstart
+
+### Frontend (Standalone)
 ```bash
 git clone https://github.com/solarnusantara/solarapp.git
 cd solarapp
 npm install
-```
-
-### 2. Run Local Development Server
-```bash
 npm run dev
 ```
-Open [http://localhost:5173](http://localhost:5173) in your browser. The app runs in **standalone mode** with mock project data and local storage persistence. You can design, simulate, and test all 15 solar engineering tools with instant Vite Hot Module Replacement (HMR)!
+Open [http://localhost:5173](http://localhost:5173).
 
-### 3. Build Production Bundle
 ```bash
-# Standalone build (outputs to dist/)
 npm run build
 ```
 
----
-
-## 🔗 Monolith (SuperApp) Integration
-
-When integrated inside `erpsonus` (SonusID SuperApp), this repository is mounted as a Git submodule at:
-```
-erpsonus/frontend/solar-studio/
-```
-
-- When `npm run build` is executed inside `erpsonus/frontend/solar-studio/`, `vite.config.ts` automatically detects the parent repository and emits optimized production bundles to:
-  ```
-  erpsonus/static/apps/solar-studio/solar-studio.js
-  erpsonus/static/apps/solar-studio/solar-studio.css
-  ```
-- The Rust backend (`tes-sonus`) serves this at `https://app.sonus.id/design` with a dedicated, distraction-free full-bleed workspace and a seamless **SuperApp ↔ SolarApp** topbar switcher.
+### Backend (Standalone Rust + PostgreSQL)
+See [`backend/README.md`](./backend/README.md) for the `sonus-studio-api` microservice setup (`127.0.0.1:4100`).
 
 ---
 
 ## 💻 Tech Stack
-- **Lead Developer**: [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah)
-- **Framework**: React 18, TypeScript
-- **Bundler**: Vite 6
-- **3D Engine**: Three.js
-- **Graphics**: HTML5 2D Canvas & Vector Math
-- **Icons**: Lucide React
-- **Design System**: Tailored Dark Cockpit (`#0c100f`, `#10b981` Emerald, `#e2e8f0` Slate)
+
+- **Frontend**: React 18, TypeScript, Vite 6, Three.js, Lucide React
+- **Backend**: Rust (Axum 0.8 + SQLx 0.8), PostgreSQL
+- **Standards Referenced**: IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461
 
 ---
 
-## 📄 License & Attribution
-- Original Work Copyright © 2024-2026 [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah).
-- Integrated & Maintained by PT Solar Nusantara Indonesia.
+## 📄 Attribution & License Notice
+
+- Original Work © 2024–2026 [Ilham Wahyudin (@ilhamwah)](https://github.com/ilhamwah).
+- Co-initiated with [@farrosfr](https://github.com/farrosfr), system build support by [@dihannahdi](https://github.com/dihannahdi/).
+- Integrated & maintained with support from PT Solar Nusantara Indonesia ([@solarnusantara](https://github.com/solarnusantara)).

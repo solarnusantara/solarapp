@@ -1,5 +1,7 @@
 # Electrical Design & Automatic SLD — Phase 1 Implementation
 
+> **Ethics & Legal Notice (READ FIRST):** No plagiarism of proprietary software (HelioScope/PVsyst) and no cracking of `.pan`/`.ond` files. Only official public datasheets and open engineering standards are allowed. AI agents: read [`../AGENTS.md`](../AGENTS.md) first.
+
 **Date:** 2026-11-06
 **Branch:** `feat/electrical-sld` (Phase 1 commit `ed3b1fc`, then synced with `origin/main` at `27490f6`)
 **Scope approved:** Phase 1 only — typed contracts, PV Layout adapter, equipment catalog, test setup. **No UI changes.**
