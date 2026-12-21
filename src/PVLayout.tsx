@@ -3285,19 +3285,22 @@ export default function PVLayout({
                     <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <button
                         type="button"
+                        aria-label="Putar satelit -1 derajat"
                         onClick={() => {
                           const cur = site?.rotationDeg || 0;
                           const nextSite = site ? { ...site, rotationDeg: (cur - 1 + 360) % 360 } : null;
                           setSite(nextSite);
                           saveDraft(segments, obstacles, walkways, nextSite);
                         }}
-                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10, padding: "1px 5px", borderRadius: 3, cursor: "pointer" }}
+                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10.5, padding: "2px 6px", borderRadius: 4, cursor: "pointer" }}
                         title="Putar -1°"
                       >
                         -1°
                       </button>
                       <input
                         type="number"
+                        className="no-spinner"
+                        aria-label="Rotasi satelit dalam derajat"
                         min="0"
                         max="360"
                         value={site?.rotationDeg || 0}
@@ -3307,18 +3310,19 @@ export default function PVLayout({
                           setSite(nextSite);
                           saveDraft(segments, obstacles, walkways, nextSite);
                         }}
-                        style={{ width: 44, background: "#162319", border: "1px solid #2b4432", color: "var(--green, #b8f36b)", fontSize: 11, fontWeight: 700, textAlign: "center", padding: "1px 3px", borderRadius: 4 }}
+                        style={{ width: 52, background: "#162319", border: "1px solid #2b4432", color: "var(--green, #b8f36b)", fontSize: 11.5, fontWeight: 700, textAlign: "center", padding: "2px 4px", borderRadius: 4 }}
                       />
-                      <span style={{ fontSize: 10, color: "var(--green, #b8f36b)", fontWeight: 700 }}>°</span>
+                      <span style={{ fontSize: 10.5, color: "var(--green, #b8f36b)", fontWeight: 700 }}>°</span>
                       <button
                         type="button"
+                        aria-label="Putar satelit +1 derajat"
                         onClick={() => {
                           const cur = site?.rotationDeg || 0;
                           const nextSite = site ? { ...site, rotationDeg: (cur + 1) % 360 } : null;
                           setSite(nextSite);
                           saveDraft(segments, obstacles, walkways, nextSite);
                         }}
-                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10, padding: "1px 5px", borderRadius: 3, cursor: "pointer" }}
+                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10.5, padding: "2px 6px", borderRadius: 4, cursor: "pointer" }}
                         title="Putar +1°"
                       >
                         +1°

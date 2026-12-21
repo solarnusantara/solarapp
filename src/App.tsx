@@ -290,6 +290,21 @@ export default function App() {
   }, [activeProject?.name]);
 
 
+  // Escape closes mobile nav or exits fullscreen
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (mobileNav) setMobileNav(false);
+        if (isFullscreen) {
+          setIsFullscreen(false);
+          document.body.classList.remove("ts-studio-fullscreen");
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileNav, isFullscreen]);
+
   const unreadNotifications = notifications.filter(n => !n.read).length;
   const t = copy[lang];
   const isAdmin = Boolean(user.isAdmin || user.role === "admin" || user.role === "owner");
@@ -583,6 +598,7 @@ export default function App() {
                   <button
                     key={item.id}
                     className={`nav-item ${isActive ? "active" : ""}`}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => openModule(item.id)}
                     title={item.label}
                   >
@@ -598,6 +614,7 @@ export default function App() {
               {!sidebarCollapsed && <div className="nav-heading">ADMIN</div>}
               <button
                 className={`nav-item ${active === "admin" ? "active" : ""}`}
+                aria-current={active === "admin" ? "page" : undefined}
                 onClick={() => openModule("admin")}
                 title="Admin Studio"
               >
@@ -653,43 +670,18 @@ export default function App() {
           </div>
 
           <div className="topbar-actions">
-            <div className="search-box">
-              <Search size={14} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t.search} />
-              <kbd>Ctrl K</kbd>
-            </div>
-
-            <button
-              className="icon-button"
-              onClick={toggleFullscreen}
-              title={isFullscreen ? "Keluar Layar Penuh" : "Layar Penuh (CAD Mode)"}
-            >
-              {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              <span style={{ fontSize: 11, marginLeft: 4 }}>{isFullscreen ? "Kecilkan" : "Layar Penuh"}</span>
-            </button>
-
-            <button
-              className="language-button"
-              onClick={() => setLang(lang === "en" ? "id" : "en")}
-              title="Ganti Bahasa"
-            >
-              <Globe size={15} />
-              <span>{lang.toUpperCase()}</span>
-            </button>
-
             <form method="post" action="/logout" style={{ display: "inline-flex" }}>
               <button
                 type="submit"
                 className="icon-button"
+                aria-label={lang === "id" ? "Keluar dari Sonus Studio" : "Sign out of Sonus Studio"}
                 title={lang === "id" ? "Keluar dari Sonus Studio" : "Sign out of Sonus Studio"}
                 style={{ color: "#f87171", borderColor: "rgba(248, 113, 113, 0.28)" }}
               >
                 <LogOut size={15} />
-                <span style={{ fontSize: 11, marginLeft: 4 }}>{lang === "id" ? "Keluar" : "Logout"}</span>
+                <span style={{ fontSize: 11.5, marginLeft: 4 }}>{lang === "id" ? "Keluar" : "Logout"}</span>
               </button>
             </form>
-
-
           </div>
         </header>
 
@@ -806,14 +798,25 @@ export default function App() {
             </>
           ) : active === "projects" ? (
             <section className="panel">
-              <div className="panel-header">
+              <div className="panel-header" style={{ flexWrap: "wrap" }}>
                 <div>
                   <h2>{t.allProjects}</h2>
                   <p>Daftar seluruh desain proyek yang terhubung dengan SonusID</p>
                 </div>
-                <button className="primary-button" onClick={openNewProjectModal}>
-                  <Plus size={16} /> {t.newProject}
-                </button>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <div className="search-box" style={{ width: 220 }}>
+                    <Search size={14} aria-hidden="true" />
+                    <input
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      placeholder={t.search}
+                      aria-label={t.search}
+                    />
+                  </div>
+                  <button className="primary-button" onClick={openNewProjectModal}>
+                    <Plus size={16} /> {t.newProject}
+                  </button>
+                </div>
               </div>
               <div className="table-wrap">
                 <table>
