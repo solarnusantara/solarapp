@@ -183,6 +183,18 @@ interface Props {
   canEditCatalog?: boolean;
 }
 
+const DATASHEET_PDF_BASE = "/static/apps/solar-studio/datasheets";
+function getDatasheetPdfUrl(idOrModel: string): string | null {
+  const s = (idOrModel || "").toLowerCase();
+  if (s.includes("lr8-66hgd") && s.includes("625")) return `${DATASHEET_PDF_BASE}/longi-lr8-66hgd-625m.pdf`;
+  if (s.includes("jkm650") || (s.includes("jinko") && s.includes("650"))) return `${DATASHEET_PDF_BASE}/jinko-jkm650n-66ql6-bdv.pdf`;
+  if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-125-150-g01.pdf`;
+  if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-60-75.pdf`;
+  if (s.includes("sg50cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg50cx.pdf`;
+  if (s.includes("sg20cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg20cx.pdf`;
+  return null;
+}
+
 export default function ComponentLibrary({
   lang = "id",
   activeProject,
@@ -994,9 +1006,25 @@ export default function ComponentLibrary({
                 )}
 
                 {/* Source Verification Badge */}
-                <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", gap: 8 }}>
-                  <ShieldCheck size={14} style={{ color: "#22c55e", flexShrink: 0 }} />
-                  <span><strong>Sumber Validasi:</strong> {selectedModule.sourceRef}</span>
+                <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <ShieldCheck size={14} style={{ color: "#22c55e", flexShrink: 0 }} />
+                    <span><strong>Sumber Validasi:</strong> {selectedModule.sourceRef}</span>
+                  </div>
+                  {(() => {
+                    const pdfUrl = getDatasheetPdfUrl(`${selectedModule.id} ${selectedModule.model}`);
+                    return pdfUrl ? (
+                      <a
+                        href={pdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 5, border: "1px solid #344b2b", background: "#1b2e1d", color: "#b8f36b", fontSize: 11, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}
+                      >
+                        <FileText size={13} />
+                        {isId ? "Lihat Datasheet PDF" : "Open Datasheet PDF"}
+                      </a>
+                    ) : null;
+                  })()}
                 </div>
               </div>
             </div>
@@ -1106,9 +1134,25 @@ export default function ComponentLibrary({
                   </div>
                 )}
 
-                <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", gap: 8 }}>
-                  <ShieldCheck size={14} style={{ color: "#22c55e", flexShrink: 0 }} />
-                  <span><strong>Sumber Validasi:</strong> {selectedInverter.sourceRef}</span>
+                <div style={{ padding: "8px 12px", background: "#0b1510", borderRadius: 6, border: "1px solid #192d1f", fontSize: 11, color: "#8aa092", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <ShieldCheck size={14} style={{ color: "#22c55e", flexShrink: 0 }} />
+                    <span><strong>Sumber Validasi:</strong> {selectedInverter.sourceRef}</span>
+                  </div>
+                  {(() => {
+                    const pdfUrl = getDatasheetPdfUrl(`${selectedInverter.id} ${selectedInverter.model}`);
+                    return pdfUrl ? (
+                      <a
+                        href={pdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 5, border: "1px solid #344b2b", background: "#1b2e1d", color: "#b8f36b", fontSize: 11, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}
+                      >
+                        <FileText size={13} />
+                        {isId ? "Lihat Datasheet PDF" : "Open Datasheet PDF"}
+                      </a>
+                    ) : null;
+                  })()}
                 </div>
               </div>
             </div>
