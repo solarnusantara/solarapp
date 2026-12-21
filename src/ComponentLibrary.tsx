@@ -706,6 +706,15 @@ export default function ComponentLibrary({
                       <span>⚡ Vmp {mod.vmp}V · Imp {mod.imp}A</span>
                       <span>🛡️ {mod.bifacial === undefined ? "Bifacial: —" : mod.bifacial ? `Bifacial${mod.bifacialityFactor !== undefined ? ` (${Math.round(mod.bifacialityFactor * 100)}%)` : ""}` : "Monofacial"}</span>
                       <span>⚖️ {fmt(mod.weightKg, " kg")}</span>
+                      {getDatasheetPdfUrl(`${mod.id} ${mod.model}`) ? (
+                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
+                          PDF
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
+                          {isId ? "Belum ada PDF" : "No PDF"}
+                        </span>
+                      )}
                     </div>
 
                   </div>
@@ -753,6 +762,15 @@ export default function ComponentLibrary({
                       <span>⚡ MPPT: {inv.mpptVoltageRangeV ? `${inv.mpptVoltageRangeV[0]}–${inv.mpptVoltageRangeV[1]} V` : "—"}</span>
                       <span>✨ Efisiensi: {fmt(inv.maxEfficiencyPct, "%")}</span>
                       <span>⚖️ {fmt(inv.weightKg, " kg")}</span>
+                      {getDatasheetPdfUrl(`${inv.id} ${inv.model}`) ? (
+                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
+                          PDF
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
+                          {isId ? "Belum ada PDF" : "No PDF"}
+                        </span>
+                      )}
                     </div>
 
                   </div>
@@ -1023,7 +1041,12 @@ export default function ComponentLibrary({
                         <FileText size={13} />
                         {isId ? "Lihat Datasheet PDF" : "Open Datasheet PDF"}
                       </a>
-                    ) : null;
+                    ) : (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 5, border: "1px solid #59441e", background: "#231c0e", color: "#fbbf24", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>
+                        <AlertCircle size={13} />
+                        {isId ? "Belum ada datasheet PDF" : "No datasheet PDF yet"}
+                      </span>
+                    );
                   })()}
                 </div>
               </div>
@@ -1151,7 +1174,12 @@ export default function ComponentLibrary({
                         <FileText size={13} />
                         {isId ? "Lihat Datasheet PDF" : "Open Datasheet PDF"}
                       </a>
-                    ) : null;
+                    ) : (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 5, border: "1px solid #59441e", background: "#231c0e", color: "#fbbf24", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>
+                        <AlertCircle size={13} />
+                        {isId ? "Belum ada datasheet PDF" : "No datasheet PDF yet"}
+                      </span>
+                    );
                   })()}
                 </div>
               </div>
