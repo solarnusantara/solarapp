@@ -63,8 +63,15 @@ export default function ConditionSetTab({
     const tempCoeff = Math.abs(settings.cellTempCoeffPctPerC ?? 0.35);
     const calculatedTempLoss = Math.round(Math.max(4.0, (avgCellTemp - 25) * tempCoeff) * 10) / 10;
 
-    const tempLoss = settings.tempLossPct ?? calculatedTempLoss;
-    const soilingLoss = settings.soilingFlatPct ?? 2.8;
+    const iamLoss = currentYield?.losses?.iam ?? 3.1;
+    const baseRustTempLoss = currentYield?.losses?.temperature;
+    let tempLoss = settings.tempLossPct ?? calculatedTempLoss;
+    if (settings.tempLossPct === undefined && baseRustTempLoss !== undefined) {
+      // Scale from the live Rust 8,784-hour thermal loss based on racking ventilation
+      const rustFactor = settings.rackingType === "flush" ? 1.0 : settings.rackingType === "tilted" ? 0.87 : 0.79;
+      tempLoss = Math.round(baseRustTempLoss * rustFactor * 10) / 10;
+    }
+    const soilingLoss = settings.soilingFlatPct ?? 4.5;
     const mismatchLoss = settings.mismatchLossPct ?? 1.2;
     const inverterEff = settings.inverterEfficiencyPct ?? 98.4;
     const invLoss = Math.round((100 - inverterEff) * 10) / 10;
@@ -77,6 +84,7 @@ export default function ConditionSetTab({
     const availLoss = Math.round((100 - availPct) * 10) / 10;
 
     const totalLossFraction =
+      (1 - iamLoss / 100) *
       (1 - tempLoss / 100) *
       (1 - soilingLoss / 100) *
       (1 - mismatchLoss / 100) *
@@ -87,7 +95,9 @@ export default function ConditionSetTab({
       (1 - availLoss / 100);
 
     const pr = Math.round(totalLossFraction * 1000) / 1000;
-    const specificYield = Math.round(annualGhi * 365 * pr);
+    const specificYield = currentYield?.specificYield && currentYield?.pr
+      ? Math.round(currentYield.specificYield * (pr / currentYield.pr))
+      : Math.round(annualGhi * 365 * pr);
     const annualEnergyMwh = Math.round(((capacityKwp * specificYield) / 1000) * 10) / 10;
 
     let p90EnergyMwh: number | undefined = undefined;
@@ -407,14 +417,14 @@ export default function ConditionSetTab({
               <div>
                 <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginBottom: 4 }}>
                   <span>Rugi Pengotoran Debu (Soiling):</span>
-                  <strong style={{ color: "#b8f36b" }}>{(settings.soilingFlatPct ?? 2.8).toFixed(1)}%</strong>
+                  <strong style={{ color: "#b8f36b" }}>{(settings.soilingFlatPct ?? 4.5).toFixed(1)}%</strong>
                 </label>
                 <input
                   type="range"
                   min="0.5"
                   max="8.0"
                   step="0.1"
-                  value={settings.soilingFlatPct ?? 2.8}
+                  value={settings.soilingFlatPct ?? 4.5}
                   onChange={(e) => setSettings({ ...settings, soilingFlatPct: Number(e.target.value) })}
                   style={{ width: "100%", accentColor: "#22c55e" }}
                 />
@@ -729,6 +739,10 @@ export default function ConditionSetTab({
                 <span style={{ color: "#f87171", fontWeight: 700 }}>-{simulatedYield.losses.temperature.toFixed(1)}%</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "#8a9c90" }}>IAM / Refleksi (ASHRAE):</span>
+                <span style={{ color: "#94a3b8", fontWeight: 700 }}>-{(currentYield?.losses?.iam ?? 3.1).toFixed(1)}%</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ color: "#8a9c90" }}>Pengotoran Debu (Soiling):</span>
                 <span style={{ color: "#fbbf24", fontWeight: 700 }}>-{simulatedYield.losses.soiling.toFixed(1)}%</span>
               </div>
@@ -757,7 +771,7 @@ export default function ConditionSetTab({
                 className="secondary-button"
                 style={{ fontSize: 11, padding: "5px 8px", display: "flex", alignItems: "center", justifyContent: "space-between" }}
               >
-                <span>Lihat Laporan EPC (3 Hal A4)</span>
+                <span>Lihat Laporan PDF</span>
                 <ArrowRight size={12} />
               </button>
               <button

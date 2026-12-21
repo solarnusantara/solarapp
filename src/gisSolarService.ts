@@ -83,7 +83,7 @@ export const DEFAULT_CONDITION_PRESETS: Record<string, ConditionSetSettings> = {
     weatherDataset: "nasa",
     rackingType: "flush",
     soilingMode: "flat",
-    soilingFlatPct: 2.8,
+    soilingFlatPct: 4.5,
     cellTempCoeffPctPerC: -0.35,
     dcWiringLossPct: 1.5,
     acWiringLossPct: 1.0,

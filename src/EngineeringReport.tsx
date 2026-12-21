@@ -1694,7 +1694,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const tempCoeff = matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35;
 
     // Read loss parameters directly from Condition Set (no hardcoded override)
-    const soilingPct = baseCond.soilingFlatPct ?? 3.0;
+    const soilingPct = baseCond.soilingFlatPct ?? 4.5;
     const shadingPct = baseCond.shadingLossPct ?? 2.0;
     const mismatchPct = baseCond.mismatchLossPct ?? 1.5;
     const lidPct = baseCond.lidLossPct ?? 1.0;
@@ -3347,7 +3347,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             {isId ? "Laporan Rekayasa & Estimasi Produksi PLTS" : "PV Engineering & Energy Yield Report"}
           </h1>
           <p style={{ margin: 0, color: "var(--muted, #93a69a)", fontSize: 13 }}>
-            Dokumen 3 Halaman A4: Hal 1 Ringkasan Eksekutif, Hal 2 Geolocation & Shading, Hal 3 Detail Layout 2D CAD & 3D Siang.
+            Dokumen Proposal Indikatif PLTS berbasis data datasheet PDF &amp; simulasi 8.760 jam.
           </p>
         </div>
 
