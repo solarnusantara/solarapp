@@ -32,7 +32,7 @@ export function EditorialCoverPage(props: {
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        minHeight: "268mm",
+        minHeight: "297mm",
         width: "100%",
         boxSizing: "border-box",
         background: "#0f1712",
