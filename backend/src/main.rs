@@ -2,6 +2,7 @@ mod admin;
 mod auth;
 mod catalog;
 mod economics;
+mod sim;
 
 use axum::{
     http::{header, HeaderValue, Method},
@@ -89,6 +90,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/design/economics/{project_id}",
             get(economics::get_economics).post(economics::upsert_economics),
         )
+        .route("/api/design/sim/hourly", post(sim::run_hourly_sim))
         .layer(CookieManagerLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())

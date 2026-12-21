@@ -211,8 +211,10 @@ export function EditorialPage1(props: {
   const maxMonth = props.monthly.reduce((a, b) => (b.kwh > a.kwh ? b : a), props.monthly[0] || { month: "Sep", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 27, savingsIdr: 0 });
   const minMonth = props.monthly.reduce((a, b) => (b.kwh < a.kwh ? b : a), props.monthly[0] || { month: "Feb", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 25, savingsIdr: 0 });
 
+  const iamLoss = 2.3;
   const lossItems = [
     { label: "Suhu sel", pct: props.losses.temperature, color: "#78716c" },
+    { label: "IAM / Refleksi", pct: iamLoss, color: "#64748b" },
     { label: "Soiling", pct: props.losses.soiling, color: "#a1a1aa" },
     { label: "Kabel DC/AC", pct: props.losses.cabling, color: "#b45309" },
     { label: "Inverter", pct: props.losses.inverter, color: "#a8a29e" },
@@ -304,7 +306,7 @@ export function EditorialPage1(props: {
         </div>
 
         <div style={{ fontSize: 7.6, color: EDITORIAL_COLORS.muted, marginTop: 4, lineHeight: 1.4 }}>
-          <strong>Disclaimer PR:</strong> Nilai Performance Ratio ({fmtIdNum(props.prPct, 1)}%) merupakan estimasi pra-desain berdasarkan klimatologi satelit NASA POWER dan parameter datasheet komponen. Rugi transformator, derating termal inverter, dan penguatan bifacial sisi belakang belum diperhitungkan; kinerja aktual bergantung pada kondisi lapangan dan verifikasi survei.
+          <strong>Disclaimer PR &amp; Sumber Data:</strong> Nilai Performance Ratio ({fmtIdNum(props.prPct, 1)}%) dihitung sesuai standar IEC 61724 menggunakan suhu siang hari tertimbang iklim tropis, refleksi optik IAM (ASHRAE b0 = 0,05), data satelit NASA POWER, serta parameter datasheet resmi pabrikan (tanpa file .pan/.ond). Rugi transformator, derating termal inverter, dan penguatan bifacial sisi belakang belum diperhitungkan.
         </div>
       </div>
 

@@ -1,0 +1,597 @@
+use axum::{http::StatusCode, Json};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use std::sync::{OnceLock, RwLock};
+use std::time::Duration;
+
+type ApiError = (StatusCode, Json<Value>);
+type ApiResult<T> = Result<T, ApiError>;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HourlySimRequest {
+    pub lat: f64,
+    pub lng: f64,
+    pub capacity_kwp: f64,
+    #[serde(default)]
+    pub inverter_ac_kw: Option<f64>,
+    #[serde(default = "default_tilt")]
+    pub tilt_deg: f64,
+    #[serde(default)]
+    pub azimuth_deg: f64,
+    /// Manufacturer datasheet Pmax temp coefficient (%/°C, negative, e.g. -0.28)
+    #[serde(default = "default_temp_coeff")]
+    pub temp_coeff_pmax_pct_per_c: f64,
+    /// Manufacturer datasheet Euro or max inverter efficiency (%, e.g. 98.4)
+    #[serde(default = "default_inv_eff")]
+    pub inverter_eff_pct: f64,
+    /// "ground" | "tilted" | "flush"
+    #[serde(default = "default_mounting")]
+    pub mounting_type: String,
+    #[serde(default = "default_albedo")]
+    pub albedo: f64,
+    #[serde(default = "default_soiling")]
+    pub soiling_pct: f64,
+    #[serde(default = "default_shading")]
+    pub shading_pct: f64,
+    #[serde(default = "default_mismatch")]
+    pub mismatch_pct: f64,
+    #[serde(default = "default_lid")]
+    pub lid_pct: f64,
+    #[serde(default = "default_dc_loss")]
+    pub dc_loss_pct: f64,
+    #[serde(default = "default_ac_loss")]
+    pub ac_loss_pct: f64,
+    #[serde(default = "default_availability")]
+    pub availability_pct: f64,
+    #[serde(default = "default_year")]
+    pub weather_year: i32,
+}
+
+fn default_tilt() -> f64 {
+    10.0
+}
+fn default_temp_coeff() -> f64 {
+    -0.35
+}
+fn default_inv_eff() -> f64 {
+    98.2
+}
+fn default_mounting() -> String {
+    "ground".to_string()
+}
+fn default_albedo() -> f64 {
+    0.20
+}
+fn default_soiling() -> f64 {
+    3.0
+}
+fn default_shading() -> f64 {
+    2.0
+}
+fn default_mismatch() -> f64 {
+    1.5
+}
+fn default_lid() -> f64 {
+    1.0
+}
+fn default_dc_loss() -> f64 {
+    1.5
+}
+fn default_ac_loss() -> f64 {
+    1.0
+}
+fn default_availability() -> f64 {
+    98.8
+}
+fn default_year() -> i32 {
+    2024
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthlySimRow {
+    pub month: &'static str,
+    pub month_index: usize,
+    pub ghi_kwh_m2: f64,
+    pub poa_kwh_m2: f64,
+    pub energy_ac_kwh: f64,
+    pub pr: f64,
+    pub avg_daytime_temp_c: f64,
+    pub avg_weighted_cell_temp_c: f64,
+    pub clipping_kwh: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LossBreakdown {
+    pub iam_pct: f64,
+    pub soiling_pct: f64,
+    pub shading_pct: f64,
+    pub temperature_pct: f64,
+    pub mismatch_pct: f64,
+    pub lid_pct: f64,
+    pub dc_wiring_pct: f64,
+    pub inverter_eff_pct: f64,
+    pub clipping_pct: f64,
+    pub ac_wiring_pct: f64,
+    pub availability_pct: f64,
+    pub total_loss_pct: f64,
+}
+
+#[derive(Debug, Clone)]
+struct WeatherHour {
+    month: usize, // 1..=12
+    day_of_year: u32,
+    hour: u32, // 0..=23 local solar approx
+    ghi: f64,  // W/m²
+    dni: f64,  // W/m²
+    dhi: f64,  // W/m²
+    temp_c: f64,
+    wind_ms: f64,
+}
+
+static WEATHER_CACHE: OnceLock<RwLock<HashMap<String, Vec<WeatherHour>>>> = OnceLock::new();
+
+fn weather_cache() -> &'static RwLock<HashMap<String, Vec<WeatherHour>>> {
+    WEATHER_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
+];
+
+fn bad_request(msg: &str) -> ApiError {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "ok": false, "error": msg })),
+    )
+}
+
+async fn fetch_nasa_power_hourly(lat: f64, lng: f64, year: i32) -> ApiResult<Vec<WeatherHour>> {
+    let key = format!("{:.2}:{:.2}:{year}", lat, lng);
+    if let Ok(guard) = weather_cache().read() {
+        if let Some(cached) = guard.get(&key) {
+            return Ok(cached.clone());
+        }
+    }
+
+    let url = format!(
+        "https://power.larc.nasa.gov/api/temporal/hourly/point?parameters=ALLSKY_SFC_SW_DWN,ALLSKY_SFC_SW_DNI,ALLSKY_SFC_SW_DIFF,T2M,WS2M&community=RE&longitude={lng:.4}&latitude={lat:.4}&start={year}0101&end={year}1231&format=JSON&time-standard=LST"
+    );
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| {
+            tracing::error!("reqwest client init error: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "ok": false, "error": "http client error" })),
+            )
+        })?;
+
+    let resp = client.get(&url).send().await.map_err(|e| {
+        tracing::error!("NASA POWER hourly fetch failed: {e}");
+        (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": "Failed to fetch NASA POWER hourly data" })),
+        )
+    })?;
+
+    if !resp.status().is_success() {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": format!("NASA POWER returned HTTP {}", resp.status()) })),
+        ));
+    }
+
+    let payload: Value = resp.json().await.map_err(|e| {
+        tracing::error!("NASA POWER JSON parse error: {e}");
+        (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": "Invalid JSON from NASA POWER" })),
+        )
+    })?;
+
+    let params = payload
+        .pointer("/properties/parameter")
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "error": "Missing parameters in NASA POWER response" })),
+            )
+        })?;
+
+    let ghi_map = params.get("ALLSKY_SFC_SW_DWN").and_then(|v| v.as_object());
+    let dni_map = params.get("ALLSKY_SFC_SW_DNI").and_then(|v| v.as_object());
+    let dhi_map = params.get("ALLSKY_SFC_SW_DIFF").and_then(|v| v.as_object());
+    let temp_map = params.get("T2M").and_then(|v| v.as_object());
+    let ws_map = params.get("WS2M").and_then(|v| v.as_object());
+
+    let (Some(ghi_map), Some(temp_map)) = (ghi_map, temp_map) else {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": "Incomplete NASA POWER hourly series" })),
+        ));
+    };
+
+    let mut keys: Vec<&String> = ghi_map.keys().collect();
+    keys.sort();
+
+    let mut hours = Vec::with_capacity(keys.len());
+    let mut current_doy = 0u32;
+    let mut last_date = String::new();
+
+    for k in keys {
+        if k.len() < 10 {
+            continue;
+        }
+        let date_str = &k[0..8];
+        if date_str != last_date {
+            current_doy += 1;
+            last_date = date_str.to_string();
+        }
+        let month: usize = k[4..6].parse().unwrap_or(1).clamp(1, 12);
+        let hour: u32 = k[8..10].parse().unwrap_or(0).min(23);
+
+        let val = |m: Option<&serde_json::Map<String, Value>>, fallback: f64| -> f64 {
+            m.and_then(|o| o.get(k))
+                .and_then(|v| v.as_f64())
+                .filter(|&x| x.is_finite() && x > -900.0)
+                .unwrap_or(fallback)
+        };
+
+        let ghi = val(Some(ghi_map), 0.0).max(0.0);
+        let dhi = val(dhi_map, ghi * 0.45).max(0.0);
+        let dni = val(dni_map, 0.0).max(0.0);
+        let temp_c = val(Some(temp_map), 28.0);
+        let wind_ms = val(ws_map, 1.5).max(0.0);
+
+        hours.push(WeatherHour {
+            month,
+            day_of_year: current_doy,
+            hour,
+            ghi,
+            dni,
+            dhi,
+            temp_c,
+            wind_ms,
+        });
+    }
+
+    if hours.len() < 8000 {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "ok": false, "error": format!("Insufficient hourly rows: {}", hours.len()) })),
+        ));
+    }
+
+    if let Ok(mut guard) = weather_cache().write() {
+        guard.insert(key, hours.clone());
+    }
+    Ok(hours)
+}
+
+/// Solar geometry + isotropic transposition (POA)
+/// Azimuth convention: 0° = North (Indonesia / Southern Hemisphere optimal), 180° = South
+fn compute_poa_and_cos_aoi(
+    lat_deg: f64,
+    tilt_deg: f64,
+    panel_az_deg: f64,
+    doy: u32,
+    hour: u32,
+    ghi: f64,
+    dni: f64,
+    dhi: f64,
+    albedo: f64,
+) -> (f64, f64) {
+    if ghi <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let lat = lat_deg.to_radians();
+    let beta = tilt_deg.to_radians();
+    // Convert panel azimuth (0=N, 90=E, 180=S, 270=W) to solar-south convention (0=S, -90=E, +90=W)
+    let gamma_p = (panel_az_deg - 180.0).to_radians();
+
+    // Solar declination (Cooper 1969)
+    let decl = (23.45 * ((360.0 * (284.0 + doy as f64) / 365.0).to_radians()).sin()).to_radians();
+    // Hour angle (solar noon at 12:30 LST center of hour bin)
+    let omega = (15.0 * (hour as f64 + 0.5 - 12.0)).to_radians();
+
+    let cos_theta_z = (lat.sin() * decl.sin() + lat.cos() * decl.cos() * omega.cos()).clamp(-1.0, 1.0);
+    if cos_theta_z <= 0.05 {
+        return (0.0, 0.0);
+    }
+
+    let theta_z = cos_theta_z.acos();
+    let sin_theta_z = theta_z.sin().max(1e-6);
+
+    // Solar azimuth (0=South, positive West, negative East)
+    let cos_gamma_s = ((decl.sin() * lat.cos() - decl.cos() * lat.sin() * omega.cos()) / sin_theta_z)
+        .clamp(-1.0, 1.0);
+    let mut gamma_s = cos_gamma_s.acos();
+    if omega < 0.0 {
+        gamma_s = -gamma_s;
+    }
+
+    let cos_aoi = (cos_theta_z * beta.cos()
+        + sin_theta_z * beta.sin() * (gamma_s - gamma_p).cos())
+    .clamp(0.0, 1.0);
+
+    // Reconstruct beam horizontal if DNI missing/tiny
+    let beam_h = (ghi - dhi).max(0.0);
+    let eff_dni = if dni > 1.0 { dni } else { beam_h / cos_theta_z };
+    let poa_beam = (eff_dni * cos_aoi).min(1350.0);
+    let poa_diffuse = dhi * (1.0 + beta.cos()) / 2.0;
+    let poa_ground = ghi * albedo * (1.0 - beta.cos()) / 2.0;
+
+    ((poa_beam + poa_diffuse + poa_ground).max(0.0), cos_aoi)
+}
+
+pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json<Value>> {
+    if !req.lat.is_finite() || !req.lng.is_finite() || req.lat.abs() > 85.0 || req.lng.abs() > 180.0 {
+        return Err(bad_request("invalid coordinates"));
+    }
+    if !req.capacity_kwp.is_finite() || req.capacity_kwp <= 0.0 {
+        return Err(bad_request("capacityKwp must be > 0"));
+    }
+
+    let year = req.weather_year.clamp(2015, 2025);
+    let weather = fetch_nasa_power_hourly(req.lat, req.lng, year).await?;
+
+    let inv_ac_kw = req
+        .inverter_ac_kw
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(req.capacity_kwp);
+
+    // Ross thermal coefficient (K·m²/W) based on mounting ventilation
+    let ross_k = match req.mounting_type.to_lowercase().as_str() {
+        "flush" | "rooftop_flush" => 0.038,
+        "tilted" | "rooftop_tilted" => 0.032,
+        _ => 0.028, // ground open-rack
+    };
+
+    let gamma = -(req.temp_coeff_pmax_pct_per_c.abs()) / 100.0; // negative fraction/°C
+    let soiling_f = 1.0 - (req.soiling_pct.clamp(0.0, 40.0) / 100.0);
+    let shading_f = 1.0 - (req.shading_pct.clamp(0.0, 60.0) / 100.0);
+    let mismatch_f = 1.0 - (req.mismatch_pct.clamp(0.0, 20.0) / 100.0);
+    let lid_f = 1.0 - (req.lid_pct.clamp(0.0, 10.0) / 100.0);
+    let dc_f = 1.0 - (req.dc_loss_pct.clamp(0.0, 20.0) / 100.0);
+    let inv_eff = (req.inverter_eff_pct.clamp(80.0, 99.6)) / 100.0;
+    let ac_f = 1.0 - (req.ac_loss_pct.clamp(0.0, 20.0) / 100.0);
+    let avail_f = (req.availability_pct.clamp(50.0, 100.0)) / 100.0;
+
+    // Monthly accumulators
+    let mut m_ghi = [0.0f64; 12];
+    let mut m_poa = [0.0f64; 12];
+    let mut m_ac = [0.0f64; 12];
+    let mut m_clip = [0.0f64; 12];
+    let mut m_day_temp_sum = [0.0f64; 12];
+    let mut m_day_hours = [0.0f64; 12];
+    let mut m_cell_temp_w = [0.0f64; 12];
+    let mut m_poa_w = [0.0f64; 12];
+
+    // 12 x 24 average hourly profile (kW) for heatmap L10
+    let mut profile_12x24 = [[0.0f64; 24]; 12];
+    let mut profile_cnt = [[0u32; 24]; 12];
+
+    // Waterfall accumulators (kWh)
+    let mut tot_ghi = 0.0f64;
+    let mut tot_poa = 0.0f64;
+    let mut tot_nom = 0.0f64;
+    let mut tot_after_iam = 0.0f64;
+    let mut tot_after_soiling = 0.0f64;
+    let mut tot_after_shading = 0.0f64;
+    let mut tot_after_temp = 0.0f64;
+    let mut tot_after_mismatch = 0.0f64;
+    let mut tot_after_lid = 0.0f64;
+    let mut tot_after_dc = 0.0f64;
+    let mut tot_after_inv = 0.0f64;
+    let mut tot_after_clip = 0.0f64;
+    let mut tot_after_ac = 0.0f64;
+    let mut tot_final_ac = 0.0f64;
+
+    let mut total_day_temp_sum = 0.0f64;
+    let mut total_day_hours = 0.0f64;
+    let mut total_cell_temp_w = 0.0f64;
+
+    // ASHRAE IAM b0 = 0.05
+    let b0 = 0.05f64;
+
+    for w in &weather {
+        let mi = w.month - 1;
+        let (poa, cos_aoi) = compute_poa_and_cos_aoi(
+            req.lat,
+            req.tilt_deg,
+            req.azimuth_deg,
+            w.day_of_year,
+            w.hour,
+            w.ghi,
+            w.dni,
+            w.dhi,
+            req.albedo.clamp(0.05, 0.8),
+        );
+
+        let ghi_kwh_m2 = w.ghi / 1000.0;
+        let poa_kwh_m2 = poa / 1000.0;
+        m_ghi[mi] += ghi_kwh_m2;
+        m_poa[mi] += poa_kwh_m2;
+        tot_ghi += ghi_kwh_m2;
+        tot_poa += poa_kwh_m2;
+
+        if poa > 10.0 {
+            let e_nom = req.capacity_kwp * (poa / 1000.0);
+            let iam = if cos_aoi > 0.08 {
+                (1.0 - b0 * (1.0 / cos_aoi - 1.0)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+
+            // Wind-cooled Ross cell temperature
+            let wind_factor = 1.0 - w.wind_ms.min(8.0) * 0.03;
+            let t_cell = w.temp_c + (poa * ross_k * wind_factor);
+            let temp_f = (1.0 + gamma * (t_cell - 25.0)).clamp(0.5, 1.15);
+
+            m_day_temp_sum[mi] += w.temp_c;
+            m_day_hours[mi] += 1.0;
+            m_cell_temp_w[mi] += t_cell * poa;
+            m_poa_w[mi] += poa;
+            total_day_temp_sum += w.temp_c;
+            total_day_hours += 1.0;
+            total_cell_temp_w += t_cell * poa;
+
+            let e1 = e_nom * iam;
+            let e2 = e1 * soiling_f;
+            let e3 = e2 * shading_f;
+            let e4 = e3 * temp_f;
+            let e5 = e4 * mismatch_f;
+            let e6 = e5 * lid_f;
+            let e7 = e6 * dc_f;
+            let e8 = e7 * inv_eff;
+            let e9 = e8.min(inv_ac_kw);
+            let e10 = e9 * ac_f;
+            let e11 = e10 * avail_f;
+
+            let clip = (e8 - e9).max(0.0);
+            m_clip[mi] += clip;
+            m_ac[mi] += e11;
+
+            tot_nom += e_nom;
+            tot_after_iam += e1;
+            tot_after_soiling += e2;
+            tot_after_shading += e3;
+            tot_after_temp += e4;
+            tot_after_mismatch += e5;
+            tot_after_lid += e6;
+            tot_after_dc += e7;
+            tot_after_inv += e8;
+            tot_after_clip += e9;
+            tot_after_ac += e10;
+            tot_final_ac += e11;
+
+            let hi = (w.hour as usize).min(23);
+            profile_12x24[mi][hi] += e11;
+            profile_cnt[mi][hi] += 1;
+        }
+    }
+
+    let pct_step = |before: f64, after: f64| -> f64 {
+        if before <= 0.0 {
+            0.0
+        } else {
+            (((before - after) / before) * 1000.0).round() / 10.0
+        }
+    };
+
+    let pr = if tot_poa > 0.0 && req.capacity_kwp > 0.0 {
+        tot_final_ac / (req.capacity_kwp * tot_poa)
+    } else {
+        0.0
+    };
+    let specific_yield = if req.capacity_kwp > 0.0 {
+        tot_final_ac / req.capacity_kwp
+    } else {
+        0.0
+    };
+
+    let monthly: Vec<MonthlySimRow> = (0..12)
+        .map(|i| {
+            let m_pr = if m_poa[i] > 0.0 && req.capacity_kwp > 0.0 {
+                m_ac[i] / (req.capacity_kwp * m_poa[i])
+            } else {
+                0.0
+            };
+            MonthlySimRow {
+                month: MONTHS[i],
+                month_index: i + 1,
+                ghi_kwh_m2: (m_ghi[i] * 10.0).round() / 10.0,
+                poa_kwh_m2: (m_poa[i] * 10.0).round() / 10.0,
+                energy_ac_kwh: m_ac[i].round(),
+                pr: (m_pr * 1000.0).round() / 1000.0,
+                avg_daytime_temp_c: if m_day_hours[i] > 0.0 {
+                    ((m_day_temp_sum[i] / m_day_hours[i]) * 10.0).round() / 10.0
+                } else {
+                    0.0
+                },
+                avg_weighted_cell_temp_c: if m_poa_w[i] > 0.0 {
+                    ((m_cell_temp_w[i] / m_poa_w[i]) * 10.0).round() / 10.0
+                } else {
+                    0.0
+                },
+                clipping_kwh: m_clip[i].round(),
+            }
+        })
+        .collect();
+
+    let heatmap_12x24: Vec<Vec<f64>> = (0..12)
+        .map(|m| {
+            (0..24)
+                .map(|h| {
+                    let c = profile_cnt[m][h];
+                    if c > 0 {
+                        ((profile_12x24[m][h] / c as f64) * 10.0).round() / 10.0
+                    } else {
+                        0.0
+                    }
+                })
+                .collect()
+        })
+        .collect();
+
+    let losses = LossBreakdown {
+        iam_pct: pct_step(tot_nom, tot_after_iam),
+        soiling_pct: pct_step(tot_after_iam, tot_after_soiling),
+        shading_pct: pct_step(tot_after_soiling, tot_after_shading),
+        temperature_pct: pct_step(tot_after_shading, tot_after_temp),
+        mismatch_pct: pct_step(tot_after_temp, tot_after_mismatch),
+        lid_pct: pct_step(tot_after_mismatch, tot_after_lid),
+        dc_wiring_pct: pct_step(tot_after_lid, tot_after_dc),
+        inverter_eff_pct: pct_step(tot_after_dc, tot_after_inv),
+        clipping_pct: pct_step(tot_after_inv, tot_after_clip),
+        ac_wiring_pct: pct_step(tot_after_clip, tot_after_ac),
+        availability_pct: pct_step(tot_after_ac, tot_final_ac),
+        total_loss_pct: ((1.0 - pr) * 1000.0).round() / 10.0,
+    };
+
+    let avg_daytime_temp_c = if total_day_hours > 0.0 {
+        ((total_day_temp_sum / total_day_hours) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+    let total_poa_w: f64 = m_poa_w.iter().sum();
+    let avg_weighted_cell_temp_c = if total_poa_w > 0.0 {
+        ((total_cell_temp_w / total_poa_w) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+
+    Ok(Json(json!({
+        "ok": true,
+        "source": format!("NASA POWER Hourly API ({year}, {} jam) + Model Fisika Terbuka IEC 61724", weather.len()),
+        "weatherYear": year,
+        "hoursSimulated": weather.len(),
+        "capacityKwp": req.capacity_kwp,
+        "inverterAcKw": inv_ac_kw,
+        "ghiKwhM2": (tot_ghi * 10.0).round() / 10.0,
+        "poaKwhM2": (tot_poa * 10.0).round() / 10.0,
+        "energyAcKwh": tot_final_ac.round(),
+        "energyAcMwh": (tot_final_ac / 1000.0 * 10.0).round() / 10.0,
+        "specificYield": specific_yield.round(),
+        "pr": (pr * 1000.0).round() / 1000.0,
+        "avgDaytimeTempC": avg_daytime_temp_c,
+        "avgWeightedCellTempC": avg_weighted_cell_temp_c,
+        "losses": losses,
+        "monthly": monthly,
+        "heatmap12x24": heatmap_12x24,
+        "assumptions": {
+            "thermalModel": format!("Ross (k = {ross_k:.3} K·m²/W, wind-adjusted)"),
+            "iamModel": "ASHRAE (b0 = 0.05)",
+            "transpositionModel": "Isotropic Sky (Liu & Jordan)",
+            "azimuthConvention": "0° = Utara, 180° = Selatan",
+            "datasheetOnly": true
+        }
+    })))
+}

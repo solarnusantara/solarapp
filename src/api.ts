@@ -402,6 +402,95 @@ export async function saveProjectEconomics(
   return null;
 }
 
+export type HourlySimRequest = {
+  lat: number;
+  lng: number;
+  capacityKwp: number;
+  inverterAcKw?: number;
+  tiltDeg?: number;
+  azimuthDeg?: number;
+  tempCoeffPmaxPctPerC?: number;
+  inverterEffPct?: number;
+  mountingType?: "ground" | "tilted" | "flush";
+  albedo?: number;
+  soilingPct?: number;
+  shadingPct?: number;
+  mismatchPct?: number;
+  lidPct?: number;
+  dcLossPct?: number;
+  acLossPct?: number;
+  availabilityPct?: number;
+  weatherYear?: number;
+};
+
+export type HourlySimResponse = {
+  ok: boolean;
+  source: string;
+  weatherYear: number;
+  hoursSimulated: number;
+  capacityKwp: number;
+  inverterAcKw: number;
+  ghiKwhM2: number;
+  poaKwhM2: number;
+  energyAcKwh: number;
+  energyAcMwh: number;
+  specificYield: number;
+  pr: number;
+  avgDaytimeTempC: number;
+  avgWeightedCellTempC: number;
+  losses: {
+    iamPct: number;
+    soilingPct: number;
+    shadingPct: number;
+    temperaturePct: number;
+    mismatchPct: number;
+    lidPct: number;
+    dcWiringPct: number;
+    inverterEffPct: number;
+    clippingPct: number;
+    acWiringPct: number;
+    availabilityPct: number;
+    totalLossPct: number;
+  };
+  monthly: Array<{
+    month: string;
+    monthIndex: number;
+    ghiKwhM2: number;
+    poaKwhM2: number;
+    energyAcKwh: number;
+    pr: number;
+    avgDaytimeTempC: number;
+    avgWeightedCellTempC: number;
+    clippingKwh: number;
+  }>;
+  heatmap12x24: number[][];
+  assumptions: {
+    thermalModel: string;
+    iamModel: string;
+    transpositionModel: string;
+    azimuthConvention: string;
+    datasheetOnly: boolean;
+  };
+};
+
+export async function runHourlySimulation(req: HourlySimRequest): Promise<HourlySimResponse | null> {
+  try {
+    const res = await fetch("/api/design/sim/hourly", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(req),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok) return data as HourlySimResponse;
+    }
+  } catch (err) {
+    console.warn("Hourly 8760 simulation failed:", err);
+  }
+  return null;
+}
+
 /**
  * Loads the first page of each kind from helio and merges it into the stores (built-ins stay).
  * This is a full refresh: `helio:` items loaded earlier that are no longer returned are dropped.

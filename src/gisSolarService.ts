@@ -467,31 +467,35 @@ export async function fetchSolarClimatology(
     console.warn("NASA POWER fetch failed, using cached/regional default climatology:", err);
   }
 
-  // Derive condition set parameters
-  let tempDelta = 22;
-  if (cond?.rackingType === "flush") tempDelta = 25;
-  else if (cond?.rackingType === "tilted") tempDelta = 20;
-  else if (cond?.rackingType === "ground") tempDelta = 15;
+  // Derive condition set parameters using daytime-weighted tropical ambient temperature
+  // NASA POWER monthly T2M is 24h average; daytime peak solar hours (10:00-14:00) in Indonesia are ~4.0 C warmer.
+  const daytimeAmbTemp = annualTemp + 4.0;
+  let tempDelta = 24;
+  if (cond?.rackingType === "flush") tempDelta = 30;
+  else if (cond?.rackingType === "tilted") tempDelta = 25;
+  else if (cond?.rackingType === "ground") tempDelta = 22;
 
-  const avgCellTemp = annualTemp + tempDelta;
+  const avgCellTemp = daytimeAmbTemp + tempDelta;
   const tempCoeff = Math.abs(cond?.cellTempCoeffPctPerC ?? 0.35);
   const calculatedTempLoss = Math.round(Math.max(4.0, (avgCellTemp - 25) * tempCoeff) * 10) / 10;
 
   const tempLossPct = cond?.tempLossPct !== undefined ? cond.tempLossPct : calculatedTempLoss;
-  const soilingLossPct = cond?.soilingFlatPct !== undefined ? cond.soilingFlatPct : 2.5;
+  const iamLossPct = 2.3; // ASHRAE b0 = 0.05 optical reflection loss
+  const soilingLossPct = cond?.soilingFlatPct !== undefined ? cond.soilingFlatPct : 2.8;
   const mismatchLossPct = cond?.mismatchLossPct !== undefined ? cond.mismatchLossPct : 1.5;
   const inverterEff = cond?.inverterEfficiencyPct !== undefined ? cond.inverterEfficiencyPct : 98.2;
   const inverterLossPct = Math.round((100 - inverterEff) * 10) / 10;
   const dcLoss = cond?.dcWiringLossPct !== undefined ? cond.dcWiringLossPct : 1.5;
   const acLoss = cond?.acWiringLossPct !== undefined ? cond.acWiringLossPct : 1.0;
   const cablingLossPct = Math.round((dcLoss + acLoss) * 10) / 10;
-  const shadingLossPct = cond?.shadingLossPct !== undefined ? cond.shadingLossPct : 1.8;
+  const shadingLossPct = cond?.shadingLossPct !== undefined ? cond.shadingLossPct : 2.0;
   const lidLossPct = cond?.lidLossPct !== undefined ? cond.lidLossPct : 1.0;
-  const availPct = cond?.availabilityPct !== undefined ? cond.availabilityPct : 99.0;
+  const availPct = cond?.availabilityPct !== undefined ? cond.availabilityPct : 98.8;
   const availLossPct = Math.round((100 - availPct) * 10) / 10;
 
-  // Combined Performance Ratio (Product of non-losses)
+  // Combined Performance Ratio (IEC 61724 product of non-losses)
   const totalLossFraction =
+    (1 - iamLossPct / 100) *
     (1 - tempLossPct / 100) *
     (1 - soilingLossPct / 100) *
     (1 - mismatchLossPct / 100) *
