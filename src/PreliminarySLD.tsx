@@ -312,6 +312,10 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
           {visibleGroups.map((g, idx) => {
             const y = topPad + idx * rowH;
             const cy = y + 42;
+            const branchInv =
+              solution.secondaryInverter && idx >= solution.inverterCount
+                ? solution.secondaryInverter
+                : solution.inverter;
             return (
               <g key={g.inverterIndex}>
                 {/* PV String Array Dashed Box */}
@@ -373,13 +377,13 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
                 <text x="446" y={y + 22} fontSize="9" fontWeight="800" fill="#15803d">DC=</text>
                 <text x="556" y={y + 70} fontSize="9" fontWeight="800" fill="#15803d">AC~</text>
                 <text x="508" y={y + 36} textAnchor="middle" fontSize="10" fontWeight="900" fill="#052e16">
-                  {g.inverterLabel} ({solution.inverter.ratedPowerKw} kW)
+                  {g.inverterLabel} ({branchInv.ratedPowerKw} kW)
                 </text>
                 <text x="508" y={y + 50} textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#166534">
-                  {solution.inverter.model.slice(0, 22)}
+                  {branchInv.model.slice(0, 22)}
                 </text>
                 <text x="508" y={y + 63} textAnchor="middle" fontSize="7.8" fill="#475569">
-                  Anti-Islanding · {solution.inverter.acVoltage}
+                  Anti-Islanding · {branchInv.acVoltage}
                 </text>
 
                 {/* AC Feeder Line to AC Busbar */}

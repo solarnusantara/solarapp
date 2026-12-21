@@ -1306,7 +1306,7 @@ export default function PVLayout({
       seg?.moduleHeight || 1134,
       settings.areaWidth || 65000,
       settings.areaHeight || 34000,
-      electricalConfig
+      { ...electricalConfig, moduleId: seg?.moduleId || (settings as any).moduleId || electricalConfig.moduleId }
     );
   }, [allPanels, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
 

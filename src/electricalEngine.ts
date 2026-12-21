@@ -67,6 +67,7 @@ export interface ElectricalDesignConfig {
   inverterCount: number;
   secondaryInverterId?: string | null;
   secondaryInverterCount?: number;
+  moduleId?: string | null;
   stringCableId: string;
   acCableId: string;
   manualModulesPerString?: number | null;
@@ -146,10 +147,14 @@ export interface ElectricalSolution {
   overallStatus: "pass" | "warn" | "fail";
 }
 
-export function resolveModuleSpec(watts: number, widthMm: number, heightMm: number): DesignableModule {
-  // Only modules with the temperature coefficients this design needs; a helio module without
+export function resolveModuleSpec(watts: number, widthMm: number, heightMm: number, preferredModuleId?: string | null): DesignableModule {
+  // Only modules with the temperature coefficients this design needs; a module without
   // them is skipped here rather than given default coefficients.
   const pool = AUTHENTIC_PV_MODULES.filter(isDesignableModule);
+  if (preferredModuleId) {
+    const byId = pool.find((m) => m.id === preferredModuleId);
+    if (byId) return byId;
+  }
   const exact = pool.find(
     (m) => m.powerWp === watts && (m.heightMm === widthMm || m.widthMm === widthMm || m.heightMm === heightMm)
   );
@@ -348,7 +353,7 @@ export function solveElectricalDesign(
   areaH: number,
   config: ElectricalDesignConfig
 ): ElectricalSolution {
-  const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm);
+  const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm, config.moduleId);
   const requestedPrimary = AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId);
   const requestedSecondary = config.secondaryInverterId
     ? AUTHENTIC_INVERTERS.find((inv) => inv.id === config.secondaryInverterId)

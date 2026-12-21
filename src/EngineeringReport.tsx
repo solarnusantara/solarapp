@@ -1464,6 +1464,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       inverterCount: Number(savedElecConfig?.inverterCount) || recommendedInverter.count,
       secondaryInverterId: savedElecConfig?.secondaryInverterId ?? null,
       secondaryInverterCount: Number(savedElecConfig?.secondaryInverterCount) || 0,
+      moduleId: primarySegment?.moduleId || savedLayout?.settings?.moduleId || savedElecConfig?.moduleId || null,
       stringCableId: savedElecConfig?.stringCableId || "6-Cu",
       acCableId: savedElecConfig?.acCableId || "185-Cu",
       manualModulesPerString: savedElecConfig?.manualModulesPerString ?? (savedElecConfig as any)?.modulesPerString ?? null,
