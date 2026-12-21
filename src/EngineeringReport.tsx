@@ -3090,77 +3090,73 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const originY = (viewBoxH - siteH * scale) / 2;
 
     const mapSvg = (
-      <svg viewBox={`0 0 ${viewBoxW} ${viewBoxH}`} style={{ width: "100%", height: "100%", display: "block" }}>
-        <defs>
-          <clipPath id={`ed-p2-clip-${clipSuffix}`}>
-            <rect x={originX} y={originY} width={siteW * scale} height={siteH * scale} rx="3" />
-          </clipPath>
-        </defs>
-        <rect width={viewBoxW} height={viewBoxH} fill="#f8fafc" />
+      <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", background: "#0f1712" }}>
         {savedLayout?.backgroundImage && savedLayout?.layers?.satellite !== false && (() => {
           const rotDeg = savedLayout?.site?.rotationDeg || 0;
-          const centerX = savedLayout?.site?.imageCenterMm ? originX + savedLayout.site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
-          const centerY = savedLayout?.site?.imageCenterMm ? originY + savedLayout.site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
-          const spanM = savedLayout?.site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
-          const imgPixelSize = spanM * 1000 * scale;
           const normalizedAngle = ((rotDeg % 360) + 360) % 360;
           const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
-          const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.85;
+          const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.92;
           return (
-            <g clipPath={`url(#ed-p2-clip-${clipSuffix})`}>
-              <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
-                <image
-                  href={savedLayout.backgroundImage}
-                  x={centerX - imgPixelSize / 2}
-                  y={centerY - imgPixelSize / 2}
-                  width={imgPixelSize}
-                  height={imgPixelSize}
-                  preserveAspectRatio="xMidYMid meet"
-                  opacity={imgOpacity}
-                />
-              </g>
-            </g>
+            <img
+              src={savedLayout.backgroundImage}
+              alt="Citra Satelit Lokasi"
+              crossOrigin="anonymous"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                transform: `rotate(${svgRotateAngle}deg) scale(1.42)`,
+                transformOrigin: "center center",
+                opacity: imgOpacity,
+                pointerEvents: "none",
+                display: "block",
+              }}
+            />
           );
         })()}
-        <rect
-          x={originX}
-          y={originY}
-          width={siteW * scale}
-          height={siteH * scale}
-          fill={savedLayout?.backgroundImage ? "none" : "rgba(92, 141, 47, 0.06)"}
-          stroke="#5c8d2f"
-          strokeWidth="1.6"
-          strokeDasharray="6 4"
-          rx="3"
-        />
-        {walkways.map((w: any) => (
+        <svg viewBox={`0 0 ${viewBoxW} ${viewBoxH}`} style={{ position: "relative", zIndex: 1, width: "100%", height: "100%", display: "block" }}>
           <rect
-            key={w.id}
-            x={originX + w.x * scale}
-            y={originY + w.y * scale}
-            width={Math.max(1, w.w * scale)}
-            height={Math.max(1, w.h * scale)}
-            fill="#d97706"
-            fillOpacity="0.45"
+            x={originX}
+            y={originY}
+            width={siteW * scale}
+            height={siteH * scale}
+            fill={savedLayout?.backgroundImage ? "none" : "rgba(92, 141, 47, 0.08)"}
+            stroke="#b8f36b"
+            strokeWidth="1.6"
+            strokeDasharray="6 4"
+            rx="3"
           />
-        ))}
-        {segments.map((seg: any) =>
-          seg.visible === false
-            ? null
-            : (seg.panels || []).map((p: any) => (
-                <rect
-                  key={p.id}
-                  x={originX + p.x * scale}
-                  y={originY + p.y * scale}
-                  width={Math.max(0.8, p.w * scale)}
-                  height={Math.max(0.8, p.h * scale)}
-                  fill="#2563eb"
-                  stroke="#1d4ed8"
-                  strokeWidth="0.3"
-                />
-              ))
-        )}
-      </svg>
+          {walkways.map((w: any) => (
+            <rect
+              key={w.id}
+              x={originX + w.x * scale}
+              y={originY + w.y * scale}
+              width={Math.max(1, w.w * scale)}
+              height={Math.max(1, w.h * scale)}
+              fill="#d97706"
+              fillOpacity="0.55"
+            />
+          ))}
+          {segments.map((seg: any) =>
+            seg.visible === false
+              ? null
+              : (seg.panels || []).map((p: any) => (
+                  <rect
+                    key={p.id}
+                    x={originX + p.x * scale}
+                    y={originY + p.y * scale}
+                    width={Math.max(0.8, p.w * scale)}
+                    height={Math.max(0.8, p.h * scale)}
+                    fill="#2563eb"
+                    stroke="#1d4ed8"
+                    strokeWidth="0.3"
+                  />
+                ))
+          )}
+        </svg>
+      </div>
     );
 
     const inv = electricalSolution?.inverter;

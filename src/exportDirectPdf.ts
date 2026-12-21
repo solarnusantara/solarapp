@@ -31,13 +31,18 @@ export async function exportReportSheetsToPdf(
     const el = nodes[i];
     const isCover = el.classList.contains("a4-cover-sheet");
 
+    const rect = el.getBoundingClientRect();
+    const captureW = Math.ceil(Math.max(el.offsetWidth, rect.width, 820));
     const canvas = await html2canvas(el, {
       scale: 2,
       useCORS: true,
-      allowTaint: true,
+      allowTaint: false,
       backgroundColor: isCover ? "#0f1712" : "#ffffff",
       logging: false,
-      windowWidth: el.scrollWidth || 820,
+      width: captureW,
+      windowWidth: Math.max(captureW, document.documentElement.clientWidth || 1280),
+      scrollX: 0,
+      scrollY: 0,
     });
 
     const imgData = canvas.toDataURL("image/jpeg", 0.92);
