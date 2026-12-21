@@ -304,22 +304,46 @@ export default function App() {
   }
 
   const navGroups = [
-    { label: t.workspace, items: [{ id: "dashboard" as const, label: t.dashboard }, { id: "projects" as const, label: t.projects }] },
-    { label: t.tools, items: [
-      { id: "layout" as const, label: t.layout },
-      { id: "layout3d" as const, label: "PV Layout 3D" },
-      { id: "cable" as const, label: "Cable Sizing" },
-      { id: "protection" as const, label: lang === "id" ? "Proteksi & Grounding" : "Protection & Grounding" },
-      { id: "structure" as const, label: t.structure },
-      { id: "cad" as const, label: t.cad },
-      { id: "boq" as const, label: t.boq },
-      { id: "survey" as const, label: "Survey Report" },
-      { id: "tray" as const, label: "Tray Sizing" },
-      { id: "breaker" as const, label: "Breaker Sizing" },
-      { id: "mounting" as const, label: lang === "id" ? "Desain Mounting" : "Mounting Design" },
-      { id: "report" as const, label: lang === "id" ? "Laporan Engineering" : "Engineering Report" },
-      { id: "components" as const, label: lang === "id" ? "Katalog Komponen" : "Component Library" },
-    ]},
+    {
+      label: lang === "id" ? "RUANG KERJA" : "WORKSPACE",
+      items: [
+        { id: "dashboard" as const, label: lang === "id" ? "Beranda" : "Home" },
+        { id: "projects" as const, label: t.projects },
+        { id: "components" as const, label: lang === "id" ? "Katalog Komponen" : "Component Catalog" },
+      ],
+    },
+    {
+      label: lang === "id" ? "01 LOKASI" : "01 LOCATION",
+      items: [
+        { id: "survey" as const, label: lang === "id" ? "Survey & PLN" : "Survey & PLN" },
+      ],
+    },
+    {
+      label: lang === "id" ? "02 LAYOUT" : "02 LAYOUT",
+      items: [
+        { id: "layout" as const, label: lang === "id" ? "Atap & Modul (2D)" : "Roof & Modules (2D)" },
+        { id: "layout3d" as const, label: lang === "id" ? "3D & Bayangan" : "3D & Shadows" },
+        { id: "mounting" as const, label: lang === "id" ? "Struktur & Mounting" : "Structure & Mounting" },
+        { id: "structure" as const, label: lang === "id" ? "Beban Struktur" : "Structural Load" },
+      ],
+    },
+    {
+      label: lang === "id" ? "03 LISTRIK" : "03 ELECTRICAL",
+      items: [
+        { id: "cable" as const, label: lang === "id" ? "Kabel & Voltage Drop" : "Cable Sizing" },
+        { id: "tray" as const, label: lang === "id" ? "Cable Tray" : "Tray Sizing" },
+        { id: "breaker" as const, label: lang === "id" ? "Breaker (MCB/MCCB)" : "Breaker Sizing" },
+        { id: "protection" as const, label: lang === "id" ? "Proteksi & Grounding" : "Protection & Grounding" },
+      ],
+    },
+    {
+      label: lang === "id" ? "04 HASIL" : "04 RESULTS",
+      items: [
+        { id: "report" as const, label: lang === "id" ? "Laporan (PDF)" : "Report (PDF)" },
+        { id: "boq" as const, label: lang === "id" ? "BoQ & Costing" : "BoQ & Costing" },
+        { id: "cad" as const, label: lang === "id" ? "CAD & Gambar" : "CAD & Drawings" },
+      ],
+    },
   ];
 
   const filteredProjects = useMemo(() => {
