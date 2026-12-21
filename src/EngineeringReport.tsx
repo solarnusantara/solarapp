@@ -3339,23 +3339,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </button>
             <button
               type="button"
-              onClick={() => setActiveReportTab("production")}
-              style={{
-                background: activeReportTab === "production" ? "#1e3525" : "transparent",
-                color: activeReportTab === "production" ? "#b8f36b" : "#7a8f81",
-                border: "none",
-                borderRadius: 4,
-                padding: "6px 11px",
-                fontSize: 11,
-                cursor: "pointer",
-                fontWeight: activeReportTab === "production" ? 700 : 500,
-                transition: "all 0.15s ease",
-              }}
-            >
-              📊 Production Report
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveReportTab("conditions")}
               style={{
                 background: activeReportTab === "conditions" ? "#1e3525" : "transparent",
@@ -3373,23 +3356,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               }}
             >
               <Sliders size={12} /> Condition Set
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveReportTab("calc")}
-              style={{
-                background: activeReportTab === "calc" ? "#1e3525" : "transparent",
-                color: activeReportTab === "calc" ? "#b8f36b" : "#7a8f81",
-                border: "none",
-                borderRadius: 4,
-                padding: "6px 11px",
-                fontSize: 11,
-                cursor: "pointer",
-                fontWeight: activeReportTab === "calc" ? 700 : 500,
-                transition: "all 0.15s ease",
-              }}
-            >
-              📐 Engineering Calculation
             </button>
           </div>
 
