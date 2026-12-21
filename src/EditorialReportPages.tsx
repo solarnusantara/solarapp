@@ -191,6 +191,7 @@ export function EditorialPage1(props: {
   annualTempAvg: number;
   annualSavingsIdr: number;
   losses: {
+    iam?: number;
     temperature: number;
     soiling: number;
     mismatch: number;
@@ -211,7 +212,7 @@ export function EditorialPage1(props: {
   const maxMonth = props.monthly.reduce((a, b) => (b.kwh > a.kwh ? b : a), props.monthly[0] || { month: "Sep", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 27, savingsIdr: 0 });
   const minMonth = props.monthly.reduce((a, b) => (b.kwh < a.kwh ? b : a), props.monthly[0] || { month: "Feb", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 25, savingsIdr: 0 });
 
-  const iamLoss = 2.3;
+  const iamLoss = props.losses.iam ?? 2.3;
   const lossItems = [
     { label: "Suhu sel", pct: props.losses.temperature, color: "#78716c" },
     { label: "IAM / Refleksi", pct: iamLoss, color: "#64748b" },

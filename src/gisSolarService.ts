@@ -25,6 +25,7 @@ export type MonthlySolarData = {
 
 
 export type SolarLosses = {
+  iam?: number; // %
   soiling: number; // %
   temperature: number; // %
   mismatch: number; // %

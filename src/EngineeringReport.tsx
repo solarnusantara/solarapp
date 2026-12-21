@@ -1586,24 +1586,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       if (helio) {
         setYieldData(helio);
       } else {
-        const baseCond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-        const isGround = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
-        const matchedMod = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId));
-        const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
-        const dcDrop = electricalSolution?.dcVoltageDropPct != null ? Math.min(3.0, Math.max(0.5, Number(electricalSolution.dcVoltageDropPct.toFixed(1)))) : baseCond.dcWiringLossPct;
-        const acDrop = electricalSolution?.acVoltageDropPct != null ? Math.min(3.0, Math.max(0.4, Number(electricalSolution.acVoltageDropPct.toFixed(1)))) : baseCond.acWiringLossPct;
-        const dynCond = {
-          ...baseCond,
-          rackingType: isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const),
-          cellTempCoeffPctPerC: matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35,
-          tempLossPct: undefined, // always compute dynamically from NASA POWER temp + rackingType + module tempCoeffPmax
-          inverterEfficiencyPct: invEuroEff,
-          dcWiringLossPct: dcDrop,
-          acWiringLossPct: acDrop,
-          soilingFlatPct: isGround ? 2.2 : baseCond.soilingFlatPct ?? 2.8,
-          shadingLossPct: isGround ? (obstacles.length <= 1 ? 0.8 : 1.2) : (obstacles.length > 0 ? 2.2 : 1.5),
-        };
-        const clim = await fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, dynCond);
+        const clim = await computeLiveYield(coords.lat, coords.lng, actualLayoutKwp);
         setYieldData(clim);
       }
     } catch (err: any) {
@@ -1614,33 +1597,128 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     }
   }
 
+  // Helper: convert Rust 8,760-hour engine response into SolarYieldResult (Single Source of Truth)
+  function simResponseToYield(
+    sim: api.HourlySimResponse,
+    lat: number,
+    lng: number,
+    tariffIdr: number = 1114.74
+  ): SolarYieldResult {
+    const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    const monthly = sim.monthly.map((m, idx) => {
+      const days = daysInMonth[idx] || 30;
+      const dailyEnergyKwh = Math.round(m.energyAcKwh / days);
+      return {
+        month: m.month,
+        monthIndex: m.monthIndex,
+        ghi: Number((m.ghiKwhM2 / days).toFixed(2)),
+        temp: m.avgDaytimeTempC,
+        dailyEnergyKwh,
+        monthlyEnergyKwh: Math.round(m.energyAcKwh),
+        savingsIdr: Math.round(m.energyAcKwh * tariffIdr),
+      };
+    });
+    const annualEnergyMwh = Number((sim.energyAcKwh / 1000).toFixed(1));
+    const annualSavingsIdr = Math.round(sim.energyAcKwh * tariffIdr);
+    const carbonOffsetTons = Number(((sim.energyAcKwh / 1000) * 0.87).toFixed(1));
+    const p90EnergyMwh = Number((annualEnergyMwh * (1 - 1.282 * 0.056)).toFixed(1));
+    return {
+      coordinates: { lat, lng },
+      capacityKwp: sim.capacityKwp,
+      annualGhi: Number((sim.ghiKwhM2 / 365).toFixed(2)),
+      annualTemp: sim.avgDaytimeTempC,
+      pr: sim.pr,
+      specificYield: Math.round(sim.specificYield),
+      annualEnergyMwh,
+      p90EnergyMwh,
+      carbonOffsetTons,
+      annualSavingsIdr,
+      monthly,
+      losses: {
+        iam: sim.losses.iamPct,
+        soiling: sim.losses.soilingPct,
+        temperature: sim.losses.temperaturePct,
+        mismatch: sim.losses.mismatchPct,
+        inverter: sim.losses.inverterEffPct,
+        cabling: Number((sim.losses.dcWiringPct + sim.losses.acWiringPct).toFixed(1)),
+        shading: sim.losses.shadingPct,
+        lid: sim.losses.lidPct,
+        availability: sim.losses.availabilityPct,
+        totalLossPct: sim.losses.totalLossPct,
+      },
+      source: sim.source,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  async function computeLiveYield(
+    lat: number,
+    lng: number,
+    kwp: number
+  ): Promise<SolarYieldResult> {
+    const baseCond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
+    const isGround = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
+    const matchedMod = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId));
+    const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
+    const invAcKw = electricalSolution?.acNameplateKw || kwp;
+    const azDeg = Number(primarySegment?.azimuth ?? layoutSettings.azimuth ?? 0);
+    const mountingType = isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const);
+    const tempCoeff = matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35;
+
+    // 1. Primary: Rust 8,760-hour simulation engine (single source of truth)
+    const sim = await api.runHourlySimulation({
+      lat,
+      lng,
+      capacityKwp: kwp,
+      inverterAcKw: invAcKw,
+      tiltDeg: tilt,
+      azimuthDeg: azDeg,
+      tempCoeffPmaxPctPerC: tempCoeff,
+      inverterEffPct: invEuroEff,
+      mountingType,
+      albedo: 0.20,
+      soilingPct: 3.0,
+      shadingPct: 2.0,
+      mismatchPct: 1.5,
+      lidPct: 1.0,
+      dcLossPct: 1.5,
+      acLossPct: 1.0,
+      availabilityPct: 98.8,
+      weatherYear: 2024,
+    });
+    if (sim) {
+      return simResponseToYield(sim, lat, lng);
+    }
+
+    // 2. Fallback: monthly NASA POWER climatology with identical loss assumptions
+    return fetchSolarClimatology(lat, lng, kwp, {
+      ...baseCond,
+      rackingType: mountingType,
+      cellTempCoeffPctPerC: tempCoeff,
+      tempLossPct: undefined,
+      inverterEfficiencyPct: invEuroEff,
+      dcWiringLossPct: 1.5,
+      acWiringLossPct: 1.0,
+      soilingFlatPct: 3.0,
+      shadingLossPct: 2.0,
+      mismatchLossPct: 1.5,
+      lidLossPct: 1.0,
+      availabilityPct: 98.8,
+    });
+  }
+
   useEffect(() => {
     const helio = engineYield(reportData.result, coords);
     if (helio) {
       setYieldData(helio);
-    } else {
-      const baseCond = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-      const isGround = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
-      const matchedMod = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId));
-      const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
-      const dcDrop = electricalSolution?.dcVoltageDropPct != null ? Math.min(3.0, Math.max(0.5, Number(electricalSolution.dcVoltageDropPct.toFixed(1)))) : baseCond.dcWiringLossPct;
-      const acDrop = electricalSolution?.acVoltageDropPct != null ? Math.min(3.0, Math.max(0.4, Number(electricalSolution.acVoltageDropPct.toFixed(1)))) : baseCond.acWiringLossPct;
-      const dynCond = {
-        ...baseCond,
-        rackingType: isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const),
-        cellTempCoeffPctPerC: matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35,
-        tempLossPct: undefined,
-        inverterEfficiencyPct: invEuroEff,
-        dcWiringLossPct: dcDrop,
-        acWiringLossPct: acDrop,
-        soilingFlatPct: isGround ? 2.2 : baseCond.soilingFlatPct ?? 2.8,
-        shadingLossPct: isGround ? (obstacles.length <= 1 ? 0.8 : 1.2) : (obstacles.length > 0 ? 2.2 : 1.5),
-      };
-      fetchSolarClimatology(coords.lat, coords.lng, actualLayoutKwp, dynCond)
-        .then(res => setYieldData(res))
-        .catch(err => console.warn("NASA POWER fetch fallback failed:", err));
+    } else if (actualLayoutKwp > 0) {
+      let cancelled = false;
+      computeLiveYield(coords.lat, coords.lng, actualLayoutKwp)
+        .then((res) => { if (!cancelled) setYieldData(res); })
+        .catch((err) => console.warn("Yield fetch failed:", err));
+      return () => { cancelled = true; };
     }
-  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp]);
+  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp, tilt]);
 
   useEffect(() => {
     loadGisData();
@@ -2939,12 +3017,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         annualTempAvg={yieldData?.annualTemp ?? 27.0}
         annualSavingsIdr={yieldData?.annualSavingsIdr ?? 0}
         losses={{
-          temperature: yieldData?.losses?.temperature ?? 5.5,
-          soiling: yieldData?.losses?.soiling ?? 2.2,
-          mismatch: yieldData?.losses?.mismatch ?? 1.2,
-          inverter: yieldData?.losses?.inverter ?? 1.7,
-          cabling: yieldData?.losses?.cabling ?? 1.6,
-          shading: yieldData?.losses?.shading ?? 0.8,
+          iam: yieldData?.losses?.iam ?? 3.1,
+          temperature: yieldData?.losses?.temperature ?? 5.3,
+          soiling: yieldData?.losses?.soiling ?? 3.0,
+          mismatch: yieldData?.losses?.mismatch ?? 1.5,
+          inverter: yieldData?.losses?.inverter ?? 1.6,
+          cabling: yieldData?.losses?.cabling ?? 2.5,
+          shading: yieldData?.losses?.shading ?? 2.0,
         }}
         docNo={docNo}
         revNo={revNo}
