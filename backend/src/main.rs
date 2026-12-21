@@ -1,6 +1,7 @@
 mod admin;
 mod auth;
 mod catalog;
+mod economics;
 
 use axum::{
     http::{header, HeaderValue, Method},
@@ -83,6 +84,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/design/catalog/inverter/{id}",
             delete(catalog::delete_inverter),
+        )
+        .route(
+            "/api/design/economics/{project_id}",
+            get(economics::get_economics).post(economics::upsert_economics),
         )
         .layer(CookieManagerLayer::new())
         .layer(cors)

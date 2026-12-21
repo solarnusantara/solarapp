@@ -711,7 +711,7 @@ export default function App() {
                 <MetricCard label={t.capacity} value={`${activeCapacity.toLocaleString()} kWp`} note="Kapasitas portofolio aktif" icon={<Sun size={17} />} trend="Aktif" />
                 <MetricCard label={t.active} value={projects.filter(p => p.status !== "Completed").length.toString()} note="Proyek dalam pengerjaan" icon={<Activity size={17} />} trend="Berjalan" />
                 <MetricCard label={t.completion} value={`${completedCount} Proyek`} note="Selesai & terverifikasi" icon={<Check size={17} />} trend="Selesai" />
-                <MetricCard label={t.modules} value="15 Tool" note="2D/3D, Elektrikal, Kabel, CAD, BoQ" icon={<Gauge size={17} />} trend="Siap" />
+                <MetricCard label={t.modules} value={`${navGroups.reduce((sum, g) => sum + g.items.length, 0)} Tool`} note={lang === "id" ? "Lokasi, Layout, Listrik, Hasil & Ekonomi" : "Location, Layout, Electrical, Results & ROI"} icon={<Gauge size={17} />} trend={lang === "id" ? "Siap" : "Ready"} />
               </div>
 
               <div className="content-grid">
@@ -761,7 +761,26 @@ export default function App() {
                           </tr>
                         ))}
                         {!filteredProjects.length && (
-                          <tr><td colSpan={6} className="empty-state">{t.empty}</td></tr>
+                          <tr>
+                            <td colSpan={6} className="empty-state" style={{ padding: "32px 16px" }}>
+                              <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+                                <span style={{ color: "var(--muted)" }}>
+                                  {search.trim()
+                                    ? (lang === "id" ? `Tidak ada proyek yang cocok dengan "${search}".` : `No projects matching "${search}".`)
+                                    : t.empty}
+                                </span>
+                                {search.trim() ? (
+                                  <button type="button" className="secondary-button" onClick={() => setSearch("")}>
+                                    {lang === "id" ? "Reset Pencarian" : "Clear Search"}
+                                  </button>
+                                ) : (
+                                  <button type="button" className="primary-button" onClick={openNewProjectModal}>
+                                    <Plus size={14} /> {t.newProject}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         )}
                       </tbody>
                     </table>
@@ -776,10 +795,11 @@ export default function App() {
                     </div>
                   </div>
                   <div className="quick-list">
-                    <QuickAction icon={<Grid2X2 size={18} />} title="Editor Layout PV 2D" subtitle="Penataan modul, obstacle, dan kalkulasi array" onClick={() => openModule("layout")} />
-                    <QuickAction icon={<Box size={18} />} title="Viewer 3D Atap & Lahan" subtitle="Render Three.js interaktif dengan bayangan" onClick={() => openModule("layout3d")} />
-                    <QuickAction icon={<Cable size={18} />} title="Sizing Kabel & Proteksi" subtitle="Kalkulasi drop tegangan dan proteksi sistem" onClick={() => openModule("cable")} />
-                    <QuickAction icon={<ClipboardList size={18} />} title="Bill of Quantities (BoQ)" subtitle="Rincian material siap tarik ke SCM Purchase Request" onClick={() => openModule("boq")} />
+                    <QuickAction icon={<ClipboardList size={18} />} title={lang === "id" ? "01 · Survey & PLN" : "01 · Survey & Grid"} subtitle={lang === "id" ? "Catat kondisi tapak, suplai listrik & foto survey" : "Record site conditions, supply & survey photos"} onClick={() => openModule("survey")} />
+                    <QuickAction icon={<Grid2X2 size={18} />} title={lang === "id" ? "02 · Atap & Modul (2D)" : "02 · Roof & Modules (2D)"} subtitle={lang === "id" ? "Penataan modul, obstacle, dan kalkulasi array" : "Module placement, obstacles & array sizing"} onClick={() => openModule("layout")} />
+                    <QuickAction icon={<Box size={18} />} title={lang === "id" ? "02 · 3D & Bayangan" : "02 · 3D & Shadows"} subtitle={lang === "id" ? "Render Three.js interaktif dengan bayangan" : "Interactive Three.js viewer with shadows"} onClick={() => openModule("layout3d")} />
+                    <QuickAction icon={<Cable size={18} />} title={lang === "id" ? "03 · Kabel & Voltage Drop" : "03 · Cable Sizing"} subtitle={lang === "id" ? "Kalkulasi jatuh tegangan dan proteksi sistem" : "Voltage drop and system protection sizing"} onClick={() => openModule("cable")} />
+                    <QuickAction icon={<TrendingUp size={18} />} title={lang === "id" ? "04 · BoQ & Ekonomi (ROI)" : "04 · BoQ & Economics (ROI)"} subtitle={lang === "id" ? "Proyeksi CAPEX, payback, NPV, dan LCOE 25 tahun" : "25-year CAPEX, payback, NPV, and LCOE forecast"} onClick={() => openModule("economics")} />
                   </div>
                 </section>
               </div>

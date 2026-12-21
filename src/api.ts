@@ -352,6 +352,56 @@ export async function saveProjectBoq(projectId: string, boqData: any): Promise<b
   }
 }
 
+export type EconomicsData = {
+  capacityKwp: number;
+  annualKwh: number;
+  capexIdr: number;
+  tariffIdr: number;
+  escalationPct: number;
+  omPct: number;
+  degradationPct: number;
+  discountRatePct: number;
+  lifetimeYears: number;
+  updatedBy?: string;
+  updatedAt?: string;
+};
+
+export async function fetchProjectEconomics(projectId: string): Promise<EconomicsData | null> {
+  try {
+    const res = await fetch(`/api/design/economics/${encodeURIComponent(projectId)}`, {
+      credentials: "same-origin",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok && data?.economics) return data.economics as EconomicsData;
+    }
+  } catch (err) {
+    console.warn("Failed to fetch economics:", err);
+  }
+  return null;
+}
+
+export async function saveProjectEconomics(
+  projectId: string,
+  payload: EconomicsData
+): Promise<EconomicsData | null> {
+  try {
+    const res = await fetch(`/api/design/economics/${encodeURIComponent(projectId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok && data?.economics) return data.economics as EconomicsData;
+    }
+  } catch (err) {
+    console.warn("Failed to save economics:", err);
+  }
+  return null;
+}
+
 /**
  * Loads the first page of each kind from helio and merges it into the stores (built-ins stay).
  * This is a full refresh: `helio:` items loaded earlier that are no longer returned are dropped.

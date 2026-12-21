@@ -86,45 +86,105 @@ export default function EconomicsDesign({
   const [lifetimeYears, setLifetimeYears] = useState<number>(25);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [syncNote, setSyncNote] = useState<string>("");
+  const [dbLoaded, setDbLoaded] = useState<boolean>(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "local">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
-  // Load saved assumptions per project
+  // Load saved assumptions per project (PostgreSQL first, localStorage fallback)
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (Number.isFinite(d.capacityKwp)) setCapacityKwp(d.capacityKwp);
-        if (Number.isFinite(d.annualKwh)) setAnnualKwh(d.annualKwh);
-        if (Number.isFinite(d.capexIdr)) setCapexIdr(d.capexIdr);
-        if (Number.isFinite(d.tariffIdr)) setTariffIdr(d.tariffIdr);
-        if (Number.isFinite(d.escalationPct)) setEscalationPct(d.escalationPct);
-        if (Number.isFinite(d.omPct)) setOmPct(d.omPct);
-        if (Number.isFinite(d.degradationPct)) setDegradationPct(d.degradationPct);
-        if (Number.isFinite(d.discountRatePct)) setDiscountRatePct(d.discountRatePct);
-        if (Number.isFinite(d.lifetimeYears)) setLifetimeYears(d.lifetimeYears);
+    let cancelled = false;
+    setDbLoaded(false);
+    setSaveState("idle");
+
+    async function loadAssumptions() {
+      let applied = false;
+      if (projectId) {
+        const remote = await api.fetchProjectEconomics(projectId);
+        if (remote && !cancelled) {
+          setCapacityKwp(Number(remote.capacityKwp) || 0);
+          setAnnualKwh(Number(remote.annualKwh) || 0);
+          setCapexIdr(Number(remote.capexIdr) || 0);
+          setTariffIdr(Number(remote.tariffIdr) || 1114.74);
+          setEscalationPct(Number(remote.escalationPct) || 0);
+          setOmPct(Number(remote.omPct) || 0);
+          setDegradationPct(Number(remote.degradationPct) || 0);
+          setDiscountRatePct(Number(remote.discountRatePct) || 0);
+          setLifetimeYears(Math.max(5, Math.min(35, Number(remote.lifetimeYears) || 25)));
+          setLastSavedAt(remote.updatedAt || null);
+          setSaveState("saved");
+          applied = true;
+        }
       }
-    } catch {}
-  }, [storageKey]);
+      if (!applied && !cancelled) {
+        try {
+          const raw = localStorage.getItem(storageKey);
+          if (raw) {
+            const d = JSON.parse(raw);
+            if (Number.isFinite(d.capacityKwp)) setCapacityKwp(d.capacityKwp);
+            if (Number.isFinite(d.annualKwh)) setAnnualKwh(d.annualKwh);
+            if (Number.isFinite(d.capexIdr)) setCapexIdr(d.capexIdr);
+            if (Number.isFinite(d.tariffIdr)) setTariffIdr(d.tariffIdr);
+            if (Number.isFinite(d.escalationPct)) setEscalationPct(d.escalationPct);
+            if (Number.isFinite(d.omPct)) setOmPct(d.omPct);
+            if (Number.isFinite(d.degradationPct)) setDegradationPct(d.degradationPct);
+            if (Number.isFinite(d.discountRatePct)) setDiscountRatePct(d.discountRatePct);
+            if (Number.isFinite(d.lifetimeYears)) setLifetimeYears(d.lifetimeYears);
+          }
+        } catch {}
+      }
+      if (!cancelled) setDbLoaded(true);
+    }
 
-  // Persist assumptions on change
+    loadAssumptions();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, storageKey]);
+
+  // Persist assumptions on change (localStorage immediately, PostgreSQL debounced)
   useEffect(() => {
+    const payload: api.EconomicsData = {
+      capacityKwp,
+      annualKwh,
+      capexIdr,
+      tariffIdr,
+      escalationPct,
+      omPct,
+      degradationPct,
+      discountRatePct,
+      lifetimeYears,
+    };
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({
-          capacityKwp,
-          annualKwh,
-          capexIdr,
-          tariffIdr,
-          escalationPct,
-          omPct,
-          degradationPct,
-          discountRatePct,
-          lifetimeYears,
-        })
-      );
+      localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch {}
-  }, [storageKey, capacityKwp, annualKwh, capexIdr, tariffIdr, escalationPct, omPct, degradationPct, discountRatePct, lifetimeYears]);
+
+    if (!projectId || !dbLoaded) return;
+    setSaveState("saving");
+    const timer = window.setTimeout(async () => {
+      const saved = await api.saveProjectEconomics(projectId, payload);
+      if (saved) {
+        setSaveState("saved");
+        setLastSavedAt(saved.updatedAt || null);
+      } else {
+        setSaveState("local");
+      }
+    }, 800);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    projectId,
+    dbLoaded,
+    storageKey,
+    capacityKwp,
+    annualKwh,
+    capexIdr,
+    tariffIdr,
+    escalationPct,
+    omPct,
+    degradationPct,
+    discountRatePct,
+    lifetimeYears,
+  ]);
 
   async function syncFromProject() {
     if (!projectId) return;
@@ -190,10 +250,10 @@ export default function EconomicsDesign({
   }
 
   useEffect(() => {
-    if (projectId && annualKwh === 0) {
+    if (projectId && dbLoaded && annualKwh === 0) {
       syncFromProject();
     }
-  }, [projectId]);
+  }, [projectId, dbLoaded]);
 
   const cashflow = useMemo(() => {
     const years = Math.max(1, Math.min(35, Math.round(lifetimeYears)));
@@ -311,7 +371,29 @@ export default function EconomicsDesign({
             {projectName ? `${projectName} · ` : ""}Proyeksi arus kas {lifetimeYears} tahun, payback period, NPV, ROI, dan LCOE.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {projectId && (
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                padding: "5px 10px",
+                borderRadius: 999,
+                border: "1px solid var(--border, #293a33)",
+                background: saveState === "saved" ? "#122319" : "#161d19",
+                color: saveState === "saved" ? "#b8f36b" : saveState === "saving" ? "#fbbf24" : "#9eb2a8",
+              }}
+              title={lastSavedAt ? `Terakhir disimpan: ${lastSavedAt}` : undefined}
+            >
+              {saveState === "saving"
+                ? isId ? "Menyimpan ke DB..." : "Saving to DB..."
+                : saveState === "saved"
+                ? isId ? "Tersimpan di PostgreSQL" : "Saved in PostgreSQL"
+                : saveState === "local"
+                ? isId ? "Mode lokal" : "Local mode"
+                : isId ? "Siap sinkron" : "Ready"}
+            </span>
+          )}
           {projectId && (
             <button style={btnStyle} onClick={syncFromProject} disabled={syncing}>
               <RefreshCw size={14} /> {syncing ? "Menyinkronkan..." : "Sync Proyek & BOQ"}
