@@ -274,9 +274,14 @@ body.ts-studio-fullscreen .solar-studio-app .main-area { height: 100vh !importan
   color: #0f172a !important;
 }
 
-.a4-page-sheet td strong,
-.a4-page-sheet strong {
+.a4-page-sheet:not(.a4-cover-sheet) td strong,
+.a4-page-sheet:not(.a4-cover-sheet) strong {
   color: #0f172a !important;
+}
+.a4-page-sheet.a4-cover-sheet,
+.a4-page-sheet.a4-cover-sheet * {
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 
 /* Interactive Screen Mode High-Contrast Accessibility Overrides */
@@ -296,7 +301,7 @@ table.pv-table td {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 8mm 10mm;
+    margin: 0;
   }
   html,
   body,
@@ -358,12 +363,12 @@ table.pv-table td {
     break-before: auto !important;
     break-after: page !important;
     break-inside: avoid !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-height: 274mm !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    min-height: 296mm !important;
     height: auto !important;
     margin: 0 !important;
-    padding: 6mm 8mm !important;
+    padding: 10mm 12mm !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     background: #ffffff !important;
@@ -371,6 +376,14 @@ table.pv-table td {
     display: flex !important;
     flex-direction: column !important;
     box-sizing: border-box !important;
+  }
+  .a4-page-sheet.a4-cover-sheet {
+    background: #0f1712 !important;
+    color: #f1f5f2 !important;
+    padding: 0 !important;
+    height: 296mm !important;
+    max-height: 296mm !important;
+    overflow: hidden !important;
   }
   .a4-sheet-inner {
     display: flex !important;

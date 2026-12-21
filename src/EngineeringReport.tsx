@@ -3867,7 +3867,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           </button>
         </div>
 
-        <section className="a4-page-sheet" id="report-page-cover" style={{ background: "#0f1712", padding: 0, overflow: "hidden" }}>
+        <section className="a4-page-sheet a4-cover-sheet" id="report-page-cover" style={{ background: "#0f1712", padding: 0, overflow: "hidden" }}>
           <EditorialCoverPage
             projectName={activeProj?.name || "PLTS Sonus Studio"}
             clientName={client || activeProj?.name || "Klien"}
@@ -4142,7 +4142,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
                 HALAMAN 1 (L01): SAMPUL PROPOSAL INDIKATIF (A4)
               </div>
-              <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box", background: "#0f1712", padding: 0, overflow: "hidden" }}>
+              <div className="a4-page-sheet a4-cover-sheet" style={{ width: "100%", boxSizing: "border-box", background: "#0f1712", padding: 0, overflow: "hidden" }}>
                 <EditorialCoverPage
                   projectName={activeProj?.name || "PLTS Sonus Studio"}
                   clientName={client || activeProj?.name || "Klien"}
