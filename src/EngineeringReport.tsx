@@ -1306,7 +1306,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // View & Preview States
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewTab, setPreviewTab] = useState<1 | 2 | 3 | 4>(1);
+  const [previewTab, setPreviewTab] = useState<number>(0);
   const [viewMode, setViewMode] = useState<"screen" | "a4-light">("screen");
   const [activeReportTab, setActiveReportTab] = useState<"epc" | "production" | "conditions" | "calc">("epc");
   const [active3DHour, setActive3DHour] = useState<number>(12.0);
@@ -4053,95 +4053,72 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <div>
                 <strong style={{ fontSize: 14, color: "#edf5ef" }}>Preview Dokumen Laporan Rekayasa PLTS (A4)</strong>
                 <div style={{ fontSize: 11, color: "#94a3b8" }}>
-                  {activeProj?.name} · 3 Halaman Lengkap Siap Cetak / Export PDF
+                  {activeProj?.name} · {totalReportPages} Halaman Lengkap Siap Cetak / Export PDF
                 </div>
               </div>
             </div>
 
             {/* Page Jump Tabs */}
-            <div style={{ display: "flex", gap: 6, background: "#080f1a", padding: 3, borderRadius: 6, border: "1px solid #1e2c3d" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewTab(1);
-                  document.getElementById("modal-page-1")?.scrollIntoView({ behavior: "smooth" });
-                }}
-                style={{
-                  padding: "6px 14px",
-                  fontSize: 11,
-                  borderRadius: 4,
-                  border: "none",
-                  background: previewTab === 1 ? "#1e3a5f" : "transparent",
-                  color: previewTab === 1 ? "#38bdf8" : "#94a3b8",
-                  cursor: "pointer",
-                  fontWeight: previewTab === 1 ? 700 : 400,
-                }}
-              >
-                Halaman 1: Summary
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewTab(2);
-                  document.getElementById("modal-page-2")?.scrollIntoView({ behavior: "smooth" });
-                }}
-                style={{
-                  padding: "6px 14px",
-                  fontSize: 11,
-                  borderRadius: 4,
-                  border: "none",
-                  background: previewTab === 2 ? "#1e3a5f" : "transparent",
-                  color: previewTab === 2 ? "#38bdf8" : "#94a3b8",
-                  cursor: "pointer",
-                  fontWeight: previewTab === 2 ? 700 : 400,
-                }}
-              >
-                Halaman 2: Geolocation & Shading
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewTab(3);
-                  document.getElementById("modal-page-3")?.scrollIntoView({ behavior: "smooth" });
-                }}
-                style={{
-                  padding: "6px 14px",
-                  fontSize: 11,
-                  borderRadius: 4,
-                  border: "none",
-                  background: previewTab === 3 ? "#1e3a5f" : "transparent",
-                  color: previewTab === 3 ? "#38bdf8" : "#94a3b8",
-                  cursor: "pointer",
-                  fontWeight: previewTab === 3 ? 700 : 400,
-                }}
-              >
-                Halaman 3: CAD 2D &amp; 3D Waktu
-              </button>
-              {(layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted") && (
+            <div style={{ display: "flex", gap: 4, background: "#080f1a", padding: 3, borderRadius: 6, border: "1px solid #1e2c3d", flexWrap: "wrap" }}>
+              {[
+                { tab: 0, id: "modal-page-cover", label: "1. Sampul" },
+                { tab: 1, id: "modal-page-1", label: "2. Ringkasan" },
+                { tab: 2, id: "modal-page-2", label: "3. Lokasi" },
+                { tab: 3, id: "modal-page-3", label: "4. 2D & 3D" },
+                ...((layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted")
+                  ? [{ tab: 4, id: "modal-page-4", label: "5. Mounting" }]
+                  : []),
+                { tab: 5, id: "modal-page-sources", label: isGroundMountReport ? "6. 25 Thn & Sumber" : "5. 25 Thn & Sumber" },
+                ...(includeHourlyAppendix && hourlySim
+                  ? [
+                      { tab: 6, id: "modal-page-l08", label: "L08 Loss" },
+                      { tab: 7, id: "modal-page-l10", label: "L10 Heatmap" },
+                    ]
+                  : []),
+              ].map((item) => (
                 <button
+                  key={item.id}
                   type="button"
                   onClick={() => {
-                    setPreviewTab(4);
-                    document.getElementById("modal-page-4")?.scrollIntoView({ behavior: "smooth" });
+                    setPreviewTab(item.tab);
+                    document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth" });
                   }}
                   style={{
-                    padding: "6px 14px",
+                    padding: "5px 10px",
                     fontSize: 11,
                     borderRadius: 4,
                     border: "none",
-                    background: previewTab === 4 ? "#1e3a5f" : "transparent",
-                    color: previewTab === 4 ? "#38bdf8" : "#94a3b8",
+                    background: previewTab === item.tab ? "#1e3a5f" : "transparent",
+                    color: previewTab === item.tab ? "#38bdf8" : "#94a3b8",
                     cursor: "pointer",
-                    fontWeight: previewTab === 4 ? 700 : 400,
+                    fontWeight: previewTab === item.tab ? 700 : 400,
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  Halaman 4: Mounting 2D &amp; 3D
+                  {item.label}
                 </button>
-              )}
+              ))}
             </div>
 
-            {/* Print & Close Actions */}
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            {/* Print, Appendix Toggle & Close Actions */}
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <button
+                type="button"
+                onClick={() => setIncludeHourlyAppendix(v => !v)}
+                style={{
+                  padding: "7px 11px",
+                  borderRadius: 6,
+                  border: includeHourlyAppendix ? "1px solid #b8f36b" : "1px solid #33445c",
+                  background: includeHourlyAppendix ? "#1e321f" : "transparent",
+                  color: includeHourlyAppendix ? "#b8f36b" : "#cbd5e1",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {includeHourlyAppendix ? "✓ L08 & L10" : "+ 8.760 Jam"}
+              </button>
               <button
                 type="button"
                 onClick={handlePrint}
@@ -4194,10 +4171,43 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               background: "#080f1a",
             }}
           >
+            {/* Modal Page Cover (L01) */}
+            <div id="modal-page-cover" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
+                HALAMAN 1 (L01): SAMPUL PROPOSAL INDIKATIF (A4)
+              </div>
+              <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box", padding: 0, overflow: "hidden" }}>
+                <EditorialCoverPage
+                  projectName={activeProj?.name || "PLTS Sonus Studio"}
+                  clientName={client || activeProj?.name || "Klien"}
+                  locationName={savedLayout?.site?.address || coords.name || "Indonesia"}
+                  systemLabel={systemLabelText}
+                  capacityKwp={actualLayoutKwp}
+                  acPowerKw={electricalSolution?.acNameplateKw || actualLayoutKwp}
+                  totalModules={totalPanels}
+                  moduleLabel={
+                    selectedModule
+                      ? `${selectedModule.manufacturer} ${selectedModule.model}`
+                      : electricalSolution?.moduleSpec
+                      ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
+                      : `Modul PV ${moduleWatts} Wp`
+                  }
+                  inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+                  annualMwhP50={yieldData?.annualEnergyMwh ?? 0}
+                  prPct={(yieldData?.pr ?? 0) * 100}
+                  specificYield={yieldData?.specificYield ?? 0}
+                  docNo={docNo}
+                  revNo={revNo}
+                  docDate={date}
+                  totalPages={totalReportPages}
+                />
+              </div>
+            </div>
+
             {/* Modal Page 1 */}
             <div id="modal-page-1" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ color: "#38bdf8", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
-                HALAMAN 1: EXECUTIVE ENGINEERING SUMMARY & CLIMATOLOGY (A4)
+                HALAMAN 2 (L02): EXECUTIVE ENGINEERING SUMMARY &amp; CLIMATOLOGY (A4)
               </div>
               <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
                 {renderEditorialPage1()}
@@ -4244,12 +4254,80 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                     frontClearanceM={Number(layoutSettings.roof3d?.wallHeightM) || 1.05}
                     systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
                     locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
-                    pageNumber={4}
+                    pageNumber={5}
                     totalPages={totalReportPages}
-                    titleBlock={renderCadTitleBlock(4, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
+                    titleBlock={renderCadTitleBlock(5, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
                   />
                 </div>
               </div>
+            )}
+
+            {/* Modal Page Sources & 25-Year Degradation (L12/L13) */}
+            <div id="modal-page-sources" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
+              <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
+                HALAMAN {isGroundMountReport ? 6 : 5} (L12/L13): PROYEKSI 25 TAHUN, SUMBER DATA &amp; DISCLAIMER (A4)
+              </div>
+              <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
+                <EditorialDegradationAndSourcesPage
+                  projectName={activeProj?.name || "PLTS Sonus Studio"}
+                  capacityKwp={actualLayoutKwp}
+                  annualMwhYear1={yieldData?.annualEnergyMwh ?? 0}
+                  degradationPctPerYear={0.40}
+                  moduleLabel={
+                    selectedModule
+                      ? `${selectedModule.manufacturer} ${selectedModule.model}`
+                      : electricalSolution?.moduleSpec
+                      ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
+                      : `Modul PV ${moduleWatts} Wp`
+                  }
+                  inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+                  simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
+                  docNo={docNo}
+                  revNo={revNo}
+                  docDate={date}
+                  pageNumber={isGroundMountReport ? 6 : 5}
+                  totalPages={totalReportPages}
+                />
+              </div>
+            </div>
+
+            {includeHourlyAppendix && hourlySim && (
+              <>
+                <div id="modal-page-l08" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
+                    LAMPIRAN L08: LOSS WATERFALL 11 TAHAP (8.760 JAM)
+                  </div>
+                  <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
+                    <EditorialLossWaterfallPage
+                      projectName={activeProj?.name || "PLTS Sonus Studio"}
+                      capacityKwp={actualLayoutKwp}
+                      sim={hourlySim}
+                      docNo={docNo}
+                      revNo={revNo}
+                      docDate={date}
+                      pageNumber={isGroundMountReport ? 7 : 6}
+                      totalPages={totalReportPages}
+                    />
+                  </div>
+                </div>
+                <div id="modal-page-l10" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
+                    LAMPIRAN L10: HEATMAP PRODUKSI 12×24 JAM (8.760 JAM)
+                  </div>
+                  <div className="a4-page-sheet" style={{ width: "100%", boxSizing: "border-box" }}>
+                    <EditorialHeatmapPage
+                      projectName={activeProj?.name || "PLTS Sonus Studio"}
+                      capacityKwp={actualLayoutKwp}
+                      sim={hourlySim}
+                      docNo={docNo}
+                      revNo={revNo}
+                      docDate={date}
+                      pageNumber={isGroundMountReport ? 8 : 7}
+                      totalPages={totalReportPages}
+                    />
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
