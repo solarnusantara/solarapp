@@ -41,6 +41,7 @@ import "./reports/reports.css";
 import MountingReportPage from "./MountingReportPage";
 import { EditorialPage1, EditorialPage2, EditorialPage3 } from "./EditorialReportPages";
 import { EditorialCoverPage, EditorialDegradationAndSourcesPage, EditorialLossWaterfallPage, EditorialHeatmapPage } from "./ProposalExtraPages";
+import { exportReportSheetsToPdf } from "./exportDirectPdf";
 import { useReportData } from "./reports/useReportData";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
@@ -1529,6 +1530,27 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const [yieldData, setYieldData] = useState<SolarYieldResult | null>(null);
   const [hourlySim, setHourlySim] = useState<api.HourlySimResponse | null>(null);
   const [includeHourlyAppendix, setIncludeHourlyAppendix] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null);
+
+  const handleDirectDownloadPdf = async (inModal: boolean) => {
+    try {
+      setDownloadingPdf("Menyiapkan PDF...");
+      const selector = inModal
+        ? "#pdf-preview-modal-body .a4-page-sheet"
+        : "#printable-a4-stack .a4-page-sheet";
+      const safeName = (activeProj?.name || "SonusStudio_Proposal")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      await exportReportSheetsToPdf(selector, `${safeName}_${totalReportPages}Hal.pdf`, (cur, tot) => {
+        setDownloadingPdf(`Membuat PDF ${cur}/${tot}...`);
+      });
+    } catch (err) {
+      console.error("Direct PDF export failed, falling back to browser print:", err);
+      window.print();
+    } finally {
+      setDownloadingPdf(null);
+    }
+  };
   const [loadingGis, setLoadingGis] = useState(false);
   const [gisError, setGisError] = useState<string | null>(null);
   const [substations, setSubstations] = useState<PlnSubstation[]>([]);
@@ -3425,17 +3447,18 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 12px", background: "#172738", borderColor: "#2b4666", color: "#60a5fa" }}
           >
             <Eye size={13} />
-            <strong>Preview PDF (3 Hal A4)</strong>
+            <strong>Preview PDF ({totalReportPages} Hal A4)</strong>
           </button>
 
           <button
             type="button"
             className="primary-button"
-            onClick={handlePrint}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 14px", fontWeight: 700 }}
+            disabled={Boolean(downloadingPdf)}
+            onClick={() => handleDirectDownloadPdf(false)}
+            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 14px", fontWeight: 700, cursor: downloadingPdf ? "wait" : "pointer", opacity: downloadingPdf ? 0.8 : 1 }}
           >
             <Printer size={13} />
-            Cetak / Simpan PDF
+            {downloadingPdf || "Download PDF"}
           </button>
         </div>
       </header>
@@ -3840,6 +3863,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           PRINT / A4 DOCUMENT CONTAINER (PAGE 1, PAGE 2, PAGE 3)
           ========================================================================= */}
       <div
+        id="printable-a4-stack"
         className={viewMode === "a4-light" ? "print-document-container" : "print-document-container only-print"}
         style={{
           display: viewMode === "a4-light" ? "flex" : undefined,
@@ -4087,7 +4111,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               </button>
               <button
                 type="button"
-                onClick={handlePrint}
+                disabled={Boolean(downloadingPdf)}
+                onClick={() => handleDirectDownloadPdf(true)}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -4099,10 +4124,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   padding: "8px 18px",
                   fontSize: 12,
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: downloadingPdf ? "wait" : "pointer",
+                  opacity: downloadingPdf ? 0.8 : 1,
                 }}
               >
-                <Printer size={15} /> Cetak / Unduh PDF
+                <Printer size={15} /> {downloadingPdf || "Download PDF"}
               </button>
 
               <button
@@ -4126,6 +4152,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
           {/* Modal Body: FULL SCROLLABLE STACK OF 3 A4 PAGES */}
           <div
+            id="pdf-preview-modal-body"
             style={{
               flex: 1,
               overflowY: "auto",
