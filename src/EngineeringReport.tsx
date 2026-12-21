@@ -3359,85 +3359,50 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               onClick={() => setActiveReportTab("epc")}
               style={{
                 background: activeReportTab === "epc" ? "#1e3525" : "transparent",
-                color: activeReportTab === "epc" ? "#b8f36b" : "#7a8f81",
+                color: activeReportTab === "epc" ? "#b8f36b" : "#97a69c",
                 border: "none",
-                borderRadius: 4,
-                padding: "6px 11px",
-                fontSize: 11,
+                borderRadius: 5,
+                padding: "8px 13px",
+                fontSize: 12,
                 cursor: "pointer",
                 fontWeight: activeReportTab === "epc" ? 700 : 500,
                 transition: "all 0.15s ease",
               }}
+              aria-pressed={activeReportTab === "epc"}
             >
               Laporan PDF ({totalReportPages} Hal A4)
             </button>
             <button
               type="button"
               onClick={() => setActiveReportTab("conditions")}
+              aria-pressed={activeReportTab === "conditions"}
               style={{
                 background: activeReportTab === "conditions" ? "#1e3525" : "transparent",
-                color: activeReportTab === "conditions" ? "#b8f36b" : "#7a8f81",
+                color: activeReportTab === "conditions" ? "#b8f36b" : "#97a69c",
                 border: "none",
-                borderRadius: 4,
-                padding: "6px 11px",
-                fontSize: 11,
+                borderRadius: 5,
+                padding: "8px 13px",
+                fontSize: 12,
                 cursor: "pointer",
                 fontWeight: activeReportTab === "conditions" ? 700 : 500,
                 transition: "all 0.15s ease",
                 display: "flex",
                 alignItems: "center",
-                gap: 5,
+                gap: 6,
               }}
             >
-              <Sliders size={12} /> Condition Set
+              <Sliders size={13} aria-hidden="true" /> Condition Set
             </button>
           </div>
-
-          {/* Toggle View Mode for EPC 3-Page Report */}
-          {activeReportTab === "epc" && (
-            <div style={{ display: "flex", background: "#0e1511", padding: 2, borderRadius: 6, border: "1px solid #233528" }}>
-              <button
-                type="button"
-                onClick={() => setViewMode("screen")}
-                style={{
-                  background: viewMode === "screen" ? "#1e3525" : "transparent",
-                  color: viewMode === "screen" ? "#b8f36b" : "#7a8f81",
-                  border: "none",
-                  borderRadius: 4,
-                  padding: "6px 10px",
-                  fontSize: 11,
-                  cursor: "pointer",
-                  fontWeight: viewMode === "screen" ? 700 : 500,
-                }}
-              >
-                Mode Layar (Dark)
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("a4-light")}
-                style={{
-                  background: viewMode === "a4-light" ? "#1e3525" : "transparent",
-                  color: viewMode === "a4-light" ? "#b8f36b" : "#7a8f81",
-                  border: "none",
-                  borderRadius: 4,
-                  padding: "6px 10px",
-                  fontSize: 11,
-                  cursor: "pointer",
-                  fontWeight: viewMode === "a4-light" ? 700 : 500,
-                }}
-              >
-                Format Cetak A4 (Light)
-              </button>
-            </div>
-          )}
 
           <button
             type="button"
             className="secondary-button"
             onClick={() => setIsDocMetaModalOpen(true)}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 12px" }}
+            aria-label="Edit metadata dan nomor dokumen"
+            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, padding: "8px 12px" }}
           >
-            <FileText size={13} style={{ color: "#38bdf8" }} />
+            <FileText size={14} style={{ color: "#97a69c" }} aria-hidden="true" />
             Data Dokumen
           </button>
 
@@ -3446,31 +3411,23 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             className="secondary-button"
             onClick={loadGisData}
             disabled={loadingGis}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 11px" }}
+            aria-label="Muat ulang data simulasi GIS dan 8.760 jam"
+            title="Muat ulang data GIS & simulasi 8.760 jam"
+            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, padding: "8px 11px" }}
           >
-            <RefreshCw size={13} className={loadingGis ? "animate-spin" : ""} />
-            {loadingGis ? "Memuat GIS…" : "Refresh GIS"}
-          </button>
-
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setIsPreviewOpen(true)}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 12px", background: "#172738", borderColor: "#2b4666", color: "#60a5fa" }}
-          >
-            <Eye size={13} />
-            <strong>Preview PDF ({totalReportPages} Hal A4)</strong>
+            <RefreshCw size={14} className={loadingGis ? "animate-spin" : ""} aria-hidden="true" />
+            {loadingGis ? "Memuat…" : "Refresh"}
           </button>
 
           <button
             type="button"
             className="primary-button"
-            disabled={Boolean(downloadingPdf)}
-            onClick={() => handleDirectDownloadPdf(false)}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, padding: "7px 14px", fontWeight: 700, cursor: downloadingPdf ? "wait" : "pointer", opacity: downloadingPdf ? 0.8 : 1 }}
+            onClick={() => setIsPreviewOpen(true)}
+            aria-label={`Preview dan download PDF (${totalReportPages} halaman A4)`}
+            style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 16px", fontWeight: 700 }}
           >
-            <Printer size={13} />
-            {downloadingPdf || "Download PDF"}
+            <Eye size={14} aria-hidden="true" />
+            <span>Preview &amp; Download PDF ({totalReportPages} Hal A4)</span>
           </button>
         </div>
       </header>
