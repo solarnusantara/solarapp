@@ -263,6 +263,18 @@ body.ts-studio-fullscreen .solar-studio-app .main-area { height: 100vh !importan
 /* Accessibility High-Contrast Overrides for Engineering Report Sheets */
 .a4-page-sheet table {
   color: #0f172a !important;
+  white-space: normal !important;
+  table-layout: fixed !important;
+}
+.a4-page-sheet thead,
+.a4-page-sheet thead tr,
+.a4-page-sheet th {
+  background: #ffffff !important;
+}
+.a4-page-sheet td,
+.a4-page-sheet th {
+  white-space: normal !important;
+  word-break: break-word !important;
 }
 
 .a4-page-sheet th {

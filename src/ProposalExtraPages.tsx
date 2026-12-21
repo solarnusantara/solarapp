@@ -214,10 +214,12 @@ export function EditorialDegradationAndSourcesPage(props: {
   const w = 680;
   const h = 155;
   const padL = 44;
+  const padR = 22;
   const padB = 22;
   const padT = 14;
   const maxVal = Math.max(1, props.annualMwhYear1 * 1.08);
-  const barW = (w - padL - 12) / 25 - 3;
+  const slotW = (w - padL - padR) / 25;
+  const barW = Math.max(4, slotW - 3);
 
   return (
     <EditorialPageShell
@@ -245,7 +247,7 @@ export function EditorialDegradationAndSourcesPage(props: {
             const y = padT + (1 - frac) * (h - padT - padB);
             return (
               <g key={frac}>
-                <line x1={padL} y1={y} x2={w - 12} y2={y} stroke="#e4e4e7" strokeWidth="1" />
+                <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="#e4e4e7" strokeWidth="1" />
                 <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="8" fill="#71717a">
                   {fmtIdNum(maxVal * frac, 0)}
                 </text>
@@ -254,7 +256,7 @@ export function EditorialDegradationAndSourcesPage(props: {
           })}
           {years.map((r, i) => {
             const bh = (r.mwh / maxVal) * (h - padT - padB);
-            const x = padL + i * ((w - padL - 12) / 25) + 1.5;
+            const x = padL + i * slotW + 1.5;
             const y = h - padB - bh;
             return (
               <g key={r.year}>
@@ -272,9 +274,9 @@ export function EditorialDegradationAndSourcesPage(props: {
 
       {/* Milestone Table */}
       <div style={{ marginBottom: 16 }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.5, fontVariantNumeric: "tabular-nums" }}>
-          <thead>
-            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.subInk }}>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.5, fontVariantNumeric: "tabular-nums", background: "#ffffff" }}>
+          <thead style={{ background: "#ffffff" }}>
+            <tr style={{ borderBottom: `1.5px solid ${EDITORIAL_COLORS.borderDark}`, color: EDITORIAL_COLORS.subInk, background: "#ffffff" }}>
               <th style={{ padding: "5px 4px", textAlign: "left" }}>Tahun Operasi</th>
               <th style={{ padding: "5px 4px", textAlign: "right" }}>Faktor Performa</th>
               <th style={{ padding: "5px 4px", textAlign: "right" }}>Estimasi Energi (MWh)</th>
@@ -302,7 +304,7 @@ export function EditorialDegradationAndSourcesPage(props: {
         <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
           Asumsi, Standar &amp; Sumber Data
         </div>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.3 }}>
+        <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: 8.3, background: "#ffffff" }}>
           <tbody>
             {[
               ["Data Iklim & Simulasi", props.simSource || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"],
@@ -313,8 +315,8 @@ export function EditorialDegradationAndSourcesPage(props: {
               ["Kebijakan File", "Murni menggunakan datasheet PDF resmi pabrikan tanpa file .pan atau .ond."],
             ].map(([k, v]) => (
               <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
-                <td style={{ padding: "4.5px 8px 4.5px 0", color: EDITORIAL_COLORS.muted, width: "28%", verticalAlign: "top" }}>{k}</td>
-                <td style={{ padding: "4.5px 0", color: EDITORIAL_COLORS.ink }}>{v}</td>
+                <td style={{ padding: "4.5px 8px 4.5px 0", color: EDITORIAL_COLORS.muted, width: "28%", verticalAlign: "top", whiteSpace: "normal", wordBreak: "break-word" }}>{k}</td>
+                <td style={{ padding: "4.5px 0", color: EDITORIAL_COLORS.ink, whiteSpace: "normal", wordBreak: "break-word" }}>{v}</td>
               </tr>
             ))}
           </tbody>
