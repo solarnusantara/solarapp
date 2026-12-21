@@ -320,12 +320,12 @@ export default function App() {
     }
   }
 
+  const [projectStatusFilter, setProjectStatusFilter] = useState<"all" | Project["status"]>("all");
   const navGroups = [
     {
       label: lang === "id" ? "RUANG KERJA" : "WORKSPACE",
       items: [
-        { id: "dashboard" as const, label: lang === "id" ? "Beranda" : "Home" },
-        { id: "projects" as const, label: t.projects },
+        { id: "dashboard" as const, label: lang === "id" ? "Beranda & Proyek" : "Home & Projects" },
         { id: "components" as const, label: lang === "id" ? "Katalog Komponen" : "Component Catalog" },
       ],
     },
@@ -366,8 +366,12 @@ export default function App() {
 
   const filteredProjects = useMemo(() => {
     const q = search.toLowerCase().trim();
-    return projects.filter(p => [p.name, p.type, p.status].some(v => v.toLowerCase().includes(q)));
-  }, [projects, search]);
+    return projects.filter(p => {
+      const matchSearch = [p.name, p.type, p.status, p.client_name || "", p.city || ""].some(v => v.toLowerCase().includes(q));
+      const matchStatus = projectStatusFilter === "all" || p.status === projectStatusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [projects, search, projectStatusFilter]);
 
   const activeCapacity = projects.filter(p => p.status !== "Completed").reduce((sum, p) => sum + p.capacity, 0);
   const completedCount = projects.filter(p => p.status === "Completed").length;
@@ -593,7 +597,7 @@ export default function App() {
               {!sidebarCollapsed && <div className="nav-heading">{group.label}</div>}
               {group.items.map(item => {
                 const Icon = moduleIcons[item.id];
-                const isActive = active === item.id;
+                const isActive = active === item.id || (item.id === "dashboard" && active === "projects");
                 return (
                   <button
                     key={item.id}
@@ -686,212 +690,200 @@ export default function App() {
         </header>
 
         <div className="page-content">
-          {active === "dashboard" ? (
+          {active === "dashboard" || active === "projects" ? (
             <>
               <div className="welcome-row">
                 <div>
-                  <div className="eyebrow"><span className="live-dot" /> EPC ENGINEERING SUITE</div>
-                  <h1>{t.welcome}</h1>
+                  <div className="eyebrow"><span className="live-dot" /> {lang === "id" ? "RUANG KERJA SONUS STUDIO" : "SONUS STUDIO WORKSPACE"}</div>
+                  <h1>{lang === "id" ? "Beranda & Daftar Proyek" : "Home & Projects"}</h1>
                   <p>{t.subtitle}</p>
                 </div>
-                <button className="primary-button" onClick={openNewProjectModal}>
-                  <Plus size={16} /> {t.newProject}
+                <button type="button" className="primary-button" onClick={openNewProjectModal}>
+                  <Plus size={16} aria-hidden="true" /> {t.newProject}
                 </button>
               </div>
 
-              <div className="metric-grid">
-                <MetricCard label={t.capacity} value={`${activeCapacity.toLocaleString()} kWp`} note="Kapasitas portofolio aktif" icon={<Sun size={17} />} trend="Aktif" />
-                <MetricCard label={t.active} value={projects.filter(p => p.status !== "Completed").length.toString()} note="Proyek dalam pengerjaan" icon={<Activity size={17} />} trend="Berjalan" />
-                <MetricCard label={t.completion} value={`${completedCount} Proyek`} note="Selesai & terverifikasi" icon={<Check size={17} />} trend="Selesai" />
-                <MetricCard label={t.modules} value={`${navGroups.reduce((sum, g) => sum + g.items.length, 0)} Tool`} note={lang === "id" ? "Lokasi, Layout, Listrik, Hasil & Ekonomi" : "Location, Layout, Electrical, Results & ROI"} icon={<Gauge size={17} />} trend={lang === "id" ? "Siap" : "Ready"} />
+              <div className="metric-grid" role="region" aria-label={lang === "id" ? "Ringkasan Portofolio" : "Portfolio Summary"}>
+                <MetricCard label={t.capacity} value={`${activeCapacity.toLocaleString()} kWp`} note={lang === "id" ? "Kapasitas portofolio aktif" : "Active portfolio capacity"} icon={<Sun size={17} aria-hidden="true" />} trend={lang === "id" ? "Aktif" : "Active"} />
+                <MetricCard label={t.active} value={projects.filter(p => p.status !== "Completed").length.toString()} note={lang === "id" ? "Proyek dalam pengerjaan" : "Projects in progress"} icon={<Activity size={17} aria-hidden="true" />} trend={lang === "id" ? "Berjalan" : "Ongoing"} />
+                <MetricCard label={t.completion} value={`${completedCount} ${lang === "id" ? "Proyek" : "Projects"}`} note={lang === "id" ? "Selesai & terverifikasi" : "Completed & verified"} icon={<Check size={17} aria-hidden="true" />} trend={lang === "id" ? "Selesai" : "Done"} />
+                <MetricCard label={t.modules} value={`${navGroups.reduce((sum, g) => sum + g.items.length, 0)} Tool`} note={lang === "id" ? "Lokasi, Layout, Listrik, Hasil & ROI" : "Location, Layout, Electrical, Results & ROI"} icon={<Gauge size={17} aria-hidden="true" />} trend={lang === "id" ? "Siap" : "Ready"} />
               </div>
 
-              <div className="content-grid">
-                <section className="panel">
-                  <div className="panel-header">
-                    <div>
-                      <h2>{t.recent}</h2>
-                      <p>Daftar proyek PLTS yang tersimpan di sistem</p>
-                    </div>
-                    <button className="text-button" onClick={() => openModule("projects")}>
-                      {t.viewAll} <ArrowUpRight size={14} />
-                    </button>
+              <section className="panel" aria-label={t.allProjects}>
+                <div className="panel-header" style={{ flexWrap: "wrap", gap: 12 }}>
+                  <div>
+                    <h2>{t.allProjects} ({filteredProjects.length})</h2>
+                    <p>{lang === "id" ? "Kelola, cari, dan buka proyek desain PLTS yang tersimpan di database." : "Manage, search, and open solar PV projects stored in the database."}</p>
                   </div>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>{t.project}</th>
-                          <th>{t.type}</th>
-                          <th>{t.status}</th>
-                          <th>{t.power}</th>
-                          <th>{t.updated}</th>
-                          <th>{lang === "id" ? "Aksi" : "Actions"}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredProjects.slice(0, 5).map(p => (
-                          <tr key={p.id}>
-                            <td>
-                              <button type="button" className="text-button project-open-link" onClick={() => openProject(p, "layout")}>
-                                <strong>{p.name}</strong>
-                              </button>
-                            </td>
-                            <td>{p.type === "Rooftop" ? t.rooftop : t.ground}</td>
-                            <td>
-                              <span className={`status status-${p.status.toLowerCase().replace(" ", "-")}`}>
-                                <i /> {statusLabel(p.status)}
-                              </span>
-                            </td>
-                            <td>{p.capacity.toLocaleString()} kWp</td>
-                            <td>{p.updated}</td>
-                            <td>
-                              <button type="button" className="open-button" onClick={() => openProject(p, "layout")}>
-                                {t.open}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                        {!filteredProjects.length && (
-                          <tr>
-                            <td colSpan={6} className="empty-state" style={{ padding: "32px 16px" }}>
-                              <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
-                                <span style={{ color: "var(--muted)" }}>
-                                  {search.trim()
-                                    ? (lang === "id" ? `Tidak ada proyek yang cocok dengan "${search}".` : `No projects matching "${search}".`)
-                                    : t.empty}
-                                </span>
-                                {search.trim() ? (
-                                  <button type="button" className="secondary-button" onClick={() => setSearch("")}>
-                                    {lang === "id" ? "Reset Pencarian" : "Clear Search"}
-                                  </button>
-                                ) : (
-                                  <button type="button" className="primary-button" onClick={openNewProjectModal}>
-                                    <Plus size={14} /> {t.newProject}
-                                  </button>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <div role="group" aria-label={lang === "id" ? "Filter status proyek" : "Filter project status"} style={{ display: "inline-flex", gap: 4, background: "#0c120f", padding: 3, borderRadius: 8, border: "1px solid var(--border)" }}>
+                      {([
+                        { id: "all", label: lang === "id" ? "Semua" : "All" },
+                        { id: "In Progress", label: t.progress },
+                        { id: "Planning", label: t.planning },
+                        { id: "Completed", label: t.completed },
+                      ] as const).map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={projectStatusFilter === tab.id}
+                          onClick={() => setProjectStatusFilter(tab.id)}
+                          style={{
+                            border: "none",
+                            borderRadius: 5,
+                            padding: "5px 10px",
+                            fontSize: 11.5,
+                            fontWeight: projectStatusFilter === tab.id ? 700 : 500,
+                            background: projectStatusFilter === tab.id ? "#20321f" : "transparent",
+                            color: projectStatusFilter === tab.id ? "var(--green)" : "var(--muted)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="search-box" style={{ width: 220 }}>
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        placeholder={t.search}
+                        aria-label={t.search}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{t.project}</th>
+                        <th>{t.type}</th>
+                        <th>{t.status}</th>
+                        <th>{t.power}</th>
+                        <th>{t.updated}</th>
+                        <th>{lang === "id" ? "Aksi" : "Actions"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredProjects.map(p => (
+                        <tr key={p.id}>
+                          <td>
+                            <button type="button" className="text-button project-open-link" onClick={() => openProject(p, "layout")}>
+                              <strong>{p.name}</strong>
+                            </button>
+                            {(p.client_name || p.city || p.address) && (
+                              <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                {p.client_name && <span>{p.client_name}</span>}
+                                {(p.city || p.address) && (
+                                  <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                    <MapPin size={11} color="#b8f36b" aria-hidden="true" />
+                                    {p.city || p.address}
+                                  </span>
                                 )}
                               </div>
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-
-                <section className="panel quick-panel">
-                  <div className="panel-header">
-                    <div>
-                      <h2>{t.quick}</h2>
-                      <p>{t.quickDesc}</p>
-                    </div>
-                  </div>
-                  <div className="quick-list">
-                    <QuickAction icon={<ClipboardList size={18} />} title={lang === "id" ? "01 · Survey & PLN" : "01 · Survey & Grid"} subtitle={lang === "id" ? "Catat kondisi tapak, suplai listrik & foto survey" : "Record site conditions, supply & survey photos"} onClick={() => openModule("survey")} />
-                    <QuickAction icon={<Grid2X2 size={18} />} title={lang === "id" ? "02 · Atap & Modul (2D)" : "02 · Roof & Modules (2D)"} subtitle={lang === "id" ? "Penataan modul, obstacle, dan kalkulasi array" : "Module placement, obstacles & array sizing"} onClick={() => openModule("layout")} />
-                    <QuickAction icon={<Box size={18} />} title={lang === "id" ? "02 · 3D & Bayangan" : "02 · 3D & Shadows"} subtitle={lang === "id" ? "Render Three.js interaktif dengan bayangan" : "Interactive Three.js viewer with shadows"} onClick={() => openModule("layout3d")} />
-                    <QuickAction icon={<Cable size={18} />} title={lang === "id" ? "03 · Kabel & Voltage Drop" : "03 · Cable Sizing"} subtitle={lang === "id" ? "Kalkulasi jatuh tegangan dan proteksi sistem" : "Voltage drop and system protection sizing"} onClick={() => openModule("cable")} />
-                    <QuickAction icon={<TrendingUp size={18} />} title={lang === "id" ? "04 · BoQ & Ekonomi (ROI)" : "04 · BoQ & Economics (ROI)"} subtitle={lang === "id" ? "Proyeksi CAPEX, payback, NPV, dan LCOE 25 tahun" : "25-year CAPEX, payback, NPV, and LCOE forecast"} onClick={() => openModule("economics")} />
-                  </div>
-                </section>
-              </div>
-            </>
-          ) : active === "projects" ? (
-            <section className="panel">
-              <div className="panel-header" style={{ flexWrap: "wrap" }}>
-                <div>
-                  <h2>{t.allProjects}</h2>
-                  <p>Daftar seluruh desain proyek yang terhubung dengan SonusID</p>
-                </div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <div className="search-box" style={{ width: 220 }}>
-                    <Search size={14} aria-hidden="true" />
-                    <input
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      placeholder={t.search}
-                      aria-label={t.search}
-                    />
-                  </div>
-                  <button className="primary-button" onClick={openNewProjectModal}>
-                    <Plus size={16} /> {t.newProject}
-                  </button>
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>{t.project}</th>
-                      <th>{t.type}</th>
-                      <th>{t.status}</th>
-                      <th>{t.power}</th>
-                      <th>{t.updated}</th>
-                      <th>{lang === "id" ? "Aksi" : "Actions"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredProjects.map(p => (
-                      <tr key={p.id}>
-                        <td>
-                          <button type="button" className="text-button project-open-link" onClick={() => openProject(p, "layout")}>
-                            <strong>{p.name}</strong>
-                          </button>
-                          {(p.client_name || p.city || p.address) && (
-                            <div style={{ fontSize: 11, color: "#7d897f", marginTop: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                              {p.client_name && <span>{p.client_name}</span>}
-                              {(p.city || p.address) && (
-                                <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                                  <MapPin size={10} color="#b8f36b" />
-                                  {p.city || p.address}
-                                </span>
+                            )}
+                          </td>
+                          <td>
+                            {p.type === "Rooftop" ? t.rooftop : p.type === "Carport" ? "Carport" : t.ground}
+                            {p.connection_type && <span style={{ display: "block", fontSize: 10.5, color: "var(--muted)" }}>{p.connection_type}</span>}
+                          </td>
+                          <td>
+                            <span className={`status status-${p.status.toLowerCase().replace(" ", "-")}`}>
+                              <i aria-hidden="true" /> {statusLabel(p.status)}
+                            </span>
+                          </td>
+                          <td style={{ fontVariantNumeric: "tabular-nums" }}>{p.capacity.toLocaleString()} kWp</td>
+                          <td style={{ fontVariantNumeric: "tabular-nums" }}>{p.updated}</td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <button type="button" className="open-button" onClick={() => openProject(p, "layout")}>
+                              {t.open}
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              style={{ marginLeft: 6, color: "#b8f36b" }}
+                              aria-label={lang === "id" ? `Edit proyek ${p.name}` : `Edit project ${p.name}`}
+                              title={lang === "id" ? "Edit info & lokasi proyek" : "Edit project info & location"}
+                              onClick={() => openEditProjectModal(p)}
+                            >
+                              <Pencil size={14} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              style={{ marginLeft: 6, color: "#f87171" }}
+                              aria-label={lang === "id" ? `Hapus proyek ${p.name}` : `Delete project ${p.name}`}
+                              title={lang === "id" ? "Hapus proyek" : "Delete project"}
+                              onClick={() => handleDeleteProject(p)}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {!filteredProjects.length && (
+                        <tr>
+                          <td colSpan={6} className="empty-state" style={{ padding: "36px 16px" }}>
+                            <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
+                              <span style={{ color: "var(--muted)" }}>
+                                {search.trim() || projectStatusFilter !== "all"
+                                  ? (lang === "id" ? "Tidak ada proyek yang sesuai dengan filter." : "No projects match the current filter.")
+                                  : t.empty}
+                              </span>
+                              {search.trim() || projectStatusFilter !== "all" ? (
+                                <button type="button" className="secondary-button" onClick={() => { setSearch(""); setProjectStatusFilter("all"); }}>
+                                  {lang === "id" ? "Reset Filter" : "Reset Filter"}
+                                </button>
+                              ) : (
+                                <button type="button" className="primary-button" onClick={openNewProjectModal}>
+                                  <Plus size={14} aria-hidden="true" /> {t.newProject}
+                                </button>
                               )}
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          {p.type === "Rooftop" ? t.rooftop : p.type === "Carport" ? "Carport" : t.ground}
-                          {p.connection_type && <span style={{ display: "block", fontSize: 10, color: "#7d897f" }}>{p.connection_type}</span>}
-                        </td>
-                        <td>
-                          <span className={`status status-${p.status.toLowerCase().replace(" ", "-")}`}>
-                            <i /> {statusLabel(p.status)}
-                          </span>
-                        </td>
-                        <td>{p.capacity.toLocaleString()} kWp</td>
-                        <td>{p.updated}</td>
-                        <td style={{ whiteSpace: "nowrap" }}>
-                          <button type="button" className="open-button" onClick={() => openProject(p, "layout")}>
-                            {t.open}
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            style={{ marginLeft: 6, color: "#b8f36b" }}
-                            title={lang === "id" ? "Edit info & lokasi proyek" : "Edit project info & location"}
-                            onClick={() => openEditProjectModal(p)}
-                          >
-                            <Pencil size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            style={{ marginLeft: 6, color: "#ff8b8b" }}
-                            title={lang === "id" ? "Hapus proyek" : "Delete project"}
-                            onClick={() => handleDeleteProject(p)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {!filteredProjects.length && (
-                      <tr><td colSpan={6} className="empty-state">{t.empty}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="panel" style={{ marginTop: 16 }} aria-label={t.quick}>
+                <div className="panel-header" style={{ paddingBottom: 12 }}>
+                  <div>
+                    <h2>{t.quick}</h2>
+                    <p>{t.quickDesc}</p>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 10, padding: "0 16px 16px" }}>
+                  {[
+                    { id: "survey" as const, icon: <ClipboardList size={16} aria-hidden="true" />, title: lang === "id" ? "01 · Survey & PLN" : "01 · Survey & Grid", desc: lang === "id" ? "Kondisi tapak & foto" : "Site notes & photos" },
+                    { id: "layout" as const, icon: <Grid2X2 size={16} aria-hidden="true" />, title: lang === "id" ? "02 · Layout 2D" : "02 · 2D Layout", desc: lang === "id" ? "Atap, lahan & modul" : "Roof, ground & modules" },
+                    { id: "layout3d" as const, icon: <Box size={16} aria-hidden="true" />, title: lang === "id" ? "02 · 3D & Bayangan" : "02 · 3D & Shadows", desc: lang === "id" ? "Model 3D interaktif" : "Interactive 3D viewer" },
+                    { id: "cable" as const, icon: <Cable size={16} aria-hidden="true" />, title: lang === "id" ? "03 · Kabel & VD" : "03 · Cable Sizing", desc: lang === "id" ? "Jatuh tegangan & MCB" : "Voltage drop & breaker" },
+                    { id: "report" as const, icon: <FileText size={16} aria-hidden="true" />, title: lang === "id" ? "04 · Laporan PDF" : "04 · PDF Report", desc: lang === "id" ? "Proposal indikatif A4" : "A4 indicative proposal" },
+                    { id: "economics" as const, icon: <TrendingUp size={16} aria-hidden="true" />, title: lang === "id" ? "04 · Ekonomi (ROI)" : "04 · Economics", desc: lang === "id" ? "Payback, NPV & LCOE" : "Payback, NPV & LCOE" },
+                  ].map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="module-card"
+                      onClick={() => openModule(item.id)}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: "11px 12px" }}
+                    >
+                      <span className="module-icon">{item.icon}</span>
+                      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                        <strong style={{ fontSize: 11.5 }}>{item.title}</strong>
+                        <span style={{ fontSize: 10.5, color: "var(--muted)" }}>{item.desc}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
           ) : active === "layout" ? (
             <PVLayout
               key={activeProject?.id ?? "unassigned"}

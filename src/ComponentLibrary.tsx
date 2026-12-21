@@ -292,31 +292,61 @@ export default function ComponentLibrary({
   const helioVisible = (id: string, clientMatch: boolean) =>
     isHelioId(id) ? searchQuery.trim() === "" || helioHits.has(id) : clientMatch;
 
-  // Filter lists
+  const [onlyWithPdf, setOnlyWithPdf] = useState(false);
+
+  // Datasheet PDF counts
+  const modulesWithPdfCount = useMemo(
+    () => allModules.filter((m) => Boolean(getDatasheetPdfUrl(`${m.id} ${m.model}`))).length,
+    [allModules]
+  );
+  const invertersWithPdfCount = useMemo(
+    () => allInverters.filter((i) => Boolean(getDatasheetPdfUrl(`${i.id} ${i.model}`))).length,
+    [allInverters]
+  );
+  const totalWithPdfCount = modulesWithPdfCount + invertersWithPdfCount;
+  const totalCatalogCount = allModules.length + allInverters.length;
+
+  // Filter lists (sorted: items with datasheet PDF always first)
   const filteredModules = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    return allModules.filter(m => {
-      const matchSearch =
-        m.manufacturer.toLowerCase().includes(q) ||
-        m.model.toLowerCase().includes(q) ||
-        (m.series ?? "").toLowerCase().includes(q) ||
-        m.powerWp.toString().includes(searchQuery);
-      const matchBrand = selectedBrand === "all" || m.manufacturer === selectedBrand;
-      return helioVisible(m.id, matchSearch) && matchBrand;
-    });
-  }, [allModules, searchQuery, selectedBrand, helioHits]);
+    return allModules
+      .filter(m => {
+        const hasPdf = Boolean(getDatasheetPdfUrl(`${m.id} ${m.model}`));
+        if (onlyWithPdf && !hasPdf) return false;
+        const matchSearch =
+          m.manufacturer.toLowerCase().includes(q) ||
+          m.model.toLowerCase().includes(q) ||
+          (m.series ?? "").toLowerCase().includes(q) ||
+          m.powerWp.toString().includes(searchQuery);
+        const matchBrand = selectedBrand === "all" || m.manufacturer === selectedBrand;
+        return helioVisible(m.id, matchSearch) && matchBrand;
+      })
+      .sort((a, b) => {
+        const aPdf = getDatasheetPdfUrl(`${a.id} ${a.model}`) ? 1 : 0;
+        const bPdf = getDatasheetPdfUrl(`${b.id} ${b.model}`) ? 1 : 0;
+        return bPdf - aPdf;
+      });
+  }, [allModules, searchQuery, selectedBrand, helioHits, onlyWithPdf]);
 
   const filteredInverters = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    return allInverters.filter(inv => {
-      const matchSearch =
-        inv.manufacturer.toLowerCase().includes(q) ||
-        inv.model.toLowerCase().includes(q) ||
-        inv.ratedPowerKw.toString().includes(searchQuery);
-      const matchBrand = selectedBrand === "all" || inv.manufacturer === selectedBrand;
-      return helioVisible(inv.id, matchSearch) && matchBrand;
-    });
-  }, [allInverters, searchQuery, selectedBrand, helioHits]);
+    return allInverters
+      .filter(inv => {
+        const hasPdf = Boolean(getDatasheetPdfUrl(`${inv.id} ${inv.model}`));
+        if (onlyWithPdf && !hasPdf) return false;
+        const matchSearch =
+          inv.manufacturer.toLowerCase().includes(q) ||
+          inv.model.toLowerCase().includes(q) ||
+          inv.ratedPowerKw.toString().includes(searchQuery);
+        const matchBrand = selectedBrand === "all" || inv.manufacturer === selectedBrand;
+        return helioVisible(inv.id, matchSearch) && matchBrand;
+      })
+      .sort((a, b) => {
+        const aPdf = getDatasheetPdfUrl(`${a.id} ${a.model}`) ? 1 : 0;
+        const bPdf = getDatasheetPdfUrl(`${b.id} ${b.model}`) ? 1 : 0;
+        return bPdf - aPdf;
+      });
+  }, [allInverters, searchQuery, selectedBrand, helioHits, onlyWithPdf]);
 
   const filteredBatteries = useMemo(() => {
     return allBatteries.filter(bat => {
@@ -464,25 +494,42 @@ export default function ComponentLibrary({
         onChange={handleFileUpload}
       />
 
-      {/* Header Banner */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20, flexWrap: "wrap", gap: 14 }}>
+      {/* Minimalist Header */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <span className="pv-badge" style={{ background: "#163820", color: "#b8f36b", borderColor: "#285836", display: "flex", alignItems: "center", gap: 4 }}>
-              <ShieldCheck size={12} /> Referensi Resmi Terverifikasi
-            </span>
-            <span className="pv-badge" style={{ background: "#122538", color: "#38bdf8", borderColor: "#1e3c5a" }}>
-              IEC 61215 / IEC 61730 / IEC 61724
-            </span>
-          </div>
-          <h1 style={{ fontSize: 24, fontWeight: 800, margin: "4px 0", letterSpacing: "-0.5px" }}>
-            {isId ? "Katalog Spesifikasi Komponen PLTS" : "PV System Component Specifications"}
+          <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 4px", letterSpacing: "-0.4px" }}>
+            {isId ? "Katalog Komponen" : "Component Catalog"}
           </h1>
-          <p style={{ margin: 0, color: "#8aa092", fontSize: 13 }}>
+          <p style={{ margin: 0, color: "#97a69c", fontSize: 12.5 }}>
             {isId
-              ? "Database parameter teknis Modul Surya (PV), Inverter, dan BESS dari datasheet resmi pabrikan. Katalog ini terus dilengkapi secara bertahap dan terbuka."
-              : "Technical parameters for PV modules, inverters, and BESS sourced from official public manufacturer datasheets."}
+              ? "Diurutkan dari komponen yang sudah memiliki datasheet PDF resmi pabrikan."
+              : "Sorted with components that have official manufacturer datasheet PDFs first."}
           </p>
+        </div>
+
+        {/* Datasheet PDF Counter Strip */}
+        <div
+          aria-label={isId ? "Jumlah komponen dengan datasheet PDF" : "Components with PDF datasheet"}
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            flexWrap: "wrap",
+            background: "#0f1712",
+            border: "1px solid #223528",
+            borderRadius: 10,
+            padding: "8px 14px",
+            fontSize: 12,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "#b8f36b", fontWeight: 700 }}>
+            <FileText size={14} aria-hidden="true" />
+            {totalWithPdfCount} / {totalCatalogCount} {isId ? "ada PDF" : "with PDF"}
+          </span>
+          <span style={{ color: "#334839" }}>|</span>
+          <span style={{ color: "#c9d3cb" }}>PV: <strong style={{ color: "#edf5ef" }}>{modulesWithPdfCount}</strong>/{allModules.length}</span>
+          <span style={{ color: "#c9d3cb" }}>Inverter: <strong style={{ color: "#edf5ef" }}>{invertersWithPdfCount}</strong>/{allInverters.length}</span>
         </div>
 
         {/* Action Buttons */}
@@ -616,13 +663,37 @@ export default function ComponentLibrary({
           </button>
         </div>
 
-        {/* Search & Brand Filter */}
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        {/* Search, PDF filter & Brand Filter */}
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          {activeTab !== "batteries" && (
+            <button
+              type="button"
+              aria-pressed={onlyWithPdf}
+              onClick={() => setOnlyWithPdf((v) => !v)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "6px 11px",
+                borderRadius: 6,
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+                border: onlyWithPdf ? "1px solid #3c5f32" : "1px solid #223528",
+                background: onlyWithPdf ? "#1b2e1d" : "#0b130e",
+                color: onlyWithPdf ? "#b8f36b" : "#97a69c",
+              }}
+            >
+              <FileText size={13} aria-hidden="true" />
+              {isId ? "Hanya PDF" : "PDF Only"}
+            </button>
+          )}
           <div style={{ position: "relative" }}>
-            <Search size={14} style={{ position: "absolute", left: 10, top: 10, color: "#6e8275" }} />
+            <Search size={14} aria-hidden="true" style={{ position: "absolute", left: 10, top: 9, color: "#87948b" }} />
             <input
               type="text"
-              placeholder={isId ? "Cari merk, model, daya Wp/kW..." : "Search brand, model, power..."}
+              aria-label={isId ? "Cari komponen" : "Search components"}
+              placeholder={isId ? "Cari merk, model, daya..." : "Search brand, model, power..."}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               style={{
@@ -632,7 +703,7 @@ export default function ComponentLibrary({
                 padding: "6px 12px 6px 30px",
                 color: "#edf5ef",
                 fontSize: 12,
-                width: 240,
+                width: 210,
               }}
             />
           </div>
@@ -670,54 +741,55 @@ export default function ComponentLibrary({
             <>
               {filteredModules.map(mod => {
                 const isSelected = selectedModule?.id === mod.id;
+                const hasPdf = Boolean(getDatasheetPdfUrl(`${mod.id} ${mod.model}`));
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={mod.id}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedModule(mod)}
                     style={{
-                      background: isSelected ? "#122417" : "#0d1510",
-                      border: isSelected ? "1.5px solid var(--green, #b8f36b)" : "1px solid #1b2d21",
+                      width: "100%",
+                      textAlign: "left",
+                      background: isSelected ? "#142419" : "#0e1511",
+                      border: isSelected ? "1px solid var(--green, #b8f36b)" : "1px solid #1d2c22",
                       borderRadius: 8,
-                      padding: "12px 14px",
+                      padding: "11px 14px",
                       cursor: "pointer",
-                      transition: "all 0.15s ease",
-                      position: "relative",
+                      transition: "border-color 0.12s ease, background 0.12s ease",
+                      display: "grid",
+                      gap: 5,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: "#97a69c", textTransform: "uppercase", letterSpacing: "0.4px", marginRight: 6 }}>
                           {mod.manufacturer}
-                        </div>
-                        <div style={{ fontSize: 14, fontWeight: 800, color: "#edf5ef" }}>
+                        </span>
+                        <span style={{ fontSize: 13.5, fontWeight: 700, color: "#edf5ef" }}>
                           {mod.model}
-                        </div>
+                        </span>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: "var(--green, #b8f36b)" }}>
-                          {mod.powerWp} <small style={{ fontSize: 11 }}>Wp</small>
-                        </div>
-                        <span style={{ fontSize: 10, color: "#8aa092" }}>{fmt(mod.cellType)}</span>
-                      </div>
+                      <span style={{ fontSize: 15, fontWeight: 800, color: "var(--green, #b8f36b)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                        {mod.powerWp} <small style={{ fontSize: 10.5, fontWeight: 600 }}>Wp</small>
+                      </span>
                     </div>
 
-                    <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#8aa092", marginTop: 6, flexWrap: "wrap" }}>
-                      <span>📐 {mod.heightMm !== undefined && mod.widthMm !== undefined ? `${mod.heightMm} × ${mod.widthMm} mm` : "—"}</span>
-                      <span>⚡ Vmp {mod.vmp}V · Imp {mod.imp}A</span>
-                      <span>🛡️ {mod.bifacial === undefined ? "Bifacial: —" : mod.bifacial ? `Bifacial${mod.bifacialityFactor !== undefined ? ` (${Math.round(mod.bifacialityFactor * 100)}%)` : ""}` : "Monofacial"}</span>
-                      <span>⚖️ {fmt(mod.weightKg, " kg")}</span>
-                      {getDatasheetPdfUrl(`${mod.id} ${mod.model}`) ? (
-                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11, color: "#97a69c", flexWrap: "wrap" }}>
+                      <span>
+                        {fmt(mod.cellType)} · Vmp {mod.vmp}V · {mod.heightMm !== undefined && mod.widthMm !== undefined ? `${mod.heightMm}×${mod.widthMm} mm` : "—"}
+                      </span>
+                      {hasPdf ? (
+                        <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
                           PDF
                         </span>
                       ) : (
-                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
+                        <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
                           {isId ? "Belum ada PDF" : "No PDF"}
                         </span>
                       )}
                     </div>
-
-                  </div>
+                  </button>
                 );
               })}
             </>
@@ -727,53 +799,55 @@ export default function ComponentLibrary({
             <>
               {filteredInverters.map(inv => {
                 const isSelected = selectedInverter?.id === inv.id;
+                const hasPdf = Boolean(getDatasheetPdfUrl(`${inv.id} ${inv.model}`));
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={inv.id}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedInverter(inv)}
                     style={{
-                      background: isSelected ? "#122417" : "#0d1510",
-                      border: isSelected ? "1.5px solid var(--green, #b8f36b)" : "1px solid #1b2d21",
+                      width: "100%",
+                      textAlign: "left",
+                      background: isSelected ? "#142419" : "#0e1511",
+                      border: isSelected ? "1px solid var(--green, #b8f36b)" : "1px solid #1d2c22",
                       borderRadius: 8,
-                      padding: "12px 14px",
+                      padding: "11px 14px",
                       cursor: "pointer",
-                      transition: "all 0.15s ease",
+                      transition: "border-color 0.12s ease, background 0.12s ease",
+                      display: "grid",
+                      gap: 5,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: "#38bdf8", textTransform: "uppercase" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: "#97a69c", textTransform: "uppercase", letterSpacing: "0.4px", marginRight: 6 }}>
                           {inv.manufacturer}
-                        </div>
-                        <div style={{ fontSize: 14, fontWeight: 800, color: "#edf5ef" }}>
+                        </span>
+                        <span style={{ fontSize: 13.5, fontWeight: 700, color: "#edf5ef" }}>
                           {inv.model}
-                        </div>
+                        </span>
                       </div>
-                      <div style={{ textAlign: "right" }}>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: "#38bdf8" }}>
-                          {inv.ratedPowerKw} <small style={{ fontSize: 11 }}>kWac</small>
-                        </div>
-                        <span style={{ fontSize: 10, color: "#8aa092" }}>{fmt(inv.acVoltage)}</span>
-                      </div>
+                      <span style={{ fontSize: 15, fontWeight: 800, color: "#38bdf8", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                        {inv.ratedPowerKw} <small style={{ fontSize: 10.5, fontWeight: 600 }}>kWac</small>
+                      </span>
                     </div>
 
-                    <div style={{ display: "flex", gap: 12, fontSize: 11, color: "#8aa092", marginTop: 6, flexWrap: "wrap" }}>
-                      <span>🎛️ {fmt(inv.mpptCount)} MPPT ({fmt(inv.totalDcInputs)} Inputs)</span>
-                      <span>⚡ MPPT: {inv.mpptVoltageRangeV ? `${inv.mpptVoltageRangeV[0]}–${inv.mpptVoltageRangeV[1]} V` : "—"}</span>
-                      <span>✨ Efisiensi: {fmt(inv.maxEfficiencyPct, "%")}</span>
-                      <span>⚖️ {fmt(inv.weightKg, " kg")}</span>
-                      {getDatasheetPdfUrl(`${inv.id} ${inv.model}`) ? (
-                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11, color: "#97a69c", flexWrap: "wrap" }}>
+                      <span>
+                        {fmt(inv.mpptCount)} MPPT · {inv.mpptVoltageRangeV ? `${inv.mpptVoltageRangeV[0]}–${inv.mpptVoltageRangeV[1]} V` : "—"} · Eff {fmt(inv.maxEfficiencyPct, "%")}
+                      </span>
+                      {hasPdf ? (
+                        <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, background: "#142619", border: "1px solid #2c5234", color: "#b8f36b", fontWeight: 700 }}>
                           PDF
                         </span>
                       ) : (
-                        <span style={{ fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
+                        <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 4, background: "#231c0e", border: "1px solid #59441e", color: "#fbbf24", fontWeight: 600 }}>
                           {isId ? "Belum ada PDF" : "No PDF"}
                         </span>
                       )}
                     </div>
-
-                  </div>
+                  </button>
                 );
               })}
             </>
