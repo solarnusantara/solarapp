@@ -40,6 +40,7 @@ import EngineeringCalc from "./reports/EngineeringCalc";
 import "./reports/reports.css";
 import MountingReportPage from "./MountingReportPage";
 import { EditorialPage1, EditorialPage2, EditorialPage3 } from "./EditorialReportPages";
+import { EditorialCoverPage, EditorialDegradationAndSourcesPage, EditorialLossWaterfallPage, EditorialHeatmapPage } from "./ProposalExtraPages";
 import { useReportData } from "./reports/useReportData";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
@@ -1526,6 +1527,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const reportBusy = [reportData.engine, reportData.hourly, reportData.sun, reportData.shade, reportData.iso].some((x) => x.status === "loading");
   const [reportView, setReportView] = useState<ReportView | null>(null);
   const [yieldData, setYieldData] = useState<SolarYieldResult | null>(null);
+  const [hourlySim, setHourlySim] = useState<api.HourlySimResponse | null>(null);
+  const [includeHourlyAppendix, setIncludeHourlyAppendix] = useState(false);
   const [loadingGis, setLoadingGis] = useState(false);
   const [gisError, setGisError] = useState<string | null>(null);
   const [substations, setSubstations] = useState<PlnSubstation[]>([]);
@@ -1687,6 +1690,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       weatherYear: 2024,
     });
     if (sim) {
+      setHourlySim(sim);
       return simResponseToYield(sim, lat, lng);
     }
 
@@ -1860,7 +1864,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // Reusable Kop Gambar / CAD Title Block for Pages 2, 3 & 4
   const isGroundMountReport = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
-  const totalReportPages = isGroundMountReport ? 4 : 3;
+  const totalReportPages = (isGroundMountReport ? 6 : 5) + (includeHourlyAppendix && hourlySim ? 2 : 0);
   const renderCadTitleBlock = (sheetNo: number, title: string, docNo: string) => (
     <div
       style={{
@@ -3878,6 +3882,52 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           alignItems: "center",
         }}
       >
+        <div style={{ display: "flex", justifyContent: "flex-end", width: "100%", maxWidth: 840, marginBottom: -10 }} className="no-print">
+          <button
+            type="button"
+            onClick={() => setIncludeHourlyAppendix(v => !v)}
+            style={{
+              padding: "6px 12px",
+              borderRadius: 7,
+              border: includeHourlyAppendix ? "1px solid #b8f36b" : "1px solid #35463f",
+              background: includeHourlyAppendix ? "#1e321f" : "#141c18",
+              color: includeHourlyAppendix ? "#b8f36b" : "#cbd5cf",
+              fontSize: 11.5,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {includeHourlyAppendix ? "✓ Lampiran 8.760 Jam Aktif (L08 & L10)" : "+ Lampiran 8.760 Jam (L08 & L10)"}
+          </button>
+        </div>
+
+        <section className="a4-page-sheet" id="report-page-cover">
+          <EditorialCoverPage
+            projectName={activeProj?.name || "PLTS Sonus Studio"}
+            clientName={client || activeProj?.name || "Klien"}
+            locationName={savedLayout?.site?.address || coords.name || "Indonesia"}
+            systemLabel={systemLabelText}
+            capacityKwp={actualLayoutKwp}
+            acPowerKw={electricalSolution?.acNameplateKw || actualLayoutKwp}
+            totalModules={totalPanels}
+            moduleLabel={
+              selectedModule
+                ? `${selectedModule.manufacturer} ${selectedModule.model}`
+                : electricalSolution?.moduleSpec
+                ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
+                : `Modul PV ${moduleWatts} Wp`
+            }
+            inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+            annualMwhP50={yieldData?.annualEnergyMwh ?? 0}
+            prPct={(yieldData?.pr ?? 0) * 100}
+            specificYield={yieldData?.specificYield ?? 0}
+            docNo={docNo}
+            revNo={revNo}
+            docDate={date}
+            totalPages={totalReportPages}
+          />
+        </section>
+
         <section className="a4-page-sheet" id="report-page-1">
           {renderEditorialPage1()}
         </section>
@@ -3905,11 +3955,63 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               frontClearanceM={Number(layoutSettings.roof3d?.wallHeightM) || 1.05}
               systemType={layoutSettings.system || activeProj?.type || "Ground-mounted"}
               locationLabel={savedLayout?.site?.address || activeProj?.address || "Indonesia"}
-              pageNumber={4}
+              pageNumber={5}
               totalPages={totalReportPages}
-              titleBlock={renderCadTitleBlock(4, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
+              titleBlock={renderCadTitleBlock(5, "DESAIN STRUKTUR MOUNTING 2D, 3D A-FRAME & FONDASI", `${docNo}-MT-004`)}
             />
           </section>
+        )}
+
+        <section className="a4-page-sheet" id="report-page-sources">
+          <EditorialDegradationAndSourcesPage
+            projectName={activeProj?.name || "PLTS Sonus Studio"}
+            capacityKwp={actualLayoutKwp}
+            annualMwhYear1={yieldData?.annualEnergyMwh ?? 0}
+            degradationPctPerYear={0.40}
+            moduleLabel={
+              selectedModule
+                ? `${selectedModule.manufacturer} ${selectedModule.model}`
+                : electricalSolution?.moduleSpec
+                ? `${electricalSolution.moduleSpec.manufacturer} ${electricalSolution.moduleSpec.model}`
+                : `Modul PV ${moduleWatts} Wp`
+            }
+            inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+            simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
+            docNo={docNo}
+            revNo={revNo}
+            docDate={date}
+            pageNumber={isGroundMountReport ? 6 : 5}
+            totalPages={totalReportPages}
+          />
+        </section>
+
+        {includeHourlyAppendix && hourlySim && (
+          <>
+            <section className="a4-page-sheet" id="report-page-l08">
+              <EditorialLossWaterfallPage
+                projectName={activeProj?.name || "PLTS Sonus Studio"}
+                capacityKwp={actualLayoutKwp}
+                sim={hourlySim}
+                docNo={docNo}
+                revNo={revNo}
+                docDate={date}
+                pageNumber={isGroundMountReport ? 7 : 6}
+                totalPages={totalReportPages}
+              />
+            </section>
+            <section className="a4-page-sheet" id="report-page-l10">
+              <EditorialHeatmapPage
+                projectName={activeProj?.name || "PLTS Sonus Studio"}
+                capacityKwp={actualLayoutKwp}
+                sim={hourlySim}
+                docNo={docNo}
+                revNo={revNo}
+                docDate={date}
+                pageNumber={isGroundMountReport ? 8 : 7}
+                totalPages={totalReportPages}
+              />
+            </section>
+          </>
         )}
       </div>
         </>
