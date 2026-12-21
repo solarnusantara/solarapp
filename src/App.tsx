@@ -168,6 +168,10 @@ export default function App() {
   const [projectClient, setProjectClient] = useState("");
   const [projectType, setProjectType] = useState<Project["type"]>("Rooftop");
   const [projectConnection, setProjectConnection] = useState<NonNullable<Project["connection_type"]>>("On-Grid");
+  const [projectPlnId, setProjectPlnId] = useState("");
+  const [projectPlnTariff, setProjectPlnTariff] = useState("");
+  const [plnLookupStatus, setPlnLookupStatus] = useState("");
+  const [plnLookingUp, setPlnLookingUp] = useState(false);
   const [projectStatus, setProjectStatus] = useState<Project["status"]>("Planning");
   const [projectCapacity, setProjectCapacity] = useState("100");
   const [projectLocation, setProjectLocation] = useState<{ address: string; city: string; lat: number | null; lng: number | null }>({
@@ -363,6 +367,9 @@ export default function App() {
     setProjectConnection("On-Grid");
     setProjectStatus("Planning");
     setProjectCapacity("100");
+    setProjectPlnId("");
+    setProjectPlnTariff("");
+    setPlnLookupStatus("");
     setProjectLocation({ address: "", city: "", lat: null, lng: null });
     navigateTo(active, activeProject, true);
   }
@@ -375,6 +382,16 @@ export default function App() {
     setProjectConnection(project.connection_type || "On-Grid");
     setProjectStatus(project.status);
     setProjectCapacity(String(project.capacity || 100));
+    try {
+      const savedPln = localStorage.getItem(`solar-apps-pln-meta:${project.id}`);
+      const p = savedPln ? JSON.parse(savedPln) : null;
+      setProjectPlnId(p?.plnId || "");
+      setProjectPlnTariff(p?.tariffPower || "");
+    } catch {
+      setProjectPlnId("");
+      setProjectPlnTariff("");
+    }
+    setPlnLookupStatus("");
     setProjectLocation({
       address: project.address || "",
       city: project.city || "",
@@ -420,6 +437,14 @@ export default function App() {
         lng: projectLocation.lng,
       });
       if (updated) {
+        if (projectPlnId.trim() || projectPlnTariff.trim()) {
+          try {
+            localStorage.setItem(
+              `solar-apps-pln-meta:${updated.id}`,
+              JSON.stringify({ plnId: projectPlnId.trim(), tariffPower: projectPlnTariff.trim() })
+            );
+          } catch {}
+        }
         setProjects(prev => prev.map(p => (p.id === updated.id ? updated : p)));
         if (activeProject?.id === updated.id) setActiveProject(updated);
       }
@@ -441,10 +466,21 @@ export default function App() {
       lng: projectLocation.lng,
     });
 
+    if (projectPlnId.trim() || projectPlnTariff.trim()) {
+      try {
+        localStorage.setItem(
+          `solar-apps-pln-meta:${created.id}`,
+          JSON.stringify({ plnId: projectPlnId.trim(), tariffPower: projectPlnTariff.trim() })
+        );
+      } catch {}
+    }
     setProjects(prev => [created, ...prev]);
     setProjectName("");
     setProjectClient("");
     setProjectCapacity("100");
+    setProjectPlnId("");
+    setProjectPlnTariff("");
+    setPlnLookupStatus("");
     setProjectLocation({ address: "", city: "", lat: null, lng: null });
     setModal(false);
     navigateTo("layout", created);
@@ -991,6 +1027,68 @@ export default function App() {
                 </label>
               )}
             </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1.35fr auto 1fr", gap: 10, alignItems: "end" }}>
+              <label className="form-label">
+                {lang === "id" ? "ID Pelanggan PLN (opsional)" : "PLN Customer ID (optional)"}
+                <input
+                  value={projectPlnId}
+                  onChange={e => setProjectPlnId(e.target.value.replace(/\D/g, "").slice(0, 12))}
+                  placeholder={lang === "id" ? "mis. 531234567890" : "e.g. 531234567890"}
+                  inputMode="numeric"
+                />
+              </label>
+              <button
+                type="button"
+                className="secondary-button"
+                style={{ height: 38, whiteSpace: "nowrap" }}
+                disabled={!projectPlnId.trim() || plnLookingUp}
+                onClick={async () => {
+                  setPlnLookingUp(true);
+                  setPlnLookupStatus("");
+                  try {
+                    const res = await fetch(`/api/design/pln-inquiry?idpel=${encodeURIComponent(projectPlnId.trim())}`, { credentials: "include" });
+                    if (res.ok) {
+                      const d = await res.json();
+                      const label = [d?.tariff || d?.segment, d?.power_va ? `${d.power_va} VA` : ""].filter(Boolean).join(" / ");
+                      if (label) {
+                        setProjectPlnTariff(label);
+                        setPlnLookupStatus(lang === "id" ? `Terdeteksi: ${label}` : `Detected: ${label}`);
+                      } else {
+                        setPlnLookupStatus(lang === "id" ? "Data daya tidak ditemukan." : "Power capacity not found.");
+                      }
+                    } else {
+                      setPlnLookupStatus(
+                        lang === "id"
+                          ? "API PPOB belum diaktifkan di server. Isi Golongan/Daya manual atau upload tagihan di Survey Report."
+                          : "PPOB API not enabled on server yet. Enter tariff/power manually."
+                      );
+                    }
+                  } catch {
+                    setPlnLookupStatus(
+                      lang === "id"
+                        ? "API PPOB belum terhubung. Isi Golongan/Daya manual."
+                        : "PPOB API unreachable. Enter tariff/power manually."
+                    );
+                  } finally {
+                    setPlnLookingUp(false);
+                  }
+                }}
+              >
+                {plnLookingUp ? "..." : (lang === "id" ? "Cek PLN" : "Check PLN")}
+              </button>
+              <label className="form-label">
+                {lang === "id" ? "Golongan / Daya PLN (opsional)" : "PLN Tariff / Power (optional)"}
+                <input
+                  value={projectPlnTariff}
+                  onChange={e => setProjectPlnTariff(e.target.value)}
+                  placeholder={lang === "id" ? "mis. I2 / 197 kVA" : "e.g. I2 / 197 kVA"}
+                />
+              </label>
+            </div>
+            {plnLookupStatus && (
+              <div style={{ fontSize: 11.5, color: "#9eb2a8", marginTop: -4 }}>{plnLookupStatus}</div>
+            )}
 
             <ProjectLocationPicker
               value={projectLocation}
