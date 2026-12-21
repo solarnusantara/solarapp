@@ -1707,18 +1707,22 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     });
   }
 
+  const simAcKw = electricalSolution?.acNameplateKw || actualLayoutKwp;
+  const simInvEff = electricalSolution?.inverter?.euroEfficiencyPct || 98.4;
+  const simTempCoeff = AUTHENTIC_PV_MODULES.find((m) => m.id === (primarySegment?.moduleId || layoutSettings.moduleId))?.tempCoeffPmax ?? -0.35;
+
   useEffect(() => {
     const helio = engineYield(reportData.result, coords);
     if (helio) {
       setYieldData(helio);
-    } else if (actualLayoutKwp > 0) {
+    } else if (actualLayoutKwp > 0 && simAcKw > 0) {
       let cancelled = false;
       computeLiveYield(coords.lat, coords.lng, actualLayoutKwp)
         .then((res) => { if (!cancelled) setYieldData(res); })
         .catch((err) => console.warn("Yield fetch failed:", err));
       return () => { cancelled = true; };
     }
-  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp, tilt]);
+  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp, tilt, simAcKw, simInvEff, simTempCoeff]);
 
   useEffect(() => {
     loadGisData();
