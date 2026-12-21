@@ -1530,6 +1530,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const [yieldData, setYieldData] = useState<SolarYieldResult | null>(null);
   const [hourlySim, setHourlySim] = useState<api.HourlySimResponse | null>(null);
   const [includeHourlyAppendix, setIncludeHourlyAppendix] = useState(false);
+  const [conditionVersion, setConditionVersion] = useState(0);
   const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null);
 
   const handleDirectDownloadPdf = async (inModal: boolean) => {
@@ -1687,8 +1688,19 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
     const invAcKw = electricalSolution?.acNameplateKw || kwp;
     const azDeg = Number(primarySegment?.azimuth ?? layoutSettings.azimuth ?? 0);
-    const mountingType = isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const);
+    const mountingType = (baseCond.rackingType === "flush" || baseCond.rackingType === "tilted" || baseCond.rackingType === "ground")
+      ? baseCond.rackingType
+      : (isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const));
     const tempCoeff = matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35;
+
+    // Read loss parameters directly from Condition Set (no hardcoded override)
+    const soilingPct = baseCond.soilingFlatPct ?? 3.0;
+    const shadingPct = baseCond.shadingLossPct ?? 2.0;
+    const mismatchPct = baseCond.mismatchLossPct ?? 1.5;
+    const lidPct = baseCond.lidLossPct ?? 1.0;
+    const dcLossPct = baseCond.dcWiringLossPct ?? 1.5;
+    const acLossPct = baseCond.acWiringLossPct ?? 1.0;
+    const availabilityPct = baseCond.availabilityPct ?? 98.8;
 
     // 1. Primary: Rust 8,760-hour simulation engine (single source of truth)
     const sim = await api.runHourlySimulation({
@@ -1702,13 +1714,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       inverterEffPct: invEuroEff,
       mountingType,
       albedo: 0.20,
-      soilingPct: 3.0,
-      shadingPct: 2.0,
-      mismatchPct: 1.5,
-      lidPct: 1.0,
-      dcLossPct: 1.5,
-      acLossPct: 1.0,
-      availabilityPct: 98.8,
+      soilingPct,
+      shadingPct,
+      mismatchPct,
+      lidPct,
+      dcLossPct,
+      acLossPct,
+      availabilityPct,
       weatherYear: 2024,
     });
     if (sim) {
@@ -1723,13 +1735,13 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       cellTempCoeffPctPerC: tempCoeff,
       tempLossPct: undefined,
       inverterEfficiencyPct: invEuroEff,
-      dcWiringLossPct: 1.5,
-      acWiringLossPct: 1.0,
-      soilingFlatPct: 3.0,
-      shadingLossPct: 2.0,
-      mismatchLossPct: 1.5,
-      lidLossPct: 1.0,
-      availabilityPct: 98.8,
+      dcWiringLossPct: dcLossPct,
+      acWiringLossPct: acLossPct,
+      soilingFlatPct: soilingPct,
+      shadingLossPct: shadingPct,
+      mismatchLossPct: mismatchPct,
+      lidLossPct: lidPct,
+      availabilityPct,
     });
   }
 
@@ -1748,7 +1760,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         .catch((err) => console.warn("Yield fetch failed:", err));
       return () => { cancelled = true; };
     }
-  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp, tilt, simAcKw, simInvEff, simTempCoeff]);
+  }, [reportData.result, coords.lat, coords.lng, actualLayoutKwp, tilt, simAcKw, simInvEff, simTempCoeff, conditionVersion]);
 
   useEffect(() => {
     loadGisData();
@@ -3480,6 +3492,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             currentYield={yieldData}
             onApplyCondition={(_cond, updatedYield) => {
               setYieldData(updatedYield);
+              setConditionVersion((v) => v + 1);
             }}
             onSwitchTab={(tab) => setActiveReportTab(tab)}
           />
@@ -3967,6 +3980,16 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             }
             inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
             simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
+            thermalModelNote={(() => {
+              const c = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
+              const rt = c.rackingType || (isGroundMountReport ? "ground" : "flush");
+              const label = rt === "flush"
+                ? "Flush-Mount (k = 0,038 K·m²/W — asumsi termal konservatif)"
+                : rt === "tilted"
+                ? "Tilted / Open-Rack (k = 0,032 K·m²/W)"
+                : "Ground Open-Rack (k = 0,028 K·m²/W)";
+              return `${label}${isGroundMountReport && rt === "flush" ? " [dipilih di Condition Set untuk proyek Ground-Mount]" : ""} + ASHRAE IAM (b0 = 0,05)`;
+            })()}
             docNo={docNo}
             revNo={revNo}
             docDate={date}
@@ -4275,6 +4298,16 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   }
                   inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
                   simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
+                  thermalModelNote={(() => {
+                    const c = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
+                    const rt = c.rackingType || (isGroundMountReport ? "ground" : "flush");
+                    const label = rt === "flush"
+                      ? "Flush-Mount (k = 0,038 K·m²/W — asumsi termal konservatif)"
+                      : rt === "tilted"
+                      ? "Tilted / Open-Rack (k = 0,032 K·m²/W)"
+                      : "Ground Open-Rack (k = 0,028 K·m²/W)";
+                    return `${label}${isGroundMountReport && rt === "flush" ? " [dipilih di Condition Set untuk proyek Ground-Mount]" : ""} + ASHRAE IAM (b0 = 0,05)`;
+                  })()}
                   docNo={docNo}
                   revNo={revNo}
                   docDate={date}

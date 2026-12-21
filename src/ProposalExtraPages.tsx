@@ -195,6 +195,7 @@ export function EditorialDegradationAndSourcesPage(props: {
   moduleLabel: string;
   inverterSummary: string;
   simSource: string;
+  thermalModelNote?: string;
   docNo: string;
   revNo: string;
   docDate: string;
@@ -308,7 +309,7 @@ export function EditorialDegradationAndSourcesPage(props: {
               ["Modul PV", `${props.moduleLabel} (parameter dari datasheet PDF resmi pabrikan)`],
               ["Inverter", `${props.inverterSummary} (efisiensi & kapasitas AC dari datasheet resmi)`],
               ["Standar Performance Ratio", "IEC 61724: PR = E_AC / (P_DC × POA)"],
-              ["Model Termal & IAM", "Model Ross (koreksi angin) + refleksi optik ASHRAE (b0 = 0,05)"],
+              ["Model Termal & IAM", props.thermalModelNote || "Model Ross (koreksi angin) + refleksi optik ASHRAE (b0 = 0,05)"],
               ["Kebijakan File", "Murni menggunakan datasheet PDF resmi pabrikan tanpa file .pan atau .ond."],
             ].map(([k, v]) => (
               <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
