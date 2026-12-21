@@ -116,7 +116,7 @@ export default function BOQ({
   const [project, setProject] = useState(projectName || "PLTS Project");
   const [client, setClient] = useState("");
   const [currency, setCurrency] = useState<"IDR" | "USD">("IDR");
-  const [exchangeRate, setExchangeRate] = useState(16000);
+  const [exchangeRate, setExchangeRate] = useState(18400);
   const [taxPercent, setTaxPercent] = useState(11);
   const [defaultRiskPct, setDefaultRiskPct] = useState(5);
   const [items, setItems] = useState<Item[]>(() => {
@@ -502,7 +502,7 @@ export default function BOQ({
         </label>
         <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--muted, #93a69a)" }}>
           {idText ? "Kurs IDR/USD" : "FX IDR/USD"}
-          <input style={field} type="number" min="1" value={exchangeRate} onChange={(e) => setExchangeRate(Math.max(1, Number(e.target.value) || 16000))} />
+          <input style={field} type="number" min="1" value={exchangeRate} onChange={(e) => setExchangeRate(Math.max(1, Number(e.target.value) || 18400))} />
         </label>
         <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--muted, #93a69a)" }}>
           Default Risk (%)
