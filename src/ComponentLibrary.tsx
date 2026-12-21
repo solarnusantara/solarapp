@@ -460,7 +460,7 @@ export default function ComponentLibrary({
               <ShieldCheck size={12} /> Referensi Resmi Terverifikasi
             </span>
             <span className="pv-badge" style={{ background: "#122538", color: "#38bdf8", borderColor: "#1e3c5a" }}>
-              IEC 61724 / Standar Industri (.PAN / .OND) Compliant
+              IEC 61215 / IEC 61730 / IEC 61724
             </span>
           </div>
           <h1 style={{ fontSize: 24, fontWeight: 800, margin: "4px 0", letterSpacing: "-0.5px" }}>
@@ -468,12 +468,12 @@ export default function ComponentLibrary({
           </h1>
           <p style={{ margin: 0, color: "#8aa092", fontSize: 13 }}>
             {isId
-              ? "Database parameter teknis resmi untuk Modul Surya (PV), Inverter String/Sentral, dan BESS dari file manufaktur terakreditasi (.PAN / .OND) dan sertifikasi TÜV SÜD."
-              : "Official technical parameters for PV modules, inverters, and BESS sourced from authentic manufacturer files (.PAN/.OND)."}
+              ? "Database parameter teknis Modul Surya (PV), Inverter, dan BESS dari datasheet resmi pabrikan. Katalog ini terus dilengkapi secara bertahap dan terbuka."
+              : "Technical parameters for PV modules, inverters, and BESS sourced from official public manufacturer datasheets."}
           </p>
         </div>
 
-        {/* Action Button: Upload .PAN/.OND */}
+        {/* Action Buttons */}
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           {!canEditCatalog && (
             <span
@@ -513,17 +513,6 @@ export default function ComponentLibrary({
             >
               <Plus size={14} />
               {isId ? "Tambah Inverter" : "Add Inverter"}
-            </button>
-          )}
-          {canEditCatalog && (
-            <button
-              type="button"
-              className="secondary-button"
-              style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 14px", background: "#111c14", border: "1px solid #233b2a", color: "#b8f36b" }}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={14} />
-              {isId ? "Unggah File .PAN / .OND" : "Upload .PAN / .OND File"}
             </button>
           )}
           {activeProject && onNavigateToLayout && (
@@ -669,7 +658,6 @@ export default function ComponentLibrary({
             <>
               {filteredModules.map(mod => {
                 const isSelected = selectedModule?.id === mod.id;
-                const isMasSiluetaStandard = mod.id === "longi-lr8-66hgd-620";
                 return (
                   <div
                     key={mod.id}
@@ -708,11 +696,6 @@ export default function ComponentLibrary({
                       <span>⚖️ {fmt(mod.weightKg, " kg")}</span>
                     </div>
 
-                    {isMasSiluetaStandard && (
-                      <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 4, background: "#1c3321", border: "1px solid #2e5938", borderRadius: 4, padding: "2px 6px", fontSize: 10, color: "#b8f36b", fontWeight: 700 }}>
-                        ⭐ Standar Proyek PT Mas Silueta 744 kWp (Spesifikasi .PAN Resmi)
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -723,7 +706,6 @@ export default function ComponentLibrary({
             <>
               {filteredInverters.map(inv => {
                 const isSelected = selectedInverter?.id === inv.id;
-                const isMasSiluetaStandard = inv.id === "huawei-sun2000-150k-mg0";
                 return (
                   <div
                     key={inv.id}
@@ -761,11 +743,6 @@ export default function ComponentLibrary({
                       <span>⚖️ {fmt(inv.weightKg, " kg")}</span>
                     </div>
 
-                    {isMasSiluetaStandard && (
-                      <div style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 4, background: "#152a38", border: "1px solid #284c66", borderRadius: 4, padding: "2px 6px", fontSize: 10, color: "#38bdf8", fontWeight: 700 }}>
-                        ⭐ Inverter Utama Proyek Mas Silueta (4x 150 kW = 600 kWac)
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -879,7 +856,7 @@ export default function ComponentLibrary({
                   </h2>
                   {!isHelioId(selectedModule.id) && (
                     <div style={{ fontSize: 11, color: "#8aa092" }}>
-                      Sertifikasi: TüV SüD / IEC 61215 / IEC 61730 · Garansi 12 Thn Material, 30 Thn Daya
+                      {selectedModule.sourceRef || "Datasheet resmi pabrikan (IEC 61215 / IEC 61730)"}
                     </div>
                   )}
                 </div>
