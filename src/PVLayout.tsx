@@ -4,7 +4,10 @@ import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
+import { suggestedElectrical } from "./v2/design";
 import { readUi } from "./v2/flag";
+import { LayoutFrame, NumberField, SegmentInspector, type Pane } from "./v2/LayoutFrame";
+import { Section } from "./v2/ui";
 import {
   Download,
   Grid2X2,
@@ -547,7 +550,7 @@ export default function PVLayout({
           localStorage.setItem(storageKey(userId, projectId), JSON.stringify(remoteLayout));
           localStorage.setItem(projectStorageKey(projectId), JSON.stringify(remoteLayout));
         } catch {}
-        setNotice(isId ? "✅ Desain terbaru berhasil disinkronkan dari Cloud Server Sonus." : "Latest layout synced from Sonus Cloud Server.");
+        if (readUi() === "v1") setNotice(isId ? "✅ Desain terbaru berhasil disinkronkan dari Cloud Server Sonus." : "Latest layout synced from Sonus Cloud Server.");
       } else if (localCandidate && isLayoutRicher(localCandidate, remoteLayout)) {
         // Only upload local draft if server has no layout yet
         setNotice(isId ? "🔄 Menyimpan draft lokal ke Cloud Server..." : "Uploading local draft to Cloud Server...");
@@ -1371,6 +1374,14 @@ export default function PVLayout({
   };
 
   // Electrical Auto-Sizing, Stringing, Spatial Clustering & IEC Conductor Solution
+  // Until somebody picks an inverter, v2 follows the suggestion the Listrik screens show for this many modules.
+  const layoutKwp = useMemo(() => segments.reduce((n, g) => n + (g.visible ? g.panels.length * (g.moduleWatts || 0) : 0), 0) / 1000, [segments]);
+  useEffect(() => {
+    if (readUi() !== "v2" || !layoutKwp || saved?.electricalConfig || electricalConfig !== suggestedConfig.current) return;
+    suggestedConfig.current = suggestedElectrical(layoutKwp);
+    setElectricalConfig(suggestedConfig.current);
+  }, [layoutKwp]);
+
   const electricalSolution = useMemo(() => {
     const seg = activeSegment || segments[0];
     return solveElectricalDesign(
@@ -1462,6 +1473,16 @@ export default function PVLayout({
 
   const originX = (viewBoxW - siteW * scale) / 2;
   const originY = (viewBoxH - siteH * scale) / 2;
+  /** The drawing is fitted into whatever room it gets, so one drawing unit is rarely one screen pixel. */
+  const unitsPerPx = () => 1 / (svgRef.current?.getScreenCTM()?.a || 1);
+  const mmPerPx = () => unitsPerPx() / (scale * zoom);
+  // The satellite image is north-up and then turned by this much, so north turns with it.
+  const northDeg = site?.rotationDeg || 0;
+  // Longest round length that fits the scale bar at this zoom.
+  const barMaxM = 100 / (scale * zoom) / 1000;
+  const barStep = 10 ** Math.floor(Math.log10(barMaxM));
+  const barM = [5, 2, 1].map((n) => n * barStep).find((n) => n <= barMaxM) ?? barStep;
+  const barUnits = barM * 1000 * scale * zoom;
 
   // Background image upload
   const handleBackgroundUpload = (file?: File) => {
@@ -1475,6 +1496,884 @@ export default function PVLayout({
     };
     reader.readAsDataURL(file);
   };
+
+  const canvas = (
+          <div
+            className="pv-canvas-wrap"
+            style={{
+              flex: 1,
+              position: "relative",
+              overflow: "hidden",
+              minHeight: 480,
+              background: "#080e0a",
+              cursor: toolMode === "pan" ? "grab" : "default",
+            }}
+            onPointerDown={e => {
+              if (toolMode === "pan" || isSpacePressedRef.current || e.button === 1) {
+                isPanningRef.current = true;
+                panStartRef.current = { x: e.clientX * unitsPerPx() - pan.x, y: e.clientY * unitsPerPx() - pan.y };
+                (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+              } else if (toolMode === "keepout" || toolMode === "walkway") {
+                const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+                if (at) {
+                  const metricX = Math.round(at.x);
+                  const metricY = Math.round(at.y);
+                  setDrawingRect({ startX: metricX, startY: metricY, currentX: metricX, currentY: metricY });
+                  setDrawingKind(toolMode);
+                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                }
+              } else if (toolMode === "rectangle" || toolMode === "polygon") {
+                const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+                if (at) {
+                  const metricX = Math.round(at.x);
+                  const metricY = Math.round(at.y);
+                  setDrawingRect({ startX: metricX, startY: metricY, currentX: metricX, currentY: metricY });
+                  setDrawingKind("segment");
+                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                }
+              } else if (toolMode === "select") {
+                setSelectedKeepout(null);
+              }
+            }}
+            onPointerLeave={() => {
+              pointerFilter.current.x.reset();
+              pointerFilter.current.y.reset();
+              session?.leaveCanvas();
+            }}
+            onPointerMove={e => {
+              const f = pointerFilter.current;
+              const smooth = toSite(canvasRef, f.x.next(e.clientX, e.timeStamp), f.y.next(e.clientY, e.timeStamp), originX, originY, scale);
+              const exact = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+              if (smooth && exact) session?.cursor(smooth, exact);
+              if (draggingElecPin && elecPinDragStartRef.current) {
+                const dx = (e.clientX - elecPinDragStartRef.current.mouseX) * mmPerPx();
+                const dy = (e.clientY - elecPinDragStartRef.current.mouseY) * mmPerPx();
+                const nx = Math.round(elecPinDragStartRef.current.initialX + dx);
+                const ny = Math.round(elecPinDragStartRef.current.initialY + dy);
+                if (draggingElecPin.kind === "mdp") {
+                  setElectricalConfig(prev => ({
+                    ...prev,
+                    mdpPin: { id: "mdp-main", label: "MDP / PLN", x: nx, y: ny, userDragged: true },
+                  }));
+                } else if (typeof draggingElecPin.index === "number") {
+                  const pinIdx = draggingElecPin.index;
+                  setElectricalConfig(prev => {
+                    const pins = electricalSolution.inverterPins.map((p, i) =>
+                      i === pinIdx ? { ...p, x: nx, y: ny, userDragged: true } : p
+                    );
+                    return { ...prev, inverterPins: pins };
+                  });
+                }
+                return;
+              }
+              if (isPanningRef.current) {
+                setPan({ x: e.clientX * unitsPerPx() - panStartRef.current.x, y: e.clientY * unitsPerPx() - panStartRef.current.y });
+              } else if (drawingRect) {
+                const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+                if (at) {
+                  const metricX = Math.round(at.x);
+                  const metricY = Math.round(at.y);
+                  setDrawingRect(prev => prev ? { ...prev, currentX: metricX, currentY: metricY } : null);
+                }
+              } else if (draggingKeepout && keepoutDragStartRef.current) {
+                const dx = (e.clientX - keepoutDragStartRef.current.mouseX) * mmPerPx();
+                const dy = (e.clientY - keepoutDragStartRef.current.mouseY) * mmPerPx();
+                if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) keepoutDragStartRef.current.moved = true;
+                const nextRect = {
+                  x: Math.round(keepoutDragStartRef.current.initial.x + dx),
+                  y: Math.round(keepoutDragStartRef.current.initial.y + dy),
+                };
+                if (draggingKeepout.kind === "walkway") {
+                  setWalkways(prev => updateWalkwayRect(prev, String(draggingKeepout.id), nextRect));
+                } else {
+                  setObstacles(prev => updateObstacleRect(prev, Number(draggingKeepout.id), nextRect));
+                }
+              } else if (draggingSegmentId) {
+                const dx = (e.clientX - dragSegmentStartRef.current.mouseX) * mmPerPx();
+                const dy = (e.clientY - dragSegmentStartRef.current.mouseY) * mmPerPx();
+                const updatedPoly = dragSegmentStartRef.current.initialPoly.map(p => ({
+                  x: Math.round(p.x + dx),
+                  y: Math.round(p.y + dy),
+                }));
+                setSegments(prev => prev.map(s => s.id === draggingSegmentId ? { ...s, polygon: updatedPoly } : s));
+              } else if (draggingCorner) {
+                const dx = (e.clientX - dragCornerStartRef.current.mouseX) * mmPerPx();
+                const dy = (e.clientY - dragCornerStartRef.current.mouseY) * mmPerPx();
+                setSegments(prev => prev.map(s => {
+                  if (s.id !== draggingCorner.segId) return s;
+                  const newPoly = [...s.polygon];
+                  newPoly[draggingCorner.cornerIndex] = {
+                    x: Math.round(dragCornerStartRef.current.initialPt.x + dx),
+                    y: Math.round(dragCornerStartRef.current.initialPt.y + dy),
+                  };
+                  return { ...s, polygon: newPoly };
+                }));
+              }
+            }}
+            onPointerUp={e => {
+              if (drawingRect) {
+                const x1 = Math.min(drawingRect.startX, drawingRect.currentX);
+                const y1 = Math.min(drawingRect.startY, drawingRect.currentY);
+                const w = Math.abs(drawingRect.currentX - drawingRect.startX);
+                const h = Math.abs(drawingRect.currentY - drawingRect.startY);
+                const kind = drawingKind;
+                setDrawingRect(null);
+                setDrawingKind(null);
+                if (kind === "keepout" || kind === "walkway") {
+                  if (isValidRect({ x: x1, y: y1, w, h }) && w > 200 && h > 200) {
+                    createKeepoutFromRect(kind, x1, y1, w, h);
+                  }
+                } else if (w > 2000 && h > 2000) {
+                  const letter = String.fromCharCode(65 + segments.length);
+                  const color = SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length];
+                  const newId = `seg-${Date.now()}`;
+                  const newSeg: FieldSegment = {
+                    id: newId,
+                    name: `Segment ${letter}`,
+                    color,
+                    polygon: [
+                      { x: x1, y: y1 },
+                      { x: x1 + w, y: y1 },
+                      { x: x1 + w, y: y1 + h },
+                      { x: x1, y: y1 + h },
+                    ],
+                    orientation: "landscape",
+                    tilt: 10,
+                    azimuth: 0,
+                    gap: 20,
+                    setback: 300,
+                    moduleWatts: 580,
+                    moduleWidth: 2278,
+                    moduleHeight: 1134,
+                    panels: [],
+                    visible: true,
+                  };
+                  const next = [...segments, newSeg];
+                  setSegments(next);
+                  setActiveSegmentId(newId);
+                  pushHistory(next, obstacles, walkways);
+                  saveDraft(next);
+                  setNotice(isId ? `Segmen baru (${newSeg.name}) berhasil digambar.` : `New segment (${newSeg.name}) created.`);
+                  setToolMode("select");
+                }
+              }
+              if (draggingElecPin) {
+                setDraggingElecPin(null);
+                elecPinDragStartRef.current = null;
+                saveDraft();
+              }
+              if (draggingKeepout) {
+                const start = keepoutDragStartRef.current;
+                if (start?.moved) {
+                  // Recompute the final rectangle from the pointer-up coordinates and commit against
+                  // the live refs, so the last pointer-move render cannot leave stale geometry saved.
+                  const dx = (e.clientX - start.mouseX) * mmPerPx();
+                  const dy = (e.clientY - start.mouseY) * mmPerPx();
+                  const finalRect = {
+                    x: Math.round(start.initial.x + dx),
+                    y: Math.round(start.initial.y + dy),
+                  };
+                  const liveWalkways = start.ref.kind === "walkway"
+                    ? updateWalkwayRect(walkwaysRef.current, String(start.ref.id), finalRect)
+                    : walkwaysRef.current;
+                  const liveObstacles = start.ref.kind === "obstacle"
+                    ? updateObstacleRect(obstaclesRef.current, Number(start.ref.id), finalRect)
+                    : obstaclesRef.current;
+                  if (start.ref.kind === "walkway") setWalkways(liveWalkways);
+                  else setObstacles(liveObstacles);
+                  pushHistory(segments, liveObstacles, liveWalkways);
+                  saveDraft(segments, liveObstacles, liveWalkways);
+                }
+                setDraggingKeepout(null);
+                keepoutDragStartRef.current = null;
+              }
+              if (draggingSegmentId || draggingCorner) {
+                setDraggingSegmentId(null);
+                setDraggingCorner(null);
+                saveDraft(segments, obstacles, walkways);
+                pushHistory(segments, obstacles, walkways);
+              }
+              isPanningRef.current = false;
+              try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+            }}
+            onWheel={e => {
+              if (readUi() === "v2") {
+                const m = svgRef.current?.getScreenCTM();
+                if (!m) return;
+                const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+                const next = Math.min(8, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.0015)));
+                const about = (at: number, mid: number, off: number) => at - mid - (next / zoom) * (at - mid - off);
+                setZoom(next);
+                setPan({ x: about(p.x, viewBoxW / 2, pan.x), y: about(p.y, viewBoxH / 2, pan.y) });
+              } else if (e.shiftKey) {
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 0.1 : -0.1;
+                setZoom(prev => Math.min(3.5, Math.max(0.4, Number((prev + delta).toFixed(2)))));
+              }
+            }}
+          >
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
+              style={{ width: "100%", height: "100%", display: "block" }}
+            >
+              <defs>
+                <clipPath id="site-boundary-clip">
+                  <rect
+                    x={originX}
+                    y={originY}
+                    width={siteW * scale}
+                    height={siteH * scale}
+                    rx="4"
+                  />
+                </clipPath>
+              </defs>
+              <g ref={canvasRef} transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
+                {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally) */}
+                {layers.satellite && backgroundImage && (() => {
+                  const rotDeg = site?.rotationDeg || 0;
+                  const centerX = site?.imageCenterMm ? originX + site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
+                  const centerY = site?.imageCenterMm ? originY + site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
+                  const spanM = site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
+                  const imgPixelSize = spanM * 1000 * scale;
+
+                  // Normalize angle to [-180, 180]: e.g. 334° becomes -26° (counter-clockwise up to level)
+                  const normalizedAngle = ((rotDeg % 360) + 360) % 360;
+                  const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+
+                  return (
+                    <g clipPath="url(#site-boundary-clip)">
+                      <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
+                        <image
+                          href={backgroundImage}
+                          x={centerX - imgPixelSize / 2}
+                          y={centerY - imgPixelSize / 2}
+                          width={imgPixelSize}
+                          height={imgPixelSize}
+                          preserveAspectRatio="xMidYMid meet"
+                          opacity={backgroundOpacity}
+                          pointerEvents="none"
+                        />
+                      </g>
+                    </g>
+                  );
+                })()}
+
+                {/* 1b. Image overlays (manual placement, additive to the satellite background) */}
+                {overlays.filter(o => o.visible).map(o => (
+                  <image
+                    key={o.id}
+                    href={o.dataUrl}
+                    x={originX + o.x * scale}
+                    y={originY + o.y * scale}
+                    width={Math.max(1, o.w * scale)}
+                    height={Math.max(1, o.h * scale)}
+                    opacity={o.opacity}
+                    preserveAspectRatio="none"
+                    pointerEvents="none"
+                  />
+                ))}
+
+                {/* 2. Site Boundary Polygon */}
+                {layers.siteBoundary && (
+                  <rect
+                    x={originX}
+                    y={originY}
+                    width={siteW * scale}
+                    height={siteH * scale}
+                    fill={backgroundImage ? "#0f171220" : "#0d1a12"}
+                    stroke="#22c55e"
+                    strokeWidth="2.5"
+                    strokeDasharray="6 4"
+                    rx="4"
+                  />
+                )}
+
+                {/* 3. Walkways (Orange Corridors) */}
+                {layers.walkway && walkways.filter(w => w.visible !== false).map(w => {
+                  const isSel = sameKeepout(selectedKeepout, { kind: "walkway", id: w.id });
+                  return (
+                  <g key={w.id}>
+                    <rect
+                      x={originX + w.x * scale}
+                      y={originY + w.y * scale}
+                      width={w.w * scale}
+                      height={w.h * scale}
+                      fill="#ea580c"
+                      fillOpacity="0.45"
+                      stroke={isSel ? "#b8f36b" : "#f97316"}
+                      strokeWidth={isSel ? 3 : 1.5}
+                      strokeDasharray="4 3"
+                    />
+                    <text
+                      x={originX + (w.x + w.w / 2) * scale}
+                      y={originY + (w.y + w.h / 2) * scale}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#fed7aa"
+                      fontSize="9"
+                      fontWeight="700"
+                    >
+                      {w.label || "WALKWAY"}
+                    </text>
+                  </g>
+                  );
+                })}
+
+                {/* 4. Keepouts / Obstacles */}
+                {layers.keepouts && obstacles.filter(obs => obs.visible !== false).map(obs => {
+                  const isSel = sameKeepout(selectedKeepout, { kind: "obstacle", id: obs.id });
+                  return (
+                  <g key={obs.id}>
+                    <rect
+                      x={originX + obs.x * scale}
+                      y={originY + obs.y * scale}
+                      width={obs.w * scale}
+                      height={obs.h * scale}
+                      fill="#ef4444"
+                      fillOpacity="0.4"
+                      stroke={isSel ? "#b8f36b" : "#f87171"}
+                      strokeWidth={isSel ? 3 : 2}
+                      strokeDasharray="5 3"
+                    />
+                    <text
+                      x={originX + (obs.x + obs.w / 2) * scale}
+                      y={originY + (obs.y + obs.h / 2) * scale}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#ffffff"
+                      fontSize="10"
+                      fontWeight="800"
+                    >
+                      {obs.label}
+                    </text>
+                  </g>
+                  );
+                })}
+
+                {/* 5. Field Segments Outlines & Tags */}
+                {layers.fieldSegments && segments.map(seg => {
+                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3) return null;
+                  const ptsStr = seg.polygon.map(p => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ");
+                  const isActive = seg.id === activeSegment?.id;
+
+                  // Center position for segment badge
+                  const avgX = seg.polygon.reduce((acc, p) => acc + p.x, 0) / seg.polygon.length;
+                  const minX = Math.min(...seg.polygon.map(p => p.x));
+                  const minY = Math.min(...seg.polygon.map(p => p.y));
+
+                  return (
+                    <g key={seg.id}>
+                      <polygon
+                        points={ptsStr}
+                        fill={seg.color}
+                        fillOpacity={isActive ? "0.18" : "0.08"}
+                        stroke={seg.color}
+                        strokeWidth={isActive ? "3" : "1.8"}
+                        strokeDasharray={isActive ? "none" : "6 4"}
+                        style={{ cursor: "move" }}
+                        onPointerDown={e => {
+                          e.stopPropagation();
+                          setActiveSegmentId(seg.id);
+                          setDraggingSegmentId(seg.id);
+                          dragSegmentStartRef.current = {
+                            mouseX: e.clientX,
+                            mouseY: e.clientY,
+                            initialPoly: seg.polygon.map(p => ({ ...p })),
+                          };
+                          (e.currentTarget as any).setPointerCapture(e.pointerId);
+                        }}
+                      />
+                      {/* Clean Non-Intrusive Segment Badge (Doesn't cover PV panels) */}
+                      {layers.segmentLabels !== false && (
+                        isActive ? (
+                          <g
+                            transform={`translate(${originX + avgX * scale - 45}, ${originY + minY * scale - 26})`}
+                            style={{ cursor: "pointer", zIndex: 30 }}
+                            onClick={() => setActiveSegmentId(seg.id)}
+                          >
+                            <rect
+                              width="90"
+                              height="22"
+                              rx="5"
+                              fill="#0b1322f5"
+                              stroke={seg.color}
+                              strokeWidth="2"
+                              filter="drop-shadow(0 3px 6px rgba(0,0,0,0.6))"
+                            />
+                            <text
+                              x="45"
+                              y="15"
+                              textAnchor="middle"
+                              fill="#ffffff"
+                              fontSize="10.5"
+                              fontWeight="800"
+                            >
+                              {seg.name.replace(/Segment\s+/i, "Seg ")}
+                            </text>
+                          </g>
+                        ) : (
+                          <g
+                            transform={`translate(${originX + minX * scale + 10}, ${originY + minY * scale + 10})`}
+                            style={{ cursor: "pointer", opacity: 0.9 }}
+                            onClick={() => setActiveSegmentId(seg.id)}
+                            
+                          >
+                            <circle
+                              r="8.5"
+                              fill="#0f172af5"
+                              stroke={seg.color}
+                              strokeWidth="1.8"
+                            />
+                            <text
+                              y="3"
+                              textAnchor="middle"
+                              fill="#ffffff"
+                              fontSize="9"
+                              fontWeight="800"
+                            >
+                              {seg.name.replace(/[^A-Za-z0-9]/g, "").slice(-1) || "•"}
+                            </text>
+                          </g>
+                        )
+                      )}
+
+                      {/* 4 Draggable Corner Handles for Active Segment */}
+                      {isActive && seg.polygon.map((pt, idx) => (
+                        <circle
+                          key={idx}
+                          cx={originX + pt.x * scale}
+                          cy={originY + pt.y * scale}
+                          r={6}
+                          fill="#ffffff"
+                          stroke={seg.color}
+                          strokeWidth={2.5}
+                          style={{ cursor: "crosshair" }}
+                          onPointerDown={e => {
+                            e.stopPropagation();
+                            setDraggingCorner({ segId: seg.id, cornerIndex: idx });
+                            dragCornerStartRef.current = {
+                              mouseX: e.clientX,
+                              mouseY: e.clientY,
+                              initialPt: { ...pt },
+                            };
+                            (e.currentTarget as any).setPointerCapture(e.pointerId);
+                          }}
+                        />
+                      ))}
+                    </g>
+                  );
+                })}
+
+                {/* 5b. Interactive Drawing Box Preview */}
+                {drawingRect && (() => {
+                  const isWalkway = drawingKind === "walkway";
+                  const isKeepout = drawingKind === "keepout";
+                  return (
+                    <rect
+                      x={originX + Math.min(drawingRect.startX, drawingRect.currentX) * scale}
+                      y={originY + Math.min(drawingRect.startY, drawingRect.currentY) * scale}
+                      width={Math.abs(drawingRect.currentX - drawingRect.startX) * scale}
+                      height={Math.abs(drawingRect.currentY - drawingRect.startY) * scale}
+                      fill={isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
+                      stroke={isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
+                      strokeWidth="2"
+                      strokeDasharray="4 3"
+                    />
+                  );
+                })()}
+
+                {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
+                {layers.pvModules && segments.map(seg => {
+                  if (!seg.visible) return null;
+                  return seg.panels.map(panel => {
+                    const isSelected = selectedIds.has(panel.id);
+                    const px = originX + panel.x * scale;
+                    const py = originY + panel.y * scale;
+                    const pw = Math.max(1, panel.w * scale);
+                    const ph = Math.max(1, panel.h * scale);
+
+                    return (
+                      <g
+                        key={panel.id}
+                        onClick={e => {
+                          e.stopPropagation();
+                          if (e.shiftKey) {
+                            const next = new Set(selectedIds);
+                            if (next.has(panel.id)) next.delete(panel.id);
+                            else next.add(panel.id);
+                            setSelectedIds(next);
+                          } else {
+                            setSelectedIds(new Set([panel.id]));
+                          }
+                        }}
+                      >
+                        {/* Outer Aluminum Frame */}
+                        <rect
+                          x={px}
+                          y={py}
+                          width={pw}
+                          height={ph}
+                          rx="1"
+                          fill="#0f172a"
+                          stroke={isSelected ? "#b8f36b" : (seg.color || "#38bdf8")}
+                          strokeWidth={isSelected ? 2 : 0.8}
+                        />
+                        {/* Photovoltaic Deep Blue Cell Surface */}
+                        <rect
+                          x={px + 0.8}
+                          y={py + 0.8}
+                          width={Math.max(1, pw - 1.6)}
+                          height={Math.max(1, ph - 1.6)}
+                          fill={isSelected ? "#1d4ed8" : "#1e3a8a"}
+                          opacity="0.94"
+                        />
+                        {/* Silver Busbars & Grid Texture */}
+                        {pw > 16 && ph > 10 && (
+                          <>
+                            <line
+                              x1={px + pw / 2}
+                              y1={py + 1}
+                              x2={px + pw / 2}
+                              y2={py + ph - 1}
+                              stroke="#93c5fd"
+                              strokeWidth="0.6"
+                              strokeOpacity="0.75"
+                            />
+                            <line
+                              x1={px + 1}
+                              y1={py + ph / 2}
+                              x2={px + pw - 1}
+                              y2={py + ph / 2}
+                              stroke="#93c5fd"
+                              strokeWidth="0.5"
+                              strokeOpacity="0.6"
+                            />
+                          </>
+                        )}
+                      </g>
+                    );
+                  });
+                })}
+
+                {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
+                {toolMode === "select" && keepoutViews
+                  .filter(v => v.visible && ((v.kind === "walkway" && layers.walkway) || (v.kind === "obstacle" && layers.keepouts)))
+                  .map(v => (
+                    <rect
+                      key={`keepout-hit-${v.key}`}
+                      x={originX + v.x * scale}
+                      y={originY + v.y * scale}
+                      width={Math.max(2, v.w * scale)}
+                      height={Math.max(2, v.h * scale)}
+                      fill="transparent"
+                      pointerEvents="all"
+                      style={{ cursor: "move" }}
+                      onPointerDown={e => {
+                        e.stopPropagation();
+                        beginKeepoutDrag(e, v);
+                      }}
+                    />
+                  ))}
+                {/* 8. Electrical Wiring Overlay: DC/AC Routing + Draggable Inverter (AC/DC) & MDP Pins */}
+                {activeStep === 4 && (
+                  <g className="electrical-wiring-layer">
+                    {/* DC String Routing Lines (panel cluster -> inverter) */}
+                    {allPanels.map((p) => {
+                      const cIdx = electricalSolution.panelClusterMap.get(p.id) ?? 0;
+                      const invPin = electricalSolution.inverterPins[cIdx];
+                      if (!invPin) return null;
+                      const px = originX + (p.x + p.w / 2) * scale;
+                      const py = originY + (p.y + p.h / 2) * scale;
+                      const ix = originX + invPin.x * scale;
+                      const iy = originY + invPin.y * scale;
+                      return (
+                        <polyline
+                          key={`dc-wire-${p.id}`}
+                          points={`${px},${py} ${px},${iy} ${ix},${iy}`}
+                          fill="none"
+                          stroke="#22c55e"
+                          strokeOpacity="0.45"
+                          strokeWidth="1.2"
+                          pointerEvents="none"
+                        />
+                      );
+                    })}
+
+                    {/* AC Feeder Lines (each inverter -> MDP / PLN) */}
+                    {electricalSolution.inverterPins.map((invPin) => {
+                      const ix = originX + invPin.x * scale;
+                      const iy = originY + invPin.y * scale;
+                      const mx = originX + electricalSolution.mdpPin.x * scale;
+                      const my = originY + electricalSolution.mdpPin.y * scale;
+                      return (
+                        <polyline
+                          key={`ac-wire-${invPin.id}`}
+                          points={`${ix},${iy} ${mx},${iy} ${mx},${my}`}
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="2.2"
+                          strokeDasharray="6 3"
+                          pointerEvents="none"
+                        />
+                      );
+                    })}
+
+                    {/* Combiner Boxes (if needed) */}
+                    {electricalSolution.stringGroups
+                      .filter((g) => g.useCombiner && g.combinerPos)
+                      .map((g) => {
+                        const cx = originX + g.combinerPos!.x * scale;
+                        const cy = originY + g.combinerPos!.y * scale;
+                        return (
+                          <g key={`cb-${g.inverterIndex}`} pointerEvents="none">
+                            <rect
+                              x={cx - 6}
+                              y={cy - 6}
+                              width="12"
+                              height="12"
+                              rx="2"
+                              fill="#f8fafc"
+                              stroke="#0f172a"
+                              strokeWidth="1.5"
+                            />
+                            <text x={cx} y={cy + 3} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#0f172a">
+                              CB
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                    {/* Draggable Inverter (AC/DC) Pins */}
+                    {electricalSolution.inverterPins.map((pin, idx) => {
+                      const cx = originX + pin.x * scale;
+                      const cy = originY + pin.y * scale;
+                      return (
+                        <g
+                          key={pin.id}
+                          style={{ cursor: "grab" }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setDraggingElecPin({ kind: "inverter", index: idx });
+                            elecPinDragStartRef.current = {
+                              mouseX: e.clientX,
+                              mouseY: e.clientY,
+                              initialX: pin.x,
+                              initialY: pin.y,
+                            };
+                          }}
+                        >
+                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
+                          <text x={cx} y={cy - 1} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#ffffff">
+                            AC/DC
+                          </text>
+                          <text x={cx} y={cy + 7} textAnchor="middle" fontSize="6" fontWeight="800" fill="#d1fae5">
+                            {pin.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Draggable MDP / PLN Interconnect Pin */}
+                    {(() => {
+                      const mx = originX + electricalSolution.mdpPin.x * scale;
+                      const my = originY + electricalSolution.mdpPin.y * scale;
+                      return (
+                        <g
+                          style={{ cursor: "grab" }}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            setDraggingElecPin({ kind: "mdp" });
+                            elecPinDragStartRef.current = {
+                              mouseX: e.clientX,
+                              mouseY: e.clientY,
+                              initialX: electricalSolution.mdpPin.x,
+                              initialY: electricalSolution.mdpPin.y,
+                            };
+                          }}
+                        >
+                          <rect
+                            x={mx - 24}
+                            y={my - 11}
+                            width="48"
+                            height="22"
+                            rx="4"
+                            fill="#0284c7"
+                            stroke="#ffffff"
+                            strokeWidth="1.8"
+                          />
+                          <text x={mx} y={my + 3} textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#ffffff">
+                            MDP/PLN
+                          </text>
+                        </g>
+                      );
+                    })()}
+                  </g>
+                )}
+                <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
+              </g>
+
+              {/* ── Overlays: Scale Bar & North Compass ── */}
+              {/* Compass Rose */}
+              <g transform={`translate(${viewBoxW - 55}, ${viewBoxH - 85})`}>
+                <circle cx="20" cy="20" r="18" fill="#0f172af0" stroke="#38bdf8" strokeWidth="1.5" />
+                <g transform={`rotate(${northDeg} 20 20)`}>
+                  <path d="M 20 8 L 24 20 L 20 17.5 L 16 20 Z" fill="#ef4444" />
+                  <path d="M 20 32 L 24 20 L 20 17.5 L 16 20 Z" fill="#94a3b8" />
+                  <text x="20" y="7" textAnchor="middle" fill="#e8eee9" fontSize="7" fontWeight="700">U</text>
+                </g>
+              </g>
+
+              {/* Metric Scale Bar */}
+              <g transform={`translate(${viewBoxW - 140}, ${viewBoxH - 30})`}>
+                <rect width="125" height="22" rx="3" fill="#0f172af0" stroke="#334155" strokeWidth="1" />
+                <path d={`M${112 - barUnits} 13 V17 H112 V13`} fill="none" stroke="#ffffff" strokeWidth="1.5" />
+                <text x="112" y="10" textAnchor="end" fill="#cbd5e1" fontSize="8" fontWeight="600">{barM.toLocaleString("id-ID")} m</text>
+              </g>
+            </svg>
+          </div>
+  );
+  const keepoutPane = (
+            <KeepoutsPanel
+              walkways={walkways}
+              obstacles={obstacles}
+              selected={selectedKeepout}
+              toolMode={toolMode}
+              onTool={(tool: KeepoutTool) => setToolMode(tool)}
+              onFocus={focusKeepout}
+              onToggleVisibility={toggleKeepoutVisibility}
+              onDelete={deleteKeepout}
+              onUpdate={patchKeepout}
+              onCommit={commitKeepoutEdit}
+            />
+  );
+  const wiringPane = (
+            <ElectricalWiringPanel
+              config={electricalConfig}
+              solution={electricalSolution}
+              onChange={(patch) => setElectricalConfig(prev => ({ ...prev, ...patch }))}
+              onAutoRecommend={handleAutoRecommendInverter}
+              onResetPins={() => {
+                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
+                setNotice(isId ? "Posisi pin Inverter & MDP di-reset ke centroid K-Means otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
+              }}
+            />
+  );
+  const enginePane = (
+            <EngineRunPanel
+              projectId={projectId}
+              projectName={projectName ?? ""}
+              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
+              inputs={engineInputs}
+              onInputs={setEngineInputs}
+              section="electrical"
+            />
+  );
+  const advancedPane = (
+            <AdvancedPanel
+              projectId={projectId}
+              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
+              inputs={engineInputs}
+              onInputs={setEngineInputs}
+              overlays={overlays}
+              onOverlays={applyOverlays}
+            />
+  );
+  const mapModal = (
+      <GoogleMapsModal
+        isOpen={isMapsModalOpen}
+        onClose={() => setIsMapsModalOpen(false)}
+        onApply={handleGoogleMapsApply}
+        initialWidthMm={site?.boxes?.[0]?.widthM ? site.boxes[0].widthM * 1000 : settings.areaWidth}
+        initialHeightMm={site?.boxes?.[0]?.heightM ? site.boxes[0].heightM * 1000 : settings.areaHeight}
+        initialPolygonPoints={site?.polygonPoints}
+        initialRotationDeg={site?.rotationDeg}
+        initialCenter={site?.coordinates}
+        initialBoxes={site?.boxes}
+        initialCropPaddingM={site?.cropPaddingM}
+      />
+  );
+
+  if (readUi() === "v2") {
+    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : "segment";
+    const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
+    const editSegment = (key: keyof FieldSegment, value: any) => {
+      if (!activeSegment) return;
+      const next = segments.map((s) => (s.id === activeSegment.id ? { ...s, [key]: value } : s));
+      setSegments(next);
+      pushHistory(next, obstacles, walkways);
+      saveDraft(next);
+    };
+    const imagePane = (
+      <>
+        <Section title="Citra latar">
+          <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />Ambil dari peta</button>
+          <button type="button" className="s2-btn is-wide" onClick={() => imageInputRef.current?.click()}><ImagePlus size={14} aria-hidden="true" />Unggah gambar</button>
+          <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={(e) => { handleBackgroundUpload(e.target.files?.[0]); e.currentTarget.value = ""; }} />
+          {!backgroundImage && <p className="s2-note">Belum ada citra. Ambil dari peta supaya skala dan arahnya ikut terisi.</p>}
+        </Section>
+        {backgroundImage && (
+          <Section title="Tampilan">
+            <label className="s2-field">Opasitas {Math.round(backgroundOpacity * 100)}%
+              <input type="range" min="0.1" max="1" step="0.05" value={backgroundOpacity} onChange={(e) => setBackgroundOpacity(Number(e.target.value))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
+            </label>
+            {site && <NumberField label="Putar" unit="°" digits={1} min={0} max={360} value={site.rotationDeg || 0} onCommit={(v) => setSiteAndSave({ ...site, rotationDeg: v % 360 })} />}
+            <button type="button" className="s2-link" onClick={() => { setBackgroundImage(""); saveDraft(segments, obstacles, walkways, site, ""); }}>Hapus citra</button>
+          </Section>
+        )}
+      </>
+    );
+    return (
+      <>
+        <LayoutFrame
+          session={session}
+          segments={segments}
+          keepouts={keepoutViews}
+          activeSegment={activeSegment?.id ?? null}
+          activeKeepout={selectedKeepout}
+          areaM2={totalRoofArea}
+          coords={site && Number.isFinite(site.coordinates?.lat) ? `${site.coordinates.lat.toFixed(4)}, ${site.coordinates.lng.toFixed(4)}` : null}
+          tool={toolMode}
+          pane={pane}
+          layers={layers as unknown as Record<string, boolean>}
+          zoom={zoom}
+          canUndo={historyIndex > 0}
+          canRedo={historyIndex < history.length - 1}
+          hasImage={!!backgroundImage}
+          notice={notice}
+          canvas={canvas}
+          side={pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : activeSegment && (
+            <SegmentInspector
+              key={activeSegment.id}
+              seg={activeSegment}
+              bounds={segBounds}
+              onChange={editSegment}
+              onModule={handleSelectModulePreset}
+              onSize={handleUpdateSegmentGeometry}
+              onFill={() => handleGenerateSegmentPanels(activeSegment.id)}
+              onClear={() => handleClearSegmentPanels(activeSegment.id)}
+              onRemove={() => handleDeleteSegment(activeSegment.id)}
+              onToggle={() => handleToggleSegmentVisibility(activeSegment.id)}
+            />
+          )}
+          onTool={setToolMode}
+          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5 }[next])}
+          onSegment={(id) => { setActiveSegmentId(id); setSelectedKeepout(null); setActiveStep(2); }}
+          onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
+          onAdd={handleAddSegment}
+          onZoom={(next) => setZoom(Math.min(8, Math.max(0.4, next)))}
+          onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
+          onMap={() => setIsMapsModalOpen(true)}
+          onDxf={handleExportDxf}
+          onCsv={handleExportCsv}
+        />
+        {mapModal}
+      </>
+    );
+  }
 
   return (
     <section className="pv-studio-wrap">
@@ -1674,29 +2573,9 @@ export default function PVLayout({
         {leftPanelOpen && (
         <aside className="panel" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
           {activeStep === 3 ? (
-            <KeepoutsPanel
-              walkways={walkways}
-              obstacles={obstacles}
-              selected={selectedKeepout}
-              toolMode={toolMode}
-              onTool={(tool: KeepoutTool) => setToolMode(tool)}
-              onFocus={focusKeepout}
-              onToggleVisibility={toggleKeepoutVisibility}
-              onDelete={deleteKeepout}
-              onUpdate={patchKeepout}
-              onCommit={commitKeepoutEdit}
-            />
+            keepoutPane
           ) : activeStep === 4 ? (
-            <ElectricalWiringPanel
-              config={electricalConfig}
-              solution={electricalSolution}
-              onChange={(patch) => setElectricalConfig(prev => ({ ...prev, ...patch }))}
-              onAutoRecommend={handleAutoRecommendInverter}
-              onResetPins={() => {
-                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
-                setNotice(isId ? "Posisi pin Inverter & MDP di-reset ke centroid K-Means otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
-              }}
-            />
+            wiringPane
           ) : (
           <>
           {/* Top Tab Bar: [ Field Segment ] [ PV Module ] */}
@@ -2481,743 +3360,7 @@ export default function PVLayout({
               />
             </div>
           ) : (
-          <div
-            className="pv-canvas-wrap"
-            style={{
-              flex: 1,
-              position: "relative",
-              overflow: "hidden",
-              minHeight: 480,
-              background: "#080e0a",
-              cursor: toolMode === "pan" ? "grab" : "default",
-            }}
-            onPointerDown={e => {
-              if (toolMode === "pan" || isSpacePressedRef.current || e.button === 1) {
-                isPanningRef.current = true;
-                panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-                (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-              } else if (toolMode === "keepout" || toolMode === "walkway") {
-                const rect = svgRef.current?.getBoundingClientRect();
-                if (rect) {
-                  const mouseSvgX = (e.clientX - rect.left - pan.x) / zoom;
-                  const mouseSvgY = (e.clientY - rect.top - pan.y) / zoom;
-                  const metricX = Math.round((mouseSvgX - originX) / scale);
-                  const metricY = Math.round((mouseSvgY - originY) / scale);
-                  setDrawingRect({ startX: metricX, startY: metricY, currentX: metricX, currentY: metricY });
-                  setDrawingKind(toolMode);
-                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-                }
-              } else if (toolMode === "rectangle" || toolMode === "polygon") {
-                const rect = svgRef.current?.getBoundingClientRect();
-                if (rect) {
-                  const mouseSvgX = (e.clientX - rect.left - pan.x) / zoom;
-                  const mouseSvgY = (e.clientY - rect.top - pan.y) / zoom;
-                  const metricX = Math.round((mouseSvgX - originX) / scale);
-                  const metricY = Math.round((mouseSvgY - originY) / scale);
-                  setDrawingRect({ startX: metricX, startY: metricY, currentX: metricX, currentY: metricY });
-                  setDrawingKind("segment");
-                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-                }
-              } else if (toolMode === "select") {
-                setSelectedKeepout(null);
-              }
-            }}
-            onPointerLeave={() => {
-              pointerFilter.current.x.reset();
-              pointerFilter.current.y.reset();
-              session?.leaveCanvas();
-            }}
-            onPointerMove={e => {
-              const f = pointerFilter.current;
-              const smooth = toSite(canvasRef, f.x.next(e.clientX, e.timeStamp), f.y.next(e.clientY, e.timeStamp), originX, originY, scale);
-              const exact = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
-              if (smooth && exact) session?.cursor(smooth, exact);
-              if (draggingElecPin && elecPinDragStartRef.current) {
-                const dx = (e.clientX - elecPinDragStartRef.current.mouseX) / (scale * zoom);
-                const dy = (e.clientY - elecPinDragStartRef.current.mouseY) / (scale * zoom);
-                const nx = Math.round(elecPinDragStartRef.current.initialX + dx);
-                const ny = Math.round(elecPinDragStartRef.current.initialY + dy);
-                if (draggingElecPin.kind === "mdp") {
-                  setElectricalConfig(prev => ({
-                    ...prev,
-                    mdpPin: { id: "mdp-main", label: "MDP / PLN", x: nx, y: ny, userDragged: true },
-                  }));
-                } else if (typeof draggingElecPin.index === "number") {
-                  const pinIdx = draggingElecPin.index;
-                  setElectricalConfig(prev => {
-                    const pins = electricalSolution.inverterPins.map((p, i) =>
-                      i === pinIdx ? { ...p, x: nx, y: ny, userDragged: true } : p
-                    );
-                    return { ...prev, inverterPins: pins };
-                  });
-                }
-                return;
-              }
-              if (isPanningRef.current) {
-                setPan({ x: e.clientX - panStartRef.current.x, y: e.clientY - panStartRef.current.y });
-              } else if (drawingRect) {
-                const rect = svgRef.current?.getBoundingClientRect();
-                if (rect) {
-                  const mouseSvgX = (e.clientX - rect.left - pan.x) / zoom;
-                  const mouseSvgY = (e.clientY - rect.top - pan.y) / zoom;
-                  const metricX = Math.round((mouseSvgX - originX) / scale);
-                  const metricY = Math.round((mouseSvgY - originY) / scale);
-                  setDrawingRect(prev => prev ? { ...prev, currentX: metricX, currentY: metricY } : null);
-                }
-              } else if (draggingKeepout && keepoutDragStartRef.current) {
-                const dx = (e.clientX - keepoutDragStartRef.current.mouseX) / (scale * zoom);
-                const dy = (e.clientY - keepoutDragStartRef.current.mouseY) / (scale * zoom);
-                if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) keepoutDragStartRef.current.moved = true;
-                const nextRect = {
-                  x: Math.round(keepoutDragStartRef.current.initial.x + dx),
-                  y: Math.round(keepoutDragStartRef.current.initial.y + dy),
-                };
-                if (draggingKeepout.kind === "walkway") {
-                  setWalkways(prev => updateWalkwayRect(prev, String(draggingKeepout.id), nextRect));
-                } else {
-                  setObstacles(prev => updateObstacleRect(prev, Number(draggingKeepout.id), nextRect));
-                }
-              } else if (draggingSegmentId) {
-                const dx = (e.clientX - dragSegmentStartRef.current.mouseX) / (scale * zoom);
-                const dy = (e.clientY - dragSegmentStartRef.current.mouseY) / (scale * zoom);
-                const updatedPoly = dragSegmentStartRef.current.initialPoly.map(p => ({
-                  x: Math.round(p.x + dx),
-                  y: Math.round(p.y + dy),
-                }));
-                setSegments(prev => prev.map(s => s.id === draggingSegmentId ? { ...s, polygon: updatedPoly } : s));
-              } else if (draggingCorner) {
-                const dx = (e.clientX - dragCornerStartRef.current.mouseX) / (scale * zoom);
-                const dy = (e.clientY - dragCornerStartRef.current.mouseY) / (scale * zoom);
-                setSegments(prev => prev.map(s => {
-                  if (s.id !== draggingCorner.segId) return s;
-                  const newPoly = [...s.polygon];
-                  newPoly[draggingCorner.cornerIndex] = {
-                    x: Math.round(dragCornerStartRef.current.initialPt.x + dx),
-                    y: Math.round(dragCornerStartRef.current.initialPt.y + dy),
-                  };
-                  return { ...s, polygon: newPoly };
-                }));
-              }
-            }}
-            onPointerUp={e => {
-              if (drawingRect) {
-                const x1 = Math.min(drawingRect.startX, drawingRect.currentX);
-                const y1 = Math.min(drawingRect.startY, drawingRect.currentY);
-                const w = Math.abs(drawingRect.currentX - drawingRect.startX);
-                const h = Math.abs(drawingRect.currentY - drawingRect.startY);
-                const kind = drawingKind;
-                setDrawingRect(null);
-                setDrawingKind(null);
-                if (kind === "keepout" || kind === "walkway") {
-                  if (isValidRect({ x: x1, y: y1, w, h }) && w > 200 && h > 200) {
-                    createKeepoutFromRect(kind, x1, y1, w, h);
-                  }
-                } else if (w > 2000 && h > 2000) {
-                  const letter = String.fromCharCode(65 + segments.length);
-                  const color = SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length];
-                  const newId = `seg-${Date.now()}`;
-                  const newSeg: FieldSegment = {
-                    id: newId,
-                    name: `Segment ${letter}`,
-                    color,
-                    polygon: [
-                      { x: x1, y: y1 },
-                      { x: x1 + w, y: y1 },
-                      { x: x1 + w, y: y1 + h },
-                      { x: x1, y: y1 + h },
-                    ],
-                    orientation: "landscape",
-                    tilt: 10,
-                    azimuth: 0,
-                    gap: 20,
-                    setback: 300,
-                    moduleWatts: 580,
-                    moduleWidth: 2278,
-                    moduleHeight: 1134,
-                    panels: [],
-                    visible: true,
-                  };
-                  const next = [...segments, newSeg];
-                  setSegments(next);
-                  setActiveSegmentId(newId);
-                  pushHistory(next, obstacles, walkways);
-                  saveDraft(next);
-                  setNotice(isId ? `Segmen baru (${newSeg.name}) berhasil digambar.` : `New segment (${newSeg.name}) created.`);
-                  setToolMode("select");
-                }
-              }
-              if (draggingElecPin) {
-                setDraggingElecPin(null);
-                elecPinDragStartRef.current = null;
-                saveDraft();
-              }
-              if (draggingKeepout) {
-                const start = keepoutDragStartRef.current;
-                if (start?.moved) {
-                  // Recompute the final rectangle from the pointer-up coordinates and commit against
-                  // the live refs, so the last pointer-move render cannot leave stale geometry saved.
-                  const dx = (e.clientX - start.mouseX) / (scale * zoom);
-                  const dy = (e.clientY - start.mouseY) / (scale * zoom);
-                  const finalRect = {
-                    x: Math.round(start.initial.x + dx),
-                    y: Math.round(start.initial.y + dy),
-                  };
-                  const liveWalkways = start.ref.kind === "walkway"
-                    ? updateWalkwayRect(walkwaysRef.current, String(start.ref.id), finalRect)
-                    : walkwaysRef.current;
-                  const liveObstacles = start.ref.kind === "obstacle"
-                    ? updateObstacleRect(obstaclesRef.current, Number(start.ref.id), finalRect)
-                    : obstaclesRef.current;
-                  if (start.ref.kind === "walkway") setWalkways(liveWalkways);
-                  else setObstacles(liveObstacles);
-                  pushHistory(segments, liveObstacles, liveWalkways);
-                  saveDraft(segments, liveObstacles, liveWalkways);
-                }
-                setDraggingKeepout(null);
-                keepoutDragStartRef.current = null;
-              }
-              if (draggingSegmentId || draggingCorner) {
-                setDraggingSegmentId(null);
-                setDraggingCorner(null);
-                saveDraft(segments, obstacles, walkways);
-                pushHistory(segments, obstacles, walkways);
-              }
-              isPanningRef.current = false;
-              try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-            }}
-            onWheel={e => {
-              if (e.shiftKey) {
-                e.preventDefault();
-                const delta = e.deltaY < 0 ? 0.1 : -0.1;
-                setZoom(prev => Math.min(3.5, Math.max(0.4, Number((prev + delta).toFixed(2)))));
-              }
-            }}
-          >
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
-              style={{ width: "100%", height: "100%", display: "block" }}
-            >
-              <defs>
-                <clipPath id="site-boundary-clip">
-                  <rect
-                    x={originX}
-                    y={originY}
-                    width={siteW * scale}
-                    height={siteH * scale}
-                    rx="4"
-                  />
-                </clipPath>
-              </defs>
-              <g ref={canvasRef} transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
-                {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally) */}
-                {layers.satellite && backgroundImage && (() => {
-                  const rotDeg = site?.rotationDeg || 0;
-                  const centerX = site?.imageCenterMm ? originX + site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
-                  const centerY = site?.imageCenterMm ? originY + site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
-                  const spanM = site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
-                  const imgPixelSize = spanM * 1000 * scale;
-
-                  // Normalize angle to [-180, 180]: e.g. 334° becomes -26° (counter-clockwise up to level)
-                  const normalizedAngle = ((rotDeg % 360) + 360) % 360;
-                  const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
-
-                  return (
-                    <g clipPath="url(#site-boundary-clip)">
-                      <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
-                        <image
-                          href={backgroundImage}
-                          x={centerX - imgPixelSize / 2}
-                          y={centerY - imgPixelSize / 2}
-                          width={imgPixelSize}
-                          height={imgPixelSize}
-                          preserveAspectRatio="xMidYMid meet"
-                          opacity={backgroundOpacity}
-                          pointerEvents="none"
-                        />
-                      </g>
-                    </g>
-                  );
-                })()}
-
-                {/* 1b. Image overlays (manual placement, additive to the satellite background) */}
-                {overlays.filter(o => o.visible).map(o => (
-                  <image
-                    key={o.id}
-                    href={o.dataUrl}
-                    x={originX + o.x * scale}
-                    y={originY + o.y * scale}
-                    width={Math.max(1, o.w * scale)}
-                    height={Math.max(1, o.h * scale)}
-                    opacity={o.opacity}
-                    preserveAspectRatio="none"
-                    pointerEvents="none"
-                  />
-                ))}
-
-                {/* 2. Site Boundary Polygon */}
-                {layers.siteBoundary && (
-                  <rect
-                    x={originX}
-                    y={originY}
-                    width={siteW * scale}
-                    height={siteH * scale}
-                    fill={backgroundImage ? "#0f171220" : "#0d1a12"}
-                    stroke="#22c55e"
-                    strokeWidth="2.5"
-                    strokeDasharray="6 4"
-                    rx="4"
-                  />
-                )}
-
-                {/* 3. Walkways (Orange Corridors) */}
-                {layers.walkway && walkways.filter(w => w.visible !== false).map(w => {
-                  const isSel = sameKeepout(selectedKeepout, { kind: "walkway", id: w.id });
-                  return (
-                  <g key={w.id}>
-                    <rect
-                      x={originX + w.x * scale}
-                      y={originY + w.y * scale}
-                      width={w.w * scale}
-                      height={w.h * scale}
-                      fill="#ea580c"
-                      fillOpacity="0.45"
-                      stroke={isSel ? "#b8f36b" : "#f97316"}
-                      strokeWidth={isSel ? 3 : 1.5}
-                      strokeDasharray="4 3"
-                    />
-                    <text
-                      x={originX + (w.x + w.w / 2) * scale}
-                      y={originY + (w.y + w.h / 2) * scale}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="#fed7aa"
-                      fontSize="9"
-                      fontWeight="700"
-                    >
-                      {w.label || "WALKWAY"}
-                    </text>
-                  </g>
-                  );
-                })}
-
-                {/* 4. Keepouts / Obstacles */}
-                {layers.keepouts && obstacles.filter(obs => obs.visible !== false).map(obs => {
-                  const isSel = sameKeepout(selectedKeepout, { kind: "obstacle", id: obs.id });
-                  return (
-                  <g key={obs.id}>
-                    <rect
-                      x={originX + obs.x * scale}
-                      y={originY + obs.y * scale}
-                      width={obs.w * scale}
-                      height={obs.h * scale}
-                      fill="#ef4444"
-                      fillOpacity="0.4"
-                      stroke={isSel ? "#b8f36b" : "#f87171"}
-                      strokeWidth={isSel ? 3 : 2}
-                      strokeDasharray="5 3"
-                    />
-                    <text
-                      x={originX + (obs.x + obs.w / 2) * scale}
-                      y={originY + (obs.y + obs.h / 2) * scale}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill="#ffffff"
-                      fontSize="10"
-                      fontWeight="800"
-                    >
-                      {obs.label}
-                    </text>
-                  </g>
-                  );
-                })}
-
-                {/* 5. Field Segments Outlines & Tags */}
-                {layers.fieldSegments && segments.map(seg => {
-                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3) return null;
-                  const ptsStr = seg.polygon.map(p => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ");
-                  const isActive = seg.id === activeSegment?.id;
-
-                  // Center position for segment badge
-                  const avgX = seg.polygon.reduce((acc, p) => acc + p.x, 0) / seg.polygon.length;
-                  const minX = Math.min(...seg.polygon.map(p => p.x));
-                  const minY = Math.min(...seg.polygon.map(p => p.y));
-
-                  return (
-                    <g key={seg.id}>
-                      <polygon
-                        points={ptsStr}
-                        fill={seg.color}
-                        fillOpacity={isActive ? "0.18" : "0.08"}
-                        stroke={seg.color}
-                        strokeWidth={isActive ? "3" : "1.8"}
-                        strokeDasharray={isActive ? "none" : "6 4"}
-                        style={{ cursor: "move" }}
-                        onPointerDown={e => {
-                          e.stopPropagation();
-                          setActiveSegmentId(seg.id);
-                          setDraggingSegmentId(seg.id);
-                          dragSegmentStartRef.current = {
-                            mouseX: e.clientX,
-                            mouseY: e.clientY,
-                            initialPoly: seg.polygon.map(p => ({ ...p })),
-                          };
-                          (e.currentTarget as any).setPointerCapture(e.pointerId);
-                        }}
-                      />
-                      {/* Clean Non-Intrusive Segment Badge (Doesn't cover PV panels) */}
-                      {layers.segmentLabels !== false && (
-                        isActive ? (
-                          <g
-                            transform={`translate(${originX + avgX * scale - 45}, ${originY + minY * scale - 26})`}
-                            style={{ cursor: "pointer", zIndex: 30 }}
-                            onClick={() => setActiveSegmentId(seg.id)}
-                          >
-                            <rect
-                              width="90"
-                              height="22"
-                              rx="5"
-                              fill="#0b1322f5"
-                              stroke={seg.color}
-                              strokeWidth="2"
-                              filter="drop-shadow(0 3px 6px rgba(0,0,0,0.6))"
-                            />
-                            <text
-                              x="45"
-                              y="15"
-                              textAnchor="middle"
-                              fill="#ffffff"
-                              fontSize="10.5"
-                              fontWeight="800"
-                            >
-                              {seg.name.replace(/Segment\s+/i, "Seg ")}
-                            </text>
-                          </g>
-                        ) : (
-                          <g
-                            transform={`translate(${originX + minX * scale + 10}, ${originY + minY * scale + 10})`}
-                            style={{ cursor: "pointer", opacity: 0.9 }}
-                            onClick={() => setActiveSegmentId(seg.id)}
-                            
-                          >
-                            <circle
-                              r="8.5"
-                              fill="#0f172af5"
-                              stroke={seg.color}
-                              strokeWidth="1.8"
-                            />
-                            <text
-                              y="3"
-                              textAnchor="middle"
-                              fill="#ffffff"
-                              fontSize="9"
-                              fontWeight="800"
-                            >
-                              {seg.name.replace(/[^A-Za-z0-9]/g, "").slice(-1) || "•"}
-                            </text>
-                          </g>
-                        )
-                      )}
-
-                      {/* 4 Draggable Corner Handles for Active Segment */}
-                      {isActive && seg.polygon.map((pt, idx) => (
-                        <circle
-                          key={idx}
-                          cx={originX + pt.x * scale}
-                          cy={originY + pt.y * scale}
-                          r={6}
-                          fill="#ffffff"
-                          stroke={seg.color}
-                          strokeWidth={2.5}
-                          style={{ cursor: "crosshair" }}
-                          onPointerDown={e => {
-                            e.stopPropagation();
-                            setDraggingCorner({ segId: seg.id, cornerIndex: idx });
-                            dragCornerStartRef.current = {
-                              mouseX: e.clientX,
-                              mouseY: e.clientY,
-                              initialPt: { ...pt },
-                            };
-                            (e.currentTarget as any).setPointerCapture(e.pointerId);
-                          }}
-                        />
-                      ))}
-                    </g>
-                  );
-                })}
-
-                {/* 5b. Interactive Drawing Box Preview */}
-                {drawingRect && (() => {
-                  const isWalkway = drawingKind === "walkway";
-                  const isKeepout = drawingKind === "keepout";
-                  return (
-                    <rect
-                      x={originX + Math.min(drawingRect.startX, drawingRect.currentX) * scale}
-                      y={originY + Math.min(drawingRect.startY, drawingRect.currentY) * scale}
-                      width={Math.abs(drawingRect.currentX - drawingRect.startX) * scale}
-                      height={Math.abs(drawingRect.currentY - drawingRect.startY) * scale}
-                      fill={isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
-                      stroke={isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
-                      strokeWidth="2"
-                      strokeDasharray="4 3"
-                    />
-                  );
-                })()}
-
-                {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
-                {layers.pvModules && segments.map(seg => {
-                  if (!seg.visible) return null;
-                  return seg.panels.map(panel => {
-                    const isSelected = selectedIds.has(panel.id);
-                    const px = originX + panel.x * scale;
-                    const py = originY + panel.y * scale;
-                    const pw = Math.max(1, panel.w * scale);
-                    const ph = Math.max(1, panel.h * scale);
-
-                    return (
-                      <g
-                        key={panel.id}
-                        onClick={e => {
-                          e.stopPropagation();
-                          if (e.shiftKey) {
-                            const next = new Set(selectedIds);
-                            if (next.has(panel.id)) next.delete(panel.id);
-                            else next.add(panel.id);
-                            setSelectedIds(next);
-                          } else {
-                            setSelectedIds(new Set([panel.id]));
-                          }
-                        }}
-                      >
-                        {/* Outer Aluminum Frame */}
-                        <rect
-                          x={px}
-                          y={py}
-                          width={pw}
-                          height={ph}
-                          rx="1"
-                          fill="#0f172a"
-                          stroke={isSelected ? "#b8f36b" : (seg.color || "#38bdf8")}
-                          strokeWidth={isSelected ? 2 : 0.8}
-                        />
-                        {/* Photovoltaic Deep Blue Cell Surface */}
-                        <rect
-                          x={px + 0.8}
-                          y={py + 0.8}
-                          width={Math.max(1, pw - 1.6)}
-                          height={Math.max(1, ph - 1.6)}
-                          fill={isSelected ? "#1d4ed8" : "#1e3a8a"}
-                          opacity="0.94"
-                        />
-                        {/* Silver Busbars & Grid Texture */}
-                        {pw > 16 && ph > 10 && (
-                          <>
-                            <line
-                              x1={px + pw / 2}
-                              y1={py + 1}
-                              x2={px + pw / 2}
-                              y2={py + ph - 1}
-                              stroke="#93c5fd"
-                              strokeWidth="0.6"
-                              strokeOpacity="0.75"
-                            />
-                            <line
-                              x1={px + 1}
-                              y1={py + ph / 2}
-                              x2={px + pw - 1}
-                              y2={py + ph / 2}
-                              stroke="#93c5fd"
-                              strokeWidth="0.5"
-                              strokeOpacity="0.6"
-                            />
-                          </>
-                        )}
-                      </g>
-                    );
-                  });
-                })}
-
-                {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
-                {toolMode === "select" && keepoutViews
-                  .filter(v => v.visible && ((v.kind === "walkway" && layers.walkway) || (v.kind === "obstacle" && layers.keepouts)))
-                  .map(v => (
-                    <rect
-                      key={`keepout-hit-${v.key}`}
-                      x={originX + v.x * scale}
-                      y={originY + v.y * scale}
-                      width={Math.max(2, v.w * scale)}
-                      height={Math.max(2, v.h * scale)}
-                      fill="transparent"
-                      pointerEvents="all"
-                      style={{ cursor: "move" }}
-                      onPointerDown={e => {
-                        e.stopPropagation();
-                        beginKeepoutDrag(e, v);
-                      }}
-                    />
-                  ))}
-                {/* 8. Electrical Wiring Overlay: DC/AC Routing + Draggable Inverter (AC/DC) & MDP Pins */}
-                {activeStep === 4 && (
-                  <g className="electrical-wiring-layer">
-                    {/* DC String Routing Lines (panel cluster -> inverter) */}
-                    {allPanels.map((p) => {
-                      const cIdx = electricalSolution.panelClusterMap.get(p.id) ?? 0;
-                      const invPin = electricalSolution.inverterPins[cIdx];
-                      if (!invPin) return null;
-                      const px = originX + (p.x + p.w / 2) * scale;
-                      const py = originY + (p.y + p.h / 2) * scale;
-                      const ix = originX + invPin.x * scale;
-                      const iy = originY + invPin.y * scale;
-                      return (
-                        <polyline
-                          key={`dc-wire-${p.id}`}
-                          points={`${px},${py} ${px},${iy} ${ix},${iy}`}
-                          fill="none"
-                          stroke="#22c55e"
-                          strokeOpacity="0.45"
-                          strokeWidth="1.2"
-                          pointerEvents="none"
-                        />
-                      );
-                    })}
-
-                    {/* AC Feeder Lines (each inverter -> MDP / PLN) */}
-                    {electricalSolution.inverterPins.map((invPin) => {
-                      const ix = originX + invPin.x * scale;
-                      const iy = originY + invPin.y * scale;
-                      const mx = originX + electricalSolution.mdpPin.x * scale;
-                      const my = originY + electricalSolution.mdpPin.y * scale;
-                      return (
-                        <polyline
-                          key={`ac-wire-${invPin.id}`}
-                          points={`${ix},${iy} ${mx},${iy} ${mx},${my}`}
-                          fill="none"
-                          stroke="#38bdf8"
-                          strokeWidth="2.2"
-                          strokeDasharray="6 3"
-                          pointerEvents="none"
-                        />
-                      );
-                    })}
-
-                    {/* Combiner Boxes (if needed) */}
-                    {electricalSolution.stringGroups
-                      .filter((g) => g.useCombiner && g.combinerPos)
-                      .map((g) => {
-                        const cx = originX + g.combinerPos!.x * scale;
-                        const cy = originY + g.combinerPos!.y * scale;
-                        return (
-                          <g key={`cb-${g.inverterIndex}`} pointerEvents="none">
-                            <rect
-                              x={cx - 6}
-                              y={cy - 6}
-                              width="12"
-                              height="12"
-                              rx="2"
-                              fill="#f8fafc"
-                              stroke="#0f172a"
-                              strokeWidth="1.5"
-                            />
-                            <text x={cx} y={cy + 3} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#0f172a">
-                              CB
-                            </text>
-                          </g>
-                        );
-                      })}
-
-                    {/* Draggable Inverter (AC/DC) Pins */}
-                    {electricalSolution.inverterPins.map((pin, idx) => {
-                      const cx = originX + pin.x * scale;
-                      const cy = originY + pin.y * scale;
-                      return (
-                        <g
-                          key={pin.id}
-                          style={{ cursor: "grab" }}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            setDraggingElecPin({ kind: "inverter", index: idx });
-                            elecPinDragStartRef.current = {
-                              mouseX: e.clientX,
-                              mouseY: e.clientY,
-                              initialX: pin.x,
-                              initialY: pin.y,
-                            };
-                          }}
-                        >
-                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
-                          <text x={cx} y={cy - 1} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#ffffff">
-                            AC/DC
-                          </text>
-                          <text x={cx} y={cy + 7} textAnchor="middle" fontSize="6" fontWeight="800" fill="#d1fae5">
-                            {pin.label}
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* Draggable MDP / PLN Interconnect Pin */}
-                    {(() => {
-                      const mx = originX + electricalSolution.mdpPin.x * scale;
-                      const my = originY + electricalSolution.mdpPin.y * scale;
-                      return (
-                        <g
-                          style={{ cursor: "grab" }}
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            setDraggingElecPin({ kind: "mdp" });
-                            elecPinDragStartRef.current = {
-                              mouseX: e.clientX,
-                              mouseY: e.clientY,
-                              initialX: electricalSolution.mdpPin.x,
-                              initialY: electricalSolution.mdpPin.y,
-                            };
-                          }}
-                        >
-                          <rect
-                            x={mx - 24}
-                            y={my - 11}
-                            width="48"
-                            height="22"
-                            rx="4"
-                            fill="#0284c7"
-                            stroke="#ffffff"
-                            strokeWidth="1.8"
-                          />
-                          <text x={mx} y={my + 3} textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#ffffff">
-                            MDP/PLN
-                          </text>
-                        </g>
-                      );
-                    })()}
-                  </g>
-                )}
-                <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
-              </g>
-
-              {/* ── Overlays: Scale Bar & North Compass ── */}
-              {/* Compass Rose */}
-              <g transform={`translate(${viewBoxW - 55}, ${viewBoxH - 85})`}>
-                <circle cx="20" cy="20" r="18" fill="#0f172af0" stroke="#38bdf8" strokeWidth="1.5" />
-                <path d="M 20 6 L 25 20 L 20 17 L 15 20 Z" fill="#ef4444" />
-                <path d="M 20 34 L 25 20 L 20 17 L 15 20 Z" fill="#94a3b8" />
-                <text x="20" y="5" textAnchor="middle" fill="#38bdf8" fontSize="8" fontWeight="800">N</text>
-              </g>
-
-              {/* Metric Scale Bar */}
-              <g transform={`translate(${viewBoxW - 140}, ${viewBoxH - 30})`}>
-                <rect width="125" height="18" rx="3" fill="#0f172af0" stroke="#334155" strokeWidth="1" />
-                <line x1="12" y1="12" x2="112" y2="12" stroke="#ffffff" strokeWidth="2" />
-                <line x1="12" y1="8" x2="12" y2="14" stroke="#ffffff" strokeWidth="2" />
-                <line x1="45" y1="9" x2="45" y2="13" stroke="#ffffff" strokeWidth="1.5" />
-                <line x1="78" y1="9" x2="78" y2="13" stroke="#ffffff" strokeWidth="1.5" />
-                <line x1="112" y1="8" x2="112" y2="14" stroke="#ffffff" strokeWidth="2" />
-                <text x="12" y="7" fill="#cbd5e1" fontSize="7" fontWeight="700">0</text>
-                <text x="45" y="7" fill="#cbd5e1" fontSize="7" fontWeight="700">10</text>
-                <text x="78" y="7" fill="#cbd5e1" fontSize="7" fontWeight="700">20</text>
-                <text x="112" y="7" fill="#cbd5e1" fontSize="7" fontWeight="700">30 m</text>
-              </g>
-            </svg>
-          </div>
+          canvas
           )}
 
           {/* Canvas Footer Bar */}
@@ -3231,24 +3374,10 @@ export default function PVLayout({
           </div>
           {notice && <div className="pv-notice">{notice}</div>}
           {activeStep === 4 && (
-            <EngineRunPanel
-              projectId={projectId}
-              projectName={projectName ?? ""}
-              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
-              inputs={engineInputs}
-              onInputs={setEngineInputs}
-              section="electrical"
-            />
+            enginePane
           )}
           {activeStep === 5 && (
-            <AdvancedPanel
-              projectId={projectId}
-              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
-              inputs={engineInputs}
-              onInputs={setEngineInputs}
-              overlays={overlays}
-              onOverlays={applyOverlays}
-            />
+            advancedPane
           )}
         </div>
 
@@ -3534,18 +3663,7 @@ export default function PVLayout({
       </div>
 
       {/* Google Maps Scanner Modal */}
-      <GoogleMapsModal
-        isOpen={isMapsModalOpen}
-        onClose={() => setIsMapsModalOpen(false)}
-        onApply={handleGoogleMapsApply}
-        initialWidthMm={site?.boxes?.[0]?.widthM ? site.boxes[0].widthM * 1000 : settings.areaWidth}
-        initialHeightMm={site?.boxes?.[0]?.heightM ? site.boxes[0].heightM * 1000 : settings.areaHeight}
-        initialPolygonPoints={site?.polygonPoints}
-        initialRotationDeg={site?.rotationDeg}
-        initialCenter={site?.coordinates}
-        initialBoxes={site?.boxes}
-        initialCropPaddingM={site?.cropPaddingM}
-      />
+      {mapModal}
     </section>
   );
 }
