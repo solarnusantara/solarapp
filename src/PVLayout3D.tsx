@@ -1,5 +1,6 @@
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutSession } from "./collab/session";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
@@ -97,6 +98,7 @@ export default function PVLayout3D({
   projectId?: string | null;
   projectName?: string | null;
 }) {
+  const session = useLayoutSession(projectId);
   const scopedStorageKey = `${STORAGE_KEY}:project:${projectId ?? "unassigned"}`;
   const userScopedStorageKey = `${STORAGE_KEY}:${userId}:${projectId ?? "unassigned"}`;
   const roofConfigKey = `solar-apps-3d-roof:${projectId ?? "unassigned"}`;
@@ -213,7 +215,8 @@ export default function PVLayout3D({
     if (projectId) {
       if (manualClick) setIsSaving(true);
       try {
-        await api.saveProjectLayout(projectId, currentLayout);
+        // Only the roof setting: the copy above can be older than what others have drawn since.
+        await session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, roof3d } }));
       } catch (err) {
         console.warn("Failed to sync 3D config remotely:", err);
       }

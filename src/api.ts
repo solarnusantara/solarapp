@@ -309,11 +309,11 @@ export async function fetchProjectLayout(projectId: string): Promise<any | null>
   return null;
 }
 
-/** Fired with { projectId, layout } on every layout save, so other parts of the page can follow the edit. */
+/** Fired with { projectId, layout } when the layout changes here or on another computer. */
 export const LAYOUT_SAVED_EVENT = "sonus-layout-saved";
 
-export async function saveProjectLayout(projectId: string, layoutData: any): Promise<boolean> {
-  window.dispatchEvent(new CustomEvent(LAYOUT_SAVED_EVENT, { detail: { projectId, layout: layoutData } }));
+/** Replaces the whole stored layout. Only for servers without shared editing; see src/collab/session.ts. */
+export async function postWholeLayout(projectId: string, layoutData: any): Promise<boolean> {
   try {
     const res = await fetch(`/api/design/projects/${projectId}/layout`, {
       method: "POST",
@@ -321,7 +321,7 @@ export async function saveProjectLayout(projectId: string, layoutData: any): Pro
       credentials: "same-origin",
       body: JSON.stringify(layoutData),
     });
-    return res.ok;
+    return res.ok && !res.redirected;
   } catch (err) {
     console.warn("Failed to save remote layout:", err);
     return false;
@@ -349,7 +349,7 @@ export async function saveProjectBoq(projectId: string, boqData: any): Promise<b
       credentials: "same-origin",
       body: JSON.stringify(boqData),
     });
-    return res.ok;
+    return res.ok && !res.redirected;
   } catch (err) {
     console.warn("Failed to save remote boq:", err);
     return false;
