@@ -1508,6 +1508,16 @@ export default function PVLayout({
   const originX = (viewBoxW - siteW * scale) / 2;
   const originY = (viewBoxH - siteH * scale) / 2;
   /** The drawing is fitted into whatever room it gets, so one drawing unit is rarely one screen pixel. */
+  // Lines and labels keep one size on screen at any zoom and window size, like a drafting program.
+  const [fit, setFit] = useState(1);
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const o = new ResizeObserver(() => setFit(Math.min(el.clientWidth / viewBoxW, el.clientHeight / viewBoxH) || 1));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  const px = 1 / (zoom * fit);
   const unitsPerPx = () => 1 / (svgRef.current?.getScreenCTM()?.a || 1);
   const mmPerPx = () => unitsPerPx() / (scale * zoom);
   // Same function on every render, reading the newest values, so the modules are not redrawn while the pointer moves.
@@ -1766,7 +1776,7 @@ export default function PVLayout({
                   />
                 </clipPath>
               </defs>
-              <g ref={canvasRef} transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
+              <g ref={canvasRef} className="pv-lines" transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
                 {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally) */}
                 {layers.satellite && backgroundImage && (() => {
                   const rotDeg = site?.rotationDeg || 0;
@@ -1819,11 +1829,9 @@ export default function PVLayout({
                     y={originY}
                     width={siteW * scale}
                     height={siteH * scale}
-                    fill={backgroundImage ? "#0f171220" : "#0d1a12"}
-                    stroke="#22c55e"
-                    strokeWidth="2.5"
-                    strokeDasharray="6 4"
-                    rx="4"
+                    fill={backgroundImage ? "#0f171220" : "#101713"}
+                    stroke="#4b5d52"
+                    strokeWidth="1"
                   />
                 )}
 
@@ -1838,10 +1846,9 @@ export default function PVLayout({
                       width={w.w * scale}
                       height={w.h * scale}
                       fill="#ea580c"
-                      fillOpacity="0.45"
-                      stroke={isSel ? "#b8f36b" : "#f97316"}
-                      strokeWidth={isSel ? 3 : 1.5}
-                      strokeDasharray="4 3"
+                      fillOpacity="0.14"
+                      stroke={isSel ? "#b8f36b" : "#c2703d"}
+                      strokeWidth={isSel ? 1.5 : 1}
                     />
                     <text
                       x={originX + (w.x + w.w / 2) * scale}
@@ -1849,8 +1856,9 @@ export default function PVLayout({
                       textAnchor="middle"
                       dominantBaseline="middle"
                       fill="#fed7aa"
-                      fontSize="9"
-                      fontWeight="700"
+                      fontSize={11 * px}
+                      fontWeight="500"
+                      visibility={w.w * scale / px > 56 ? undefined : "hidden"}
                     >
                       {w.label || "WALKWAY"}
                     </text>
@@ -1869,19 +1877,19 @@ export default function PVLayout({
                       width={obs.w * scale}
                       height={obs.h * scale}
                       fill="#ef4444"
-                      fillOpacity="0.4"
-                      stroke={isSel ? "#b8f36b" : "#f87171"}
-                      strokeWidth={isSel ? 3 : 2}
-                      strokeDasharray="5 3"
+                      fillOpacity="0.14"
+                      stroke={isSel ? "#b8f36b" : "#c96060"}
+                      strokeWidth={isSel ? 1.5 : 1}
                     />
                     <text
                       x={originX + (obs.x + obs.w / 2) * scale}
                       y={originY + (obs.y + obs.h / 2) * scale}
                       textAnchor="middle"
                       dominantBaseline="middle"
-                      fill="#ffffff"
-                      fontSize="10"
-                      fontWeight="800"
+                      fill="#f3c0c0"
+                      fontSize={11 * px}
+                      fontWeight="500"
+                      visibility={obs.w * scale / px > 56 ? undefined : "hidden"}
                     >
                       {obs.label}
                     </text>
@@ -1895,20 +1903,14 @@ export default function PVLayout({
                   const ptsStr = seg.polygon.map(p => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ");
                   const isActive = seg.id === activeSegment?.id;
 
-                  // Center position for segment badge
-                  const avgX = seg.polygon.reduce((acc, p) => acc + p.x, 0) / seg.polygon.length;
-                  const minX = Math.min(...seg.polygon.map(p => p.x));
-                  const minY = Math.min(...seg.polygon.map(p => p.y));
-
                   return (
                     <g key={seg.id}>
                       <polygon
                         points={ptsStr}
-                        fill={seg.color}
-                        fillOpacity={isActive ? "0.18" : "0.08"}
-                        stroke={seg.color}
-                        strokeWidth={isActive ? "3" : "1.8"}
-                        strokeDasharray={isActive ? "none" : "6 4"}
+                        fill={isActive ? "#b8f36b" : "#8fa79a"}
+                        fillOpacity={isActive ? "0.08" : "0.05"}
+                        stroke={isActive ? "#b8f36b" : "#64786c"}
+                        strokeWidth={isActive ? 1.5 : 0.75}
                         style={{ cursor: "move" }}
                         onPointerDown={e => {
                           e.stopPropagation();
@@ -1922,83 +1924,6 @@ export default function PVLayout({
                           (e.currentTarget as any).setPointerCapture(e.pointerId);
                         }}
                       />
-                      {/* Clean Non-Intrusive Segment Badge (Doesn't cover PV panels) */}
-                      {layers.segmentLabels !== false && (
-                        isActive ? (
-                          <g
-                            transform={`translate(${originX + avgX * scale - 45}, ${originY + minY * scale - 26})`}
-                            style={{ cursor: "pointer", zIndex: 30 }}
-                            onClick={() => setActiveSegmentId(seg.id)}
-                          >
-                            <rect
-                              width="90"
-                              height="22"
-                              rx="5"
-                              fill="#0b1322f5"
-                              stroke={seg.color}
-                              strokeWidth="2"
-                              filter="drop-shadow(0 3px 6px rgba(0,0,0,0.6))"
-                            />
-                            <text
-                              x="45"
-                              y="15"
-                              textAnchor="middle"
-                              fill="#ffffff"
-                              fontSize="10.5"
-                              fontWeight="800"
-                            >
-                              {seg.name.replace(/Segment\s+/i, "Seg ")}
-                            </text>
-                          </g>
-                        ) : (
-                          <g
-                            transform={`translate(${originX + minX * scale + 10}, ${originY + minY * scale + 10})`}
-                            style={{ cursor: "pointer", opacity: 0.9 }}
-                            onClick={() => setActiveSegmentId(seg.id)}
-                            
-                          >
-                            <circle
-                              r="8.5"
-                              fill="#0f172af5"
-                              stroke={seg.color}
-                              strokeWidth="1.8"
-                            />
-                            <text
-                              y="3"
-                              textAnchor="middle"
-                              fill="#ffffff"
-                              fontSize="9"
-                              fontWeight="800"
-                            >
-                              {seg.name.replace(/[^A-Za-z0-9]/g, "").slice(-1) || "•"}
-                            </text>
-                          </g>
-                        )
-                      )}
-
-                      {/* 4 Draggable Corner Handles for Active Segment */}
-                      {isActive && seg.polygon.map((pt, idx) => (
-                        <circle
-                          key={idx}
-                          cx={originX + pt.x * scale}
-                          cy={originY + pt.y * scale}
-                          r={6}
-                          fill="#ffffff"
-                          stroke={seg.color}
-                          strokeWidth={2.5}
-                          style={{ cursor: "crosshair" }}
-                          onPointerDown={e => {
-                            e.stopPropagation();
-                            setDraggingCorner({ segId: seg.id, cornerIndex: idx });
-                            dragCornerStartRef.current = {
-                              mouseX: e.clientX,
-                              mouseY: e.clientY,
-                              initialPt: { ...pt },
-                            };
-                            (e.currentTarget as any).setPointerCapture(e.pointerId);
-                          }}
-                        />
-                      ))}
                     </g>
                   );
                 })}
@@ -2015,7 +1940,7 @@ export default function PVLayout({
                       height={Math.abs(drawingRect.currentY - drawingRect.startY) * scale}
                       fill={isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
                       stroke={isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
-                      strokeWidth="2"
+                      strokeWidth="1"
                       strokeDasharray="4 3"
                     />
                   );
@@ -2023,8 +1948,46 @@ export default function PVLayout({
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
                 {layers.pvModules && segments.map(seg => seg.visible && (
-                  <ModuleLayer key={seg.id} panels={seg.panels} color={seg.color || "#38bdf8"} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
+                  <ModuleLayer key={seg.id} panels={seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
                 ))}
+
+                {/* 6b. Segment names and corner handles, above the modules so they stay readable */}
+                {layers.fieldSegments && segments.map(seg => {
+                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3) return null;
+                  const isActive = seg.id === activeSegment?.id;
+                  const xs = seg.polygon.map(p => p.x), ys = seg.polygon.map(p => p.y);
+                  const x = originX + Math.min(...xs) * scale, y = originY + Math.min(...ys) * scale;
+                  const w = (Math.max(...xs) - Math.min(...xs)) * scale / px, h = (Math.max(...ys) - Math.min(...ys)) * scale / px;
+                  const name = seg.name.replace(/\s*\(.*$/, "") || seg.name, tag = isActive ? name : name.match(/\d+/)?.[0] ?? name.slice(0, 3);
+                  const wide = tag.length * 6.6 + 10;
+                  return (
+                    <g key={`tag-${seg.id}`}>
+                      {layers.segmentLabels !== false && (isActive || (w > wide + 12 && h > 30)) && (
+                        <g transform={`translate(${x} ${y}) scale(${px})`} style={{ cursor: "pointer" }} onClick={() => setActiveSegmentId(seg.id)}>
+                          <rect x={isActive ? 0 : 3} y={isActive ? -24 : 3} width={wide} height={17} rx={2} fill="#0c100f" fillOpacity={0.85} />
+                          <text x={(isActive ? 0 : 3) + wide / 2} y={isActive ? -11.5 : 15.5} textAnchor="middle" fill={isActive ? "#b8f36b" : "#cfdad3"} fontSize={11} fontWeight={500}>{tag}</text>
+                        </g>
+                      )}
+                      {isActive && seg.polygon.map((pt, idx) => (
+                        <g
+                          key={idx}
+                          transform={`translate(${originX + pt.x * scale} ${originY + pt.y * scale}) scale(${px})`}
+                          style={{ cursor: "crosshair" }}
+                          onPointerDown={e => {
+                            e.stopPropagation();
+                            setDraggingCorner({ segId: seg.id, cornerIndex: idx });
+                            dragCornerStartRef.current = { mouseX: e.clientX, mouseY: e.clientY, initialPt: { ...pt } };
+                            (e.currentTarget as any).setPointerCapture(e.pointerId);
+                          }}
+                        >
+                          {/* Small to look at, large enough to grab. */}
+                          <circle r={12} fill="transparent" />
+                          <rect x={-3.5} y={-3.5} width={7} height={7} fill="#0c100f" stroke="#b8f36b" strokeWidth={1.25} />
+                        </g>
+                      ))}
+                    </g>
+                  );
+                })}
 
                 {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
                 {toolMode === "select" && keepoutViews
@@ -2063,8 +2026,8 @@ export default function PVLayout({
                           points={`${px},${py} ${px},${iy} ${ix},${iy}`}
                           fill="none"
                           stroke="#22c55e"
-                          strokeOpacity="0.45"
-                          strokeWidth="1.2"
+                          strokeOpacity="0.4"
+                          strokeWidth="0.75"
                           pointerEvents="none"
                         />
                       );
@@ -2082,8 +2045,7 @@ export default function PVLayout({
                           points={`${ix},${iy} ${mx},${iy} ${mx},${my}`}
                           fill="none"
                           stroke="#38bdf8"
-                          strokeWidth="2.2"
-                          strokeDasharray="6 3"
+                          strokeWidth="1.25"
                           pointerEvents="none"
                         />
                       );
@@ -2133,7 +2095,7 @@ export default function PVLayout({
                             };
                           }}
                         >
-                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
+                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="1" />
                           <text x={cx} y={cy - 1} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#ffffff">
                             AC/DC
                           </text>
@@ -2170,7 +2132,7 @@ export default function PVLayout({
                             rx="4"
                             fill="#0284c7"
                             stroke="#ffffff"
-                            strokeWidth="1.8"
+                            strokeWidth="1"
                           />
                           <text x={mx} y={my + 3} textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#ffffff">
                             MDP/PLN
@@ -2186,18 +2148,18 @@ export default function PVLayout({
               {/* ── Overlays: Scale Bar & North Compass ── */}
               {/* Compass Rose */}
               <g transform={`translate(${viewBoxW - 55}, ${viewBoxH - 85})`}>
-                <circle cx="20" cy="20" r="18" fill="#0f172af0" stroke="#38bdf8" strokeWidth="1.5" />
+                <circle cx="20" cy="20" r="18" fill="#101713" fillOpacity="0.9" stroke="#4b5d52" strokeWidth="1" />
                 <g transform={`rotate(${northDeg} 20 20)`}>
-                  <path d="M 20 8 L 24 20 L 20 17.5 L 16 20 Z" fill="#ef4444" />
-                  <path d="M 20 32 L 24 20 L 20 17.5 L 16 20 Z" fill="#94a3b8" />
+                  <path d="M 20 9 L 23 20 L 20 18 L 17 20 Z" fill="#e8eee9" />
+                  <path d="M 20 31 L 23 20 L 20 18 L 17 20 Z" fill="#5f7167" />
                   <text x="20" y="7" textAnchor="middle" fill="#e8eee9" fontSize="7" fontWeight="700">U</text>
                 </g>
               </g>
 
               {/* Metric Scale Bar */}
               <g transform={`translate(${viewBoxW - 140}, ${viewBoxH - 30})`}>
-                <rect width="125" height="22" rx="3" fill="#0f172af0" stroke="#334155" strokeWidth="1" />
-                <path d={`M${112 - barUnits} 13 V17 H112 V13`} fill="none" stroke="#ffffff" strokeWidth="1.5" />
+                <rect width="125" height="22" rx="2" fill="#101713" fillOpacity="0.9" />
+                <path d={`M${112 - barUnits} 13 V17 H112 V13`} fill="none" stroke="#cfdad3" strokeWidth="1" />
                 <text x="112" y="10" textAnchor="end" fill="#cbd5e1" fontSize="8" fontWeight="600">{barM.toLocaleString("id-ID")} m</text>
               </g>
             </svg>
