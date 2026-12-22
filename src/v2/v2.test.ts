@@ -8,7 +8,10 @@ import { energyFromEngine, energyFromHourly } from "./energy";
 import { resolveUi } from "./flag";
 import { num, rupiah, signedPct } from "./format";
 import { moduleFor, nextStep, stepOf } from "./steps";
+import { LOSS_FIELDS } from "./losses";
 import { collectWarnings } from "./warnings";
+
+const all = new Set<string>(LOSS_FIELDS.map((f) => f.key));
 
 const preset = DEFAULT_CONDITION_PRESETS.tropical_flush;
 const project: Project = { id: "p", name: "P", type: "Rooftop", capacity: 999, status: "Planning", updated: "" };
@@ -82,13 +85,13 @@ describe("design from layout", () => {
   it("asks for a simulation only when location and modules exist", () => {
     expect(buildSimRequest(deriveDesign(layout({ site: null }), project), preset)).toBeNull();
     expect(buildSimRequest(deriveDesign(layout({ segments: [] }), project), preset)).toBeNull();
-    expect(buildSimRequest(deriveDesign(layout(), project), preset)).toMatchObject({ capacityKwp: 99.2, tiltDeg: 10, azimuthDeg: 196.7, soilingPct: 4.5, mountingType: "flush", weatherYear: 2024 });
+    expect(buildSimRequest(deriveDesign(layout(), project), preset)).toMatchObject({ capacityKwp: 99.2, tiltDeg: 10, azimuthDeg: 196.7, soilingPct: preset.soilingFlatPct, mountingType: "flush", weatherYear: 2024 });
   });
 });
 
 describe("energy", () => {
   it("reads the hourly simulation and marks assumed losses", () => {
-    const e = energyFromHourly(sim, preset, false)!;
+    const e = energyFromHourly(sim, preset, new Set())!;
     expect(e.prPct).toBeCloseTo(80);
     expect(e.losses.find((l) => l.key === "poa")!.deltaPct).toBeCloseTo(-1);
     expect(e.losses.find((l) => l.key === "soiling")).toMatchObject({ deltaPct: -4.5, assumed: true });
@@ -97,7 +100,7 @@ describe("energy", () => {
     expect(e.pValues.find((p) => p.p === 90)!.kwh).toBeCloseTo(92836, -1);
   });
   it("leaves P75 to P99 empty when no uncertainty is known", () => {
-    const e = energyFromHourly(sim, { ...preset, weatherVariabilityPct: undefined, systemVariabilityPct: undefined }, true)!;
+    const e = energyFromHourly(sim, { ...preset, weatherVariabilityPct: undefined, systemVariabilityPct: undefined }, all)!;
     expect(e.pValues.filter((p) => p.kwh !== null).map((p) => p.p)).toEqual([50]);
   });
   it("reads a real engine loss tree without the unmodelled stages", () => {
@@ -112,7 +115,7 @@ describe("energy", () => {
 describe("warnings", () => {
   const ids = (l: SavedLayout | null, saved = true) => {
     const design = deriveDesign(l, project);
-    return collectWarnings({ design, energy: l ? energyFromHourly(sim, preset, saved) : null, energyFailed: false, conditionSaved: saved }).map((w) => w.id);
+    return collectWarnings({ design, energy: l ? energyFromHourly(sim, preset, saved ? all : new Set()) : null, energyFailed: false, losses: { condition: preset, own: saved ? all : new Set(), onlyHere: false } }).map((w) => w.id);
   };
   it("lists what is really missing", () => {
     expect(ids(null)).toEqual(["coords", "layout"]);

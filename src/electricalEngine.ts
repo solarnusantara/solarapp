@@ -176,10 +176,12 @@ export function resolveModuleSpec(watts: number, widthMm: number, heightMm: numb
   };
 }
 
-export function recommendInverter(
+/** Inverters for a DC size, best DC/AC ratio with fewest units first. `extraUnits` also offers the same type with more units. */
+export function rankInverters(
   totalDcKwp: number,
-  preferHybrid: boolean = false
-): { inverter: DesignableInverter; count: number } {
+  preferHybrid: boolean = false,
+  extraUnits: number = 0
+): Array<{ inverter: DesignableInverter; count: number }> {
   const dc = Math.max(0.5, totalDcKwp);
   const targetAc = dc / 1.15; // Optimal EPC DC/AC ratio ~1.15
 
@@ -190,9 +192,9 @@ export function recommendInverter(
     : designable;
   const candidates = pool.length > 0 ? pool : designable;
 
-  let bestInv = candidates[0];
-  let bestCount = 1;
-  let bestScore = Infinity;
+  // 24 units keeps small sites tidy; a site too large for 24 of the biggest type gets as many as it needs.
+  const maxUnits = Math.max(24, Math.ceil(targetAc / Math.max(...candidates.map((c) => c.ratedPowerKw))) + extraUnits);
+  const ranked: Array<{ inverter: DesignableInverter; count: number; score: number }> = [];
 
   for (const inv of candidates) {
     // Avoid 1-phase inverter for > 12 kWp systems unless no alternative
@@ -200,22 +202,51 @@ export function recommendInverter(
     if (dc > 12 && is1Ph) continue;
     if (dc <= 6 && !is1Ph && candidates.some((c) => c.acVoltage.includes("1-Ph"))) continue;
 
-    const count = Math.max(1, Math.round(targetAc / inv.ratedPowerKw));
-    if (count > 24) continue;
-    const totalAc = inv.ratedPowerKw * count;
-    const ratio = dc / totalAc;
-    // Penalize out-of-band DC/AC ratio and high unit counts
-    const ratioPenalty = Math.abs(ratio - 1.15) * 10 + (ratio > 1.35 || ratio < 0.85 ? 5 : 0);
-    const countPenalty = (count - 1) * 0.45;
-    const score = ratioPenalty + countPenalty;
-    if (score < bestScore) {
-      bestScore = score;
-      bestInv = inv;
-      bestCount = count;
+    const fewest = Math.max(1, Math.round(targetAc / inv.ratedPowerKw));
+    for (let count = fewest; count <= fewest + extraUnits; count++) {
+      if (count > maxUnits) continue;
+      const totalAc = inv.ratedPowerKw * count;
+      const ratio = dc / totalAc;
+      // Penalize out-of-band DC/AC ratio and high unit counts
+      const ratioPenalty = Math.abs(ratio - 1.15) * 10 + (ratio > 1.35 || ratio < 0.85 ? 5 : 0);
+      const countPenalty = (count - 1) * 0.45;
+      if (count > fewest && ratio < 0.95) continue;
+      ranked.push({ inverter: inv, count, score: ratioPenalty + countPenalty });
     }
   }
+  if (!ranked.length) return [{ inverter: candidates[0], count: 1 }];
+  return ranked.sort((a, b) => a.score - b.score);
+}
 
-  return { inverter: bestInv, count: bestCount };
+export function recommendInverter(totalDcKwp: number, preferHybrid: boolean = false): { inverter: DesignableInverter; count: number } {
+  const { inverter, count } = rankInverters(totalDcKwp, preferHybrid)[0];
+  return { inverter, count };
+}
+
+/**
+ * Longest-needed string: starts at the length near the inverter's nominal voltage and grows, within its voltage
+ * limits, only when an inverter would otherwise get more strings than it has inputs.
+ */
+export function fitStringLength(auto: number, longest: number, shortest: number, modules: number[], inputs: number[]): number {
+  let best = auto, bestOver = Infinity, bestLoose = Infinity;
+  for (let n = auto; n <= Math.max(auto, longest); n++) {
+    let over = 0, loose = 0;
+    modules.forEach((m, i) => {
+      const s = stringsFor(m, n, shortest);
+      over += Math.max(0, s - inputs[i]);
+      loose += Math.max(0, m - s * n);
+    });
+    if (n === auto && over === 0) return auto;
+    if (over < bestOver || (over === bestOver && loose < bestLoose)) { best = n; bestOver = over; bestLoose = loose; }
+  }
+  return best;
+}
+
+/** Full strings, plus a shorter last one when the leftover modules still reach the inverter's lowest voltage. */
+function stringsFor(modules: number, perString: number, shortest: number): number {
+  if (modules === 0) return 0;
+  const full = Math.floor(modules / perString), rest = modules % perString;
+  return full + (rest >= shortest ? 1 : full === 0 ? 1 : 0);
 }
 
 export function calcDcVoltageDropPct(
@@ -365,7 +396,7 @@ export function solveElectricalDesign(
         id: `inverter-gap-${role}`,
         status: "warn",
         label: `Inverter ${role} tidak dipakai`,
-        detail: `${inv.manufacturer} ${inv.model}: ${inverterDesignGaps(inv).join(", ")} tidak ada di datasheet — cek manual`,
+        detail: `${inv.manufacturer} ${inv.model}: ${inverterDesignGaps(inv).join(", ")} tidak ada di datasheet. Periksa sendiri.`,
       });
     }
   }
@@ -423,6 +454,22 @@ export function solveElectricalDesign(
   const maxModulesPerString = Math.max(1, Math.floor(maxDcVoltageV / vocColdPerMod));
   const minModulesPerString = Math.max(1, Math.ceil(mpptMin / Math.max(1, vmpHotPerMod)));
 
+  // Spatial clustering for inverter pins
+  const { centroids, assignments } = clusterPanels(panels, totalUnits, areaW, areaH);
+  const clusterCounts = Array.from({ length: totalUnits }, () => 0);
+  const clusterPts = Array.from({ length: totalUnits }, () => ({ x: 0, y: 0, n: 0 }));
+  for (const p of panels) {
+    const cIdx = assignments.get(p.id) ?? 0;
+    if (cIdx < totalUnits) {
+      clusterCounts[cIdx] += 1;
+      clusterPts[cIdx].x += p.x + p.w / 2;
+      clusterPts[cIdx].y += p.y + p.h / 2;
+      clusterPts[cIdx].n += 1;
+    }
+  }
+
+  const inputsAt = (i: number) => (i < inverterCount ? inverter : secondaryInverter ?? inverter).totalDcInputs;
+
   // Pick optimal modules/string near inverter nominal DC voltage
   const idealForNominal = Math.round(inverter.nominalDcVoltageV / Math.max(1, moduleSpec.vmp));
   const autoModulesPerString = Math.max(
@@ -432,14 +479,12 @@ export function solveElectricalDesign(
   const chosenModulesPerString =
     config.manualModulesPerString && config.manualModulesPerString > 0
       ? Math.round(config.manualModulesPerString)
-      : autoModulesPerString;
+      : fitStringLength(autoModulesPerString, Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), minModulesPerString, clusterCounts, clusterCounts.map((_, i) => inputsAt(i)));
 
   const stringVocColdV = Number((chosenModulesPerString * vocColdPerMod).toFixed(1));
   const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
   const stringVmpHotV = Number((chosenModulesPerString * vmpHotPerMod).toFixed(1));
 
-  // Spatial clustering for inverter pins
-  const { centroids, assignments } = clusterPanels(panels, totalUnits, areaW, areaH);
   const inverterPins: EquipmentPin[] = centroids.map((c, idx) => {
     const existing = config.inverterPins?.[idx];
     if (existing?.userDragged && Number.isFinite(existing.x) && Number.isFinite(existing.y)) {
@@ -463,24 +508,11 @@ export function solveElectricalDesign(
       : { id: "mdp-main", label: "MDP / PLN", x: defaultMdpX, y: defaultMdpY, userDragged: false };
 
   // Build per-inverter string groups
-  const clusterCounts = Array.from({ length: totalUnits }, () => 0);
-  const clusterPts = Array.from({ length: totalUnits }, () => ({ x: 0, y: 0, n: 0 }));
-  for (const p of panels) {
-    const cIdx = assignments.get(p.id) ?? 0;
-    if (cIdx < totalUnits) {
-      clusterCounts[cIdx] += 1;
-      clusterPts[cIdx].x += p.x + p.w / 2;
-      clusterPts[cIdx].y += p.y + p.h / 2;
-      clusterPts[cIdx].n += 1;
-    }
-  }
-
   let totalStrings = 0;
   const stringGroups: StringGroup[] = inverterPins.map((pin, idx) => {
     const mods = clusterCounts[idx] || 0;
-    const fullStrings = chosenModulesPerString > 0 ? Math.floor(mods / chosenModulesPerString) : 0;
     const rem = chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
-    const stringCount = mods === 0 ? 0 : fullStrings + (rem >= minModulesPerString ? 1 : fullStrings === 0 ? 1 : 0);
+    const stringCount = stringsFor(mods, chosenModulesPerString, minModulesPerString);
     totalStrings += stringCount;
     const unitInverter = idx < inverterCount ? inverter : secondaryInverter ?? inverter;
     const useCombiner = stringCount >= 6 && unitInverter.mpptCount <= 2;
@@ -498,6 +530,8 @@ export function solveElectricalDesign(
       combinerPos: useCombiner ? { x: Math.round((cx + pin.x) / 2), y: Math.round((cy + pin.y) / 2) } : undefined,
     };
   });
+
+  const overfull = stringGroups.filter((g, i) => g.stringCount > inputsAt(i));
 
   // Compute Manhattan routing distances (mm -> m + vertical allowance)
   let totalDcDistM = 0;
@@ -568,21 +602,22 @@ export function solveElectricalDesign(
 
   // Electrical Validation Gate
   const validations: ValidationItem[] = [...gapNotes];
+  const n = (v: number, digits = 0) => v.toLocaleString("id-ID", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
   // 1. Voc Cold check
   if (stringVocColdV <= maxDcVoltageV) {
     validations.push({
       id: "voc-cold",
       status: "pass",
-      label: `Voc Dingin (${tMinC}°C)`,
-      detail: `${stringVocColdV} V ≤ ${maxDcVoltageV} V max inverter`,
+      label: `Voc string pada ${n(tMinC)} °C`,
+      detail: `${n(stringVocColdV, 1)} V, batas inverter ${n(maxDcVoltageV)} V`,
     });
   } else {
     validations.push({
       id: "voc-cold",
       status: "fail",
-      label: `Voc Dingin (${tMinC}°C) OVERVOLTAGE`,
-      detail: `${stringVocColdV} V > ${maxDcVoltageV} V max inverter (kurangi modul/string)`,
+      label: `Voc string pada ${n(tMinC)} °C melebihi batas inverter`,
+      detail: `${n(stringVocColdV, 1)} V, batas inverter ${n(maxDcVoltageV)} V. Kurangi modul per string.`,
     });
   }
 
@@ -591,33 +626,35 @@ export function solveElectricalDesign(
     validations.push({
       id: "vmp-mppt",
       status: "pass",
-      label: `Rentang MPPT (${mpptMin}–${mpptMax} V)`,
-      detail: `Vmp panas ${stringVmpHotV} V / nom ${stringVmpNomV} V dalam rentang MPPT`,
+      label: "Tegangan string di rentang MPPT",
+      detail: `Vmp ${n(stringVmpHotV, 1)} V saat panas, ${n(stringVmpNomV, 1)} V nominal, rentang ${n(mpptMin)} sampai ${n(mpptMax)} V`,
     });
   } else {
     validations.push({
       id: "vmp-mppt",
       status: "fail",
-      label: "Tegangan String di Luar MPPT",
-      detail: `Vmp panas ${stringVmpHotV} V (target ${mpptMin}–${mpptMax} V)`,
+      label: "Tegangan string di luar rentang MPPT",
+      detail: `Vmp ${n(stringVmpHotV, 1)} V saat panas, ${n(stringVmpNomV, 1)} V nominal, rentang ${n(mpptMin)} sampai ${n(mpptMax)} V`,
     });
   }
 
   // 3. String count vs Inverter DC Inputs
   const maxTotalInputs = totalDcInputsCount;
-  if (totalStrings <= maxTotalInputs) {
+  if (totalStrings <= maxTotalInputs && !overfull.length) {
     validations.push({
       id: "mppt-inputs",
       status: "pass",
-      label: "Kapasitas Input DC / MPPT",
-      detail: `${totalStrings} string ≤ ${maxTotalInputs} input (${totalMpptCount} MPPT total)`,
+      label: "Jumlah input inverter",
+      detail: `${n(totalStrings)} string, tersedia ${n(maxTotalInputs)} input di ${n(totalMpptCount)} MPPT`,
     });
   } else {
     validations.push({
       id: "mppt-inputs",
       status: "fail",
-      label: "Jumlah String Melebihi Input Inverter",
-      detail: `${totalStrings} string > ${maxTotalInputs} input tersedia (${totalMpptCount} MPPT · tambah unit inverter)`,
+      label: "Jumlah string melebihi input inverter",
+      detail: totalStrings > maxTotalInputs
+        ? `${totalStrings} string, tersedia ${maxTotalInputs} input. Tambah unit inverter atau panjangkan string.`
+        : `${overfull.map((g) => `${g.inverterLabel} ${g.stringCount} string`).join(", ")}, melebihi ${inputsAt(overfull[0].inverterIndex)} input per unit. Tambah unit inverter atau panjangkan string.`,
     });
   }
 
@@ -627,15 +664,15 @@ export function solveElectricalDesign(
     validations.push({
       id: "isc-mppt",
       status: "pass",
-      label: "Arus String (Isc)",
-      detail: `${moduleSpec.isc} A/string aman untuk input inverter`,
+      label: "Arus string (Isc)",
+      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A`,
     });
   } else {
     validations.push({
       id: "isc-mppt",
       status: "warn",
-      label: "Arus Isc Mendekati Batas Input",
-      detail: `Isc modul ${moduleSpec.isc} A vs ~${maxIscPerInput.toFixed(1)} A/input`,
+      label: "Arus string melebihi arus input",
+      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A`,
     });
   }
 
@@ -644,29 +681,29 @@ export function solveElectricalDesign(
     validations.push({
       id: "dc-ac",
       status: "warn",
-      label: "Belum Ada Modul di Layout 2D",
-      detail: "Generate panel di tab Mechanical terlebih dahulu",
+      label: "Belum ada modul di layout",
+      detail: "Isi modul di layout lebih dulu.",
     });
   } else if (dcAcRatio >= 0.95 && dcAcRatio <= 1.35) {
     validations.push({
       id: "dc-ac",
       status: "pass",
-      label: "Rasio DC/AC Optimal",
-      detail: `${dcAcRatio.toFixed(2)} (${dcNameplateKwp} kWp / ${acNameplateKw} kWac)`,
+      label: "Rasio DC/AC",
+      detail: `${n(dcAcRatio, 2)}, dari ${n(dcNameplateKwp, 1)} kWp dan ${n(acNameplateKw, 1)} kW AC`,
     });
   } else if (dcAcRatio > 1.35) {
     validations.push({
       id: "dc-ac",
       status: "warn",
-      label: "Rasio DC/AC Tinggi (Risiko Clipping)",
-      detail: `${dcAcRatio.toFixed(2)} > 1.35 — pertimbangkan tambah kapasitas/unit inverter`,
+      label: "Rasio DC/AC tinggi",
+      detail: `${n(dcAcRatio, 2)}, sebaiknya paling tinggi 1,35. Sebagian energi siang terpotong.`,
     });
   } else {
     validations.push({
       id: "dc-ac",
       status: "warn",
-      label: "Inverter Terlalu Besar (Oversized)",
-      detail: `DC/AC ${dcAcRatio.toFixed(2)} < 0.95 — pertimbangkan inverter lebih kecil`,
+      label: "Inverter terlalu besar",
+      detail: `Rasio DC/AC ${n(dcAcRatio, 2)}, sebaiknya paling rendah 0,95.`,
     });
   }
 
@@ -675,15 +712,15 @@ export function solveElectricalDesign(
     validations.push({
       id: "vdrop",
       status: "pass",
-      label: "Drop Tegangan Kabel (IEC)",
-      detail: `DC ${dcVoltageDropPct}% (≤1.5%) · AC ${acVoltageDropPct}% (≤2.0%)`,
+      label: "Drop tegangan kabel",
+      detail: `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, AC ${n(acVoltageDropPct, 2)} % dari batas 2 %`,
     });
   } else {
     validations.push({
       id: "vdrop",
       status: "warn",
-      label: "Drop Tegangan di Atas Target",
-      detail: `DC ${dcVoltageDropPct}% · AC ${acVoltageDropPct}% — naikkan penampang kabel (mm²)`,
+      label: "Drop tegangan di atas batas",
+      detail: `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, AC ${n(acVoltageDropPct, 2)} % dari batas 2 %. Perbesar kabel.`,
     });
   }
 

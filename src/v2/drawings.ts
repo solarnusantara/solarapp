@@ -12,7 +12,13 @@ export interface Plan {
   rails: Line[];
   inverters: Array<{ x: number; y: number; label: string; strings: number; modules: number }>;
   panel: { x: number; y: number } | null;
+  /** AC cables along the roof axes, the way their length is counted. */
+  cables: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
+  /** One bonding point at the start of every rail. */
+  bonds: Array<{ x: number; y: number }>;
   box: Rect;
+  /** `box` plus equipment standing beside the array: what a sheet with equipment has to show. */
+  view: Rect;
 }
 
 /** A3 landscape with the drawing area left of a title block, in mm of paper. */
@@ -45,18 +51,22 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   // Equipment positions nobody placed are the solver's guess; a drawing must not show them as decided.
   const placed = !!d.config?.inverterPins?.length;
   const inverters = placed && s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
-  return { modules, blocks, keepouts, rails, inverters, panel: d.config?.mdpPin && s ? { x: s.mdpPin.x, y: s.mdpPin.y } : null, box: bounds([...modules, ...keepouts]) };
+  const panel = d.config?.mdpPin && s ? { x: s.mdpPin.x, y: s.mdpPin.y } : null;
+  const cables = panel ? inverters.map((i) => ({ label: i.label, points: [{ x: i.x, y: i.y }, { x: panel.x, y: i.y }, panel] })) : [];
+  const spots = [...inverters, ...(panel ? [panel] : [])].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
+  return { modules, blocks, keepouts, rails, inverters, panel, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), box: bounds([...modules, ...keepouts]), view: bounds([...modules, ...keepouts, ...spots]) };
 }
 
-export function fitScale(box: Rect): number {
-  const need = Math.max(box.w / PAPER.area.w, box.h / PAPER.area.h);
+export function fitScale(box: Rect, area: { w: number; h: number } = PAPER.area): number {
+  const need = Math.max(box.w / area.w, box.h / area.h);
   return SCALES.find((s) => s >= need) ?? Math.ceil(need / 1000) * 1000;
 }
 
-export type SheetId = "layout" | "string" | "mounting";
+export type SheetId = "layout" | "string" | "mounting" | "cable" | "earth" | "load";
 /** AutoCAD R12 text, which every CAD program reads. One drawing unit is one millimetre; y points up. */
 export function planDxf(p: Plan, sheet: SheetId): string {
   const o: Array<string | number> = [];
+  const withRails = sheet === "mounting" || sheet === "earth", withUnits = sheet === "string" || sheet === "cable";
   const f = (v: number) => Number(v.toFixed(2));
   // R12 is an 8-bit format: characters outside ASCII come out as noise.
   const ascii = (t: string) => t.normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
@@ -66,7 +76,7 @@ export function planDxf(p: Plan, sheet: SheetId): string {
     o.push(0, "SEQEND", 8, layer);
   };
   const text = (x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
-  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(sheet === "mounting" ? ["REL"] : []), ...(sheet === "string" ? ["INVERTER"] : [])];
+  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(withRails ? ["REL"] : []), ...(withUnits ? ["INVERTER"] : []), ...(sheet === "cable" ? ["KABEL_AC"] : []), ...(sheet === "earth" ? ["BONDING"] : [])];
   o.push(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC");
   o.push(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length);
   layers.forEach((l, i) => o.push(0, "LAYER", 2, l, 70, 0, 62, i + 1, 6, "CONTINUOUS"));
@@ -74,8 +84,12 @@ export function planDxf(p: Plan, sheet: SheetId): string {
   for (const m of p.modules) rect(m, "PV_MODUL");
   for (const b of p.blocks) text(b.x, b.y - 300, 600, `${b.name}, ${b.modules} modul`, "PV_BLOK");
   for (const k of p.keepouts) { rect(k, "PENGHALANG"); text(k.x, k.y - 150, 300, k.label, "PENGHALANG"); }
-  if (sheet === "mounting") for (const l of p.rails) o.push(0, "LINE", 8, "REL", 10, f(l.x1), 20, f(-l.y1), 30, 0, 11, f(l.x2), 21, f(-l.y2), 31, 0);
-  if (sheet === "string") for (const i of p.inverters) { rect({ x: i.x - 500, y: i.y - 350, w: 1000, h: 700 }, "INVERTER"); text(i.x - 500, i.y - 500, 400, `${i.label}, ${i.strings} string`, "INVERTER"); }
+  const line = (l: Line, layer: string) => o.push(0, "LINE", 8, layer, 10, f(l.x1), 20, f(-l.y1), 30, 0, 11, f(l.x2), 21, f(-l.y2), 31, 0);
+  if (withRails) for (const l of p.rails) line(l, "REL");
+  if (sheet === "earth") for (const b of p.bonds) o.push(0, "CIRCLE", 8, "BONDING", 10, f(b.x), 20, f(-b.y), 30, 0, 40, 100);
+  if (sheet === "cable") for (const c of p.cables) c.points.slice(1).forEach((q, i) => line({ x1: c.points[i].x, y1: c.points[i].y, x2: q.x, y2: q.y }, "KABEL_AC"));
+  if (sheet === "cable" && p.panel) { rect({ x: p.panel.x - 500, y: p.panel.y - 350, w: 1000, h: 700 }, "INVERTER"); text(p.panel.x - 500, p.panel.y - 500, 400, "Panel AC", "INVERTER"); }
+  if (withUnits) for (const i of p.inverters) { rect({ x: i.x - 500, y: i.y - 350, w: 1000, h: 700 }, "INVERTER"); text(i.x - 500, i.y - 500, 400, `${i.label}, ${i.strings} string`, "INVERTER"); }
   o.push(0, "ENDSEC", 0, "EOF");
   return o.join("\r\n") + "\r\n";
 }

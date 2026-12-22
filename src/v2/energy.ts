@@ -5,6 +5,7 @@ import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { lossTree, out, sourceLabel } from "../reports/model";
 import { isNum } from "./format";
+import type { LossKey } from "./losses";
 
 export interface LossLine { key: string; label: string; deltaPct: number; source: string; assumed: boolean }
 export interface PValue { p: 50 | 75 | 90 | 99; kwh: number | null }
@@ -59,37 +60,38 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
   };
 }
 
-export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetSettings, conditionSaved: boolean): Energy | null {
+/** `own`: the loss assumptions somebody set for this project; the others are built-in. */
+export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetSettings, own: ReadonlySet<string>): Energy | null {
   if (!sim || !isNum(sim.energyAcKwh)) return null;
   const l = sim.losses;
-  const cond = conditionSaved ? "Kondisi rugi proyek" : "Kondisi rugi bawaan";
+  const from = (...keys: LossKey[]) => (keys.every((k) => own.has(k)) ? "Diisi untuk proyek" : "Asumsi bawaan");
   const line = (key: string, label: string, pct: number, source: string, assumed = false): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source, assumed });
-  const fromCond = (key: string, label: string, pct: number) => line(key, label, pct, cond, !conditionSaved);
+  const fromCond = (key: string, label: string, pct: number, k: LossKey) => line(key, label, pct, from(k), !own.has(k));
   const months: Array<number | null> = Array(12).fill(null);
   sim.monthly.forEach((m) => { if (m.monthIndex >= 1 && m.monthIndex <= 12) months[m.monthIndex - 1] = m.energyAcKwh; });
   const parts = [c.weatherVariabilityPct, c.systemVariabilityPct].filter(isNum);
   const sigma = parts.length ? Math.hypot(...parts) : null;
   const p = (z: number) => (sigma === null ? null : sim.energyAcKwh * (1 - (z * sigma) / 100));
   return {
-    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: `NASA POWER ${sim.weatherYear}`, ranAt: null,
+    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
     p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
     poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months,
     losses: [
       ...(sim.ghiKwhM2 > 0 ? [{ key: "poa", label: "Kemiringan bidang modul", deltaPct: (sim.poaKwhM2 / sim.ghiKwhM2 - 1) * 100, source: "Simulasi per jam", assumed: false }] : []),
       line("iam", "Pantulan kaca (IAM)", l.iamPct, "Simulasi per jam"),
-      fromCond("soiling", "Debu", l.soilingPct),
-      fromCond("shading", "Bayangan", l.shadingPct),
+      fromCond("soiling", "Debu", l.soilingPct, "soilingFlatPct"),
+      fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
       line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
-      fromCond("mismatch", "Mismatch", l.mismatchPct),
-      fromCond("lid", "LID", l.lidPct),
-      fromCond("dc", "Kabel DC", l.dcWiringPct),
+      fromCond("mismatch", "Mismatch", l.mismatchPct, "mismatchLossPct"),
+      fromCond("lid", "LID", l.lidPct, "lidLossPct"),
+      fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
       line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter"),
       line("clipping", "Clipping", l.clippingPct, "Simulasi per jam"),
-      fromCond("ac", "Kabel AC", l.acWiringPct),
-      fromCond("availability", "Ketersediaan sistem", l.availabilityPct),
+      fromCond("ac", "Kabel AC", l.acWiringPct, "acWiringLossPct"),
+      fromCond("availability", "Ketersediaan sistem", l.availabilityPct, "availabilityPct"),
     ],
     totalLossPct: nn(l.totalLossPct),
     pValues: [{ p: 50, kwh: sim.energyAcKwh }, { p: 75, kwh: p(Z[75]) }, { p: 90, kwh: p(Z[90]) }, { p: 99, kwh: p(Z[99]) }],
-    sigmaPct: sigma, sigmaSource: sigma === null ? null : cond,
+    sigmaPct: sigma, sigmaSource: sigma === null ? null : from("weatherVariabilityPct", "systemVariabilityPct"),
   };
 }

@@ -6,11 +6,12 @@ import { getEngineState } from "../engine/client";
 import { useLayoutSession, type LayoutSession } from "../collab/session";
 import { loadLayout, type SavedLayout } from "../engine/layoutStore";
 import type { EngineResultSummary } from "../engine/types/local";
-import { CONDITION_SET_SAVED_EVENT, hasSavedConditionSet, loadProjectConditionSet } from "../gisSolarService";
 import { useCatalogVersion } from "../pvDatabase";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
 import { energyFromEngine, energyFromHourly, type Energy } from "./energy";
 import { collectWarnings, type Warning } from "./warnings";
+import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
+import { loadWeather, weatherOf } from "./weather";
 
 export type Status = "idle" | "loading" | "ok" | "error";
 export interface StudioData {
@@ -23,6 +24,8 @@ export interface StudioData {
   energyStatus: Status;
   /** The hourly simulation behind `energy`; null when the linked engine supplied it. */
   sim: api.HourlySimResponse | null;
+  losses: ProjectLosses;
+  /** Every loss assumption was set for this project. */
   conditionSaved: boolean;
   warnings: Warning[];
   /** Linked engine design, if any; the per-hour engine reports hang off it. */
@@ -44,7 +47,6 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const [layout, setLayout] = useState<{ id: string | null; data: SavedLayout | null; status: Status }>({ id: null, data: null, status: "idle" });
   const [engine, setEngine] = useState<{ id: string | null; data: EngineResultSummary | null; designId: string | null; done: boolean }>({ id: null, data: null, designId: null, done: false });
   const [sim, setSim] = useState<{ key: string | null; data: api.HourlySimResponse | null; status: Status }>({ key: null, data: null, status: "idle" });
-  const [condTick, setCondTick] = useState(0);
   const [tick, setTick] = useState(0);
   const retry = useCallback(() => setTick((t) => t + 1), []);
 
@@ -74,25 +76,20 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return () => ac.abort();
   }, [id, active, tick]);
 
-  useEffect(() => {
-    const bump = () => setCondTick((t) => t + 1);
-    window.addEventListener(CONDITION_SET_SAVED_EVENT, bump);
-    return () => window.removeEventListener(CONDITION_SET_SAVED_EVENT, bump);
-  }, []);
-
   const current = layout.id === id ? layout.data : null;
   const design = useMemo(() => deriveDesign(current, project), [current, project, catalogVersion]);
-  const condition = useMemo(() => loadProjectConditionSet(id ?? "default"), [id, condTick]);
-  const conditionSaved = useMemo(() => hasSavedConditionSet(id ?? "default"), [id, condTick]);
+  const losses = useMemo(() => lossesOf(current, id ? localLosses(id) : null), [current, id]);
+  const condition = losses.condition, conditionSaved = losses.own.size === LOSS_FIELDS.length;
 
   const engineReady = engine.id === id && engine.done;
   const engineResult = engineReady ? engine.data : null;
   const engineEnergy = useMemo(() => energyFromEngine(engineResult), [engineResult]);
 
   const req = useMemo(() => (layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition) : null), [design, condition, layout.id, layout.status, id]);
-  const key = req && engineReady && !engineEnergy ? JSON.stringify(req) : null;
-  const reqRef = useRef(req);
-  reqRef.current = req;
+  const weatherId = weatherOf(current)?.id ?? null;
+  const key = req && engineReady && !engineEnergy ? JSON.stringify([req, weatherId]) : null;
+  const reqRef = useRef({ req, id, weatherId });
+  reqRef.current = { req, id, weatherId };
   useEffect(() => {
     if (!key) return;
     const hit = simCache.get(key);
@@ -101,7 +98,11 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     // Keep the previous numbers while the new ones are computed; the footer marks them as old.
     setSim((s) => ({ key, data: s.data, status: "loading" }));
     const timer = window.setTimeout(async () => {
-      const res = await api.runHourlySimulation(reqRef.current!);
+      const now = reqRef.current;
+      const weather = now.weatherId ? await loadWeather(now.id!, now.weatherId).catch(() => null) : undefined;
+      let res = weather === null ? null : await api.runHourlySimulation({ ...now.req!, weather });
+      // Numbers from other weather than the project chose are worse than no numbers.
+      if (weather && res && res.weatherName !== weather.name) res = null;
       if (res) simCache.set(key, res);
       if (live) setSim({ key, data: res, status: res ? "ok" : "error" });
     }, 400);
@@ -112,14 +113,14 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   useEffect(() => { setSim({ key: null, data: null, status: "idle" }); }, [id]);
 
   const energy = useMemo(
-    () => engineEnergy ?? (key ? energyFromHourly(sim.data, condition, conditionSaved) : null),
-    [engineEnergy, key, sim.data, condition, conditionSaved],
+    () => engineEnergy ?? (key ? energyFromHourly(sim.data, condition, losses.own) : null),
+    [engineEnergy, key, sim.data, losses],
   );
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", conditionSaved }) : []),
-    [id, settled, design, energy, energyStatus, conditionSaved],
+    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses }) : []),
+    [id, settled, design, energy, energyStatus, losses],
   );
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
@@ -129,5 +130,5 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 
-  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
 }

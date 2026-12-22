@@ -3,6 +3,7 @@ import { CheckMark } from "./ElectricalScreens";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { mountingInputs, railRuns, takeoff, velocityPressure, type MountingInputs, type Run } from "./mounting";
+import { moduleKg } from "./sheets";
 import { surveyOf } from "./survey";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Status, Table, Title } from "./ui";
@@ -63,10 +64,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
   const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", runs };
   const t = takeoff(runs, inputs), wind = velocityPressure(inputs);
   const area = (design.panels.reduce((n, p) => n + p.w * p.h, 0)) / 1e6;
-  // One weight is only true when every module drawn is the same type.
-  const sameType = (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length)
-    .every((s: any) => s.moduleWatts === design.moduleWatts && s.moduleWidth === design.moduleWidthMm && s.moduleHeight === design.moduleHeightMm);
-  const kg = sameType ? design.module?.weightKg ?? null : null;
+  const { kg, oneType: sameType } = moduleKg(layout, design);
   const set = (p: Partial<MountingInputs>) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, mounting: { ...doc.settings?.mounting, ...p } } }));
 
   const quantities: Line[] = [

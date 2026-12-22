@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { MONTHS, isNum, num, signedPct } from "./format";
 import type { ModuleId } from "./steps";
+import { NumberField } from "./LayoutFrame";
+import { LOSS_FIELDS, type Losses } from "./losses";
 import { Bars, Empty, Metric, Row, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const [showZero, setShowZero] = useState(false);
+  const [editing, setEditing] = useState(false);
   const { energy: e, energyStatus, warnings, design } = data;
   const side = (
     <>
@@ -13,7 +16,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
         {e?.pValues.map((p) => <Row key={p.p} label={`P${p.p}`} value={isNum(p.kwh) ? `${num(p.kwh / 1000, 1)} MWh` : "Perlu data"} tone={isNum(p.kwh) ? undefined : "warn"} />) ?? <p className="s2-note">Muncul setelah energi dihitung.</p>}
         {e && isNum(e.sigmaPct) && <p className="s2-note">Ketidakpastian {num(e.sigmaPct, 1)} %. {e.sigmaSource}.</p>}
       </Section>
-      <WarningList items={warnings} go={go} />
+      <WarningList items={warnings} go={(m) => (m === "energy" ? setEditing(true) : go(m))} />
       <Section title="Ekonomi">
         <p className="s2-note">Hemat tagihan, payback dan LCOE dihitung dari energi P50 ini.</p>
         <button type="button" className="s2-btn is-wide" onClick={() => go("economics")}>Buka Ekonomi</button>
@@ -46,7 +49,8 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
         </div>
-        <Section title="Rugi-rugi" end={<span className="s2-unit">% dari tahap sebelumnya</span>}>
+        <Section title="Rugi-rugi" end={e.source === "hourly" ? <button type="button" className="s2-link" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Selesai" : "Ubah asumsi"}</button> : <span className="s2-unit">% dari tahap sebelumnya</span>}>
+          {editing && e.source === "hourly" && <LossForm data={data} />}
           <div className="s2-losses" role="table" aria-label="Rugi-rugi energi">
             {rows.map((l) => (
               <div role="row" key={l.key}><span role="cell">{l.label}</span><b role="cell">{signedPct(l.deltaPct)}</b><small role="cell" className={l.assumed ? "is-warn" : undefined}>{l.source}</small></div>
@@ -57,5 +61,24 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
         </Section>
       </div>
     </Screen>
+  );
+}
+
+/** Saved in the project, so everybody works with the same energy. */
+function LossForm({ data }: { data: StudioData }) {
+  const { losses, session } = data;
+  const [note, setNote] = useState<string | null>(null);
+  const store = async (p: Losses) => {
+    const now: Losses = Object.fromEntries([...losses.own].map((k) => [k, (losses.condition as any)[k]]));
+    const ok = session?.doc ? await session.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, losses: { ...(doc.settings?.losses ?? now), ...p } } })) : false;
+    setNote(ok ? "Tersimpan di proyek. Energi dihitung ulang." : session?.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.");
+  };
+  const all = Object.fromEntries(LOSS_FIELDS.map(({ key }) => [key, (losses.condition as any)[key]])) as Losses;
+  return (
+    <div className="s2-loss-form">
+      <div className="s2-form-3">{LOSS_FIELDS.map((f) => <NumberField key={f.key} label={f.label} unit="%" digits={2} min={0} max={f.max} value={(losses.condition as any)[f.key] ?? NaN} onCommit={(v) => void store({ [f.key]: v })} />)}</div>
+      {losses.own.size < LOSS_FIELDS.length || losses.onlyHere ? <button type="button" className="s2-btn" onClick={() => void store(all)}>{losses.onlyHere ? "Simpan nilai ini ke proyek" : "Pakai semua nilai ini untuk proyek"}</button> : null}
+      <p className="s2-note" role="status">{note ?? "Satu nilai untuk setahun penuh. Tersimpan di proyek dan dipakai semua orang."}</p>
+    </div>
   );
 }
