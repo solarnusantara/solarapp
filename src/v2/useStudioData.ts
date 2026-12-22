@@ -3,6 +3,7 @@ import * as api from "../api";
 import type { Project } from "../api";
 import type { ElectricalDesignConfig } from "../electricalEngine";
 import { getEngineState } from "../engine/client";
+import { useLayoutSession, type LayoutSession } from "../collab/session";
 import { loadLayout, type SavedLayout } from "../engine/layoutStore";
 import type { EngineResultSummary } from "../engine/types/local";
 import { CONDITION_SET_SAVED_EVENT, hasSavedConditionSet, loadProjectConditionSet } from "../gisSolarService";
@@ -25,6 +26,7 @@ export interface StudioData {
   /** Linked engine design, if any; the per-hour engine reports hang off it. */
   engineDesignId: string | null;
   retry: () => void;
+  session: LayoutSession | null;
   /** Changes only the electrical part of the stored layout. Resolves to an error message, or null when saved. */
   saveElectrical: (patch: Partial<ElectricalDesignConfig>) => Promise<string | null>;
 }
@@ -35,6 +37,8 @@ const simCache = new Map<string, api.HourlySimResponse>();
 export function useStudioData(project: Project | null, active: string): StudioData {
   const id = project?.id ?? null;
   const catalogVersion = useCatalogVersion();
+  const session = useLayoutSession(id);
+  useEffect(() => session?.presence({ at: active }), [session, active]);
   const [layout, setLayout] = useState<{ id: string | null; data: SavedLayout | null; status: Status }>({ id: null, data: null, status: "idle" });
   const [engine, setEngine] = useState<{ id: string | null; data: EngineResultSummary | null; designId: string | null; done: boolean }>({ id: null, data: null, designId: null, done: false });
   const [sim, setSim] = useState<{ key: string | null; data: api.HourlySimResponse | null; status: Status }>({ key: null, data: null, status: "idle" });
@@ -43,17 +47,20 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const retry = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !session) return;
     let live = true;
     setLayout((s) => (s.id === id ? { ...s, status: "loading" } : { id, data: null, status: "loading" }));
-    loadLayout(id).then((data) => live && setLayout({ id, data, status: "ok" }));
+    // An empty server document can still have a local draft from before the project was synced.
+    session.open()
+      .then((doc) => (doc && Object.keys(doc).length ? (doc as SavedLayout) : loadLayout(id)))
+      .then((data) => live && setLayout({ id, data, status: "ok" }));
     const onSaved = (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (d?.projectId === id) setLayout({ id, data: d.layout, status: "ok" });
     };
     window.addEventListener(api.LAYOUT_SAVED_EVENT, onSaved);
     return () => { live = false; window.removeEventListener(api.LAYOUT_SAVED_EVENT, onSaved); };
-  }, [id, tick]);
+  }, [id, session, tick]);
 
   // The engine is run from the layout screen, so look again whenever the tab changes.
   useEffect(() => {
@@ -115,14 +122,10 @@ export function useStudioData(project: Project | null, active: string): StudioDa
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
     if (!id || !design.config) return "Gambar modul di layout lebih dulu.";
-    // Start from the stored copy, so a layout someone else just saved is not written over.
-    const stored = await api.fetchProjectLayout(id);
-    if (!stored) return "Layout tidak bisa dibaca dari server. Perubahan belum disimpan.";
-    const next = { ...stored, electricalConfig: { ...design.config, ...stored.electricalConfig, ...patch } };
-    if (await api.saveProjectLayout(id, next)) return null;
-    setLayout({ id, data: stored, status: "ok" });
-    return "Gagal menyimpan. Coba lagi.";
-  }, [id, design.config]);
+    if (!session?.doc) return "Layout belum terbaca dari server. Perubahan belum disimpan.";
+    const ok = await session.patch((doc) => ({ ...doc, electricalConfig: { ...design.config, ...doc.electricalConfig, ...patch } }));
+    return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
+  }, [id, session, design.config]);
 
-  return { engineDesignId: engineReady ? engine.designId : null, saveElectrical, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  return { engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
 }

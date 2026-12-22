@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { ArrowRight, Check, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
+import { PeerAvatars } from "../collab/Peers";
 import { switchUi } from "./flag";
 import { dateTime, num } from "./format";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
@@ -27,6 +28,9 @@ export const stepDone = (d: StudioData): Record<StepId, boolean> => ({
   listrik: !!d.design.solution && d.design.inverterChosen && d.design.solution.overallStatus !== "fail",
   hasil: !!d.energy,
 });
+
+const tabOf = (at: string | null) => STEPS.flatMap((s) => s.tabs).find((t) => t.id === at);
+const placeName = (at: string | null) => tabOf(at)?.label ?? "proyek ini";
 
 const TYPE = { Rooftop: "Rooftop", "Ground-mounted": "Ground-mount", Carport: "Carport" } as const;
 
@@ -71,6 +75,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
             })}
           </nav>
           <div className="s2-header-end">
+            <PeerAvatars session={data.session} where={placeName} onPick={(at) => { const m = tabOf(at); if (m) go(m.id); }} />
             {account}
             {next
               ? <button type="button" className="s2-btn is-primary" onClick={() => go(next.tabs[0].id)}>Lanjut ke {next.label}<ArrowRight size={14} aria-hidden="true" /></button>

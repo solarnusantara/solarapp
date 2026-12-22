@@ -1,5 +1,10 @@
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
+import { OneEuro } from "./collab/motion";
+import { applyOps, type Doc, type Op } from "./collab/ops";
+import { useLayoutSession } from "./collab/session";
+import { readUi } from "./v2/flag";
 import {
   Download,
   Grid2X2,
@@ -414,6 +419,13 @@ export default function PVLayout({
   };
   const saveDraftRef = useRef<(() => void) | null>(null);
 
+  // Shared editing. `sharedDoc` is the stored document that the state of this same render came from;
+  // it changes in the same batch as that state, so a save only sends what this person changed.
+  const session = useLayoutSession(projectId);
+  const [sharedDoc, setSharedDoc] = useState<Doc | null>(null);
+  const canvasRef = useRef<SVGGElement>(null);
+  const pointerFilter = useRef({ x: new OneEuro(), y: new OneEuro() });
+
     const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
@@ -511,14 +523,18 @@ export default function PVLayout({
 
   // Remote Cloud Sync on Mount & Project Switch
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !session) return;
 
     let isMounted = true;
     setIsSyncing(true);
+    setSharedDoc(null);
+    let stopListening = () => {};
 
-    api.fetchProjectLayout(projectId).then(async (remoteLayout) => {
-      if (!isMounted) return;
+    session.open().then(async (remoteLayout) => {
+      if (!isMounted || !remoteLayout) return;
       setIsSyncing(false);
+      setSharedDoc(remoteLayout);
+      stopListening = session.onRemote(applyRemoteOps);
 
       const localCandidate = saved;
 
@@ -535,7 +551,9 @@ export default function PVLayout({
       } else if (localCandidate && isLayoutRicher(localCandidate, remoteLayout)) {
         // Only upload local draft if server has no layout yet
         setNotice(isId ? "🔄 Menyimpan draft lokal ke Cloud Server..." : "Uploading local draft to Cloud Server...");
-        const ok = await api.saveProjectLayout(projectId, localCandidate);
+        const { ops, done } = session.save(localCandidate, remoteLayout);
+        setSharedDoc((prev) => applyOps(prev, ops));
+        const ok = await done;
         if (ok && isMounted) {
           setCloudSynced(true);
           const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -548,8 +566,36 @@ export default function PVLayout({
       if (isMounted) setIsSyncing(false);
     });
 
-    return () => { isMounted = false; };
-  }, [projectId]);
+    return () => { isMounted = false; stopListening(); };
+  }, [projectId, session]);
+
+  /** Takes over what others changed and nothing else, so an unfinished drag here carries on. */
+  const applyRemoteOps = (ops: Op[]) => {
+    const has = (key: string) => ops.some((o) => o.p[0] === key);
+    const part = <T,>(key: string, value: T): T => applyOps({ [key]: value }, ops.filter((o) => o.p[0] === key))[key];
+    setSharedDoc((prev) => applyOps(prev, ops));
+    if (has("segments")) setSegments((prev) => part("segments", prev));
+    if (has("obstacles")) setObstacles((prev) => part("obstacles", prev));
+    if (has("walkways")) setWalkways((prev) => part("walkways", prev));
+    // Undo steps get the change too; otherwise undoing our own edit would also undo theirs.
+    if (has("segments") || has("obstacles") || has("walkways")) {
+      setHistory((prev) => prev.map((h) => ({
+        segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways),
+      })));
+    }
+    if (has("settings")) setSettings((prev: any) => part("settings", prev));
+    if (has("electricalConfig")) setElectricalConfig((prev) => part("electricalConfig", prev));
+    if (has("engine_inputs")) {
+      engineInputsRef.current = part("engine_inputs", engineInputsRef.current);
+      setEngineInputsState(engineInputsRef.current);
+    }
+    if (has("overlays")) setOverlays((prev) => (part("overlays", prev) as unknown[]).map(normalizeOverlay).filter((o): o is Overlay => !!o));
+    for (const { p, v } of ops) {
+      if (p[0] === "site") { const next = normalizeSite(v); if (next) setSite(next); }
+      if (p[0] === "backgroundImage" && typeof v === "string") setBackgroundImage(v);
+      if (p[0] === "backgroundOpacity" && typeof v === "number") setBackgroundOpacity(v);
+    }
+  };
 
   const handleManualSave = async () => {
     setIsSaving(true);
@@ -730,6 +776,7 @@ export default function PVLayout({
       mdpPin: null,
     };
   });
+  const suggestedConfig = useRef(electricalConfig);
   const [draggingElecPin, setDraggingElecPin] = useState<{ kind: "inverter" | "mdp"; index?: number } | null>(null);
   const elecPinDragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number } | null>(null);
   const [activeLeftTab, setActiveLeftTab] = useState<"segment" | "module">("segment");
@@ -796,6 +843,14 @@ export default function PVLayout({
   }]);
   const [historyIndex, setHistoryIndex] = useState(0);
 
+  // Undo starts at the stored layout, not at what was on screen before it arrived.
+  const loaded = sharedDoc !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    setHistory([{ segments, obstacles, walkways }]);
+    setHistoryIndex(0);
+  }, [loaded]);
+
   const activeSegment = useMemo(() => {
     return segments.find(s => s.id === activeSegmentId) || segments[0] || null;
   }, [segments, activeSegmentId]);
@@ -853,7 +908,8 @@ export default function PVLayout({
       backgroundOpacity: nextBgOpacity,
       overlays: nextOverlays,
       layers,
-      electricalConfig,
+      // The starting suggestion is not a choice: storing it would show it to everyone as the chosen inverter.
+      electricalConfig: electricalConfig === suggestedConfig.current && !saved?.electricalConfig ? undefined : electricalConfig,
       savedAt: nowStr,
       engine_inputs: engineInputsRef.current,
     };
@@ -864,8 +920,12 @@ export default function PVLayout({
       }
     } catch { /* ignore storage error */ }
     if (projectId) {
-      const ok = await api.saveProjectLayout(projectId, payload);
-      if (ok) setCloudSynced(true);
+      // Until the stored layout has arrived there is nothing to compare with, and saving could overwrite it.
+      if (!session || !sharedDoc) return false;
+      const { ops, done } = session.save(payload, sharedDoc);
+      setSharedDoc((prev) => applyOps(prev, ops));
+      const ok = await done;
+      setCloudSynced(ok);
       return ok;
     }
     return true;
@@ -1294,7 +1354,21 @@ export default function PVLayout({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [segments, obstacles, walkways, selectedIds, selectedKeepout, historyIndex, history]);
+  }, [segments, obstacles, walkways, selectedIds, selectedKeepout, historyIndex, history, sharedDoc]);
+
+  const selectionTag = selectedKeepout
+    ? `${selectedKeepout.kind === "walkway" ? "walkways" : "obstacles"}/${selectedKeepout.id}`
+    : activeSegmentId ? `segments/${activeSegmentId}` : null;
+  useEffect(() => { session?.presence({ at: "layout", sel: selectionTag }); }, [session, selectionTag]);
+  useEffect(() => () => { session?.leaveCanvas(); session?.presence({ sel: null }); }, [session]);
+
+  const outlineOf = (tag: string) => {
+    const at = tag.indexOf("/");
+    const id = tag.slice(at + 1);
+    if (tag.startsWith("segments/")) return segments.find((s) => s.id === id)?.polygon ?? null;
+    const r = tag.startsWith("walkways/") ? walkways.find((w) => w.id === id) : obstacles.find((o) => String(o.id) === id);
+    return r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }] : null;
+  };
 
   // Electrical Auto-Sizing, Stringing, Spatial Clustering & IEC Conductor Solution
   const electricalSolution = useMemo(() => {
@@ -1524,6 +1598,7 @@ export default function PVLayout({
         </button>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
+          {readUi() === "v1" && <PeerAvatars session={session} where={() => "proyek ini"} />}
           {isSyncing ? (
             <span style={{ fontSize: 11, color: "#94a3b8", display: "flex", alignItems: "center", gap: 5 }}>
               <RotateCw size={12} className="animate-spin" />
@@ -2447,7 +2522,16 @@ export default function PVLayout({
                 setSelectedKeepout(null);
               }
             }}
+            onPointerLeave={() => {
+              pointerFilter.current.x.reset();
+              pointerFilter.current.y.reset();
+              session?.leaveCanvas();
+            }}
             onPointerMove={e => {
+              const f = pointerFilter.current;
+              const smooth = toSite(canvasRef, f.x.next(e.clientX, e.timeStamp), f.y.next(e.clientY, e.timeStamp), originX, originY, scale);
+              const exact = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+              if (smooth && exact) session?.cursor(smooth, exact);
               if (draggingElecPin && elecPinDragStartRef.current) {
                 const dx = (e.clientX - elecPinDragStartRef.current.mouseX) / (scale * zoom);
                 const dy = (e.clientY - elecPinDragStartRef.current.mouseY) / (scale * zoom);
@@ -2625,7 +2709,7 @@ export default function PVLayout({
                   />
                 </clipPath>
               </defs>
-              <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
+              <g ref={canvasRef} transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
                 {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally) */}
                 {layers.satellite && backgroundImage && (() => {
                   const rotDeg = site?.rotationDeg || 0;
@@ -3107,6 +3191,7 @@ export default function PVLayout({
                     })()}
                   </g>
                 )}
+                <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
               </g>
 
               {/* ── Overlays: Scale Bar & North Compass ── */}
