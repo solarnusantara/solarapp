@@ -85,7 +85,7 @@ describe("design from layout", () => {
   it("asks for a simulation only when location and modules exist", () => {
     expect(buildSimRequest(deriveDesign(layout({ site: null }), project), preset)).toBeNull();
     expect(buildSimRequest(deriveDesign(layout({ segments: [] }), project), preset)).toBeNull();
-    expect(buildSimRequest(deriveDesign(layout(), project), preset)).toMatchObject({ capacityKwp: 99.2, tiltDeg: 10, azimuthDeg: 196.7, soilingPct: 4.5, mountingType: "flush", weatherYear: 2024 });
+    expect(buildSimRequest(deriveDesign(layout(), project), preset)).toMatchObject({ capacityKwp: 99.2, tiltDeg: 10, azimuthDeg: 196.7, soilingPct: preset.soilingFlatPct, mountingType: "flush", weatherYear: 2024 });
   });
 });
 
