@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
 :root{color-scheme:dark;font-family:"DM Sans",sans-serif;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;--bg:#0c100f;--sidebar:#101513;--panel:#131916;--panel-hover:#19211c;--border:#27312b;--muted:#97a69c;--text:#e8eee9;--green:#b8f36b;--font-heading:"Space Grotesk",sans-serif}
 *{box-sizing:border-box}
 body.solarapp-workspace-body { margin: 0 !important; padding: 0 !important; background: var(--bg) !important; overflow: hidden !important; }

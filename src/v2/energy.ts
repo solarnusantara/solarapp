@@ -1,0 +1,95 @@
+// Energy as the screens show it, from either source: the linked engine run when a project has one,
+// otherwise the 8,760-hour simulation. `source` travels with the numbers so the screen can say which.
+import type { HourlySimResponse } from "../api";
+import type { EngineResultSummary } from "../engine/types/local";
+import type { ConditionSetSettings } from "../gisSolarService";
+import { lossTree, out, sourceLabel } from "../reports/model";
+import { isNum } from "./format";
+
+export interface LossLine { key: string; label: string; deltaPct: number; source: string; assumed: boolean }
+export interface PValue { p: 50 | 75 | 90 | 99; kwh: number | null }
+export interface Energy {
+  source: "engine" | "hourly";
+  engineLabel: string;
+  weather: string;
+  ranAt: string | null;
+  p50Kwh: number;
+  specificYield: number | null;
+  prPct: number | null;
+  poa: number | null;
+  ghi: number | null;
+  monthlyKwh: Array<number | null>;
+  losses: LossLine[];
+  totalLossPct: number | null;
+  pValues: PValue[];
+  sigmaPct: number | null;
+  sigmaSource: string | null;
+}
+
+const nn = (v: unknown): number | null => (isNum(v) ? v : null);
+const Z = { 75: 0.6745, 90: 1.2816, 99: 2.3263 } as const;
+
+/** Rows that are a starting value or a sum, not a loss. */
+const NOT_A_LOSS = new Set(["ghi", "nameplate_power", "total_irradiance"]);
+
+export function energyFromEngine(r: EngineResultSummary | null | undefined): Energy | null {
+  const o = out(r);
+  if (!r || !o || !isNum(o.annual_p50_kwh)) return null;
+  const u = o.uncertainty;
+  const months: Array<number | null> = Array(12).fill(null);
+  (Array.isArray(o.monthly_summary) ? o.monthly_summary : []).forEach((m: any, i: number) => {
+    const k = (isNum(m.month) ? m.month : i + 1) - 1;
+    if (k >= 0 && k < 12) months[k] = nn(m.solar_gen_kwh);
+  });
+  const pr = nn(o.performance_ratio_pct);
+  return {
+    source: "engine", engineLabel: `Engine ${r.engine_version}`, weather: sourceLabel(r), ranAt: r.ran_at ?? null,
+    p50Kwh: o.annual_p50_kwh, specificYield: nn(o.specific_yield_kwh_kwp), prPct: pr, poa: nn(o.annual_poa_kwh_m2),
+    ghi: nn(lossTree(r).find((x) => x.key === "ghi")?.annual), monthlyKwh: months,
+    losses: lossTree(r).filter((x) => !NOT_A_LOSS.has(x.key) && x.status !== "not_modeled" && isNum(x.delta_pct)).map((x) => ({
+      key: x.key, label: x.label, deltaPct: x.delta_pct as number,
+      source: x.status === "approximated" ? "Perkiraan" : "Simulasi per jam", assumed: x.status === "approximated",
+    })),
+    totalLossPct: pr === null ? null : 100 - pr,
+    pValues: [
+      { p: 50, kwh: o.annual_p50_kwh }, { p: 75, kwh: nn(u?.p75_kwh) },
+      { p: 90, kwh: nn(u?.p90_kwh) ?? nn(o.annual_p90_kwh) }, { p: 99, kwh: nn(u?.p99_kwh) },
+    ],
+    sigmaPct: nn(u?.horizon_1y?.sigma_pct), sigmaSource: isNum(u?.horizon_1y?.sigma_pct) ? "Dari engine" : null,
+  };
+}
+
+export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetSettings, conditionSaved: boolean): Energy | null {
+  if (!sim || !isNum(sim.energyAcKwh)) return null;
+  const l = sim.losses;
+  const cond = conditionSaved ? "Kondisi rugi proyek" : "Kondisi rugi bawaan";
+  const line = (key: string, label: string, pct: number, source: string, assumed = false): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source, assumed });
+  const fromCond = (key: string, label: string, pct: number) => line(key, label, pct, cond, !conditionSaved);
+  const months: Array<number | null> = Array(12).fill(null);
+  sim.monthly.forEach((m) => { if (m.monthIndex >= 1 && m.monthIndex <= 12) months[m.monthIndex - 1] = m.energyAcKwh; });
+  const parts = [c.weatherVariabilityPct, c.systemVariabilityPct].filter(isNum);
+  const sigma = parts.length ? Math.hypot(...parts) : null;
+  const p = (z: number) => (sigma === null ? null : sim.energyAcKwh * (1 - (z * sigma) / 100));
+  return {
+    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: `NASA POWER ${sim.weatherYear}`, ranAt: null,
+    p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
+    poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months,
+    losses: [
+      ...(sim.ghiKwhM2 > 0 ? [{ key: "poa", label: "Kemiringan bidang modul", deltaPct: (sim.poaKwhM2 / sim.ghiKwhM2 - 1) * 100, source: "Simulasi per jam", assumed: false }] : []),
+      line("iam", "Pantulan kaca (IAM)", l.iamPct, "Simulasi per jam"),
+      fromCond("soiling", "Debu", l.soilingPct),
+      fromCond("shading", "Bayangan", l.shadingPct),
+      line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
+      fromCond("mismatch", "Mismatch", l.mismatchPct),
+      fromCond("lid", "LID", l.lidPct),
+      fromCond("dc", "Kabel DC", l.dcWiringPct),
+      line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter"),
+      line("clipping", "Clipping", l.clippingPct, "Simulasi per jam"),
+      fromCond("ac", "Kabel AC", l.acWiringPct),
+      fromCond("availability", "Ketersediaan sistem", l.availabilityPct),
+    ],
+    totalLossPct: nn(l.totalLossPct),
+    pValues: [{ p: 50, kwh: sim.energyAcKwh }, { p: 75, kwh: p(Z[75]) }, { p: 90, kwh: p(Z[90]) }, { p: 99, kwh: p(Z[99]) }],
+    sigmaPct: sigma, sigmaSource: sigma === null ? null : cond,
+  };
+}
