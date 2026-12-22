@@ -395,6 +395,8 @@ interface HistoryEntry {
   walkways: Walkway[];
 }
 
+const DRAG_SAVE_MS = 500;
+
 export default function PVLayout({
   lang,
   userId,
@@ -935,6 +937,31 @@ export default function PVLayout({
   };
 
   saveDraftRef.current = () => saveDraft();
+
+  // A drag is stored while it is still going on, so others see it move and a crash loses at most the last moment.
+  // It waits for the previous save, and longer on a large drawing, so the pointer never lags behind.
+  const isDragging = !!(draggingSegmentId || draggingCorner || draggingKeepout || draggingElecPin);
+  useEffect(() => {
+    if (!isDragging) return;
+    let timer = 0;
+    const tick = () => {
+      const t0 = performance.now();
+      if (session?.state !== "saving") saveDraftRef.current?.();
+      timer = window.setTimeout(tick, Math.max(DRAG_SAVE_MS, (performance.now() - t0) * 10));
+    };
+    timer = window.setTimeout(tick, DRAG_SAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isDragging, session]);
+  /** The system took the pointer away (a call, a gesture, a dialog): keep what is on screen. */
+  const endDrag = () => {
+    setDrawingRect(null);
+    isPanningRef.current = false;
+    if (!isDragging) return;
+    setDraggingSegmentId(null); setDraggingCorner(null); setDraggingKeepout(null); setDraggingElecPin(null);
+    keepoutDragStartRef.current = null; elecPinDragStartRef.current = null;
+    pushHistory(segments, obstacles, walkways);
+    void saveDraft();
+  };
 
 
   const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[]) => {
@@ -1610,6 +1637,7 @@ export default function PVLayout({
                 }));
               }
             }}
+            onPointerCancel={endDrag}
             onPointerUp={e => {
               if (drawingRect) {
                 const x1 = Math.min(drawingRect.startX, drawingRect.currentX);
