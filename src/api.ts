@@ -321,7 +321,7 @@ export async function postWholeLayout(projectId: string, layoutData: any): Promi
       credentials: "same-origin",
       body: JSON.stringify(layoutData),
     });
-    return res.ok;
+    return res.ok && !res.redirected;
   } catch (err) {
     console.warn("Failed to save remote layout:", err);
     return false;
@@ -349,7 +349,7 @@ export async function saveProjectBoq(projectId: string, boqData: any): Promise<b
       credentials: "same-origin",
       body: JSON.stringify(boqData),
     });
-    return res.ok;
+    return res.ok && !res.redirected;
   } catch (err) {
     console.warn("Failed to save remote boq:", err);
     return false;

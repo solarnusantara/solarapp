@@ -16,6 +16,7 @@ export function PeerAvatars({ session, where, onPick }: { session: LayoutSession
   return (
     <>
       {save === "offline" && <span className="peer-note" role="status">Belum tersimpan, mencoba lagi</span>}
+      {save === "signedout" && <span className="peer-note" role="status">Belum tersimpan, sesi berakhir. <a href="/login?app=solarapp" target="_blank" rel="noreferrer">Masuk lagi</a></span>}
       {save === "denied" && <span className="peer-note" role="status">Tidak punya izin menyimpan</span>}
       {people.length > 0 && (
         <ul className="peers" aria-label={`${people.length} orang lain di proyek ini`}>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyOps, diff, read, same, type Doc, type Op } from "./ops";
 import { OneEuro, Track } from "./motion";
-import { LayoutSession } from "./session";
+import { LayoutSession, readAnswer } from "./session";
 
 const panels = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ id: from + i, x: i, y: 0 }));
 const base = (): Doc => ({
@@ -149,6 +149,18 @@ describe("shared session", () => {
     expect(got).toEqual([[{ p: ["settings", "gap"], v: 5 }]]);
     a.close();
   });
+});
+
+describe("what the server's answer means for an unsent edit", () => {
+  const redirected = () => Object.defineProperty(new Response("<!doctype html>"), "redirected", { value: true });
+  it.each([
+    ["stored", Response.json({ ok: true }), "ok"],
+    ["sign-in expired: login page with status 200", redirected(), "signedout"],
+    ["200 that is not our answer", new Response("<html>"), "retry"],
+    ["stale CSRF token", new Response("CSRF token tidak valid", { status: 403 }), "retry"],
+    ["no access to the project", new Response('{"code":"forbidden"}', { status: 403 }), "refused"],
+    ["server restarting", new Response("", { status: 502 }), "retry"],
+  ])("%s", async (_name, res, want) => expect(await readAnswer(res)).toBe(want));
 });
 
 describe("cursor motion", () => {

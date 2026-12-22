@@ -9,8 +9,21 @@ import { Track } from "./motion";
 const POLL_MS = 1500, POLL_LIVE_MS = 15000, RETRY_MS = 3000, BATCH = 4000, SEND_MS = 33, KEEPALIVE_MS = 20000;
 
 export interface Peer { cid: string; uid: string; name: string; color: number; at: string | null; sel: string | null; onCanvas: boolean }
-export type SaveState = "saved" | "saving" | "offline" | "denied";
+export type SaveState = "saved" | "saving" | "offline" | "denied" | "signedout";
 type RemoteFn = (ops: Op[]) => void;
+
+/**
+ * An edit leaves the queue only when the server says it was stored, or that it never will be.
+ * An expired sign-in is answered with a redirect to the login page (a 200), and a stale CSRF token with a 403
+ * that also hands out a fresh one, so neither the status alone nor every 403 can be trusted.
+ */
+export async function readAnswer(r: Response): Promise<"ok" | "refused" | "signedout" | "retry"> {
+  if (r.redirected) return "signedout";
+  const body = await r.json().catch(() => null);
+  if (r.ok) return body?.ok === true ? "ok" : "retry";
+  if (r.status === 400 || r.status === 413 || (r.status === 403 && body?.code === "forbidden")) return "refused";
+  return "retry";
+}
 
 export class LayoutSession {
   /** The document as this browser knows it: the server copy plus edits still on their way. */
@@ -106,19 +119,19 @@ export class LayoutSession {
       while (this.pending.length) {
         this.setState("saving");
         const batch = this.pending.slice(0, BATCH);
-        const status = this.legacy
-          ? ((await postWholeLayout(this.id, this.doc)) ? 200 : 0)
+        const answer = this.legacy
+          ? ((await postWholeLayout(this.id, this.doc)) ? "ok" : "retry")
           : await fetch(`${this.url}/layout/ops`, {
               method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ cid: this.cid, ops: batch }),
-            }).then((r) => r.status, () => 0);
-        if (status >= 200 && status < 300) { this.pending.splice(0, batch.length); continue; }
-        if (status === 400 || status === 403 || status === 413) {
+            }).then(readAnswer, () => "retry" as const);
+        if (answer === "ok") { this.pending.splice(0, batch.length); continue; }
+        if (answer === "refused") {
           this.pending.splice(0, batch.length);
           this.setState("denied");
           return false;
         }
-        this.setState("offline");
+        this.setState(answer === "signedout" ? "signedout" : "offline");
         this.after("flush", RETRY_MS, () => void this.flush());
         return false;
       }
