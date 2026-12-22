@@ -6,6 +6,7 @@ import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
+import { renderOnDemand } from "./renderLoop";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
 import {
   RotateCcw,
@@ -506,6 +507,7 @@ export default function PVLayout3D({
     scene.add(sunGroup);
     // The drawing is turned to line up with the building, so north turns with it, as in the 2D view.
     const northDeg = Number((site as any)?.rotationDeg) || 0;
+    let loop: ReturnType<typeof renderOnDemand> | null = null;
     const drawSun = (date: Date) => {
       sunGroup.traverse((o: any) => { o.shadow?.dispose?.(); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
       sunGroup.clear();
@@ -615,6 +617,7 @@ export default function PVLayout3D({
         sunGroup.add(arcLine);
       }
       renderer.shadowMap.needsUpdate = true;
+      loop?.redraw();
     };
     drawSunRef.current = drawSun;
 
@@ -1193,20 +1196,15 @@ export default function PVLayout3D({
       camera.aspect = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
       camera.updateProjectionMatrix();
       renderer.setSize(host.clientWidth, host.clientHeight);
+      loop?.redraw();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
 
-    let frame = 0;
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    loop = renderOnDemand(controls, () => renderer.render(scene, camera));
 
     return () => {
-      cancelAnimationFrame(frame);
+      loop?.stop();
       viewRef.current = { key: viewKey, position: camera.position.clone(), target: controls.target.clone() };
       drawSunRef.current = null;
       observer.disconnect();

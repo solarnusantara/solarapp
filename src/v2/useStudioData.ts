@@ -21,6 +21,8 @@ export interface StudioData {
   engineResult: EngineResultSummary | null;
   energy: Energy | null;
   energyStatus: Status;
+  /** The hourly simulation behind `energy`; null when the linked engine supplied it. */
+  sim: api.HourlySimResponse | null;
   conditionSaved: boolean;
   warnings: Warning[];
   /** Linked engine design, if any; the per-hour engine reports hang off it. */
@@ -127,5 +129,5 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 
-  return { engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
 }

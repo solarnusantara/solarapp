@@ -1,0 +1,135 @@
+import { whileSaving } from "../collab/busy";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Plus, Trash2 } from "lucide-react";
+import * as api from "../api";
+import { CATEGORY, UNITS, boqCsv, boqTotals, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
+import { download } from "./download";
+import { num, rupiah } from "./format";
+import { NumberField } from "./LayoutFrame";
+import { readBoq } from "./stored";
+import type { ModuleId } from "./steps";
+import { Empty, Row, Screen, Section, Title } from "./ui";
+import type { StudioData } from "./useStudioData";
+
+const PPN = 11;
+
+/** A cell that looks like text until it is used; saves on Enter or when leaving it. */
+function Cell({ value, label, onCommit, money }: { value: string; label: string; onCommit: (v: string) => void; money?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return <input className={`s2-cell ${money ? "r" : ""}`} aria-label={label} placeholder={money ? "Isi" : ""} inputMode={money ? "numeric" : undefined} value={text}
+    onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()}
+    onBlur={() => { if (text !== value) onCommit(text); }}
+    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setText(value); }} />;
+}
+
+export default function BoqScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
+  const id = data.project?.id ?? null;
+  const [stored, setStored] = useState<BoqItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [cat, setCat] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    let live = true;
+    setStored(null); setFailed(false); setCat(null); setNote(null);
+    if (id) readBoq(id).then((d) => { if (live) setStored(d); }, () => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [id, tick]);
+  const lines = useMemo(() => designLines(data.design, data.layout), [data.design, data.layout]);
+  const rows = useMemo(() => mergeBoq(lines, stored ?? []), [lines, stored]);
+
+  /** Applied to the newest stored list, so two people pricing different lines both keep their numbers. */
+  const change = (fn: (rows: BoqRow[]) => BoqRow[]) => {
+    if (!id || !stored) return;
+    setStored((s) => toStored(fn(mergeBoq(lines, s ?? []))));
+    queue.current = queue.current.then(async () => {
+      const ok = await whileSaving(async () => {
+        const newest = await readBoq(id).catch(() => null);
+        const next = newest && toStored(fn(mergeBoq(lines, newest)));
+        const done = !!next && (await api.saveProjectBoq(id, next));
+        if (done) setStored(next);
+        return done;
+      });
+      setNote(ok ? { text: "Tersimpan" } : { text: "Belum tersimpan. Periksa koneksi atau izin, lalu ubah lagi.", bad: true });
+    });
+  };
+  const patch = (rowId: string, p: Partial<BoqRow>) => change((r) => r.map((x) => (x.id === rowId ? { ...x, ...p } : x)));
+  const money = (t: string) => Math.max(0, Number(t.replace(/[^\d,]/g, "").replace(",", ".")) || 0);
+  const addLine = () => { const at = `item-${Date.now()}`; setCat(null); change((r) => (r.some((x) => x.id === at) ? r : [...r, { id: at, category: "Service", description: "Item baru", specification: "", unit: "paket", quantity: 1, unitPrice: 0, riskPct: 0, from: "", auto: false }])); };
+
+  if (failed) return (
+    <Screen label="BoQ"><Title>Bill of Quantities</Title>
+      <Empty title="Harga belum bisa dibuka" body="Server tidak menjawab atau sesi berakhir. Tidak ada yang diubah." action={<button type="button" className="s2-btn" onClick={() => setTick((n) => n + 1)}>Coba lagi</button>} /></Screen>
+  );
+  if (!rows.length || !stored) return (
+    <Screen label="BoQ"><Title>Bill of Quantities</Title>
+      {stored ? <Empty title="Belum ada yang dihitung" body="Kuantitas muncul setelah modul digambar di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /> : <Empty title="Membuka BoQ" body="Mengambil harga yang tersimpan." />}
+    </Screen>
+  );
+  const t = boqTotals(rows), kwp = data.design.dcKwp;
+  const cats = [...new Set(rows.map((r) => r.category))];
+  const shown = cat ? rows.filter((r) => r.category === cat) : rows;
+  const risks = [...new Set(rows.map((r) => r.riskPct ?? 0))];
+  const total = (r: BoqRow) => (r.quantity && r.unitPrice ? r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100) : null);
+  const side = (
+    <>
+      <Section title="Jumlah">
+        <Row label="Barang dan jasa" value={t.goods ? rupiah(t.goods) : "-"} />
+        <Row label="Cadangan" value={t.risk ? rupiah(t.risk) : "-"} />
+        <Row label="Sebelum PPN" value={t.goods ? rupiah(t.beforeTax) : "-"} />
+        <Row label={`PPN ${PPN}%`} value={t.goods ? rupiah((t.beforeTax * PPN) / 100) : "-"} />
+        <Row label="Per kWp, sebelum PPN" value={t.goods && kwp ? rupiah(t.beforeTax / kwp) : "-"} />
+      </Section>
+      <NumberField label="Cadangan semua item" unit="%" digits={1} min={0} max={100} value={risks.length === 1 ? risks[0] : NaN} onCommit={(v) => change((r) => r.map((x) => ({ ...x, riskPct: v })))} />
+      {risks.length > 1 && <p className="s2-note">Cadangan tiap item berbeda. Mengisi angka ini menyamakannya.</p>}
+      <Section title="Harga">
+        <p className="s2-note">Belum ada sumber harga yang terhubung, jadi harga diisi dari penawaran vendor. {t.priced < rows.length && `${num(rows.length - t.priced)} item belum berharga, jadi jumlah di atas belum lengkap.`}</p>
+      </Section>
+      <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text}</p>
+      <button type="button" className="s2-btn is-wide" onClick={() => go("economics")}>Pakai di Ekonomi</button>
+    </>
+  );
+  return (
+    <div className="s2-with-left">
+      <aside className="s2-left" aria-label="Kategori">
+        <h2>Kategori</h2>
+        <div className="s2-group">
+          <button type="button" className={cat ? undefined : "is-on"} onClick={() => setCat(null)}><span>Semua item</span><i>{rows.length}</i></button>
+          {cats.map((c) => <button type="button" key={c} className={cat === c ? "is-on" : undefined} onClick={() => setCat(c)}><span>{CATEGORY[c] ?? c}</span><i>{rows.filter((r) => r.category === c).length}</i></button>)}
+        </div>
+        <h2>Kelengkapan</h2>
+        <Row label="Qty terisi" value={`${t.counted} dari ${rows.length}`} /><Row label="Harga terisi" value={`${t.priced} dari ${rows.length}`} />
+      </aside>
+      <Screen label="BoQ" side={side}>
+        <Title sub="Kuantitas dihitung dari desain. Ubah desain, BoQ ikut berubah." end={
+          <div className="s2-actions"><button type="button" className="s2-btn" onClick={addLine}><Plus size={14} aria-hidden="true" />Tambah item</button><button type="button" className="s2-btn" onClick={() => download(`BoQ ${data.project?.name ?? ""}.csv`, boqCsv(rows))}><Download size={14} aria-hidden="true" />Unduh CSV</button></div>
+        }>Bill of Quantities</Title>
+        <div className="s2-table-wrap">
+          <table className="s2-table s2-boq" aria-label="Bill of Quantities">
+            <colgroup><col style={{ width: "30%" }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "17%" }} /><col style={{ width: "15%" }} /><col style={{ width: "7%" }} /></colgroup>
+            <thead><tr><th scope="col">Uraian</th><th scope="col" className="r">Qty</th><th scope="col">Asal kuantitas</th><th scope="col" className="r">Harga satuan (Rp)</th><th scope="col" className="r">Jumlah</th><th scope="col"><span className="s2-sr">Hapus</span></th></tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.auto ? <>{r.description}{r.specification && <small>{r.specification}</small>}</> : (
+                    <><Cell label="Uraian" value={r.description} onCommit={(v) => patch(r.id, { description: v })} />
+                      <select className="s2-cell" aria-label={`Kategori ${r.description}`} value={r.category} onChange={(e) => patch(r.id, { category: e.target.value })}>{Object.entries(CATEGORY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></>
+                  )}</td>
+                  <td className="r">{r.auto ? <b>{num(r.quantity)}</b> : <Cell money label={`Qty ${r.description}`} value={num(r.quantity, (r.quantity ?? 0) % 1 ? 2 : 0)} onCommit={(v) => patch(r.id, { quantity: money(v) })} />}
+                    {r.auto ? <small>{r.unit}</small> : <select className="s2-cell r" aria-label={`Satuan ${r.description}`} value={r.unit} onChange={(e) => patch(r.id, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>}</td>
+                  <td className={r.quantity === null ? "is-need" : "is-soft"}>{r.from}</td>
+                  <td className="r"><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v) })} /></td>
+                  <td className="r">{num(total(r))}</td>
+                  <td className="r">{!r.auto && <button type="button" className="s2-icon" aria-label={`Hapus ${r.description}`} onClick={() => change((x) => x.filter((y) => y.id !== r.id))}><Trash2 size={14} /></button>}</td>
+                </tr>
+              ))}
+            </tbody>
+            {!cat && <tfoot><tr><td colSpan={4}>Total sebelum PPN</td><td className="r">{t.goods ? num(t.beforeTax) : "-"}</td><td /></tr></tfoot>}
+          </table>
+        </div>
+      </Screen>
+    </div>
+  );
+}

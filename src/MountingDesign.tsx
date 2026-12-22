@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { renderOnDemand } from "./renderLoop";
 import * as api from "./api";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
 import {
@@ -426,13 +427,7 @@ function Mounting3DPreview({
       }
     }
 
-    let animId = 0;
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    const loop = renderOnDemand(controls, () => renderer.render(scene, camera));
 
     const onResize = () => {
       if (!el) return;
@@ -441,12 +436,13 @@ function Mounting3DPreview({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      loop.redraw();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
       window.removeEventListener("resize", onResize);
-      cancelAnimationFrame(animId);
+      loop.stop();
       controls.dispose();
       pvTex.dispose();
       releaseRenderer(renderer);

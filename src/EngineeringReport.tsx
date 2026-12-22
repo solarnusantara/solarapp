@@ -1,4 +1,6 @@
+import { renderOnDemand } from "./renderLoop";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readUi } from "./v2/flag";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
@@ -57,6 +59,8 @@ import {
   recommendInverter,
   type ElectricalDesignConfig,
 } from "./electricalEngine";
+
+const UI_V2 = readUi() === "v2";
 
 type Props = {
   lang?: "en" | "id";
@@ -925,14 +929,7 @@ export function Report3DViewport({
       }
     });
 
-    // Animation loop
-    let animId: number;
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    const loop = renderOnDemand(controls, () => renderer.render(scene, camera));
 
     const handleResize = () => {
       if (!mount || disposed) return;
@@ -941,6 +938,7 @@ export function Report3DViewport({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      loop.redraw();
     };
     window.addEventListener("resize", handleResize);
 
@@ -954,7 +952,7 @@ export function Report3DViewport({
       disposed = true;
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost, false);
       window.removeEventListener("resize", handleResize);
-      cancelAnimationFrame(animId);
+      loop.stop();
       controls.dispose();
       releaseRenderer(renderer);
       cameraRef.current = null;
@@ -3337,10 +3335,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       >
         <div>
           <div style={{ color: "var(--green, #b8f36b)", fontSize: 11, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>
-            EPC DETAILED ENGINEERING DESIGN
+            {UI_V2 ? "" : "EPC DETAILED ENGINEERING DESIGN"}
           </div>
           <h1 style={{ fontSize: 24, margin: "6px 0", color: "#edf5ef", fontWeight: 700 }}>
-            {isId ? "Laporan Rekayasa & Estimasi Produksi PLTS" : "PV Engineering & Energy Yield Report"}
+            {UI_V2 ? "Laporan" : isId ? "Laporan Rekayasa & Estimasi Produksi PLTS" : "PV Engineering & Energy Yield Report"}
           </h1>
           <p style={{ margin: 0, color: "var(--muted, #93a69a)", fontSize: 13 }}>
             Dokumen Proposal Indikatif PLTS berbasis data datasheet PDF &amp; simulasi 8.760 jam.
@@ -3387,7 +3385,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 gap: 6,
               }}
             >
-              <Sliders size={13} aria-hidden="true" /> Condition Set
+              <Sliders size={13} aria-hidden="true" /> {UI_V2 ? "Kondisi rugi" : "Condition Set"}
             </button>
           </div>
 
@@ -3412,7 +3410,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, padding: "8px 11px" }}
           >
             <RefreshCw size={14} className={loadingGis ? "animate-spin" : ""} aria-hidden="true" />
-            {loadingGis ? "Memuat…" : "Refresh"}
+            {loadingGis ? "Memuat…" : UI_V2 ? "Hitung ulang" : "Refresh"}
           </button>
 
           <button
@@ -3423,7 +3421,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, padding: "8px 16px", fontWeight: 700 }}
           >
             <Eye size={14} aria-hidden="true" />
-            <span>Preview &amp; Download PDF ({totalReportPages} Hal A4)</span>
+            <span>{UI_V2 ? `Pratinjau dan unduh PDF, ${totalReportPages} halaman` : `Preview & Download PDF (${totalReportPages} Hal A4)`}</span>
           </button>
         </div>
       </header>

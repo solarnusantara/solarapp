@@ -12,6 +12,8 @@ type Props = {
   value: LocationValue;
   onChange: (next: LocationValue) => void;
   lang: "id" | "en";
+  /** Fills its container: the map edge to edge with the search box on top, and no address field of its own. */
+  frame?: boolean;
 };
 
 type SearchHit = {
@@ -61,7 +63,7 @@ function loadGoogleMaps(apiKey: string): Promise<any> {
   return win.__sonusGmapsPromise;
 }
 
-export default function ProjectLocationPicker({ value, onChange, lang }: Props) {
+export default function ProjectLocationPicker({ value, onChange, lang, frame = false }: Props) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
@@ -74,6 +76,8 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
+  /** Text put in the box by choosing a result; searching for it again would reopen the list. */
+  const pickedRef = useRef("");
 
   const placeMarker = (lat: number, lng: number, panAndZoom = false) => {
     const win = window as any;
@@ -182,7 +186,7 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
   // Debounced search: Direct Coordinates -> OpenStreetMap Nominatim -> Google Geocoder fallback
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 3) {
+    if (q.length < 3 || q === pickedRef.current) {
       setHits([]);
       return;
     }
@@ -190,7 +194,7 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
     if (parsedCoords) {
       setHits([
         {
-          display_name: `📍 Koordinat GPS (${parsedCoords.lat.toFixed(5)}, ${parsedCoords.lng.toFixed(5)}) — Klik untuk langsung ke titik ini`,
+          display_name: `Koordinat (${parsedCoords.lat.toFixed(5)}, ${parsedCoords.lng.toFixed(5)}), pakai titik ini`,
           lat: String(parsedCoords.lat),
           lon: String(parsedCoords.lng),
         },
@@ -291,12 +295,30 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
     };
   }, []);
 
+  // Another place can come from outside the map: a cancelled choice, or somebody else's edit.
+  useEffect(() => {
+    if (!frame || !mapReady || value.lat === null || value.lng === null) return;
+    const at = markerRef.current?.getPosition?.();
+    if (at && Math.abs(at.lat() - value.lat) < 1e-6 && Math.abs(at.lng() - value.lng) < 1e-6) return;
+    placeMarker(value.lat, value.lng, true);
+  }, [frame, mapReady, value.lat, value.lng]);
+
   const selectHit = (hit: SearchHit) => {
     const lat = Math.round(Number(hit.lat) * 1e6) / 1e6;
     const lng = Math.round(Number(hit.lon) * 1e6) / 1e6;
+    if (parseCoordinatesQuery(query)) {
+      // Typed coordinates have no address yet; look it up as for a click on the map.
+      setHits([]);
+      pickedRef.current = `${lat}, ${lng}`;
+      setQuery(pickedRef.current);
+      placeMarker(lat, lng, true);
+      reverseGeocode(lat, lng);
+      return;
+    }
     const a = hit.address || {};
     const city = a.city || a.county || a.town || a.municipality || a.state || "";
     setHits([]);
+    pickedRef.current = hit.display_name.trim();
     setQuery(hit.display_name);
     placeMarker(lat, lng, true);
     onChangeRef.current({
@@ -306,6 +328,20 @@ export default function ProjectLocationPicker({ value, onChange, lang }: Props) 
       lng,
     });
   };
+
+  if (frame) return (
+    <div className="s2-map-in">
+      <div className="s2-map-canvas" ref={mapElRef} />
+      <div className="s2-map-search">
+        <Search size={14} aria-hidden="true" />
+        <input type="text" value={query} aria-label="Cari lokasi" placeholder="Cari alamat, gedung, atau koordinat" onChange={(e) => setQuery(e.target.value)} />
+        {(hits.length > 0 || searching) && (
+          <div>{searching && <p>Mencari lokasi...</p>}{hits.map((h, i) => <button key={`${h.lat}-${h.lon}-${i}`} type="button" onClick={() => selectHit(h)}><MapPin size={14} aria-hidden="true" /><span>{h.display_name}</span></button>)}</div>
+        )}
+      </div>
+      {(statusMsg || !mapReady) && <p className="s2-map-note" role="status">{statusMsg || ((window as any).GOOGLE_MAPS_API_KEY ? "Memuat citra satelit..." : "Peta tidak tersedia. Cari alamat atau koordinat di atas.")}</p>}
+    </div>
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

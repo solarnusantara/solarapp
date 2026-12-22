@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { usePeers, useSaveState, type LayoutSession, type Peer } from "./session";
+import { useOtherSaves } from "./busy";
 import "./collab.css";
 
 /** Same person, same colour everywhere; the server picks the index. */
@@ -10,12 +11,14 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || "Rekan";
 /** Who else has this project open. Two tabs of one person count once. */
 export function PeerAvatars({ session, where, onPick }: { session: LayoutSession | null; where: (at: string | null) => string; onPick?: (at: string) => void }) {
   const peers = usePeers(session);
-  const save = useSaveState(session);
+  const layout = useSaveState(session), other = useOtherSaves();
+  const save = layout === "saved" && other === "saving" ? "saving" : layout;
   const people = [...new Map(peers.map((p) => [p.uid, p])).values()];
   const shown = people.slice(0, 4);
   return (
     <>
-      {save === "offline" && <span className="peer-note" role="status">Belum tersimpan, mencoba lagi</span>}
+      {(save === "saved" || save === "saving") && session?.doc && other !== "failed" && <span className="peer-saved" role="status">{save === "saved" ? "Tersimpan" : "Menyimpan..."}</span>}
+      {save === "offline" && <span className="peer-note" role="status">Belum tersimpan di server, mencoba lagi. Aman di browser ini</span>}
       {save === "signedout" && <span className="peer-note" role="status">Belum tersimpan, sesi berakhir. <a href="/login?app=solarapp" target="_blank" rel="noreferrer">Masuk lagi</a></span>}
       {save === "denied" && <span className="peer-note" role="status">Tidak punya izin menyimpan</span>}
       {people.length > 0 && (

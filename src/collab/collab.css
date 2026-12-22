@@ -10,3 +10,4 @@
 .peer-sel{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;animation:peer-in .28s cubic-bezier(.65,0,.35,1)}
 @keyframes peer-in{from{opacity:0}}
 @media(prefers-reduced-motion:reduce){.peers li,.peer-cursor,.peer-sel{animation:none}.peers button{transition:none}}
+.peer-saved{color:var(--muted,#97a69c);font-size:12px;white-space:nowrap}

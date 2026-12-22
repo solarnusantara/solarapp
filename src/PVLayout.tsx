@@ -1,5 +1,6 @@
+import { ModuleLayer } from "./pv/ModuleLayer";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
@@ -394,6 +395,8 @@ interface HistoryEntry {
   obstacles: Obstacle[];
   walkways: Walkway[];
 }
+
+const DRAG_SAVE_MS = 500;
 
 export default function PVLayout({
   lang,
@@ -801,6 +804,12 @@ export default function PVLayout({
 
   // Selection & drag state
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const pickModule = useCallback((id: number, add: boolean) => setSelectedIds((prev) => {
+    if (!add) return new Set([id]);
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
   const [selectedKeepout, setSelectedKeepout] = useState<KeepoutRef | null>(null);
   const [draggingKeepout, setDraggingKeepout] = useState<KeepoutRef | null>(null);
   const [draggingId, setDraggingId] = useState<number | null>(null);
@@ -935,6 +944,31 @@ export default function PVLayout({
   };
 
   saveDraftRef.current = () => saveDraft();
+
+  // A drag is stored while it is still going on, so others see it move and a crash loses at most the last moment.
+  // It waits for the previous save, and longer on a large drawing, so the pointer never lags behind.
+  const isDragging = !!(draggingSegmentId || draggingCorner || draggingKeepout || draggingElecPin);
+  useEffect(() => {
+    if (!isDragging) return;
+    let timer = 0;
+    const tick = () => {
+      const t0 = performance.now();
+      if (session?.state !== "saving") saveDraftRef.current?.();
+      timer = window.setTimeout(tick, Math.max(DRAG_SAVE_MS, (performance.now() - t0) * 10));
+    };
+    timer = window.setTimeout(tick, DRAG_SAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isDragging, session]);
+  /** The system took the pointer away (a call, a gesture, a dialog): keep what is on screen. */
+  const endDrag = () => {
+    setDrawingRect(null);
+    isPanningRef.current = false;
+    if (!isDragging) return;
+    setDraggingSegmentId(null); setDraggingCorner(null); setDraggingKeepout(null); setDraggingElecPin(null);
+    keepoutDragStartRef.current = null; elecPinDragStartRef.current = null;
+    pushHistory(segments, obstacles, walkways);
+    void saveDraft();
+  };
 
 
   const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[]) => {
@@ -1476,6 +1510,9 @@ export default function PVLayout({
   /** The drawing is fitted into whatever room it gets, so one drawing unit is rarely one screen pixel. */
   const unitsPerPx = () => 1 / (svgRef.current?.getScreenCTM()?.a || 1);
   const mmPerPx = () => unitsPerPx() / (scale * zoom);
+  // Same function on every render, reading the newest values, so the modules are not redrawn while the pointer moves.
+  const locateRef = useRef({ now: null as null | ((x: number, y: number) => { x: number; y: number } | null), fn: (x: number, y: number) => locateRef.current.now?.(x, y) ?? null });
+  locateRef.current.now = (x, y) => toSite(canvasRef, x, y, originX, originY, scale);
   // The satellite image is north-up and then turned by this much, so north turns with it.
   const northDeg = site?.rotationDeg || 0;
   // Longest round length that fits the scale bar at this zoom.
@@ -1610,6 +1647,7 @@ export default function PVLayout({
                 }));
               }
             }}
+            onPointerCancel={endDrag}
             onPointerUp={e => {
               if (drawingRect) {
                 const x1 = Math.min(drawingRect.startX, drawingRect.currentX);
@@ -1984,77 +2022,9 @@ export default function PVLayout({
                 })()}
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
-                {layers.pvModules && segments.map(seg => {
-                  if (!seg.visible) return null;
-                  return seg.panels.map(panel => {
-                    const isSelected = selectedIds.has(panel.id);
-                    const px = originX + panel.x * scale;
-                    const py = originY + panel.y * scale;
-                    const pw = Math.max(1, panel.w * scale);
-                    const ph = Math.max(1, panel.h * scale);
-
-                    return (
-                      <g
-                        key={panel.id}
-                        onClick={e => {
-                          e.stopPropagation();
-                          if (e.shiftKey) {
-                            const next = new Set(selectedIds);
-                            if (next.has(panel.id)) next.delete(panel.id);
-                            else next.add(panel.id);
-                            setSelectedIds(next);
-                          } else {
-                            setSelectedIds(new Set([panel.id]));
-                          }
-                        }}
-                      >
-                        {/* Outer Aluminum Frame */}
-                        <rect
-                          x={px}
-                          y={py}
-                          width={pw}
-                          height={ph}
-                          rx="1"
-                          fill="#0f172a"
-                          stroke={isSelected ? "#b8f36b" : (seg.color || "#38bdf8")}
-                          strokeWidth={isSelected ? 2 : 0.8}
-                        />
-                        {/* Photovoltaic Deep Blue Cell Surface */}
-                        <rect
-                          x={px + 0.8}
-                          y={py + 0.8}
-                          width={Math.max(1, pw - 1.6)}
-                          height={Math.max(1, ph - 1.6)}
-                          fill={isSelected ? "#1d4ed8" : "#1e3a8a"}
-                          opacity="0.94"
-                        />
-                        {/* Silver Busbars & Grid Texture */}
-                        {pw > 16 && ph > 10 && (
-                          <>
-                            <line
-                              x1={px + pw / 2}
-                              y1={py + 1}
-                              x2={px + pw / 2}
-                              y2={py + ph - 1}
-                              stroke="#93c5fd"
-                              strokeWidth="0.6"
-                              strokeOpacity="0.75"
-                            />
-                            <line
-                              x1={px + 1}
-                              y1={py + ph / 2}
-                              x2={px + pw - 1}
-                              y2={py + ph / 2}
-                              stroke="#93c5fd"
-                              strokeWidth="0.5"
-                              strokeOpacity="0.6"
-                            />
-                          </>
-                        )}
-                      </g>
-                    );
-                  });
-                })}
+                {layers.pvModules && segments.map(seg => seg.visible && (
+                  <ModuleLayer key={seg.id} panels={seg.panels} color={seg.color || "#38bdf8"} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
+                ))}
 
                 {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
                 {toolMode === "select" && keepoutViews

@@ -2,7 +2,7 @@
 export type UiVersion = "v1" | "v2";
 
 export const UI_STORAGE_KEY = "sonus_studio_ui";
-export const DEFAULT_UI: UiVersion = "v1";
+export const DEFAULT_UI: UiVersion = "v2";
 
 const isUi = (v: unknown): v is UiVersion => v === "v1" || v === "v2";
 
