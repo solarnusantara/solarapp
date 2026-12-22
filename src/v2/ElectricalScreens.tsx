@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
 import { downloadPreliminarySldDxf } from "../PreliminarySLD";
-import { AUTHENTIC_INVERTERS, isDesignableInverter } from "../pvDatabase";
+import { AUTHENTIC_INVERTERS } from "../pvDatabase";
+import CatalogPicker from "./CatalogPicker";
 import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { num } from "./format";
 import SldDiagram from "./SldDiagram";
@@ -91,7 +92,7 @@ function InverterForm({ data }: { data: StudioData }) {
   const [state, setState] = useState<{ busy: boolean; error: string | null; done: boolean }>({ busy: false, error: null, done: false });
   const key = JSON.stringify(start);
   useEffect(() => { setForm(JSON.parse(key)); }, [key]);
-  const options = useMemo(() => AUTHENTIC_INVERTERS.filter(isDesignableInverter).slice().sort((a, b) => a.manufacturer.localeCompare(b.manufacturer) || a.ratedPowerKw - b.ratedPowerKw), [s]);
+  const picked = AUTHENTIC_INVERTERS.find((i) => i.id === form.inverterId);
   const count = Number(form.count), per = form.perString === "" ? null : Number(form.perString);
   const valid = Number.isInteger(count) && count >= 1 && count <= 500 && (per === null || (Number.isInteger(per) && per >= 1 && per <= 60));
   const changed = JSON.stringify(form) !== key || !data.design.inverterChosen;
@@ -103,10 +104,8 @@ function InverterForm({ data }: { data: StudioData }) {
   return (
     <Section title="Pilihan inverter">
       <form className="s2-form" onSubmit={(e) => { e.preventDefault(); if (valid) save(); }}>
-        <label className="s2-field">Tipe
-          <select className="s2-input" value={form.inverterId} onChange={(e) => setForm({ ...form, inverterId: e.target.value })}>
-            {options.map((i) => <option key={i.id} value={i.id}>{i.manufacturer} {i.model}, {num(i.ratedPowerKw)} kW</option>)}
-          </select></label>
+        <div className="s2-field"><span>Tipe</span>
+          <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => setForm({ ...form, inverterId })} /></div>
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} /></label>
           <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} /></label>

@@ -77,8 +77,9 @@
 .prd-monthly th:first-child { width: 15%; }
 .prd-table td.delta { background: #e6edf4; }
 .prd-sec-head td { background: #dde4ec; font-weight: 700; }
-.prd-mini { border-collapse: collapse; width: 100%; font-size: 8.5px; }
-.prd-mini td, .prd-mini th { border: 1px solid #dbe2ea; padding: 2px 4px; text-align: center; }
+.prd-grid > * { min-width: 0; }
+.prd-mini { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 7.5px; overflow-wrap: anywhere; }
+.prd-mini td, .prd-mini th { border: 1px solid #dbe2ea; padding: 2px 1px; text-align: center; }
 .prd-mini th { background: #dde4ec; }
 .prd-map { position: relative; width: 100%; aspect-ratio: 1 / 1; background: #e5e7eb; overflow: hidden; }
 .prd-map img { width: 100%; height: 100%; object-fit: cover; display: block; }

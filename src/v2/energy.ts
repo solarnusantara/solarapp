@@ -4,6 +4,7 @@ import type { HourlySimResponse } from "../api";
 import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { lossTree, out, sourceLabel } from "../reports/model";
+import { lossFactor, type LossOverrides, type ReportPr } from "../reports/reportYield";
 import { isNum } from "./format";
 import type { LossKey } from "./losses";
 
@@ -95,5 +96,42 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
     totalLossPct: nn(l.totalLossPct),
     pValues: [{ p: 50, kwh: sim.energyAcKwh }, { p: 75, kwh: p(Z[75]) }, { p: 90, kwh: p(Z[90]) }, { p: 99, kwh: p(Z[99]) }],
     sigmaPct: sigma, sigmaSource: sigma === null ? null : from("weatherVariabilityPct", "systemVariabilityPct"),
+  };
+}
+
+/** Everything that follows from energy moves together, so PR = energy / (kWp × POA) still holds. */
+function scaled(e: Energy, f: number): Energy {
+  const x = (v: number | null) => (v === null ? null : v * f), prPct = x(e.prPct);
+  return {
+    ...e, p50Kwh: e.p50Kwh * f, specificYield: x(e.specificYield), prPct, monthlyKwh: e.monthlyKwh.map(x),
+    heatmap: e.heatmap?.map((r) => r.map((v) => v * f)) ?? null, totalLossPct: prPct === null ? null : 100 - prPct,
+    pValues: e.pValues.map((p) => ({ ...p, kwh: x(p.kwh) })),
+  };
+}
+
+const EXTRA_LABEL: Record<string, string> = { lowLight: "Cahaya rendah", moduleQuality: "Kualitas modul", transformer: "Trafo" };
+
+/** Losses an engineer entered with evidence that the simulation takes no input for. */
+export function withOverrides(e: Energy, overrides: LossOverrides | null): Energy {
+  if (!overrides || e.source === "engine") return e;
+  const { factor, used } = lossFactor(overrides, (k) => { const l = e.losses.find((x) => x.key === k); return l && -l.deltaPct; });
+  if (factor === 1 && !used.length) return e;
+  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: overrides[key]?.evidence?.trim() || "Diisi untuk proyek", assumed: false });
+  return {
+    ...scaled(e, factor),
+    losses: [
+      ...e.losses.map((l) => { const u = used.find((x) => x.key === l.key); return u ? line(l.key, l.label, u.pct) : l; }),
+      ...used.filter((u) => EXTRA_LABEL[u.key]).map((u) => line(u.key, EXTRA_LABEL[u.key], u.pct)),
+    ],
+  };
+}
+
+/** Energy as the report and the money pages use it. The Energy screen keeps showing the simulation. */
+export function reportEnergy(e: Energy, pr: ReportPr): Energy {
+  if (pr.mode !== "manual" || pr.pct === null || !isNum(e.prPct) || e.prPct <= 0) return e;
+  const f = pr.pct / e.prPct;
+  return {
+    ...scaled(e, f), prPct: pr.pct, totalLossPct: 100 - pr.pct,
+    losses: [...e.losses, { key: "unlisted", label: f <= 1 ? "Rugi lain, belum dirinci" : "Selisih ke PR manual", deltaPct: (f - 1) * 100, source: `PR manual: ${pr.basis}`, assumed: true }],
   };
 }

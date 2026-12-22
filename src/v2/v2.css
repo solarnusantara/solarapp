@@ -428,3 +428,14 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-ctx button:hover,.s2-ctx button:focus-visible{background:var(--hover)}.s2-ctx kbd{color:var(--text-2);font:inherit;font-size:12px}.s2-ctx hr{margin:6px 0;border:0;border-top:1px solid var(--border)}
 .s2-canvas.is-over::after{content:"Lepas untuk memakai sebagai draft";position:absolute;inset:8px;z-index:30;display:grid;place-items:center;border:2px dashed var(--green);border-radius:8px;background:#0c100fcc;font-size:15px;pointer-events:none}
 .s2-obj-new{margin:0;font:600 15px/20px "Space Grotesk",sans-serif}
+.s2-picker{display:grid;gap:6px}
+.s2-picker .s2-search{flex:none}
+.sv2 .s2-picker .s2-search input,.sv2 .s2-picker .s2-search input:focus{height:auto;padding:0;border:0;outline:0;box-shadow:none;background:none}
+.s2-picker .s2-search:focus-within{border-color:var(--green)}
+.s2-picker .s2-list{max-height:280px;border:1px solid var(--border);border-radius:6px}
+.s2-picker .s2-list i{flex:none;margin-left:8px;font-style:normal;color:var(--text-2)}
+.s2-picker [aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.s2-calc-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin-bottom:16px}
+.s2-calc-bar>:first-child{flex:1 1 260px}
+.s2-calc-bar .s2-toggle button{padding:0 12px}
+@media print{.sv2 .s2-calc-bar{display:none!important}.sv2:has(.rpt-root) .s2-screen,.sv2:has(.rpt-root) .s2-main{display:block;height:auto;padding:0;overflow:visible}}

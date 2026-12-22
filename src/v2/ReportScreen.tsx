@@ -17,6 +17,7 @@ import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import { surveyOf } from "./survey";
 import { NumberField } from "./LayoutFrame";
 import { REPORT_STATUS, pagesOf, stringChecks, reportMeta, type ReportMeta } from "./report";
+import { reportPrError, type ReportPr, type ReportPrMode } from "../reports/reportYield";
 import type { ModuleId } from "./steps";
 import { readEconomics } from "./stored";
 import { Empty, Screen, Section, Title, WarningList } from "./ui";
@@ -63,8 +64,26 @@ function MonthBars({ kwh }: { kwh: Array<number | null> }) {
 
 const inverterCells = (r: InverterRow): Cell[] => [r.label, num(r.modules), num(r.strings), num(r.dcKwp, 1), num(r.dcAc, 2), num(r.dcDropPct, 2), r.mppt.some((m) => m.check === "error") ? <span className="bad">String melebihi input</span> : r.unassigned ? `${num(r.unassigned)} modul belum masuk string` : "Lolos"];
 
+/** What the report does with the performance ratio. A manual one counts only once it has a value and a reason. */
+function PrSection({ saved, simPct, onSave }: { saved: Partial<ReportPr> | undefined; simPct: number | null; onSave: (p: ReportPr) => void }) {
+  const p: ReportPr = { mode: saved?.mode ?? "auto", pct: saved?.pct ?? null, basis: saved?.basis ?? "" }, error = reportPrError(p);
+  return (
+    <Section title="Performance ratio">
+      <label className="s2-field"><span>Yang ditulis di laporan</span>
+        <select className="s2-select" value={p.mode} onChange={(x) => onSave({ ...p, mode: x.target.value as ReportPrMode })}>
+          <option value="auto">Hasil simulasi{simPct === null ? "" : `, ${num(simPct, 1)} %`}</option><option value="manual">Diisi manual</option><option value="hidden">Tidak ditulis</option>
+        </select></label>
+      {p.mode === "manual" && <>
+        <NumberField label="PR" unit="%" digits={1} min={50} max={95} value={p.pct ?? NaN} onCommit={(v) => onSave({ ...p, pct: v })} onClear={() => onSave({ ...p, pct: null })} />
+        <label className="s2-field"><span>Dasar penetapan</span><input key={p.basis} className="s2-input" maxLength={200} defaultValue={p.basis} onBlur={(x) => { const v = x.target.value.trim(); if (v !== p.basis) onSave({ ...p, basis: v }); }} /></label>
+        <p className={`s2-note ${error ? "is-error" : ""}`}>{error ? `${error} Sampai itu lengkap, laporan memakai hasil simulasi.` : "Energi, P90 dan ekonomi di laporan ikut angka ini."}</p>
+      </>}
+    </Section>
+  );
+}
+
 export default function ReportScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
-  const { project, design: d, energy: e, layout, session, warnings } = data, id = project?.id ?? null;
+  const { project, design: d, forReport: e, layout, session, warnings } = data, id = project?.id ?? null;
   const [money, setMoney] = useState<{ id: string; a: Assumptions } | "failed" | null>(null);
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
@@ -77,7 +96,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   }, [id, tick]);
   const plan = useMemo(() => planOf(d, layout), [d, layout]);
   const rows = useMemo(() => inverterRows(d), [d]);
-  const m = reportMeta(layout), s = d.solution;
+  const m = reportMeta(layout), s = d.solution, showPr = m.pr.mode !== "hidden";
   const shown = !!(e && s && plan && project);
   useEffect(() => {
     const el = sheets.current?.parentElement;
@@ -124,7 +143,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <h1>{project.name}</h1><p className="sub">Laporan desain PLTS {d.ground ? "di atas tanah" : "atap"}</p>
     <p className="note">{[project.client_name, d.address, d.coords && `${num(d.coords.lat, 5)}; ${num(d.coords.lng, 5)}`].filter(Boolean).join(". ")}</p>
     <p className="key"><b>{num(e.p50Kwh / 1000, 1)}</b><span>MWh per tahun, P50</span></p>
-    <dl className="nums">{([["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", `${num(s.acNameplateKw, 1)} kW`], ["Hasil spesifik", `${num(e.specificYield, 0)} kWh/kWp`], ["Performance ratio", `${num(e.prPct, 1)} %`], ["Modul", num(d.modules)], ["Inverter", `${num(rows.length)} unit`], ["Energi P90", mwh(p90)], ["Payback", eco && isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "-"], ...(m.co2 !== null ? [["CO₂ yang dihindari", `${num(tons(e.p50Kwh), 0)} ton per tahun`]] : [])] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <dl className="nums">{([["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", `${num(s.acNameplateKw, 1)} kW`], ["Hasil spesifik", `${num(e.specificYield, 0)} kWh/kWp`], ...(showPr ? [["Performance ratio", `${num(e.prPct, 1)} %`]] : []), ["Modul", num(d.modules)], ["Inverter", `${num(rows.length)} unit`], ["Energi P90", mwh(p90)], ["Payback", eco && isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "-"], ...(m.co2 !== null ? [["CO₂ yang dihindari", `${num(tons(e.p50Kwh), 0)} ton per tahun`]] : [])] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Energi per bulan, MWh</h2><MonthBars kwh={e.monthlyKwh} />
     <h2>Dokumen</h2>
     <T head={["Nomor", "Revisi", "Status", "Tanggal", "Disiapkan", "Diperiksa", "Disetujui"]} rows={[[m.no || "-", m.rev || "-", m.status, day, m.prepared || "-", m.checked || "-", m.approved || "-"]]} />
@@ -151,7 +170,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
         <p className="note">P90 berarti 9 dari 10 tahun menghasilkan paling sedikit angka ini.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>
         <h2>Radiasi</h2><Pairs rows={[["Bidang datar (GHI)", `${num(e.ghi, 0)} kWh/m²`], ["Bidang modul (POA)", `${num(e.poa, 0)} kWh/m²`]]} /></div></div>
     <h2>Rugi-rugi, dari tahap sebelumnya</h2>
-    <T head={["Tahap", "Perubahan", "Asal angka"]} right={[1]} rows={e.losses.map((l) => [l.label, signedPct(l.deltaPct), l.source])} total={["Total terhadap POA", isNum(e.totalLossPct) ? signedPct(-e.totalLossPct) : "-", "100 % dikurangi performance ratio"]} />
+    <T head={["Tahap", "Perubahan", "Asal angka"]} right={[1]} rows={e.losses.map((l) => [l.label, signedPct(l.deltaPct), l.source])} total={showPr ? ["Total terhadap POA", isNum(e.totalLossPct) ? signedPct(-e.totalLossPct) : "-", "100 % dikurangi performance ratio"] : undefined} />
   </> });
   if (e.heatmap) pages.push({ key: "heat", title: "Produksi per jam", body: <>
     <h1>Produksi per jam</h1><p className="sub">Daya AC rata-rata tiap jam, dalam kW</p><div style={{ height: "6mm" }} /><HeatMap rows={e.heatmap} />
@@ -210,6 +229,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   pages.push({ title: "Dasar hitungan", body: <>
     <h1>Dasar hitungan</h1>
     <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
+    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 dan ekonomi mengikuti angka yang ditetapkan.</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
     <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Atap dianggap datar, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
   </> });
@@ -235,6 +255,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
         {(!view || !shades.length) && <p className="s2-note">{pictures.length > fresh.length ? "Gambar 3D dibuat sebelum layout berubah, jadi tidak ikut dicetak." : !view && !shades.length ? "Belum ada gambar 3D dan bayangan." : !view ? "Belum ada gambar 3D." : "Belum ada gambar bayangan."} <button type="button" className="s2-link" onClick={() => go("layout3d")}>Ambil di 3D dan bayangan</button></p>}
         {!hasSiteMap(layout) && <p className="s2-note">Halaman lokasi butuh citra satelit di Layout.</p>}
       </Section>
+      <PrSection key={id} saved={(layout?.settings as any)?.report?.pr} simPct={data.energy?.prPct ?? null} onSave={(pr) => void save({ pr })} />
       <Section title="Emisi">
         <NumberField label="Faktor emisi listrik" unit="ton/MWh" digits={3} min={0.01} max={2} value={m.co2 ?? NaN} onCommit={(v) => void save({ co2: v })} onClear={() => void save({ co2: null })} />
         {field("co2Source", "Sumber faktor emisi")}
@@ -251,7 +272,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   );
   return (
     <Screen label="Laporan" side={side}>
-      <Title sub="Angkanya sama dengan layar Energi, Listrik dan Ekonomi.">Laporan</Title>
+      <Title sub={m.pr.mode === "manual" ? `PR ditetapkan ${num(m.pr.pct, 1)} %. Energi di sini dan di Ekonomi mengikutinya, layar Energi tetap hasil simulasi.` : "Angkanya sama dengan layar Energi, Listrik dan Ekonomi."}>Laporan</Title>
       <style>{CSS}</style>
       <div className="s2-report"><div ref={sheets} style={{ zoom, display: "grid", gap: 16 }}>
         {shownPages.map((p, i) => (

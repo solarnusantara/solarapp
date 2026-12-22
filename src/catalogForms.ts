@@ -98,7 +98,8 @@ export function inverterFormToPayload(f: InverterFormState): DatasheetPayload | 
 const DATASHEET_PDF_BASE = "/static/apps/solar-studio/datasheets";
 export function getDatasheetPdfUrl(idOrModel: string): string | null {
   const s = (idOrModel || "").toLowerCase();
-  if (s.includes("lr8-66hgd") && s.includes("625")) return `${DATASHEET_PDF_BASE}/longi-lr8-66hgd-625m.pdf`;
+  // One LONGi datasheet covers the whole 595 to 625M range.
+  if (/lr8-66hgd-(595|600|605|610|615|620|625)/.test(s)) return `${DATASHEET_PDF_BASE}/longi-lr8-66hgd-625m.pdf`;
   if (s.includes("jkm650") || (s.includes("jinko") && s.includes("650"))) return `${DATASHEET_PDF_BASE}/jinko-jkm650n-66ql6-bdv.pdf`;
   if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-125-150-g01.pdf`;
   if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-60-75.pdf`;

@@ -22,9 +22,10 @@ export interface ProjectLosses { condition: ConditionSetSettings; own: ReadonlyS
 
 /** `local` is what this browser stored for this project before losses were shared. */
 export function lossesOf(layout: SavedLayout | null, local: ConditionSetSettings | null): ProjectLosses {
-  const stored = ((layout?.settings as any)?.losses ?? null) as Losses | null;
+  const settings = layout?.settings as any;
+  const stored = (settings?.losses ?? null) as Losses | null;
   const from: any = stored ?? local ?? {};
-  const base = { ...DEFAULT_CONDITION_PRESETS.tropical_flush, ...(stored ? {} : local ?? {}) } as ConditionSetSettings;
+  const base = { ...DEFAULT_CONDITION_PRESETS.tropical_flush, ...(stored ? {} : local ?? {}), ...settings?.conditions } as ConditionSetSettings;
   const own = new Set<string>();
   for (const { key } of LOSS_FIELDS) if (isNum(from[key])) { (base as any)[key] = from[key]; own.add(key); }
   return { condition: base, own, onlyHere: !stored && !!local };

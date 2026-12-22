@@ -60,7 +60,7 @@ describe("report and names", () => {
     expect(pagesOf(r, 12, 34).flat()).toEqual(r);
   });
   it("never invents a document number or approval", () => {
-    expect(reportMeta(layout(1))).toEqual({ hidden: [], co2: null, co2Source: "", cover: "", no: "", rev: "", status: "Draf", date: "", prepared: "", checked: "", approved: "" });
+    expect(reportMeta(layout(1))).toEqual({ pr: { mode: "auto", pct: null, basis: "" }, hidden: [], co2: null, co2Source: "", cover: "", no: "", rev: "", status: "Draf", date: "", prepared: "", checked: "", approved: "" });
   });
   it("shortens imported names and names directions", () => {
     expect(shortName("Field 03 (SSW 196.722°, 20 modul)")).toBe("Field 03");

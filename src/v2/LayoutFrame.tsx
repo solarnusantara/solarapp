@@ -3,6 +3,7 @@ import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, Map
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
+import CatalogPicker from "./CatalogPicker";
 import { guessModule } from "./design";
 import { compass, localName, num, shortName } from "./format";
 import { noShadeGapM } from "./ground";
@@ -92,9 +93,9 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
-  const modules = AUTHENTIC_PV_MODULES.filter((m) => m.widthMm !== undefined && m.heightMm !== undefined);
+  const picked = AUTHENTIC_PV_MODULES.find((x) => x.id === seg.moduleId && x.widthMm !== undefined && x.heightMm !== undefined);
   const n = seg.panels.length;
-  const chosen = modules.some((x) => x.id === seg.moduleId);
+  const chosen = !!picked;
   const manual = seg.moduleId === MANUAL_MODULE;
   const first = seg.panels[0] as { w: number; h: number } | undefined;
   const oldSize = !!first && Math.abs(Math.max(first.w, first.h) - Math.max(seg.moduleWidth, seg.moduleHeight)) + Math.abs(Math.min(first.w, first.h) - Math.min(seg.moduleWidth, seg.moduleHeight)) > 2;
@@ -110,11 +111,9 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         <button type="button" className="s2-icon" onClick={onRemove} aria-label="Hapus segmen"><Trash2 size={16} /></button>
       </div>}
       <Section title="Modul">
-        <select className="s2-select" aria-label="Tipe modul" value={chosen || manual ? seg.moduleId : ""} onChange={(e) => (e.target.value === MANUAL_MODULE ? onPatch({ moduleId: MANUAL_MODULE }) : onModule(e.target.value))}>
-          <option value="" disabled>Pilih tipe modul</option>
-          {modules.map((x) => <option key={x.id} value={x.id}>{x.manufacturer} {x.model}, {num(x.powerWp)} W</option>)}
-          <option value={MANUAL_MODULE}>Isi daya dan ukuran sendiri</option>
-        </select>
+        <CatalogPicker kind="module" label="Tipe modul" value={picked ? `${picked.manufacturer} ${picked.model}` : manual ? "Daya dan ukuran diisi sendiri" : ""} onPick={onModule}>
+          <button type="button" className="s2-link" onClick={() => onPatch({ moduleId: MANUAL_MODULE })}>Isi daya dan ukuran sendiri</button>
+        </CatalogPicker>
         {manual && <>
           <NumberField label="Daya modul" unit="W" digits={1} min={50} max={1000} value={seg.moduleWatts} onCommit={(v) => onPatch({ moduleWatts: v })} />
           <div className="s2-form-2">

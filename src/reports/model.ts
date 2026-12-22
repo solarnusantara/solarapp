@@ -169,10 +169,13 @@ export function engineYield(r: EngineResultSummary | null | undefined, coords: {
     };
   });
   const temps = monthly.map((m) => m.temp).filter(isNum);
+  const ghi = lossTree(r).find((x) => x.key === "ghi")?.annual;
   return {
     coordinates: coords,
     capacityKwp: o.dc_capacity_kwp,
-    annualGhi: isNum(o.annual_poa_kwh_m2) ? o.annual_poa_kwh_m2 / 365 : NaN,
+    annualGhi: isNum(ghi) ? ghi / 365 : NaN,
+    annualGhiTotalKwhM2: isNum(ghi) ? ghi : undefined,
+    annualPoaTotalKwhM2: isNum(o.annual_poa_kwh_m2) ? o.annual_poa_kwh_m2 : undefined,
     annualTemp: temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : NaN,
     pr: isNum(o.performance_ratio_pct) ? o.performance_ratio_pct / 100 : NaN,
     specificYield: o.specific_yield_kwh_kwp,
@@ -181,7 +184,7 @@ export function engineYield(r: EngineResultSummary | null | undefined, coords: {
     annualSavingsIdr: o.annual_savings_idr,
     monthly,
     losses: { soiling: NaN, temperature: NaN, mismatch: NaN, inverter: NaN, cabling: NaN, shading: NaN, totalLossPct: NaN },
-    source: `Helio engine v${r?.engine_version ?? "?"} — ${sourceLabel(r)}`,
+    source: `Sonus Studio Engine v${r?.engine_version ?? "?"} — ${sourceLabel(r)}`,
     fetchedAt: r?.ran_at ?? "",
   };
 }

@@ -3,6 +3,9 @@ import { MONTHS, isNum, num, signedPct } from "./format";
 import type { ModuleId } from "./steps";
 import { NumberField } from "./LayoutFrame";
 import { LOSS_FIELDS, type Losses } from "./losses";
+import OverrideForm from "./OverrideForm";
+import { sharedOverrides, withConditions } from "../reports/shared";
+import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { Bars, Empty, Metric, Row, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
 
@@ -45,6 +48,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
             <Metric label="PR" value={num(e.prPct, 1)} unit="%" />
             <Metric label="POA" value={num(e.poa, 0)} unit="kWh/m²" />
           </div>
+          {data.forReport && data.forReport !== e && <p className="s2-note">Layar ini hasil simulasi. Laporan dan Ekonomi memakai PR manual {num(data.forReport.prPct, 1)} %, yaitu {num(data.forReport.p50Kwh / 1000, 1)} MWh per tahun.</p>}
           <Section title="Energi per bulan" end={<span className="s2-unit">MWh</span>}>
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
@@ -66,18 +70,32 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
 
 /** Saved in the project, so everybody works with the same energy. */
 function LossForm({ data }: { data: StudioData }) {
-  const { losses, session } = data;
+  const { losses, session, design } = data;
   const [note, setNote] = useState<string | null>(null);
-  const store = async (p: Losses) => {
-    const now: Losses = Object.fromEntries([...losses.own].map((k) => [k, (losses.condition as any)[k]]));
-    const ok = session?.doc ? await session.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, losses: { ...(doc.settings?.losses ?? now), ...p } } })) : false;
+  const patch = async (f: (doc: any) => any) => {
+    const ok = session?.doc ? await session.patch(f) : false;
     setNote(ok ? "Tersimpan di proyek. Energi dihitung ulang." : session?.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.");
   };
+  const store = (p: Losses) => {
+    const now: Losses = Object.fromEntries([...losses.own].map((k) => [k, (losses.condition as any)[k]]));
+    return patch((doc) => ({ ...doc, settings: { ...doc.settings, losses: { ...(doc.settings?.losses ?? now), ...p } } }));
+  };
+  const mounting = mountingTypeOf(losses.condition, design.ground, design.tilt);
+  const mount = (rackingType: ConditionSetSettings["rackingType"]) => patch((doc) => {
+    const next = withConditions(doc, { ...losses.condition, rackingType }, {});
+    return { ...doc, settings: { ...doc.settings, conditions: next.settings.conditions } };
+  });
   const all = Object.fromEntries(LOSS_FIELDS.map(({ key }) => [key, (losses.condition as any)[key]])) as Losses;
   return (
     <div className="s2-loss-form">
       <div className="s2-form-3">{LOSS_FIELDS.map((f) => <NumberField key={f.key} label={f.label} unit="%" digits={2} min={0} max={f.max} value={(losses.condition as any)[f.key] ?? NaN} onCommit={(v) => void store({ [f.key]: v })} />)}</div>
       {losses.own.size < LOSS_FIELDS.length || losses.onlyHere ? <button type="button" className="s2-btn" onClick={() => void store(all)}>{losses.onlyHere ? "Simpan nilai ini ke proyek" : "Pakai semua nilai ini untuk proyek"}</button> : null}
+      <label className="s2-field"><span>Pemasangan, untuk suhu modul</span>
+        <select className="s2-select" value={mounting} disabled={design.ground} onChange={(x) => void mount(x.target.value as ConditionSetSettings["rackingType"])}>
+          <option value="flush">Rapat dengan atap</option><option value="tilted">Rangka miring di atap</option>{design.ground && <option value="ground">Di atas tanah</option>}
+        </select></label>
+      <p className="s2-note">Isi yang di bawah hanya kalau ada hasil uji, kontrak, atau datasheet. Kosong berarti ikut simulasi.</p>
+      <OverrideForm value={sharedOverrides(session?.doc) ?? {}} onSave={(o) => void patch((doc) => ({ ...doc, settings: { ...doc.settings, lossOverrides: o } }))} />
       <p className="s2-note" role="status">{note ?? "Satu nilai untuk setahun penuh. Tersimpan di proyek dan dipakai semua orang."}</p>
     </div>
   );

@@ -1,3 +1,4 @@
+import { applyReportPr, parseReportPr } from "./reports/reportYield";
 import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, TrendingUp } from "lucide-react";
 import * as api from "./api";
@@ -220,7 +221,8 @@ export default function EconomicsDesign({
       }
 
       if (kwp > 0) {
-        const clim = await fetchSolarClimatology(lat, lng, kwp);
+        const sim = await fetchSolarClimatology(lat, lng, kwp);
+        const clim = sim && applyReportPr(sim, parseReportPr(ld?.settings?.report?.pr));
         if (clim?.annualEnergyMwh) {
           setAnnualKwh(Math.round(clim.annualEnergyMwh * 1000));
         }
