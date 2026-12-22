@@ -131,6 +131,7 @@ const server = http.createServer(async (req, res) => {
       });
 
       await page.setContent(html, { waitUntil: "networkidle", timeout: 25000 });
+      await page.evaluate(() => document.fonts?.ready).catch(() => {});
       await page.emulateMedia({ media: "print" });
 
       const pdfBuffer = await page.pdf({

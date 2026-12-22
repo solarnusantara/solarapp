@@ -8,21 +8,23 @@
  * - Output is a sharp, selectable, searchable vector PDF with zero html2canvas bugs.
  */
 
-function collectDocumentStyles(): string {
-  const parts: string[] = [];
+function collectStylesheetLinks(): string {
+  const hrefs = new Set<string>();
+  document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((link) => {
+    if (link.href) hrefs.add(link.href);
+  });
+  // Ensure Inter is always available in Chromium PDF so Windows preview & Linux PDF match 1:1
+  hrefs.add("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+  return Array.from(hrefs)
+    .map((href) => `  <link rel="stylesheet" href="${href.replace(/"/g, "&quot;")}" />`)
+    .join("\n");
+}
 
-  // Inline every <style> tag present in the active document
+function collectInlineStyles(): string {
+  const parts: string[] = [];
   document.querySelectorAll("style").forEach((styleEl) => {
     if (styleEl.textContent) parts.push(styleEl.textContent);
   });
-
-  // Preserve accessible rules from <link rel="stylesheet"> tags so Chromium has identical CSS
-  // even without extra network latency; also keep same-origin stylesheet links as fallback.
-  document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((link) => {
-    if (!link.href) return;
-    parts.push(`@import url("${link.href}");`);
-  });
-
   return parts.join("\n");
 }
 
@@ -77,7 +79,8 @@ function serializeSheetHtml(sheetEl: HTMLElement): string {
 }
 
 function buildPrintableHtml(sheetNodes: HTMLElement[], title: string): string {
-  const styles = collectDocumentStyles();
+  const stylesheetLinks = collectStylesheetLinks();
+  const inlineStyles = collectInlineStyles();
   const sheetsHtml = sheetNodes.map(serializeSheetHtml).join("\n");
   const origin = window.location.origin;
 
@@ -87,8 +90,9 @@ function buildPrintableHtml(sheetNodes: HTMLElement[], title: string): string {
   <meta charset="utf-8" />
   <base href="${origin}/" />
   <title>${title.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</title>
+${stylesheetLinks}
   <style>
-${styles}
+${inlineStyles}
 
 /* Exact A4 sheet isolation matching the 820px preview geometry */
 @page {
