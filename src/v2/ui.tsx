@@ -115,7 +115,7 @@ export function Menu({ button, label, children, align = "left" }: { button: Reac
   return (
     <div className="s2-menu" ref={box}>
       <button type="button" className="s2-menu-btn" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{button}</button>
-      {open && <div className={`s2-menu-list is-${align}`} onClick={(e) => { if ((e.target as HTMLElement).closest("button,a")) setOpen(false); }}>{children}</div>}
+      <div className={`s2-menu-list is-${align} ${open ? "is-open" : ""}`} aria-hidden={!open} onClick={(e) => { if ((e.target as HTMLElement).closest("button,a")) setOpen(false); }}>{children}</div>
     </div>
   );
 }

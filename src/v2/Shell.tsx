@@ -110,7 +110,7 @@ export function Tabs({ active, go }: { active: ModuleId; go: (m: ModuleId) => vo
 }
 
 const Cell = ({ label, value, unit }: { label: string; value: string; unit?: string }) => (
-  <div className="s2-foot-cell"><span>{label}</span><b>{value}</b>{unit && <i>{unit}</i>}</div>
+  <div className="s2-foot-cell"><span>{label}</span><b key={value} className="s2-tick">{value}</b>{unit && <i>{unit}</i>}</div>
 );
 
 export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {

@@ -36,7 +36,9 @@ import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
 import { useStudioData } from "./v2/useStudioData";
 import { v2Screen } from "./v2/screens";
+import { withTransition } from "./v2/transition";
 import "./v2/v2.css";
+import "./v2/motion.css";
 
 type Lang = "id" | "en";
 const UI = readUi();
@@ -218,7 +220,14 @@ export default function App() {
     { id: 3, title: "Verifikasi Struktur", message: "Validasi beban angin dan sudut tilt sebelum finalisasi konstruksi.", time: "Kemarin", read: true },
   ]);
 
+  /** The old interface keeps changing screens at once. */
+  const animate = UI === "v2" ? withTransition : (update: () => void) => update();
+
   function navigateTo(module: ModuleId, project?: Project | null, isNew: boolean = false, replace: boolean = false) {
+    animate(() => applyNavigation(module, project, isNew, replace));
+  }
+
+  function applyNavigation(module: ModuleId, project: Project | null | undefined, isNew: boolean, replace: boolean) {
     const targetProject = project !== undefined ? project : activeProject;
     setActive(module);
     if (project !== undefined) {
@@ -286,9 +295,11 @@ export default function App() {
   useEffect(() => {
     function handlePopState() {
       const parsed = parseUrlRoute(projects);
-      setActive(parsed.module);
-      setActiveProject(parsed.project);
-      setModal(parsed.openNewModal);
+      animate(() => {
+        setActive(parsed.module);
+        setActiveProject(parsed.project);
+        setModal(parsed.openNewModal);
+      });
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -466,13 +477,14 @@ export default function App() {
       lat: project.lat ?? null,
       lng: project.lng ?? null,
     });
-    setModal(true);
+    animate(() => setModal(true));
   }
 
   function closeModal() {
-    setModal(false);
-    setEditingProject(null);
-    navigateTo(active, activeProject, false, true);
+    animate(() => {
+      setEditingProject(null);
+      applyNavigation(active, activeProject, false, true);
+    });
   }
 
   async function handleDeleteProject(project: Project) {
