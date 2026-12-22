@@ -31,8 +31,7 @@ export async function exportReportSheetsToPdf(
     const el = nodes[i];
     const isCover = el.classList.contains("a4-cover-sheet");
 
-    const rect = el.getBoundingClientRect();
-    const captureW = Math.ceil(Math.max(el.offsetWidth, rect.width, 820));
+    const captureW = 820;
     const canvas = await html2canvas(el, {
       scale: 2,
       useCORS: true,
@@ -40,9 +39,53 @@ export async function exportReportSheetsToPdf(
       backgroundColor: isCover ? "#0f1712" : "#ffffff",
       logging: false,
       width: captureW,
-      windowWidth: Math.max(captureW, document.documentElement.clientWidth || 1280),
+      windowWidth: captureW,
       scrollX: 0,
       scrollY: 0,
+      x: 0,
+      y: 0,
+      onclone: (clonedDoc, clonedEl) => {
+        // Isolate the cloned A4 sheet directly on clonedDoc.body so no modal
+        // flex centering, scroll offset, or dark backdrop can ever crop or shift it.
+        const html = clonedDoc.documentElement;
+        html.style.margin = "0";
+        html.style.padding = "0";
+        html.style.width = `${captureW}px`;
+        html.style.overflow = "visible";
+
+        const body = clonedDoc.body;
+        body.className = "";
+        body.style.margin = "0";
+        body.style.padding = "0";
+        body.style.width = `${captureW}px`;
+        body.style.height = "auto";
+        body.style.overflow = "visible";
+        body.style.background = isCover ? "#0f1712" : "#ffffff";
+
+        clonedEl.style.position = "static";
+        clonedEl.style.left = "0";
+        clonedEl.style.top = "0";
+        clonedEl.style.margin = "0";
+        clonedEl.style.width = `${captureW}px`;
+        clonedEl.style.maxWidth = `${captureW}px`;
+        clonedEl.style.minWidth = `${captureW}px`;
+        clonedEl.style.boxSizing = "border-box";
+        clonedEl.style.boxShadow = "none";
+        clonedEl.style.borderRadius = "0";
+        clonedEl.style.transform = "none";
+        clonedEl.style.overflow = "hidden";
+
+        clonedEl.querySelectorAll<HTMLElement>("div").forEach((d) => {
+          if (d.style.display === "grid") {
+            d.style.minWidth = "0";
+            Array.from(d.children).forEach((ch) => {
+              if (ch instanceof HTMLElement) ch.style.minWidth = "0";
+            });
+          }
+        });
+
+        body.replaceChildren(clonedEl);
+      },
     });
 
     const imgData = canvas.toDataURL("image/jpeg", 0.92);

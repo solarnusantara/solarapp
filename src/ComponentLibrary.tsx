@@ -190,8 +190,22 @@ function getDatasheetPdfUrl(idOrModel: string): string | null {
   if (s.includes("jkm650") || (s.includes("jinko") && s.includes("650"))) return `${DATASHEET_PDF_BASE}/jinko-jkm650n-66ql6-bdv.pdf`;
   if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-125-150-g01.pdf`;
   if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-60-75.pdf`;
+  if (s.includes("hsnv25") || s.includes("hsnv30") || s.includes("hsnv36") || s.includes("hsnv40") || s.includes("hsnv50")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-25-50k-g01.pdf`;
   if (s.includes("sg50cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg50cx.pdf`;
   if (s.includes("sg20cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg20cx.pdf`;
+  return null;
+}
+
+const DATASHEET_THUMB_BASE = "/static/apps/solar-studio/datasheets/thumbs";
+function getDatasheetThumbUrl(idOrModel: string): string | null {
+  const s = (idOrModel || "").toLowerCase();
+  if (s.includes("lr8-66hgd") && s.includes("625")) return `${DATASHEET_THUMB_BASE}/longi-lr8-66hgd-625m.jpg`;
+  if (s.includes("jkm650") || (s.includes("jinko") && s.includes("650"))) return `${DATASHEET_THUMB_BASE}/jinko-jkm650n-66ql6-bdv.jpg`;
+  if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-125-150-g01.jpg`;
+  if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-60-75.jpg`;
+  if (s.includes("hsnv25") || s.includes("hsnv30") || s.includes("hsnv36") || s.includes("hsnv40") || s.includes("hsnv50")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-25-50k-g01.jpg`;
+  if (s.includes("sg50cx")) return `${DATASHEET_THUMB_BASE}/sungrow-sg50cx.jpg`;
+  if (s.includes("sg20cx") || s.includes("sg20rt")) return `${DATASHEET_THUMB_BASE}/sungrow-sg20cx.jpg`;
   return null;
 }
 
@@ -214,7 +228,21 @@ export default function ComponentLibrary({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null);
+  const [projectLayout, setProjectLayout] = useState<any | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const pid = activeProject?.id;
+    if (!pid) {
+      setProjectLayout(null);
+      return;
+    }
+    let cancelled = false;
+    api.fetchProjectLayout(pid)
+      .then((ld) => { if (!cancelled) setProjectLayout(ld); })
+      .catch(() => { if (!cancelled) setProjectLayout(null); });
+    return () => { cancelled = true; };
+  }, [activeProject?.id]);
 
   // Server-side search against helio (debounced). Results are merged into the store so other
   // screens can resolve the picked id; `helioHits` remembers which ids the server returned for
@@ -293,6 +321,24 @@ export default function ComponentLibrary({
     isHelioId(id) ? searchQuery.trim() === "" || helioHits.has(id) : clientMatch;
 
   const [onlyWithPdf, setOnlyWithPdf] = useState(false);
+
+  // Active project component usage
+  const projectUsage = useMemo(() => {
+    const segs: any[] = Array.isArray(projectLayout?.segments) ? projectLayout.segments : [];
+    const visSegs = segs.filter((s) => s.visible !== false);
+    const totalPanels = visSegs.reduce((sum, s) => sum + (Array.isArray(s.panels) ? s.panels.length : 0), 0);
+    const modId: string = segs[0]?.moduleId || projectLayout?.settings?.moduleId || projectLayout?.electricalConfig?.moduleId || "";
+    const inv1Id: string = projectLayout?.electricalConfig?.inverterId || "";
+    const inv1Cnt = Number(projectLayout?.electricalConfig?.inverterCount) || 0;
+    const inv2Id: string = projectLayout?.electricalConfig?.secondaryInverterId || "";
+    const inv2Cnt = Number(projectLayout?.electricalConfig?.secondaryInverterCount) || 0;
+
+    const module = modId ? allModules.find((m) => m.id === modId) ?? null : null;
+    const inverter1 = inv1Id ? allInverters.find((i) => i.id === inv1Id) ?? null : null;
+    const inverter2 = inv2Id ? allInverters.find((i) => i.id === inv2Id) ?? null : null;
+    const usedIds = new Set<string>([modId, inv1Id, inv2Id].filter(Boolean));
+    return { module, totalPanels, inverter1, inv1Cnt, inverter2, inv2Cnt, usedIds };
+  }, [projectLayout, allModules, allInverters]);
 
   // Datasheet PDF counts
   const modulesWithPdfCount = useMemo(
@@ -596,6 +642,120 @@ export default function ComponentLibrary({
         </div>
       )}
 
+      {/* Highlighted: Components Used in Active Project */}
+      {activeProject && (projectUsage.module || projectUsage.inverter1 || projectUsage.inverter2) && (
+        <section
+          aria-label={isId ? "Komponen yang digunakan di proyek ini" : "Components used in this project"}
+          style={{
+            marginBottom: 18,
+            padding: "14px 16px",
+            borderRadius: 12,
+            border: "1px solid #35542c",
+            background: "linear-gradient(135deg, #122115 0%, #0e1611 100%)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#b8f36b", display: "inline-block" }} />
+              <strong style={{ fontSize: 12.5, color: "#edf5ef" }}>
+                {isId ? "Digunakan di Proyek Ini" : "Used in Active Project"}
+              </strong>
+              <span style={{ fontSize: 11.5, color: "#97a69c" }}>· {activeProject.name}</span>
+            </div>
+            <span style={{ fontSize: 11, color: "#b8f36b", fontWeight: 600 }}>
+              {isId ? "Klik kartu untuk detail & datasheet" : "Click card for specs & datasheet"}
+            </span>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+            {projectUsage.module && (() => {
+              const mod = projectUsage.module;
+              const thumb = getDatasheetThumbUrl(`${mod.id} ${mod.model}`);
+              const pdf = getDatasheetPdfUrl(`${mod.id} ${mod.model}`);
+              return (
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab("modules"); setSelectedModule(mod); }}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    textAlign: "left",
+                    padding: "10px 12px",
+                    borderRadius: 9,
+                    border: "1px solid #3a5a32",
+                    background: "#0d1610",
+                    cursor: "pointer",
+                  }}
+                >
+                  {thumb ? (
+                    <img src={thumb} alt={mod.model} style={{ width: 58, height: 58, objectFit: "cover", borderRadius: 7, border: "1px solid #243828", flexShrink: 0, background: "#0c120e" }} />
+                  ) : (
+                    <div style={{ width: 58, height: 58, borderRadius: 7, background: "#18281c", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                      <Sun size={22} color="#b8f36b" />
+                    </div>
+                  )}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: "#b8f36b", letterSpacing: 0.4 }}>MODUL PV · {projectUsage.totalPanels} pcs</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#edf5ef", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {mod.manufacturer} {mod.model}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#97a69c", marginTop: 2 }}>
+                      {mod.powerWp} Wp · {pdf ? "Datasheet PDF tersedia" : "Belum ada PDF"}
+                    </div>
+                  </div>
+                </button>
+              );
+            })()}
+
+            {[
+              projectUsage.inverter1 ? { inv: projectUsage.inverter1, qty: Math.max(1, projectUsage.inv1Cnt), role: "INVERTER 1" } : null,
+              projectUsage.inverter2 ? { inv: projectUsage.inverter2, qty: Math.max(1, projectUsage.inv2Cnt), role: "INVERTER 2" } : null,
+            ]
+              .filter((x): x is { inv: InverterSpec; qty: number; role: string } => x !== null)
+              .map(({ inv, qty, role }) => {
+                const thumb = getDatasheetThumbUrl(`${inv.id} ${inv.model}`);
+                const pdf = getDatasheetPdfUrl(`${inv.id} ${inv.model}`);
+                return (
+                  <button
+                    key={role + inv.id}
+                    type="button"
+                    onClick={() => { setActiveTab("inverters"); setSelectedInverter(inv); }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      borderRadius: 9,
+                      border: "1px solid #2b4a5e",
+                      background: "#0d1418",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {thumb ? (
+                      <img src={thumb} alt={inv.model} style={{ width: 58, height: 58, objectFit: "contain", borderRadius: 7, border: "1px solid #223846", flexShrink: 0, background: "#0b1114", padding: 3 }} />
+                    ) : (
+                      <div style={{ width: 58, height: 58, borderRadius: 7, background: "#142633", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                        <Zap size={22} color="#38bdf8" />
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: "#38bdf8", letterSpacing: 0.4 }}>{role} · {qty}× unit</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: "#edf5ef", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {inv.manufacturer} {inv.model}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#97a69c", marginTop: 2 }}>
+                        {inv.ratedPowerKw} kWac · {pdf ? "Datasheet PDF tersedia" : "Belum ada PDF"}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+          </div>
+        </section>
+      )}
+
       {/* Tabs Bar: PV Modules, Inverters, BESS */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #1a2c20", paddingBottom: 12, marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
         <div style={{ display: "flex", gap: 8, background: "#0b130e", padding: 3, borderRadius: 8, border: "1px solid #1a2a1f" }}>
@@ -769,6 +929,11 @@ export default function ComponentLibrary({
                         <span style={{ fontSize: 13.5, fontWeight: 700, color: "#edf5ef" }}>
                           {mod.model}
                         </span>
+                        {projectUsage.usedIds.has(mod.id) && (
+                          <span style={{ marginLeft: 7, fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#1d351b", border: "1px solid #48743b", color: "#b8f36b", fontWeight: 700, verticalAlign: "middle" }}>
+                            {isId ? "Dipakai" : "Active"}
+                          </span>
+                        )}
                       </div>
                       <span style={{ fontSize: 15, fontWeight: 800, color: "var(--green, #b8f36b)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                         {mod.powerWp} <small style={{ fontSize: 10.5, fontWeight: 600 }}>Wp</small>
@@ -827,6 +992,11 @@ export default function ComponentLibrary({
                         <span style={{ fontSize: 13.5, fontWeight: 700, color: "#edf5ef" }}>
                           {inv.model}
                         </span>
+                        {projectUsage.usedIds.has(inv.id) && (
+                          <span style={{ marginLeft: 7, fontSize: 9.5, padding: "1px 6px", borderRadius: 4, background: "#132c3d", border: "1px solid #2f6485", color: "#38bdf8", fontWeight: 700, verticalAlign: "middle" }}>
+                            {isId ? "Dipakai" : "Active"}
+                          </span>
+                        )}
                       </div>
                       <span style={{ fontSize: 15, fontWeight: 800, color: "#38bdf8", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                         {inv.ratedPowerKw} <small style={{ fontSize: 10.5, fontWeight: 600 }}>kWac</small>

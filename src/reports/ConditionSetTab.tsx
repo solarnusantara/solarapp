@@ -71,7 +71,7 @@ export default function ConditionSetTab({
       const rustFactor = settings.rackingType === "flush" ? 1.0 : settings.rackingType === "tilted" ? 0.87 : 0.79;
       tempLoss = Math.round(baseRustTempLoss * rustFactor * 10) / 10;
     }
-    const soilingLoss = settings.soilingFlatPct ?? 4.5;
+    const soilingLoss = settings.soilingFlatPct ?? 2.8;
     const mismatchLoss = settings.mismatchLossPct ?? 1.2;
     const inverterEff = settings.inverterEfficiencyPct ?? 98.4;
     const invLoss = Math.round((100 - inverterEff) * 10) / 10;
@@ -417,14 +417,14 @@ export default function ConditionSetTab({
               <div>
                 <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginBottom: 4 }}>
                   <span>Rugi Pengotoran Debu (Soiling):</span>
-                  <strong style={{ color: "#b8f36b" }}>{(settings.soilingFlatPct ?? 4.5).toFixed(1)}%</strong>
+                  <strong style={{ color: "#b8f36b" }}>{(settings.soilingFlatPct ?? 2.8).toFixed(1)}%</strong>
                 </label>
                 <input
                   type="range"
                   min="0.5"
                   max="8.0"
                   step="0.1"
-                  value={settings.soilingFlatPct ?? 4.5}
+                  value={settings.soilingFlatPct ?? 2.8}
                   onChange={(e) => setSettings({ ...settings, soilingFlatPct: Number(e.target.value) })}
                   style={{ width: "100%", accentColor: "#22c55e" }}
                 />

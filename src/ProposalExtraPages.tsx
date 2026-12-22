@@ -68,11 +68,20 @@ export function EditorialCoverPage(props: {
       {/* Header Logo */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <img
-            src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
-            alt="Sonus Studio"
-            style={{ width: 32, height: 32, borderRadius: 7 }}
-          />
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 64 64"
+            width="32"
+            height="32"
+            fill="none"
+            aria-label="Sonus Studio"
+            style={{ display: "block", flexShrink: 0 }}
+          >
+            <rect width="64" height="64" rx="14" fill="#b8f36b" />
+            <path fill="#0c100f" d="M29.5 13H49.8C49.4 18.9 45.2 22.8 39.2 22.8H33.5V29.2H42.2C45.3 29.2 47.4 31.2 47.4 34.1C47.4 37.1 44.8 39.2 40.6 39.2H27.8C19.6 39.2 14.2 33.8 14.2 26.1C14.2 18.5 20.2 13 29.5 13Z" />
+            <circle cx="29.2" cy="26.1" r="4.3" fill="#b8f36b" />
+            <path fill="#0c100f" d="M26.5 42.2H47.4C47.4 47.6 42.5 51.6 35.4 51.6H14.4C14.4 46.2 19.3 42.2 26.5 42.2Z" />
+          </svg>
           <div>
             <div style={{ fontSize: 15, fontWeight: 800, letterSpacing: 1.2, color: "#f1f5f2" }}>
               SONUS STUDIO
