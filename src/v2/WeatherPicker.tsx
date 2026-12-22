@@ -14,6 +14,8 @@ export default function WeatherPicker({ data }: { data: StudioData }) {
   const [zone, setZone] = useState("");
   const file = useRef<HTMLInputElement>(null);
   if (!project) return null;
+  // Until the project is read, any choice shown as selected would be a guess.
+  const ready = !!session?.doc;
   // The linked engine keeps its own weather files; choosing here would change nothing.
   if (data.energy?.source === "engine") return <Section title="Cuaca"><p className="s2-note">{data.energy.weather}. Proyek ini dihitung oleh engine, dan sumber cuacanya dipilih di panel engine pada langkah Layout.</p></Section>;
 
@@ -43,12 +45,12 @@ export default function WeatherPicker({ data }: { data: StudioData }) {
   const where = away === null ? "" : away < 0.05 ? "Titik site." : `${num(away, away < 10 ? 1 : 0)} km dari site.`;
   const moved = now?.kind === "pvgis" && away !== null && away >= 1;
   const option = (on: boolean, title: string, body: string, act: () => void, disabled = false) => (
-    <button type="button" role="radio" aria-checked={on} className={`s2-choice ${on ? "is-on" : ""}`} disabled={!!busy || disabled} onClick={act}><i aria-hidden="true" /><span><b>{title}</b><small>{body}</small></span></button>
+    <button type="button" role="radio" aria-checked={on} className={`s2-choice ${on ? "is-on" : ""}`} disabled={!ready || !!busy || disabled} onClick={act}><i aria-hidden="true" /><span><b>{title}</b><small>{body}</small></span></button>
   );
   return (
     <Section title="Cuaca" end={<span className="s2-note">8.760 jam untuk simulasi</span>}>
       <div className="s2-choices" role="radiogroup" aria-label="Sumber cuaca">
-        {option(!now, "NASA POWER 2024", "Satu tahun nyata, data satelit di titik site.", () => { if (now) void run("pvgis", () => keep(null, "Cuaca NASA POWER dipakai. Energi dihitung ulang.")); })}
+        {option(ready && !now, "NASA POWER 2024", "Satu tahun nyata, data satelit di titik site.", () => { if (now) void run("pvgis", () => keep(null, "Cuaca NASA POWER dipakai. Energi dihitung ulang.")); })}
         {option(now?.kind === "pvgis", busy === "pvgis" ? "Mengambil dari PVGIS..." : "PVGIS untuk titik ini", now?.kind === "pvgis" ? `${now.name}. ${where}` : d.coords ? "Tahun tipikal dari data bertahun-tahun." : "Pilih titik di peta lebih dulu.", () => { if (now?.kind !== "pvgis" || moved) void pvgis(); }, !d.coords)}
         {option(now?.kind === "upload", busy === "upload" ? "Membaca berkas..." : "Unggah EPW, TMY3 atau CSV", now?.kind === "upload" ? `${now.name}. ${where}` : "Dari stasiun cuaca atau konsultan.", () => file.current?.click())}
       </div>
