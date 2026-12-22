@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Download } from "lucide-react";
+import { whileSaving } from "../collab/busy";
 import * as api from "../api";
 import { boqTotals, designLines, mergeBoq } from "./boq";
 import { assumptionsFrom, economics, economicsCsv, type Assumptions } from "./economics";
@@ -42,7 +43,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     const next = latest.current = { ...latest.current, ...p };
     setA(next);
     queue.current = queue.current.then(async () => {
-      const ok = await api.saveProjectEconomics(id, { ...next, capacityKwp: kwp ?? 0, annualKwh: Math.round(energy?.p50Kwh ?? 0) });
+      const ok = await whileSaving(() => api.saveProjectEconomics(id, { ...next, capacityKwp: kwp ?? 0, annualKwh: Math.round(energy?.p50Kwh ?? 0) }));
       if (latest.current === next) setNote(ok ? { text: "Tersimpan" } : { text: "Belum tersimpan. Periksa koneksi atau izin, lalu ubah lagi.", bad: true });
     });
   };

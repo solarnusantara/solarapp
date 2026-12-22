@@ -1,3 +1,4 @@
+import { renderOnDemand } from "./renderLoop";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUi } from "./v2/flag";
 import * as THREE from "three";
@@ -928,14 +929,7 @@ export function Report3DViewport({
       }
     });
 
-    // Animation loop
-    let animId: number;
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
+    const loop = renderOnDemand(controls, () => renderer.render(scene, camera));
 
     const handleResize = () => {
       if (!mount || disposed) return;
@@ -944,6 +938,7 @@ export function Report3DViewport({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      loop.redraw();
     };
     window.addEventListener("resize", handleResize);
 
@@ -957,7 +952,7 @@ export function Report3DViewport({
       disposed = true;
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost, false);
       window.removeEventListener("resize", handleResize);
-      cancelAnimationFrame(animId);
+      loop.stop();
       controls.dispose();
       releaseRenderer(renderer);
       cameraRef.current = null;

@@ -1,3 +1,4 @@
+import { whileSaving } from "../collab/busy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2 } from "lucide-react";
 import * as api from "../api";
@@ -44,10 +45,13 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
     if (!id || !stored) return;
     setStored((s) => toStored(fn(mergeBoq(lines, s ?? []))));
     queue.current = queue.current.then(async () => {
-      const newest = await readBoq(id).catch(() => null);
-      const next = newest && toStored(fn(mergeBoq(lines, newest)));
-      const ok = !!next && (await api.saveProjectBoq(id, next));
-      if (ok) setStored(next);
+      const ok = await whileSaving(async () => {
+        const newest = await readBoq(id).catch(() => null);
+        const next = newest && toStored(fn(mergeBoq(lines, newest)));
+        const done = !!next && (await api.saveProjectBoq(id, next));
+        if (done) setStored(next);
+        return done;
+      });
       setNote(ok ? { text: "Tersimpan" } : { text: "Belum tersimpan. Periksa koneksi atau izin, lalu ubah lagi.", bad: true });
     });
   };
