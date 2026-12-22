@@ -8,6 +8,7 @@ import { CableScreen, ProtectionScreen, SldScreen, StringScreen } from "./Electr
 import Home from "./Home";
 import LocationScreen from "./LocationScreen";
 import MountingScreen from "./MountingScreen";
+import ReportScreen from "./ReportScreen";
 import SurveyScreen from "./SurveyScreen";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
@@ -37,6 +38,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "location": return <LocationScreen data={p.data} onProject={p.onProject} edit={p.editProject} />;
     case "survey": return <SurveyScreen data={p.data} go={p.go} />;
     case "cad": return <DrawingsScreen data={p.data} go={p.go} />;
+    case "report": return <ReportScreen data={p.data} go={p.go} />;
     case "economics": return <EconomicsScreen data={p.data} go={p.go} />;
     case "boq": return <BoqScreen data={p.data} go={p.go} />;
     case "string": return <StringScreen data={p.data} go={p.go} />;

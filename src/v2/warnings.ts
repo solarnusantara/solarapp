@@ -3,19 +3,21 @@ import type { StudioDesign } from "./design";
 import type { Energy } from "./energy";
 import { acVoltage } from "./electrical";
 import { num } from "./format";
+import { LOSS_FIELDS, type ProjectLosses } from "./losses";
 import type { ModuleId } from "./steps";
 
 export interface Warning { id: string; title: string; body: string; action?: { label: string; to: ModuleId } }
 
 export function collectWarnings(x: {
-  design: StudioDesign; energy: Energy | null; energyFailed: boolean; conditionSaved: boolean;
+  design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses;
 }): Warning[] {
-  const { design: d, energy: e, energyFailed, conditionSaved } = x;
+  const { design: d, energy: e, energyFailed, losses } = x;
   const w: Warning[] = [];
   if (!d.coords) w.push({ id: "coords", title: "Lokasi belum diisi", body: "Tanpa koordinat, cuaca dan energi tidak dihitung.", action: { label: "Isi lokasi", to: "location" } });
   if (!d.modules) w.push({ id: "layout", title: "Layout belum digambar", body: "Kapasitas, string dan energi dihitung dari modul di layout.", action: { label: "Buka Layout", to: "layout" } });
   if (d.solution && !d.inverterChosen) w.push({
-    id: "inverter", title: "Inverter belum dipilih", body: `Hitungan memakai saran otomatis: ${d.solution.inverterSummaryLabel}.`, action: { label: "Pilih inverter", to: "string" },
+    id: "inverter", title: "Inverter belum dipilih", body: d.suggestionFits ? `Hitungan memakai saran otomatis: ${d.solution.inverterSummaryLabel}.`
+      : `Tidak ada inverter di katalog yang lolos semua pemeriksaan untuk ${num(d.modules)} modul ini. Yang paling dekat: ${d.solution.inverterSummaryLabel}.`, action: { label: "Pilih inverter", to: "string" },
   });
   for (const v of d.solution?.validations ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string" } });
@@ -30,8 +32,12 @@ export function collectWarnings(x: {
       id: "planes", title: `${d.planes.length} arah atap dihitung sebagai satu`,
       body: `Simulasi memakai kemiringan ${num(d.tilt)}° dan azimut ${num(d.azimuth, 1)}° untuk semua modul.`,
     });
-    if (!conditionSaved) w.push({
-      id: "conditions", title: "Kondisi rugi masih bawaan", body: "Debu, bayangan, kabel dan variasi cuaca memakai asumsi umum, belum diisi untuk proyek ini.", action: { label: "Isi di Laporan", to: "report" },
+    const open = LOSS_FIELDS.length - losses.own.size;
+    if (losses.onlyHere) w.push({
+      id: "conditions", title: "Kondisi rugi hanya ada di browser ini", body: "Orang lain di proyek ini melihat angka energi yang berbeda. Simpan ke proyek.", action: { label: "Buka kondisi rugi", to: "energy" },
+    });
+    else if (open) w.push({
+      id: "conditions", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Debu, bayangan, kabel dan variasi cuaca memakai asumsi umum.", action: { label: "Isi kondisi rugi", to: "energy" },
     });
   }
   if (e?.source === "engine" && d.dcKwp) {

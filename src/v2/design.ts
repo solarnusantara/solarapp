@@ -1,7 +1,8 @@
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
 import type { HourlySimRequest, Project } from "../api";
-import { recommendInverter, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
+import { rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
+import { acVoltage } from "./electrical";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
@@ -31,6 +32,8 @@ export interface StudioDesign {
   panels: Array<{ id: number; x: number; y: number; w: number; h: number }>;
   /** false: the inverter is the automatic recommendation, nobody picked it. */
   inverterChosen: boolean;
+  /** false: no inverter in the catalogue passes every string check for this layout, so the suggestion is only the closest. */
+  suggestionFits: boolean;
 }
 
 const fin = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -45,12 +48,22 @@ function samePlane(a: Pick<Plane, "tilt" | "azimuth">, b: Pick<Plane, "tilt" | "
 }
 
 /** What a project uses until somebody picks an inverter. The layout editor and the Listrik screens must agree on it. */
-export function suggestedElectrical(dcKwp: number): ElectricalDesignConfig {
-  const rec = recommendInverter(dcKwp);
-  return {
-    inverterId: rec.inverter.id, inverterCount: rec.count, secondaryInverterId: null, secondaryInverterCount: 0,
-    stringCableId: "6-Cu", acCableId: "185-Cu", manualModulesPerString: null, tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null,
-  };
+const BASE_CONFIG = {
+  secondaryInverterId: null, secondaryInverterCount: 0, stringCableId: "6-Cu", acCableId: "185-Cu", manualModulesPerString: null,
+  tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
+} satisfies ElectricalDesignConfig;
+
+export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number }): { config: ElectricalDesignConfig; fits: boolean } {
+  const of = (r: { inverter: { id: string }; count: number }): ElectricalDesignConfig => ({ ...BASE_CONFIG, inverterId: r.inverter.id, inverterCount: r.count, moduleId: a.moduleId });
+  // Low voltage PLN is 400 V; an 800 V inverter needs a transformer nobody asked for.
+  const all = rankInverters(a.dcKwp, false, 2), low = all.filter((r) => (acVoltage(r.inverter.acVoltage) ?? 400) <= 415);
+  const ranked = low.length ? low : all;
+  // Each try places every module, so very large sites get fewer.
+  for (const r of ranked.slice(0, a.panels.length > 5000 ? 8 : 40)) {
+    const config = of(r), s = solveElectricalDesign(a.panels, a.watts, a.widthMm, a.heightMm, a.areaW, a.areaH, config);
+    if (!s.validations.some((v) => v.status === "fail")) return { config, fits: true };
+  }
+  return { config: of(ranked[0]), fits: false };
 }
 
 export function siteCoords(layout: SavedLayout | null, project: Project | null): { lat: number; lng: number } | null {
@@ -101,8 +114,12 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
 
   let solution: ElectricalSolution | null = null;
   let config: ElectricalDesignConfig | null = null;
+  let suggestionFits = true;
   if (panels.length && dcKwp) {
-    const rec = suggestedElectrical(dcKwp);
+    const areaW = fin(s.areaWidth) || 220000, areaH = fin(s.areaHeight) || 120000;
+    const suggestion = cfg?.inverterId ? null : suggestedElectrical({ panels, watts: moduleWatts, widthMm: moduleWidthMm, heightMm: moduleHeightMm, areaW, areaH, moduleId, dcKwp });
+    const rec = suggestion?.config ?? BASE_CONFIG;
+    suggestionFits = suggestion?.fits ?? true;
     config = {
       ...rec,
       inverterId: cfg?.inverterId || rec.inverterId,
@@ -118,7 +135,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
     };
-    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, fin(s.areaWidth) || 220000, fin(s.areaHeight) || 120000, config);
+    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config);
   }
 
   return {
@@ -126,7 +143,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: fin(s.tilt) || 10, tiltSet: !!fin(s.tilt), azimuth: fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, config, panels, inverterChosen: !!cfg?.inverterId,
+    solution, config, panels, inverterChosen: !!cfg?.inverterId, suggestionFits,
   };
 }
 

@@ -711,4 +711,4 @@ table.pv-table td {
   color: var(--green, #b8f36b);
   padding: 8px;
 }
-.pv-lines :is(rect,path,polygon,polyline,circle){vector-effect:non-scaling-stroke}
+.pv-lines text{pointer-events:none}.pv-lines :is(rect,path,polygon,polyline,circle){vector-effect:non-scaling-stroke}

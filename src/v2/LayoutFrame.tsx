@@ -3,7 +3,7 @@ import { Ban, Cable, Copy, Eye, EyeOff, Footprints, Hand, Image, Layers, Minus, 
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
-import { num } from "./format";
+import { compass, num, shortName } from "./format";
 import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
@@ -53,7 +53,7 @@ export function SegmentInspector({ seg, bounds, onChange, onModule, onSize, onFi
   return (
     <>
       <div className="s2-obj-title">
-        <input key={seg.id + seg.name} defaultValue={seg.name} aria-label="Nama segmen" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== seg.name) onChange("name", v); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <input key={seg.id + seg.name} defaultValue={shortName(seg.name)} aria-label="Nama segmen" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== shortName(seg.name)) onChange("name", v); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         <button type="button" className="s2-icon" onClick={onToggle} aria-label={seg.visible ? "Sembunyikan segmen" : "Tampilkan segmen"}>{seg.visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
         <button type="button" className="s2-icon" onClick={onRemove} aria-label="Hapus segmen"><Trash2 size={16} /></button>
       </div>
@@ -153,7 +153,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
         <Group title="Segmen" note={`${num(p.segments.reduce((n, s) => n + (s.visible ? s.panels.length : 0), 0))} modul`}>
           {p.segments.map((s) => (
             <button type="button" key={s.id} className={`${!p.activeKeepout && p.activeSegment === s.id ? "is-on" : ""} ${s.visible ? "" : "is-off"}`} title={s.name} onClick={() => p.onSegment(s.id)}>
-              <Grid3x3 size={14} aria-hidden="true" /><span>{s.name}</span>{by(`segments/${s.id}`)}<i>{num(s.panels.length)}</i>
+              <Grid3x3 size={14} aria-hidden="true" /><span>{shortName(s.name)}</span>{by(`segments/${s.id}`)}<i>{compass(s.azimuth)} {num(s.azimuth)}°</i><i className="is-count">{num(s.panels.length)}</i>
             </button>
           ))}
         </Group>

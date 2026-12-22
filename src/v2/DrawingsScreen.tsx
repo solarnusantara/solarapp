@@ -13,12 +13,12 @@ import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 /** On paper everything is black on white, on screen and in print alike. */
-const PAPER_CSS = `
+export const PAPER_CSS = `
 .dw text{fill:#111;font-family:"DM Sans",Arial,sans-serif;font-size:3.2px}
 .dw .m{fill:#fff;stroke:#222;stroke-width:.12}.dw .k{fill:none;stroke:#b42318;stroke-width:.25;stroke-dasharray:1.2 .8}.dw .r{stroke:#1d4ed8;stroke-width:.3}
 .dw .a{fill:none;stroke:#b45309;stroke-width:.6;stroke-linejoin:round}.dw .g{fill:#15803d}
 .dw .f{fill:none;stroke:#111;stroke-width:.35}.dw .t{fill:none;stroke:#111;stroke-width:.18}.dw .p{fill:#fff;stroke:#111;stroke-width:.4}
-.dw .c{text-anchor:middle}.dw .s{font-size:2.4px;fill:#555}.dw .h{font-size:4.6px;font-weight:700}.dw .b{font-weight:700}
+.dw .c{text-anchor:middle}.dw .b{paint-order:stroke;stroke:#fff;stroke-width:.8}.dw .s{font-size:2.4px;fill:#555}.dw .h{font-size:4.6px;font-weight:700}.dw .b{font-weight:700}
 .dw .s2-sld text{fill:#111;font-size:12px}.dw .s2-sld .c{text-anchor:middle}.dw .s2-sld .e{text-anchor:end}.dw .s2-sld .d{fill:#444}.dw .s2-sld .s{font-size:10px}
 .dw .s2-sld path,.dw .s2-sld rect,.dw .s2-sld circle{fill:none;stroke:#111;stroke-width:1.2}.dw .s2-sld .sld-bus{stroke-width:4}.dw .s2-sld .sld-need *{stroke:#666;stroke-dasharray:5 4}`;
 const TINTS = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#ede9fe", "#cffafe", "#ffedd5", "#e2e8f0"];
@@ -119,7 +119,7 @@ function TableDrawing({ table: t, y }: { table: SheetTable; y: number }) {
   );
 }
 
-function PlanDrawing({ plan, sheet, scale, area }: { plan: Plan; sheet: SheetId; scale: number; area: { x: number; y: number; w: number; h: number } }) {
+export function PlanDrawing({ plan, sheet, scale, area }: { plan: Plan; sheet: SheetId; scale: number; area: { x: number; y: number; w: number; h: number } }) {
   const rails = sheet === "mounting" || sheet === "earth", units = withUnits(sheet), v = units ? plan.view : plan.box;
   const b = plan.box, k = 1 / scale;
   const x0 = area.x + (area.w - v.w * k) / 2, y0 = area.y + (area.h - v.h * k) / 2;
