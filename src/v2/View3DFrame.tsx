@@ -83,7 +83,7 @@ export default function View3DFrame(p: Props) {
       </aside>
       <div className="s2-canvas">
         {p.canvas}{p.notice}
-        <p className="s2-sun-chip"><Sun size={14} aria-hidden="true" /><b>{clock(p.hour)} {p.zone}</b> {p.sun.elevation > 0 ? `elevasi ${num(p.sun.elevation, 1)}°, azimuth ${num(p.sun.azimuth, 1)}°` : "matahari di bawah horizon"}</p>
+        <p className="s2-sun-chip"><Sun size={14} aria-hidden="true" /><b>{clock(p.hour)} {p.zone}</b> {p.sun.elevation > 0 ? `elevasi ${num(p.sun.elevation, 1)}°, azimut ${num(p.sun.azimuth, 1)}°` : "matahari di bawah horizon"}</p>
         <div className="s2-float s2-3d-zoom"><div><button type="button" onClick={() => p.onZoom(1.22)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={() => p.onView("iso")} aria-label="Kembalikan sudut pandang"><RotateCcw size={14} /></button><button type="button" onClick={() => p.onZoom(0.82)} aria-label="Perbesar"><Plus size={14} /></button></div></div>
         <div className="s2-time">
           <button type="button" className="s2-icon" onClick={p.onPlay} aria-label={p.playing ? "Jeda" : "Putar jam"}>{p.playing ? <Pause size={16} /> : <Play size={16} />}</button>
@@ -103,7 +103,7 @@ export default function View3DFrame(p: Props) {
           <Row label="Kapasitas DC" value={`${num(p.kwp, 1)} kWp`} />
           <Row label="Penghalang" value={p.obstacles ? num(p.obstacles) : "belum ada"} />
         </Section>
-        <p className="s2-note">Bayangan di sini untuk dilihat dan belum mengurangi energi. Simulasi memakai angka rugi bayangan dari asumsi di Hasil. Bentuk bangunan adalah pendekatan, bukan hasil ukur.</p>
+        <p className="s2-note">Energi ikut berkurang oleh penghalang di Layout yang tingginya sudah diisi, dihitung dengan atap yang dianggap datar. Bentuk bangunan di sini adalah pendekatan, bukan hasil ukur.</p>
       </aside>
     </section>
   );

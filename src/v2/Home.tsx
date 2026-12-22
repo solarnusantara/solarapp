@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import type { Project } from "../api";
-import { num } from "./format";
+import { PROJECT_TYPE, localDate, num } from "./format";
 import { Card, Status, Table, Title, type Tone } from "./ui";
 
 const STATUS: Record<Project["status"], { label: string; tone: Tone }> = {
-  Planning: { label: "Perencanaan", tone: "muted" }, "In Progress": { label: "Berjalan", tone: "ok" }, Completed: { label: "Selesai", tone: "muted" },
+  Planning: { label: "Perencanaan", tone: "muted" }, "In Progress": { label: "Berjalan", tone: "muted" }, Completed: { label: "Selesai", tone: "muted" },
 };
-const TYPE = { Rooftop: "Rooftop", "Ground-mounted": "Ground-mount", Carport: "Carport" } as const;
 
 export default function Home({ projects, loading, open, create, edit, remove }: {
   projects: Project[]; loading: boolean; open: (p: Project) => void; create: () => void; edit: (p: Project) => void; remove: (p: Project) => void;
@@ -41,10 +40,10 @@ export default function Home({ projects, loading, open, create, edit, remove }: 
         <Table label="Daftar proyek" rows={rows} rowKey={(p) => p.id}
           empty={loading ? "Memuat proyek" : filtered ? "Tidak ada proyek yang cocok. Ubah kata cari atau status." : "Belum ada proyek."}
           cols={[
-            { head: "Proyek", cell: (p) => <button type="button" className="s2-project" onClick={() => open(p)}><b>{p.name}</b><small>{[p.client_name, p.city, `${TYPE[p.type]} ${(p.connection_type ?? "On-Grid").toLowerCase()}`].filter(Boolean).join(" · ")}</small></button> },
+            { head: "Proyek", cell: (p) => <button type="button" className="s2-project" onClick={() => open(p)}><b>{p.name}</b><small>{[p.client_name, p.city, `${PROJECT_TYPE[p.type]}, ${(p.connection_type ?? "On-Grid").toLowerCase()}`].filter(Boolean).join(" · ")}</small></button> },
             { head: "Status", width: "140px", cell: (p) => <Status tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Status> },
             { head: "Kapasitas", right: true, width: "130px", cell: (p) => `${num(p.capacity, 1)} kWp` },
-            { head: "Diperbarui", width: "140px", cell: (p) => p.updated },
+            { head: "Diperbarui", width: "140px", cell: (p) => localDate(p.updated) },
             { head: "Aksi", right: true, width: "96px", cell: (p) => <span className="s2-actions">
               <button type="button" className="s2-icon" aria-label={`Ubah ${p.name}`} onClick={() => edit(p)}><Pencil size={14} /></button>
               <button type="button" className="s2-icon" aria-label={`Hapus ${p.name}`} onClick={() => remove(p)}><Trash2 size={14} /></button>

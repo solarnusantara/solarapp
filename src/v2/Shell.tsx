@@ -1,9 +1,10 @@
-import { Fragment } from "react";
-import { ArrowRight, Check, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
+import { Fragment, useState } from "react";
+import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
 import { PeerAvatars } from "../collab/Peers";
 import { switchUi } from "./flag";
-import { dateTime, num } from "./format";
+import { PROJECT_TYPE, dateTime, num } from "./format";
+import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { Menu } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -21,22 +22,16 @@ interface Props {
   editProject: (p: Project) => void;
 }
 
-/** A step is done when its result exists, not when its tab was visited. */
-export const stepDone = (d: StudioData): Record<StepId, boolean> => ({
-  lokasi: !!d.design.coords,
-  layout: d.design.modules > 0,
-  listrik: !!d.design.solution && d.design.inverterChosen && d.design.solution.overallStatus !== "fail",
-  hasil: !!d.energy,
-});
+const STATE: Record<StepState, string> = { empty: "belum diisi", filled: "terisi, belum disetujui", approved: "disetujui", changed: "berubah sejak disetujui" };
+const day = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 
 const tabOf = (at: string | null) => STEPS.flatMap((s) => s.tabs).find((t) => t.id === at);
 const placeName = (at: string | null) => tabOf(at)?.label ?? "proyek ini";
 
-const TYPE = { Rooftop: "Rooftop", "Ground-mounted": "Ground-mount", Carport: "Carport" } as const;
 
 export function Header({ active, project, projects, user, isAdmin, data, go, openProject, newProject, editProject }: Props) {
   const step = project ? stepOf(active) : null;
-  const done = stepDone(data);
+  const info = stepInfo(data);
   const next = nextStep(active);
   const account = (
     <Menu align="right" label="Akun" button={<span className="s2-avatar">{user.name.slice(0, 1).toUpperCase()}</span>}>
@@ -60,15 +55,15 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
             <hr />
             <button type="button" onClick={() => go("dashboard")}>Semua proyek</button>
           </Menu>
-          <span className="s2-chip">{TYPE[project.type]} {(project.connection_type ?? "On-Grid").toLowerCase()}</span>
+          <span className="s2-chip">{PROJECT_TYPE[project.type]}, {(project.connection_type ?? "On-Grid").toLowerCase()}</span>
           <nav className="s2-steps" aria-label="Langkah proyek">
             {STEPS.map((s, i) => {
               const on = s.id === step.id;
               return (
                 <Fragment key={s.id}>
                   {i > 0 && <span className="s2-steps-line" aria-hidden="true" />}
-                  <button type="button" className={on ? "is-on" : done[s.id] ? "is-done" : undefined} aria-current={on ? "step" : undefined} onClick={() => go(s.tabs[0].id)}>
-                    <i>{!on && done[s.id] ? <Check size={12} aria-label="selesai" /> : i + 1}</i><span>{s.label}</span>
+                  <button type="button" className={`${on ? "is-on" : ""} is-${info[s.id].state}`} title={`${s.label}: ${STATE[info[s.id].state]}`} aria-current={on ? "step" : undefined} onClick={() => go(s.tabs[0].id)}>
+                    <i>{info[s.id].state === "approved" && !on ? <BadgeCheck size={14} aria-hidden="true" /> : i + 1}</i><span>{s.label}</span><span className="s2-sr">, {STATE[info[s.id].state]}</span>
                   </button>
                 </Fragment>
               );
@@ -99,12 +94,35 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
   );
 }
 
-export function Tabs({ active, go }: { active: ModuleId; go: (m: ModuleId) => void }) {
+/** Filled in and approved are two things: numbers can exist without anybody having looked at them. */
+function StepApproval({ step, data, user }: { step: StepId; data: StudioData; user: SonusUser }) {
+  const [failed, setFailed] = useState(false);
+  const { state, approval, key, open } = stepInfo(data)[step];
+  if (data.layoutStatus !== "ok" || !data.session) return null;
+  const save = async (a: Approval | null) => setFailed(!(await data.session!.patch((doc) => withApproval(doc as any, step, a) as any)));
+  const approve = () => void save({ by: user.name, at: new Date().toISOString(), key });
+  const missing = open > 0 ? `, ${open} perlu data` : "";
+  return (
+    <div className="s2-approval" role="status">
+      {failed ? <span className="is-error">Belum tersimpan. Coba lagi.</span>
+        : state === "empty" ? <span>Belum lengkap{missing}</span>
+        : state === "filled" ? <span>Terisi, belum disetujui{missing}</span>
+        : state === "changed" ? <span className="is-warn">Berubah sejak disetujui {approval!.by}, {day(approval!.at)}</span>
+        : <span><BadgeCheck size={14} aria-hidden="true" />Disetujui {approval!.by}, {day(approval!.at)}{missing}</span>}
+      {/* Without a known person there is nobody to put on the approval. */}
+      {user.id !== "guest" && (state === "filled" || state === "changed") && <button type="button" className="s2-link" onClick={approve}>{state === "changed" ? "Setujui lagi" : "Setujui"}</button>}
+      {user.id !== "guest" && approval && <button type="button" className="s2-link" onClick={() => void save(null)}>Batalkan</button>}
+    </div>
+  );
+}
+
+export function Tabs({ active, go, data, user }: { active: ModuleId; go: (m: ModuleId) => void; data: StudioData; user: SonusUser }) {
   const step = stepOf(active);
   if (!step) return null;
   return (
     <nav className="s2-tabs" aria-label={`Bagian ${step.label}`}>
       {step.tabs.map((t) => <button type="button" key={t.id} aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}</button>)}
+      <StepApproval key={step.id} step={step.id} data={data} user={user} />
     </nav>
   );
 }

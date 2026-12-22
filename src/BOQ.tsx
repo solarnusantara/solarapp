@@ -87,8 +87,8 @@ function downloadFile(name: string, content: string, type: string) {
 
 function emptyTemplateItems(): Item[] {
   return [
-    { id: "pv-1", category: "PV Module", description: "PV Module", specification: "Sync dari Layout PV atau pilih dari Katalog PostgreSQL", unit: "pcs", quantity: 0, unitPrice: 0, riskPct: 5 },
-    { id: "inv-1", category: "Inverter", description: "String Inverter", specification: "Sync dari Electrical atau pilih dari Katalog PostgreSQL", unit: "unit", quantity: 0, unitPrice: 0, riskPct: 5 },
+    { id: "pv-1", category: "PV Module", description: "PV Module", specification: "Sync dari Layout PV atau pilih dari Katalog", unit: "pcs", quantity: 0, unitPrice: 0, riskPct: 5 },
+    { id: "inv-1", category: "Inverter", description: "String Inverter", specification: "Sync dari Electrical atau pilih dari Katalog", unit: "unit", quantity: 0, unitPrice: 0, riskPct: 5 },
     { id: "mt-1", category: "Mounting", description: "Struktur Mounting", specification: "Sync dari Layout / Desain Mounting", unit: "set", quantity: 0, unitPrice: 0, riskPct: 5 },
     { id: "dc-1", category: "Cable", description: "Kabel DC PV1-F", specification: "Sesuai sizing Electrical", unit: "m", quantity: 0, unitPrice: 0, riskPct: 5 },
     { id: "ac-1", category: "Cable", description: "Kabel AC Feeder", specification: "Sesuai sizing Electrical", unit: "m", quantity: 0, unitPrice: 0, riskPct: 5 },
@@ -468,8 +468,8 @@ export default function BOQ({
           <h1 style={{ margin: "6px 0" }}>Bill of Quantities (BOQ)</h1>
           <p style={{ margin: 0, color: "var(--muted, #93a69a)", fontSize: 13 }}>
             {idText
-              ? "Kuantitas teknis tersinkronisasi dari PostgreSQL; tidak ada harga hardcoded. Isi harga satuan sesuai penawaran vendor aktual."
-              : "Technical quantities synced from PostgreSQL with no hardcoded prices. Enter unit prices from actual vendor quotes."}
+              ? "Jumlah diambil dari desain. Harga belum diisi; isi harga satuan sesuai penawaran vendor aktual."
+              : "Quantities come from the design. No prices are filled in; enter unit prices from actual vendor quotes."}
           </p>
         </div>
         <button style={{ ...btn, borderColor: "#8bcf45" }} onClick={syncFromProject} disabled={syncLoading}>
@@ -534,7 +534,7 @@ export default function BOQ({
       <div style={{ ...card, display: "grid", gap: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <h2 style={{ margin: "0 0 4px", fontSize: 15 }}>Katalog Komponen (PostgreSQL)</h2>
+            <h2 style={{ margin: "0 0 4px", fontSize: 15 }}>Katalog Komponen</h2>
             <p style={{ margin: 0, color: "var(--muted, #93a69a)", fontSize: 12 }}>
               Daftar PV &amp; Inverter dibaca langsung dari database. Harga satuan awal bernilai 0 untuk diisi sesuai penawaran vendor.
             </p>

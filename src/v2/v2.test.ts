@@ -115,11 +115,11 @@ describe("energy", () => {
 describe("warnings", () => {
   const ids = (l: SavedLayout | null, saved = true) => {
     const design = deriveDesign(l, project);
-    return collectWarnings({ design, energy: l ? energyFromHourly(sim, preset, saved ? all : new Set()) : null, energyFailed: false, losses: { condition: preset, own: saved ? all : new Set(), onlyHere: false } }).map((w) => w.id);
+    return collectWarnings({ shading: { state: "none" }, design, energy: l ? energyFromHourly(sim, preset, saved ? all : new Set()) : null, energyFailed: false, losses: { condition: preset, own: saved ? all : new Set(), onlyHere: false } }).map((w) => w.id);
   };
   it("lists what is really missing", () => {
     expect(ids(null)).toEqual(["coords", "layout"]);
-    expect(ids(layout(), false)).toEqual(expect.arrayContaining(["inverter", "planes", "conditions"]));
+    expect(ids(layout(), false)).toEqual(expect.arrayContaining(["module", "inverter", "conditions"]));
     expect(ids(layout())).not.toContain("conditions");
   });
 });

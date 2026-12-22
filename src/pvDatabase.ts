@@ -138,7 +138,7 @@ export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
     tempCoeffIsc: 0.045,
     maxSystemVoltage: 1500,
     maxSeriesFuse: 30,
-    sourceRef: "Datasheet .PAN file (TüV SüD Certified) — Mas Silueta Standard",
+    sourceRef: "Berkas PAN",
     panFile: "Longi_LR8-66HGD-620 Wp.PAN",
     indicativePriceIdr: 1680000,
   },
@@ -165,7 +165,7 @@ export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
     tempCoeffIsc: 0.05,
     maxSystemVoltage: 1500,
     maxSeriesFuse: 25,
-    sourceRef: "LONGi Solar Official Datasheet 2024",
+    sourceRef: "LONGi Solar Datasheet 2024",
     indicativePriceIdr: 1560000,
   },
   {
@@ -269,7 +269,7 @@ export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
     tempCoeffIsc: 0.046,
     maxSystemVoltage: 1500,
     maxSeriesFuse: 30,
-    sourceRef: "Tongwei Solar TWMNH-66HD625 Official Datasheet",
+    sourceRef: "Tongwei Solar TWMNH-66HD625 Datasheet",
     indicativePriceIdr: 1690000,
   },
   {
@@ -295,7 +295,7 @@ export const AUTHENTIC_PV_MODULES: PVModuleSpec[] = [
     tempCoeffIsc: 0.046,
     maxSystemVoltage: 1500,
     maxSeriesFuse: 30,
-    sourceRef: "JA Solar Official Product Brochure 2024",
+    sourceRef: "JA Solar Product Brochure 2024",
     indicativePriceIdr: 1580000,
   },
   {
@@ -698,7 +698,7 @@ export const AUTHENTIC_INVERTERS: InverterSpec[] = [
     dimensionsMm: [362, 577, 215],
     weightKg: 26.0,
     ipRating: "IP65",
-    sourceRef: "Deye SUN-25K-G05 On-Grid 3-Ph Datasheet (Accurate Pricelist)",
+    sourceRef: "Deye SUN-25K-G05 On-Grid 3-Ph Datasheet",
   },
   {
     id: "deye-sun-30k-g04",
@@ -721,7 +721,7 @@ export const AUTHENTIC_INVERTERS: InverterSpec[] = [
     dimensionsMm: [362, 577, 215],
     weightKg: 27.0,
     ipRating: "IP65",
-    sourceRef: "Deye SUN-30K-G04 On-Grid 3-Ph Datasheet (Accurate Pricelist)",
+    sourceRef: "Deye SUN-30K-G04 On-Grid 3-Ph Datasheet",
   },
   {
     id: "deye-sun-50k-g04",
@@ -744,7 +744,7 @@ export const AUTHENTIC_INVERTERS: InverterSpec[] = [
     dimensionsMm: [647.5, 537, 303.5],
     weightKg: 44.5,
     ipRating: "IP65",
-    sourceRef: "Deye SUN-50K-G04 On-Grid 3-Ph Datasheet (Accurate Pricelist)",
+    sourceRef: "Deye SUN-50K-G04 On-Grid 3-Ph Datasheet",
   },
   {
     id: "deye-sun-110k-g03",
@@ -767,7 +767,7 @@ export const AUTHENTIC_INVERTERS: InverterSpec[] = [
     dimensionsMm: [824, 516, 313],
     weightKg: 70.0,
     ipRating: "IP65",
-    sourceRef: "Deye SUN-110K-G03 On-Grid 3-Ph Datasheet (Accurate Pricelist)",
+    sourceRef: "Deye SUN-110K-G03 On-Grid 3-Ph Datasheet",
   },
   // --- 3-Phase Large C&I (100–150 kW) ---
   {
@@ -791,7 +791,7 @@ export const AUTHENTIC_INVERTERS: InverterSpec[] = [
     dimensionsMm: [1000, 710, 395],
     weightKg: 99.0,
     ipRating: "IP66",
-    sourceRef: "Datasheet .OND file (Huawei Manufacturer 2024) — Mas Silueta Standard",
+    sourceRef: "Berkas OND Huawei 2024",
     ondFile: "SUN2000-150K-MG0-400Vac(20240724).OND",
   },
   {
@@ -953,7 +953,7 @@ export const AUTHENTIC_BATTERIES: BatterySpec[] = [
     weightKg: 3800,
     ipRating: "IP66",
     fireSuppression: "Dual-circuit Gas Fire Suppression & Venting",
-    sourceRef: "CATL EnerOne Product Whitepaper & UL9540A Test Report",
+    sourceRef: "CATL EnerOne Product Whitepaper",
   },
   {
     id: "sungrow-powerstack-st500cp",

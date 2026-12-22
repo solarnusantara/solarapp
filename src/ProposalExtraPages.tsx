@@ -317,11 +317,10 @@ export function EditorialDegradationAndSourcesPage(props: {
           <tbody>
             {[
               ["Data Iklim & Simulasi", props.simSource || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"],
-              ["Modul PV", `${props.moduleLabel} (parameter dari datasheet PDF resmi pabrikan)`],
-              ["Inverter", `${props.inverterSummary} (efisiensi & kapasitas AC dari datasheet resmi)`],
+              ["Modul PV", `${props.moduleLabel} (angka dari katalog)`],
+              ["Inverter", `${props.inverterSummary} (angka dari katalog)`],
               ["Standar Performance Ratio", "IEC 61724: PR = E_AC / (P_DC × POA)"],
               ["Model Termal & IAM", props.thermalModelNote || "Model Ross (koreksi angin) + refleksi optik ASHRAE (b0 = 0,05)"],
-              ["Kebijakan File", "Murni menggunakan datasheet PDF resmi pabrikan tanpa file .pan atau .ond."],
             ].map(([k, v]) => (
               <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
                 <td style={{ padding: "4.5px 8px 4.5px 0", color: EDITORIAL_COLORS.muted, width: "28%", verticalAlign: "top", whiteSpace: "normal", wordBreak: "break-word" }}>{k}</td>

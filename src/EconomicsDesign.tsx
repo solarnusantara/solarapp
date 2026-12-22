@@ -388,7 +388,7 @@ export default function EconomicsDesign({
               {saveState === "saving"
                 ? isId ? "Menyimpan ke DB..." : "Saving to DB..."
                 : saveState === "saved"
-                ? isId ? "Tersimpan di PostgreSQL" : "Saved in PostgreSQL"
+                ? isId ? "Tersimpan" : "Saved"
                 : saveState === "local"
                 ? isId ? "Mode lokal" : "Local mode"
                 : isId ? "Siap sinkron" : "Ready"}

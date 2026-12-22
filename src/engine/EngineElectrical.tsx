@@ -13,8 +13,8 @@ const td: React.CSSProperties = { padding: "3px 8px", borderBottom: "1px solid #
 /** Badge for tabs whose numbers are still browser estimates. */
 export function EngineBadge() {
   return (
-    <span title="Hitungan di browser, belum memakai SolarApp Engine Studio" style={{ display: "inline-block", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#3b2f0b", color: "#fbbf24", border: "1px solid #7c5a12" }}>
-      Estimasi lokal — belum dari engine
+    <span title="Hitungan awal dari isian di halaman ini" style={{ display: "inline-block", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#3b2f0b", color: "#fbbf24", border: "1px solid #7c5a12" }}>
+      Perkiraan awal
     </span>
   );
 }

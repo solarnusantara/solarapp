@@ -51,6 +51,46 @@ pub struct HourlySimRequest {
     /// Weather the project chose itself; NASA POWER for `weather_year` when absent.
     #[serde(default)]
     pub weather: Option<WeatherColumns>,
+    /// Roof directions simulated on their own; one plane from `tilt_deg` and `azimuth_deg` when absent.
+    #[serde(default)]
+    pub planes: Vec<SimPlane>,
+}
+
+/// Modules that face one way. All planes feed the same inverter power.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimPlane {
+    pub tilt_deg: f64,
+    pub azimuth_deg: f64,
+    pub kwp: f64,
+    /// Part of the plane without direct sun, 0..1, by month and hour of solar time.
+    #[serde(default)]
+    pub beam_shade: Option<Vec<Vec<f64>>>,
+    /// Part of the sky hidden from the plane, 0..1.
+    #[serde(default)]
+    pub diffuse_shade: f64,
+}
+
+/// The planes to simulate, with their power scaled to add up to the capacity.
+fn planes_of(req: &HourlySimRequest) -> Result<Vec<SimPlane>, String> {
+    if req.planes.is_empty() {
+        return Ok(vec![SimPlane { tilt_deg: req.tilt_deg, azimuth_deg: req.azimuth_deg, kwp: req.capacity_kwp, beam_shade: None, diffuse_shade: 0.0 }]);
+    }
+    if req.planes.len() > 200 {
+        return Err("too many planes".into());
+    }
+    let share = |v: f64| (0.0..=1.0).contains(&v);
+    for (i, p) in req.planes.iter().enumerate() {
+        let shade = p.beam_shade.as_ref().is_none_or(|b| b.len() == 12 && b.iter().all(|h| h.len() == 24 && h.iter().all(|v| share(*v))));
+        if !(0.0..=90.0).contains(&p.tilt_deg) || !p.azimuth_deg.is_finite() || !p.kwp.is_finite() || p.kwp <= 0.0 || !shade || !share(p.diffuse_shade) {
+            return Err(format!("plane {} is invalid", i + 1));
+        }
+    }
+    let sum: f64 = req.planes.iter().map(|p| p.kwp).sum();
+    if (sum / req.capacity_kwp - 1.0).abs() > 0.01 {
+        return Err(format!("planes add up to {sum:.2} kWp, capacityKwp is {:.2}", req.capacity_kwp));
+    }
+    Ok(req.planes.iter().map(|p| SimPlane { kwp: p.kwp * req.capacity_kwp / sum, ..p.clone() }).collect())
 }
 
 /// One non-leap year, 8,760 rows from 1 January 00:00 on the clock `utc_offset_h`. Each row starts at its hour.
@@ -402,7 +442,8 @@ fn pvgis_columns(body: &Value, lng: f64) -> Result<WeatherColumns, String> {
 
 /// Solar geometry + isotropic transposition (POA)
 /// Azimuth convention: 0° = North (Indonesia / Southern Hemisphere optimal), 180° = South
-fn compute_poa_and_cos_aoi(
+/// Returns the plane-of-array irradiance, the cosine of the angle of incidence and the direct part.
+fn compute_poa(
     lat_deg: f64,
     tilt_deg: f64,
     panel_az_deg: f64,
@@ -412,14 +453,13 @@ fn compute_poa_and_cos_aoi(
     dni: f64,
     dhi: f64,
     albedo: f64,
-) -> (f64, f64) {
+) -> (f64, f64, f64) {
     if ghi <= 0.0 {
-        return (0.0, 0.0);
+        return (0.0, 0.0, 0.0);
     }
     let lat = lat_deg.to_radians();
     let beta = tilt_deg.to_radians();
-    // Convert panel azimuth (0=N, 90=E, 180=S, 270=W) to solar-south convention (0=S, -90=E, +90=W)
-    let gamma_p = (panel_az_deg - 180.0).to_radians();
+    let panel_az = panel_az_deg.to_radians();
 
     // Solar declination (Cooper 1969)
     let decl = (23.45 * ((360.0 * (284.0 + doy as f64) / 365.0).to_radians()).sin()).to_radians();
@@ -427,22 +467,19 @@ fn compute_poa_and_cos_aoi(
 
     let cos_theta_z = (lat.sin() * decl.sin() + lat.cos() * decl.cos() * omega.cos()).clamp(-1.0, 1.0);
     if cos_theta_z <= 0.05 {
-        return (0.0, 0.0);
+        return (0.0, 0.0, 0.0);
     }
 
     let theta_z = cos_theta_z.acos();
     let sin_theta_z = theta_z.sin().max(1e-6);
 
-    // Solar azimuth (0=South, positive West, negative East)
-    let cos_gamma_s = ((decl.sin() * lat.cos() - decl.cos() * lat.sin() * omega.cos()) / sin_theta_z)
+    // Sun azimuth clockwise from north, like the panel azimuth.
+    let cos_sun_az = ((decl.sin() * lat.cos() - decl.cos() * lat.sin() * omega.cos()) / sin_theta_z)
         .clamp(-1.0, 1.0);
-    let mut gamma_s = cos_gamma_s.acos();
-    if omega < 0.0 {
-        gamma_s = -gamma_s;
-    }
+    let sun_az = if omega < 0.0 { cos_sun_az.acos() } else { -cos_sun_az.acos() };
 
     let cos_aoi = (cos_theta_z * beta.cos()
-        + sin_theta_z * beta.sin() * (gamma_s - gamma_p).cos())
+        + sin_theta_z * beta.sin() * (sun_az - panel_az).cos())
     .clamp(0.0, 1.0);
 
     // Reconstruct beam horizontal if DNI missing/tiny
@@ -452,7 +489,7 @@ fn compute_poa_and_cos_aoi(
     let poa_diffuse = dhi * (1.0 + beta.cos()) / 2.0;
     let poa_ground = ghi * albedo * (1.0 - beta.cos()) / 2.0;
 
-    ((poa_beam + poa_diffuse + poa_ground).max(0.0), cos_aoi)
+    ((poa_beam + poa_diffuse + poa_ground).max(0.0), cos_aoi, poa_beam)
 }
 
 pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json<Value>> {
@@ -462,6 +499,8 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
     if !req.capacity_kwp.is_finite() || req.capacity_kwp <= 0.0 {
         return Err(bad_request("capacityKwp must be > 0"));
     }
+
+    let planes = planes_of(&req).map_err(|e| bad_request(&e))?;
 
     let year = req.weather_year.clamp(2015, 2025);
     let (weather, weather_name) = match &req.weather {
@@ -530,17 +569,44 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
 
     for w in &weather {
         let mi = w.month - 1;
-        let (poa, cos_aoi) = compute_poa_and_cos_aoi(
-            req.lat,
-            req.tilt_deg,
-            req.azimuth_deg,
-            w.day_of_year,
-            w.solar_hour,
-            w.ghi,
-            w.dni,
-            w.dhi,
-            req.albedo.clamp(0.05, 0.8),
-        );
+        let solar_hi = w.solar_hour.rem_euclid(24.0) as usize % 24;
+        let mut poa = 0.0; // average over the planes, by power
+        let mut cell_temp_w = 0.0;
+        let mut lit = false;
+        // Energy of this hour after each step up to the inverter, summed over the planes.
+        let mut e = [0.0f64; 9];
+        // Wind-cooled Ross cell temperature
+        let wind_factor = 1.0 - w.wind_ms.min(8.0) * 0.03;
+
+        for p in &planes {
+            let (p_poa, cos_aoi, beam) = compute_poa(
+                req.lat, p.tilt_deg, p.azimuth_deg, w.day_of_year, w.solar_hour,
+                w.ghi, w.dni, w.dhi, req.albedo.clamp(0.05, 0.8),
+            );
+            let share = p.kwp / req.capacity_kwp;
+            poa += p_poa * share;
+            if p_poa <= 10.0 {
+                continue;
+            }
+            lit = true;
+            let iam = if cos_aoi > 0.08 {
+                (1.0 - b0 * (1.0 / cos_aoi - 1.0)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let hidden = p.beam_shade.as_ref().map_or(0.0, |b| b[mi][solar_hi]);
+            let shade_f = shading_f * (1.0 - (beam * hidden + (p_poa - beam) * p.diffuse_shade) / p_poa);
+            let t_cell = w.temp_c + (p_poa * ross_k * wind_factor);
+            let temp_f = (1.0 + gamma * (t_cell - 25.0)).clamp(0.5, 1.15);
+            cell_temp_w += t_cell * p_poa * share;
+
+            let mut step = p.kwp * (p_poa / 1000.0);
+            e[0] += step;
+            for (sum, f) in e[1..].iter_mut().zip([iam, soiling_f, shade_f, temp_f, mismatch_f, lid_f, dc_f, inv_eff]) {
+                step *= f;
+                *sum += step;
+            }
+        }
 
         let ghi_kwh_m2 = w.ghi / 1000.0;
         let poa_kwh_m2 = poa / 1000.0;
@@ -549,35 +615,17 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
         tot_ghi += ghi_kwh_m2;
         tot_poa += poa_kwh_m2;
 
-        if poa > 10.0 {
-            let e_nom = req.capacity_kwp * (poa / 1000.0);
-            let iam = if cos_aoi > 0.08 {
-                (1.0 - b0 * (1.0 / cos_aoi - 1.0)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-
-            // Wind-cooled Ross cell temperature
-            let wind_factor = 1.0 - w.wind_ms.min(8.0) * 0.03;
-            let t_cell = w.temp_c + (poa * ross_k * wind_factor);
-            let temp_f = (1.0 + gamma * (t_cell - 25.0)).clamp(0.5, 1.15);
+        if lit {
+            let [e_nom, e1, e2, e3, e4, e5, e6, e7, e8] = e;
 
             m_day_temp_sum[mi] += w.temp_c;
             m_day_hours[mi] += 1.0;
-            m_cell_temp_w[mi] += t_cell * poa;
+            m_cell_temp_w[mi] += cell_temp_w;
             m_poa_w[mi] += poa;
             total_day_temp_sum += w.temp_c;
             total_day_hours += 1.0;
-            total_cell_temp_w += t_cell * poa;
+            total_cell_temp_w += cell_temp_w;
 
-            let e1 = e_nom * iam;
-            let e2 = e1 * soiling_f;
-            let e3 = e2 * shading_f;
-            let e4 = e3 * temp_f;
-            let e5 = e4 * mismatch_f;
-            let e6 = e5 * lid_f;
-            let e7 = e6 * dc_f;
-            let e8 = e7 * inv_eff;
             let e9 = e8.min(inv_ac_kw);
             let e10 = e9 * ac_f;
             let e11 = e10 * avail_f;
@@ -702,6 +750,7 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
         "weatherYear": year,
         "hoursSimulated": weather.len(),
         "capacityKwp": req.capacity_kwp,
+        "planes": planes.len(),
         "inverterAcKw": inv_ac_kw,
         "ghiKwhM2": (tot_ghi * 10.0).round() / 10.0,
         "poaKwhM2": (tot_poa * 10.0).round() / 10.0,
@@ -730,6 +779,58 @@ mod tests {
 
     fn columns() -> WeatherColumns {
         WeatherColumns { name: "x".into(), utc_offset_h: 7.0, instant_h: 0.5, ghi: vec![0.0; 8760], dni: vec![0.0; 8760], dhi: vec![0.0; 8760], temp: vec![27.0; 8760], wind: vec![2.0; 8760] }
+    }
+
+    #[test]
+    fn a_plane_facing_the_sun_gets_more() {
+        // 21 June, 7° south: the noon sun stands in the north, the morning sun in the east.
+        let at = |az: f64, hour: f64| compute_poa(-7.0, 10.0, az, 172, hour, 700.0, 800.0, 100.0, 0.2).0;
+        assert!(at(0.0, 12.0) > at(90.0, 12.0) && at(90.0, 12.0) > at(180.0, 12.0));
+        assert!(at(90.0, 8.0) > at(270.0, 8.0) && at(270.0, 16.0) > at(90.0, 16.0));
+        // Height of the sun at noon is 90 - 7 - 23.45 degrees; the plane leans 10 of them towards it.
+        let cos = compute_poa(-7.0, 10.0, 0.0, 172, 12.0, 700.0, 800.0, 100.0, 0.2).1;
+        assert!((cos - (30.45f64 - 10.0).to_radians().cos()).abs() < 0.001, "{cos}");
+    }
+
+    fn sunny() -> WeatherColumns {
+        let mut w = columns();
+        for i in 0..8760 {
+            let up = (((i % 24) as f64 + 0.5 - 12.0) * 15.0).to_radians().cos().max(0.0);
+            (w.ghi[i], w.dni[i], w.dhi[i]) = (900.0 * up, 850.0 * up, 150.0 * up);
+        }
+        w
+    }
+
+    async fn sim(planes: Value) -> Value {
+        let mut req = json!({ "lat": -7.0, "lng": 105.0, "capacityKwp": 100.0, "inverterAcKw": 500.0, "tiltDeg": 10.0, "azimuthDeg": 0.0, "shadingPct": 0.0, "weather": sunny() });
+        if !planes.is_null() {
+            req["planes"] = planes;
+        }
+        run_hourly_sim(Json(serde_json::from_value(req).unwrap())).await.map(|r| r.0).unwrap_or_else(|e| e.1 .0)
+    }
+
+    #[tokio::test]
+    async fn planes_are_simulated_on_their_own_and_added_up() {
+        let plane = |az: f64, kwp: f64| json!({ "tiltDeg": 10.0, "azimuthDeg": az, "kwp": kwp });
+        let kwh = |v: &Value| v["energyAcKwh"].as_f64().unwrap();
+        let old = sim(Value::Null).await;
+        assert_eq!(kwh(&old), kwh(&sim(json!([plane(0.0, 100.0)])).await));
+        let (n, s) = (kwh(&old), kwh(&sim(json!([plane(180.0, 100.0)])).await));
+        let both = sim(json!([plane(0.0, 60.0), plane(180.0, 40.0)])).await;
+        assert!((kwh(&both) - (0.6 * n + 0.4 * s)).abs() < 2.0 && n > s);
+        assert_eq!(both["planes"], 2);
+        assert_eq!(sim(json!([plane(0.0, 60.0)])).await["ok"], false);
+    }
+
+    #[tokio::test]
+    async fn shade_takes_direct_and_diffuse_light_apart() {
+        let shaded = |beam: f64, sky: f64| json!([{ "tiltDeg": 0.0, "azimuthDeg": 0.0, "kwp": 100.0, "beamShade": vec![vec![beam; 24]; 12], "diffuseShade": sky }]);
+        let pct = |v: Value| v["losses"]["shadingPct"].as_f64().unwrap();
+        assert_eq!(pct(sim(shaded(0.0, 0.0)).await), 0.0);
+        assert_eq!(pct(sim(shaded(1.0, 1.0)).await), 100.0);
+        let (beam, sky) = (pct(sim(shaded(1.0, 0.0)).await), pct(sim(shaded(0.0, 1.0)).await));
+        assert!(beam > sky && (beam + sky - 100.0).abs() < 0.2, "{beam} {sky}");
+        assert_eq!(sim(shaded(1.2, 0.0)).await["ok"], false);
     }
 
     #[test]

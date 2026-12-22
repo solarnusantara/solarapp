@@ -19,10 +19,20 @@ export function rupiah(v: unknown): string {
   if (a >= 1e6) return `${sign}Rp ${num(a / 1e6, 1)} jt`;
   return `${sign}Rp ${num(a)}`;
 }
+/** Names given automatically before the interface was all Indonesian; names people typed stay as they are. */
+export const localName = (name: string): string =>
+  name.replace(/^Segment(?= [A-Z]{1,2}\b| \d|$)/, "Segmen").replace(/^walkway(?= ?\d|$)/i, "Jalur jalan").replace(/^keepout(?= ?\d|$)/i, "Penghalang");
 /** Imported segments carry their direction and count in the name; both have their own place on screen. */
-export const shortName = (name: string): string => name.replace(/\s*\(.*$/, "").trim() || name;
+export const shortName = (name: string): string => localName(name.replace(/\s*\(.*$/, "").trim() || name);
 /** Compass direction as written on the map: U, TL, T, TG, S, BD, B, BL. */
 export const compass = (deg: unknown): string => (isNum(deg) ? ["U", "TL", "T", "TG", "S", "BD", "B", "BL"][Math.round((((deg % 360) + 360) % 360) / 45) % 8] : DASH);
+/** Project types as stored, in words. */
+export const PROJECT_TYPE = { Rooftop: "Atap", "Ground-mounted": "Di atas tanah", Carport: "Carport" } as const;
+/** Dates the server wrote in English; anything else is shown as it is. */
+export function localDate(text: string): string {
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? text : d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+}
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 export function dateTime(iso: unknown): string {
   const d = typeof iso === "string" && iso ? new Date(iso) : null;

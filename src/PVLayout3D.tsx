@@ -481,9 +481,14 @@ export default function PVLayout3D({
 
     const span = Math.max(buildingW, buildingH);
     const viewDist = span * 1.05 + 15;
+    // The new interface draws the model in the colours of its 2D canvas.
+    const plain = readUi() === "v2";
+    const paint = plain
+      ? { back: 0x101713, wall: 0x3f4943, roof: 0x59645d, gable: 0x3f4943, ground: 0x18211c, terrain: 0x3c4a41, grid: 0x26302a, panel: 0x2a4f8a, metal: 0.1, edge: 0x7c8d82, obstacle: 0x8a4a4a }
+      : { back: 0x080f1a, wall: 0x475569, roof: 0x8ba2b8, gable: 0x64748b, ground: 0x1e3a28, terrain: 0x47734d, grid: 0x1e293b, panel: 0x1679bd, metal: 0.32, edge: 0xb8f36b, obstacle: 0xef4444 };
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#080f1a");
-    scene.fog = new THREE.Fog("#080f1a", viewDist * 1.8, viewDist * 5.5);
+    scene.background = new THREE.Color(paint.back);
+    scene.fog = new THREE.Fog(paint.back, viewDist * 1.8, viewDist * 5.5);
 
     const camera = new THREE.PerspectiveCamera(45, Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight), Math.max(0.1, span / 2000), viewDist * 9);
     camera.position.set(span * 0.72, span * 0.78, span * 0.88);
@@ -516,8 +521,8 @@ export default function PVLayout3D({
       // Hemisphere ambient light
       const isDay = sun.elevation > 0;
       const hemiLight = new THREE.HemisphereLight(
-        isDay ? 0xdceaff : 0x1e293b,
-        0x1a2638,
+        isDay ? (plain ? 0xf4f6f2 : 0xdceaff) : 0x1e293b,
+        plain ? 0x2a332d : 0x1a2638,
         isDay ? Math.max(0.85, Math.min(1.65, (sun.elevation / 90) * 1.8)) : 0.35
       );
       sunGroup.add(hemiLight);
@@ -556,19 +561,20 @@ export default function PVLayout3D({
 
       // --- 1. VISIBLE 3D SUN ORB & GLOW AURA IN SKY ---
       if (sun.elevation > -8) {
-        const sunRadius = Math.max(2.2, span * 0.045);
+        const sunRadius = plain ? Math.max(0.8, span * 0.016) : Math.max(2.2, span * 0.045);
         const sunGeom = new THREE.SphereGeometry(sunRadius, 32, 32);
         const sunMat = new THREE.MeshBasicMaterial({
-          color: sun.elevation > 15 ? 0xffea78 : 0xff6622,
+          color: plain ? 0xf2d59a : sun.elevation > 15 ? 0xffea78 : 0xff6622, fog: !plain,
         });
         const sunMesh = new THREE.Mesh(sunGeom, sunMat);
         sunMesh.position.copy(sunDir.clone().multiplyScalar(lightDist * 0.95));
         sunGroup.add(sunMesh);
 
+        // The old look adds a glow around the sun.
         const canvas = document.createElement("canvas");
         canvas.width = 128;
         canvas.height = 128;
-        const ctx = canvas.getContext("2d");
+        const ctx = plain ? null : canvas.getContext("2d");
         if (ctx) {
           const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
           grad.addColorStop(0, "rgba(255, 245, 180, 1)");
@@ -606,7 +612,7 @@ export default function PVLayout3D({
       if (arcPoints.length >= 2) {
         const arcGeom = new THREE.BufferGeometry().setFromPoints(arcPoints);
         const arcMat = new THREE.LineDashedMaterial({
-          color: 0xf59e0b,
+          color: plain ? 0x8e9b92 : 0xf59e0b,
           dashSize: Math.max(1, span * 0.04),
           gapSize: Math.max(0.5, span * 0.02),
           transparent: true,
@@ -722,9 +728,9 @@ export default function PVLayout3D({
 
     // Building Box Walls & Gable Ends
     if (mode === "roof-segments" && wingBoxes.length > 0) {
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, metalness: 0.15 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0x94a8bc, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
-      const gableMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
+      const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: plain ? paint.roof : 0x94a8bc, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
+      const gableMat = new THREE.MeshStandardMaterial({ color: paint.gable, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
 
       // Green courtyard pad fitted strictly inside the building wing perimeter
       const wMinX = Math.min(...wingBoxes.map(wb => wb.cx - wb.w / 2));
@@ -735,7 +741,7 @@ export default function PVLayout3D({
       const courtH = Math.max(1, wMaxZ - wMinZ - 0.6);
       const groundPad = new THREE.Mesh(
         new THREE.PlaneGeometry(courtW, courtH),
-        new THREE.MeshStandardMaterial({ color: 0x1e3a28, roughness: 0.95 })
+        new THREE.MeshStandardMaterial({ color: paint.ground, roughness: 0.95 })
       );
       groundPad.rotation.x = -Math.PI / 2;
       groundPad.position.set((wMinX + wMaxX) / 2, 0.01, (wMinZ + wMaxZ) / 2);
@@ -787,7 +793,7 @@ export default function PVLayout3D({
         }
       }
     } else if (mode.startsWith("roof-")) {
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, metalness: 0.15 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
       const wall = new THREE.Mesh(new THREE.BoxGeometry(buildingW, baseRoofY, buildingH), wallMat);
       wall.position.y = baseRoofY / 2 - 0.08;
       wall.castShadow = true;
@@ -796,7 +802,7 @@ export default function PVLayout3D({
 
       // Pitched triangular gable end walls
       if (mode === "roof-gable" || isMultiBay) {
-        const gableMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
+        const gableMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
 
         if (ridgeAxis === "NS") {
           // North-South ridges: Triangular gables on North wall (z = -halfH) and South wall (z = +halfH)
@@ -871,7 +877,7 @@ export default function PVLayout3D({
       const surfaceMesh = new THREE.Mesh(
         surfaceGeometry,
         new THREE.MeshStandardMaterial({
-          color: mode === "terrain" ? 0x47734d : 0x8ba2b8,
+          color: mode === "terrain" ? paint.terrain : paint.roof,
           roughness: 0.88,
           metalness: 0.18,
           side: THREE.DoubleSide
@@ -884,7 +890,7 @@ export default function PVLayout3D({
     // Ground reference grid
     const gridSize = Math.max(span * 1.6, 60);
     const gridCell = span > 60 ? 5 : 1;
-    const grid = new THREE.GridHelper(gridSize, Math.max(10, Math.round(gridSize / gridCell)), 0x334155, 0x1e293b);
+    const grid = new THREE.GridHelper(gridSize, Math.max(10, Math.round(gridSize / gridCell)), plain ? paint.grid : 0x334155, paint.grid);
     grid.position.y = mode.startsWith("roof-") ? 0 : Math.min(0, surfaceMin) - 0.05;
     scene.add(grid);
 
@@ -902,6 +908,13 @@ export default function PVLayout3D({
       c.height = 44;
       const cx = c.getContext("2d");
       if (cx) {
+        if (plain) {
+          cx.fillStyle = "#aeb9b1";
+          cx.font = "500 30px 'DM Sans', system-ui, sans-serif";
+          cx.textAlign = "center";
+          cx.textBaseline = "middle";
+          cx.fillText(d.label[0], 90, 23);
+        } else {
         cx.fillStyle = "#0c1524ee";
         cx.roundRect(0, 0, 180, 44, 8);
         cx.fill();
@@ -913,8 +926,9 @@ export default function PVLayout3D({
         cx.textAlign = "center";
         cx.textBaseline = "middle";
         cx.fillText(d.label, 90, 22);
+        }
         const tex = new THREE.CanvasTexture(c);
-        const spMat = new THREE.SpriteMaterial({ map: tex });
+        const spMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
         const sp = new THREE.Sprite(spMat);
         sp.scale.set(span * 0.16, span * 0.04, 1);
         sp.position.set(d.x, (mode.startsWith("roof-") ? baseRoofY : 0) + 0.6, d.z);
@@ -922,7 +936,7 @@ export default function PVLayout3D({
       }
     });
 
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0x1679bd, metalness: 0.32, roughness: 0.38, side: THREE.DoubleSide });
+    const panelMat = new THREE.MeshStandardMaterial({ color: paint.panel, metalness: paint.metal, roughness: 0.38, side: THREE.DoubleSide });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7, roughness: 0.32 });
     const supportMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.55, roughness: 0.4 });
 
@@ -1099,7 +1113,7 @@ export default function PVLayout3D({
       });
       linePts.push(linePts[0].clone());
       const lineGeom = new THREE.BufferGeometry().setFromPoints(linePts);
-      const lineMat = new THREE.LineBasicMaterial({ color: 0xb8f36b, linewidth: 2 });
+      const lineMat = new THREE.LineBasicMaterial({ color: paint.edge, linewidth: 2 });
       const borderLine = new THREE.Line(lineGeom, lineMat);
       scene.add(borderLine);
     }
@@ -1146,7 +1160,7 @@ export default function PVLayout3D({
       } else {
         const mesh = new THREE.Mesh(
           new THREE.BoxGeometry(w, height, h),
-          new THREE.MeshStandardMaterial({ color: 0xef4444, transparent: true, opacity: 0.85, roughness: 0.7 })
+          new THREE.MeshStandardMaterial({ color: paint.obstacle, transparent: !plain, opacity: plain ? 1 : 0.85, roughness: 0.7 })
         );
         mesh.position.set(x, surfaceY(x, z) + height / 2, z);
         mesh.castShadow = true;
@@ -1489,7 +1503,7 @@ export default function PVLayout3D({
         {cad3dMode === "mcp" && (
           <div style={{ background: "#0c1f18", border: "1px solid #1e5b42", borderRadius: 7, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ fontSize: 11.5, color: "#a7f3d0", lineHeight: 1.45 }}>
-              <strong>AI MCP Three.js Builder:</strong> Gunakan MCP / AI agent untuk men-generate parameter bangunan 3D persis dari citra satelit, lalu tempel JSON spesifikasi 3D di bawah ini untuk langsung merender &amp; menyimpan ke PostgreSQL.
+              <strong>AI MCP Three.js Builder:</strong> Gunakan MCP / AI agent untuk men-generate parameter bangunan 3D persis dari citra satelit, lalu tempel JSON spesifikasi 3D di bawah ini untuk langsung merender &amp; menyimpan.
             </div>
             <div style={{ fontSize: 10.5, color: "#6ee7b7", fontFamily: "monospace", background: "#07140f", padding: "6px 9px", borderRadius: 5, border: "1px solid #164431" }}>
               Project: {projectId || "default"} · Gedung Aktif: {activeBuildingDim.w}m × {activeBuildingDim.h}m · Modul: {panelCount} ({capacity.toFixed(2)} kWp)

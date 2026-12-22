@@ -100,6 +100,16 @@ export function Bars({ values, labels, format, height = 214, label, tickEvery = 
   );
 }
 
+/** A cell that looks like text until it is used; saves on Enter or when leaving it. */
+export function Cell({ value, label, onCommit, money }: { value: string; label: string; onCommit: (v: string) => void; money?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return <input className={`s2-cell ${money ? "r" : ""}`} aria-label={label} placeholder={money ? "Isi" : ""} inputMode={money ? "numeric" : undefined} value={text}
+    onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()}
+    onBlur={() => { if (text !== value) onCommit(text); }}
+    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setText(value); }} />;
+}
+
 /** Button that opens a small menu. Closes on Escape, on a click outside and after a choice. */
 export function Menu({ button, label, children, align = "left" }: { button: ReactNode; label: string; children: ReactNode; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);

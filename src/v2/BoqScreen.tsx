@@ -8,20 +8,10 @@ import { num, rupiah } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { readBoq } from "./stored";
 import type { ModuleId } from "./steps";
-import { Empty, Row, Screen, Section, Title } from "./ui";
+import { Cell, Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 const PPN = 11;
-
-/** A cell that looks like text until it is used; saves on Enter or when leaving it. */
-function Cell({ value, label, onCommit, money }: { value: string; label: string; onCommit: (v: string) => void; money?: boolean }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  return <input className={`s2-cell ${money ? "r" : ""}`} aria-label={label} placeholder={money ? "Isi" : ""} inputMode={money ? "numeric" : undefined} value={text}
-    onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()}
-    onBlur={() => { if (text !== value) onCommit(text); }}
-    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setText(value); }} />;
-}
 
 export default function BoqScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const id = data.project?.id ?? null;

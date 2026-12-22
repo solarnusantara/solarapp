@@ -7,8 +7,8 @@ import { isNum } from "./format";
 export const LOSS_FIELDS = [
   { key: "soilingFlatPct", label: "Debu", max: 50 },
   { key: "shadingLossPct", label: "Bayangan", max: 90 },
-  { key: "mismatchLossPct", label: "Mismatch", max: 20 },
-  { key: "lidLossPct", label: "LID", max: 20 },
+  { key: "mismatchLossPct", label: "Beda antar modul (mismatch)", max: 20 },
+  { key: "lidLossPct", label: "Penurunan awal modul (LID)", max: 20 },
   { key: "dcWiringLossPct", label: "Kabel DC", max: 20 },
   { key: "acWiringLossPct", label: "Kabel AC", max: 20 },
   { key: "availabilityPct", label: "Ketersediaan sistem", max: 100 },
