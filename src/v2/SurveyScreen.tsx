@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { ImagePlus, Plus, Printer, Trash2 } from "lucide-react";
+import { Camera, MapPin, Plus, Printer, Trash2 } from "lucide-react";
+import { deleteFile, fileUrl } from "./files";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
+import { PHOTO_SLOTS, slotLabel, storePhoto, type Photo, type PhotoSlot } from "./photos";
 import { esc, printDocument } from "./print";
 import type { ModuleId } from "./steps";
 import { SURVEY_FIELDS, surveyDone, surveyOf, type Finding, type Survey } from "./survey";
@@ -29,9 +31,11 @@ function TextField({ label, value, onCommit, area, type = "text", hideLabel }: {
 export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { project, layout, session, design } = data;
   const s = surveyOf(layout), done = surveyDone(s), findings = s.findings ?? [];
-  const [photos, setPhotos] = useState<Array<{ url: string; name: string }>>([]);
+  const photos = s.photos ?? [];
+  const [sending, setSending] = useState<Partial<Record<PhotoSlot, number>>>({});
+  const [asking, setAsking] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  useEffect(() => { setPhotos([]); setNote(null); }, [project?.id]);
+  useEffect(() => { setAsking(null); setNote(null); }, [project?.id]);
   const save = async (p: Partial<Survey> | ((s: Survey) => Partial<Survey>)) => {
     if (!session?.doc) return setNote({ text: "Survey belum terbaca dari server. Coba lagi sebentar.", bad: true });
     const ok = await session.patch((doc: any) => {
@@ -47,7 +51,21 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
   );
   const number = (k: "heightM" | "capacityKnM2" | "supplyKva", label: string, unit: string, digits: number, max: number) => <NumberField label={label} unit={unit} digits={digits} min={0} max={max} value={s[k] ?? NaN} onCommit={(v) => void save({ [k]: v })} onClear={() => void save({ [k]: undefined })} />;
   const setFinding = (id: number, p: Partial<Finding>) => void save((n) => ({ findings: (n.findings ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
-  const addPhotos = (files: FileList | null) => [...(files ?? [])].forEach((f) => { const r = new FileReader(); r.onload = () => setPhotos((x) => [...x, { url: String(r.result), name: f.name }]); r.readAsDataURL(f); });
+  const addPhotos = async (slot: PhotoSlot, files: File[]) => {
+    if (!project || !files.length) return;
+    setSending((x) => ({ ...x, [slot]: files.length })); setNote(null);
+    const errors: string[] = [];
+    // One at a time: a phone on site has a slow uplink, and each finished photo is safe on its own.
+    for (const f of files) {
+      try { const p = await storePhoto(project.id, slot, f); await save((n) => ({ photos: [...(n.photos ?? []), p] })); } catch (e) { errors.push((e as Error).message); }
+      setSending((x) => ({ ...x, [slot]: (x[slot] ?? 1) - 1 }));
+    }
+    if (errors.length) setNote({ text: [...new Set(errors)].join(" "), bad: true });
+  };
+  const removePhoto = async (p: Photo) => {
+    setAsking(null);
+    try { await deleteFile(project!.id, p.id); await save((n) => ({ photos: (n.photos ?? []).filter((x) => x.id !== p.id) })); } catch (e) { setNote({ text: (e as Error).message, bad: true }); }
+  };
 
   const print = () => {
     const row = (k: string, v: unknown) => `<tr><th>${esc(k)}</th><td>${esc(v || "-")}</td></tr>`;
@@ -56,7 +74,7 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
       `<h1>Survey lapangan</h1><div>${esc(project?.name)}</div><table>${row("Klien", project?.client_name)}${row("Alamat", design.address)}${row("Koordinat", design.coords && `${num(design.coords.lat, 5)}; ${num(design.coords.lng, 5)}`)}${SURVEY_FIELDS.map((k) => row(LABEL[k], val(k))).join("")}</table>
       <h2>Catatan</h2><div style="white-space:pre-wrap">${esc(s.notes || "-")}</div>
       <h2>Temuan</h2>${findings.length ? `<table class="f"><tr><th>Prioritas</th><th>Temuan</th><th>Tindak lanjut</th></tr>${findings.map((f) => `<tr><td>${esc(f.priority)}</td><td>${esc(f.description || "-")}</td><td>${esc(f.action || "-")}</td></tr>`).join("")}</table>` : "Tidak ada temuan tercatat."}
-      ${photos.length ? `<h2>Foto</h2><div class="p">${photos.map((p) => `<figure><img src="${esc(p.url)}"><figcaption>${esc(p.name)}</figcaption></figure>`).join("")}</div>` : ""}`);
+      ${photos.length ? `<h2>Foto</h2><div class="p">${photos.map((p) => `<figure><img src="${esc(fileUrl(project!.id, p.id))}"><figcaption>${esc(slotLabel(p.slot))}${p.lat !== undefined ? `, ${num(p.lat, 5)}; ${num(p.lng, 5)}` : ""}</figcaption></figure>`).join("")}</div>` : ""}`);
   };
   const side = (
     <>
@@ -83,10 +101,25 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
       <Section title="Atap"><div className="s2-form-3">{choice("roofType")}{choice("covering")}{choice("condition")}{number("heightM", "Tinggi atap", "m", 1, 300)}{number("capacityKnM2", "Kapasitas beban, dari ahli struktur", "kN/m²", 2, 100)}</div></Section>
       <Section title="Listrik eksisting"><div className="s2-form-3">{number("supplyKva", "Daya sambung PLN", "kVA", 1, 1e6)}{choice("supply")}{text("lvmdp")}{text("route")}</div></Section>
       <Section title="Catatan"><TextField label="Catatan" hideLabel area value={s.notes ?? ""} onCommit={(v) => void save({ notes: v })} /></Section>
-      <Section title="Foto" end={<span className="s2-note">Hanya untuk cetak sekarang, belum disimpan di server</span>}>
+      <Section title="Foto" end={<span className="s2-note">Disimpan di server proyek. Foto dengan lokasi tampil sebagai titik di peta.</span>}>
         <div className="s2-photos">
-          {photos.map((p, i) => <figure key={i}><img src={p.url} alt={p.name} /><button type="button" className="s2-icon" aria-label={`Hapus ${p.name}`} onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}><Trash2 size={14} /></button></figure>)}
-          <label><ImagePlus size={18} aria-hidden="true" />Tambah foto<input type="file" accept="image/*" multiple onChange={(e) => { addPhotos(e.target.files); e.target.value = ""; }} /></label>
+          {PHOTO_SLOTS.map(([slot, label]) => {
+            const own = photos.filter((p) => p.slot === slot), left = sending[slot] ?? 0;
+            return (
+              <div key={slot}>
+                {own.map((p) => (
+                  <figure key={p.id}><a href={fileUrl(project!.id, p.id)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, p.id)} alt={`${label}, ${p.name}`} loading="lazy" /></a>
+                    {p.lat !== undefined && <MapPin size={13} aria-label="Ada lokasi" />}
+                    {asking === p.id ? <span className="s2-photo-ask"><button type="button" onClick={() => void removePhoto(p)}>Hapus foto</button><button type="button" onClick={() => setAsking(null)}>Batal</button></span>
+                      : <button type="button" className="s2-icon" aria-label={`Hapus foto ${label}`} onClick={() => setAsking(p.id)}><Trash2 size={14} /></button>}
+                  </figure>
+                ))}
+                <label className={own.length ? "is-small" : undefined}><Camera size={own.length ? 14 : 18} aria-hidden="true" />{left > 0 ? `Mengunggah ${left} foto` : own.length ? "Tambah" : "Belum ada foto"}
+                  <input type="file" accept="image/*" multiple disabled={left > 0} aria-label={`Tambah foto ${label}`} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void addPhotos(slot, f); }} /></label>
+                <span>{label}</span>
+              </div>
+            );
+          })}
         </div>
       </Section>
     </Screen>

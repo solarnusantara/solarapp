@@ -483,12 +483,16 @@ export type HourlySimRequest = {
   acLossPct?: number;
   availabilityPct?: number;
   weatherYear?: number;
+  /** One year of hourly weather; the server uses NASA POWER for `weatherYear` without it. */
+  weather?: { name: string; utcOffsetH: number; instantH: number; ghi: number[]; dni: number[]; dhi: number[]; temp: number[]; wind: number[] };
 };
 
 export type HourlySimResponse = {
   ok: boolean;
   source: string;
   weatherYear: number;
+  /** Missing on servers that only know NASA POWER. */
+  weatherName?: string;
   hoursSimulated: number;
   capacityKwp: number;
   inverterAcKw: number;

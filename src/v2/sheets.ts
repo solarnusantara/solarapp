@@ -1,0 +1,99 @@
+// The figures printed on the cable, grounding and structure sheets. A value nobody supplied is null and
+// prints as "-" with the data it needs; nothing here fills a gap with a typical number.
+import type { SavedLayout } from "../engine/layoutStore";
+import type { StudioDesign } from "./design";
+import { peSizeMm2, type InverterRow } from "./electrical";
+import { num } from "./format";
+import { letter } from "./drawings";
+import { mountingInputs, railRuns, takeoff, velocityPressure } from "./mounting";
+import { surveyOf } from "./survey";
+
+export interface SheetTable { title: string; head: string[]; widths: number[]; rows: string[][]; notes: string[] }
+const G = 9.80665;
+const AREA_W = 290;
+
+/** Grounding data a person has to measure or decide. */
+export interface GroundingInputs { soilOhmM: number | null; rodM: number | null; rodMm: number | null }
+export const groundingInputs = (l: SavedLayout | null): GroundingInputs => ({ soilOhmM: null, rodM: null, rodMm: null, ...((l?.settings as any)?.grounding ?? {}) });
+export const EARTH_MAX_OHM = 5;
+/** Resistance to earth of one vertical rod in even soil (Dwight; IEEE 142 table 4-5). */
+export function rodOhm(g: GroundingInputs): number | null {
+  if (!g.soilOhmM || !g.rodM || !g.rodMm) return null;
+  return (g.soilOhmM / (2 * Math.PI * g.rodM)) * (Math.log((8 * g.rodM) / (g.rodMm / 1000)) - 1);
+}
+
+/** Weight of one module, or null when it is unknown or more than one type is drawn. */
+export function moduleKg(layout: SavedLayout | null, d: StudioDesign): { kg: number | null; oneType: boolean } {
+  const oneType = (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length)
+    .every((s: any) => s.moduleWatts === d.moduleWatts && s.moduleWidth === d.moduleWidthMm && s.moduleHeight === d.moduleHeightMm);
+  return { kg: oneType ? d.module?.weightKg ?? null : null, oneType };
+}
+
+export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLayout | null): SheetTable {
+  const s = d.solution!, survey = surveyOf(layout);
+  return {
+    title: "Kabel AC", widths: [0.24, 0.3, 0.14, 0.16, 0.16], head: ["Ruas", "Kabel", "Panjang", "Arus", "Drop tegangan"],
+    rows: rows.map((r) => [`${r.label} ke panel AC`, `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2), peSizeMm2(s.acCable.sizeMm2) % 1 ? 1 : 0)} mm²`, r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)}%`]),
+    notes: [
+      "Jalur digambar mengikuti sumbu atap dari inverter ke panel AC. Panjang termasuk cadangan 5 m, belum termasuk turun ke lantai bawah.",
+      `Jalur menurut survey: ${survey.route || "-"}. Lokasi LVMDP: ${survey.lvmdp || "-"}.`,
+    ],
+  };
+}
+
+export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows: InverterRow[]): SheetTable {
+  const t = takeoff(railRuns(d.panels), mountingInputs(layout)), g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
+  const known = rows.length && rows.every((x) => x.acLengthM !== null) ? rows.reduce((a, x) => a + x.acLengthM!, 0) : null;
+  const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
+  return {
+    title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
+    rows: [
+      ["Bonding rel ke PE", "Tembaga 6 mm²", `${num(t.rails)} titik`, "IEC 62548, satu titik tiap jalur rel"],
+      ["Jumper sambungan rel", "Tembaga 6 mm²", `${num(t.splices)} pcs`, "Satu tiap sambungan rel"],
+      ["PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
+      ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
+    ],
+    notes: [
+      `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL 2011), dibuktikan dengan pengukuran di lapangan.`,
+      ...(r !== null && r > EARTH_MAX_OHM ? [`Satu batang belum cukup: ${num(r, 1)} Ω. Jumlah dan jarak batang ditentukan ahli grounding.`] : []),
+      "Letak elektroda dan jalur PE dari rel ke panel AC belum ditentukan. Penangkal petir tidak termasuk lembar ini.",
+    ],
+  };
+}
+
+const MAX_BLOCKS = 26;
+export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTable {
+  const inputs = mountingInputs(layout), { kg, oneType } = moduleKg(layout, d), capacity = surveyOf(layout).capacityKnM2 ?? null, wind = velocityPressure(inputs);
+  const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
+  const parts = segs.length ? segs.map((x, i) => ({ name: letter(i), panels: x.panels as StudioDesign["panels"] })) : [{ name: "Semua", panels: d.panels }];
+  const blocks = parts.map((p) => {
+    const t = takeoff(railRuns(p.panels), inputs), area = p.panels.reduce((a, m) => a + m.w * m.h, 0) / 1e6;
+    const modules = kg === null ? null : (kg * p.panels.length * G) / 1000, rail = inputs.railKgPerM ? (inputs.railKgPerM * t.railM * G) / 1000 : null;
+    return { name: p.name, n: p.panels.length, area, modules, rail, supports: t.supports };
+  });
+  const sum = (b: typeof blocks, name: string) => ({
+    name, n: b.reduce((a, x) => a + x.n, 0), area: b.reduce((a, x) => a + x.area, 0),
+    modules: b.some((x) => x.modules === null) ? null : b.reduce((a, x) => a + x.modules!, 0), rail: b.some((x) => x.rail === null) ? null : b.reduce((a, x) => a + x.rail!, 0),
+    supports: b.some((x) => x.supports === null) ? null : b.reduce((a, x) => a + x.supports!, 0),
+  });
+  const shown = blocks.length > MAX_BLOCKS ? [...blocks.slice(0, MAX_BLOCKS - 1), sum(blocks.slice(MAX_BLOCKS - 1), `${blocks.length - MAX_BLOCKS + 1} blok lain`)] : blocks;
+  const line = (b: (typeof blocks)[number]) => {
+    // Without the rail weight the total is only the modules, so it is not printed as a total.
+    const total = b.modules !== null && b.rail !== null ? b.modules + b.rail : null;
+    return [b.name, num(b.n), `${num(b.area, 1)} m²`, b.modules === null ? "-" : `${num(b.modules, 2)} kN`, b.rail === null ? "-" : `${num(b.rail, 2)} kN`, total === null ? "-" : `${num(total / b.area, 3)} kN/m²`, total === null || !b.supports ? "-" : `${num(total / b.supports, 3)} kN`];
+  };
+  return {
+    title: "Beban mati per blok", widths: [0.14, 0.1, 0.14, 0.15, 0.13, 0.18, 0.16], head: ["Blok", "Modul", "Luas modul", "Berat modul", "Berat rel", "Beban mati", "Per dudukan"],
+    rows: [...shown.map(line), ...(blocks.length > 1 ? [line(sum(blocks, "Total"))] : [])],
+    notes: [
+      `Kapasitas atap: ${capacity === null ? "-, isi di Survey dari ahli struktur" : `${num(capacity, 2)} kN/m²`}. Tekanan kecepatan angin: ${wind ? `${num(wind.q, 3)} kN/m² (SNI 1727:2020)` : "-, isi angin, tinggi dan eksposur di Struktur"}.`,
+      ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
+      ...(inputs.railKgPerM ? [] : ["Berat rel belum diisi di Struktur dan mounting, jadi beban mati belum lengkap."]),
+      "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
+    ],
+  };
+}
+
+export const TABLE_ROW = 4.6;
+export const tableHeight = (t: SheetTable) => 8 + (t.rows.length + 1) * TABLE_ROW + 3 + t.notes.length * 3.8;
+export const TABLE_W = AREA_W;

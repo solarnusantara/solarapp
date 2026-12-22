@@ -52,7 +52,7 @@ describe("bill of quantities", () => {
 });
 
 describe("drawings", () => {
-  const plan: Plan = { modules: [{ x: 0, y: 0, w: 1134, h: 2382, inverter: 0 }], blocks: [{ x: 0, y: 0, w: 1134, h: 2382, name: "A", modules: 1 }], keepouts: [], rails: [{ x1: 0, y1: 595.5, x2: 1134, y2: 595.5 }], inverters: [], panel: null, box: { x: 0, y: 0, w: 60_650, h: 86_350 } };
+  const plan: Plan = { modules: [{ x: 0, y: 0, w: 1134, h: 2382, inverter: 0 }], blocks: [{ x: 0, y: 0, w: 1134, h: 2382, name: "A", modules: 1 }], keepouts: [], rails: [{ x1: 0, y1: 595.5, x2: 1134, y2: 595.5 }], inverters: [], panel: null, cables: [], bonds: [], view: { x: 0, y: 0, w: 1, h: 1 }, box: { x: 0, y: 0, w: 60_650, h: 86_350 } };
   it("picks the smallest standard scale that fits the sheet", () => {
     expect(fitScale(plan.box)).toBe(400); // 86,35 m on 245 mm needs 1:352
     expect(fitScale({ x: 0, y: 0, w: 290 * 200, h: 10 })).toBe(200);

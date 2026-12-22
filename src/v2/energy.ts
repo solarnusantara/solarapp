@@ -71,7 +71,7 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
   const sigma = parts.length ? Math.hypot(...parts) : null;
   const p = (z: number) => (sigma === null ? null : sim.energyAcKwh * (1 - (z * sigma) / 100));
   return {
-    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: `NASA POWER ${sim.weatherYear}`, ranAt: null,
+    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
     p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
     poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months,
     losses: [

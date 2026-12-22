@@ -13,5 +13,7 @@ export function printDocument(title: string, css: string, body: string) {
   document.title = title;
   const done = () => { document.title = before; f.remove(); };
   w.addEventListener("afterprint", done, { once: true });
-  setTimeout(() => { w.focus(); w.print(); }, 150);
+  // Pictures come from the server; printing before they arrive leaves empty boxes. A missing one must not block the rest.
+  const pictures = [...w.document.images].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; })));
+  void Promise.race([Promise.all(pictures), new Promise((ok) => setTimeout(ok, 15000))]).then(() => setTimeout(() => { w.focus(); w.print(); }, 150));
 }

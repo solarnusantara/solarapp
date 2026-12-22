@@ -11,6 +11,7 @@ import { useCatalogVersion } from "../pvDatabase";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
 import { energyFromEngine, energyFromHourly, type Energy } from "./energy";
 import { collectWarnings, type Warning } from "./warnings";
+import { loadWeather, weatherOf } from "./weather";
 
 export type Status = "idle" | "loading" | "ok" | "error";
 export interface StudioData {
@@ -90,9 +91,10 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineEnergy = useMemo(() => energyFromEngine(engineResult), [engineResult]);
 
   const req = useMemo(() => (layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition) : null), [design, condition, layout.id, layout.status, id]);
-  const key = req && engineReady && !engineEnergy ? JSON.stringify(req) : null;
-  const reqRef = useRef(req);
-  reqRef.current = req;
+  const weatherId = weatherOf(current)?.id ?? null;
+  const key = req && engineReady && !engineEnergy ? JSON.stringify([req, weatherId]) : null;
+  const reqRef = useRef({ req, id, weatherId });
+  reqRef.current = { req, id, weatherId };
   useEffect(() => {
     if (!key) return;
     const hit = simCache.get(key);
@@ -101,7 +103,11 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     // Keep the previous numbers while the new ones are computed; the footer marks them as old.
     setSim((s) => ({ key, data: s.data, status: "loading" }));
     const timer = window.setTimeout(async () => {
-      const res = await api.runHourlySimulation(reqRef.current!);
+      const now = reqRef.current;
+      const weather = now.weatherId ? await loadWeather(now.id!, now.weatherId).catch(() => null) : undefined;
+      let res = weather === null ? null : await api.runHourlySimulation({ ...now.req!, weather });
+      // Numbers from other weather than the project chose are worse than no numbers.
+      if (weather && res && res.weatherName !== weather.name) res = null;
       if (res) simCache.set(key, res);
       if (live) setSim({ key, data: res, status: res ? "ok" : "error" });
     }, 400);

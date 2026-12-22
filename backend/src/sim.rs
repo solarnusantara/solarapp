@@ -1,4 +1,4 @@
-use axum::{http::StatusCode, Json};
+use axum::{extract::Query, http::StatusCode, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -48,6 +48,24 @@ pub struct HourlySimRequest {
     pub availability_pct: f64,
     #[serde(default = "default_year")]
     pub weather_year: i32,
+    /// Weather the project chose itself; NASA POWER for `weather_year` when absent.
+    #[serde(default)]
+    pub weather: Option<WeatherColumns>,
+}
+
+/// One non-leap year, 8,760 rows from 1 January 00:00 on the clock `utc_offset_h`. Each row starts at its hour.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherColumns {
+    pub name: String,
+    pub utc_offset_h: f64,
+    /// Where in the hour the values hold: 0.5 for hourly means, 0 for PVGIS, whose values are for the full hour.
+    pub instant_h: f64,
+    pub ghi: Vec<f64>,
+    pub dni: Vec<f64>,
+    pub dhi: Vec<f64>,
+    pub temp: Vec<f64>,
+    pub wind: Vec<f64>,
 }
 
 fn default_tilt() -> f64 {
@@ -125,7 +143,8 @@ pub struct LossBreakdown {
 struct WeatherHour {
     month: usize, // 1..=12
     day_of_year: u32,
-    hour: u32, // 0..=23 local solar approx
+    hour: u32, // 0..=23 local clock
+    solar_hour: f64, // solar time the values hold for
     ghi: f64,  // W/m²
     dni: f64,  // W/m²
     dhi: f64,  // W/m²
@@ -254,6 +273,7 @@ async fn fetch_nasa_power_hourly(lat: f64, lng: f64, year: i32) -> ApiResult<Vec
             month,
             day_of_year: current_doy,
             hour,
+            solar_hour: hour as f64 + 0.5,
             ghi,
             dni,
             dhi,
@@ -275,6 +295,111 @@ async fn fetch_nasa_power_hourly(lat: f64, lng: f64, year: i32) -> ApiResult<Vec
     Ok(hours)
 }
 
+/// Equation of time in hours (Spencer 1971).
+fn equation_of_time_h(doy: u32) -> f64 {
+    let b = 2.0 * PI * (doy as f64 - 1.0) / 365.0;
+    229.18 * (0.000075 + 0.001868 * b.cos() - 0.032077 * b.sin() - 0.014615 * (2.0 * b).cos() - 0.040849 * (2.0 * b).sin()) / 60.0
+}
+
+const MONTH_DAYS: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/// Refuses anything incomplete or impossible; a gap filled with a guess would end up in the yearly energy.
+fn hours_from_columns(w: &WeatherColumns, lng: f64) -> Result<Vec<WeatherHour>, String> {
+    let check = |name: &str, v: &[f64], lo: f64, hi: f64| -> Result<(), String> {
+        if v.len() != 8760 {
+            return Err(format!("weather {name}: {} rows, need 8760", v.len()));
+        }
+        match v.iter().position(|x| !x.is_finite() || *x < lo || *x > hi) {
+            Some(i) => Err(format!("weather {name}: row {} is outside {lo}..{hi}", i + 1)),
+            None => Ok(()),
+        }
+    };
+    check("ghi", &w.ghi, 0.0, 1600.0)?;
+    check("dni", &w.dni, 0.0, 1600.0)?;
+    check("dhi", &w.dhi, 0.0, 1600.0)?;
+    check("temp", &w.temp, -60.0, 65.0)?;
+    check("wind", &w.wind, 0.0, 90.0)?;
+    if w.name.trim().is_empty() || w.name.len() > 300 || !(-12.0..=14.0).contains(&w.utc_offset_h) || !(0.0..=1.0).contains(&w.instant_h) {
+        return Err("weather name, utcOffsetH or instantH is invalid".into());
+    }
+    let mut out = Vec::with_capacity(8760);
+    let mut doy = 0;
+    for (m, days) in MONTH_DAYS.iter().enumerate() {
+        for _ in 0..*days {
+            doy += 1;
+            let shift = w.instant_h - w.utc_offset_h + lng / 15.0 + equation_of_time_h(doy);
+            for hour in 0..24u32 {
+                let i = out.len();
+                out.push(WeatherHour {
+                    month: m + 1, day_of_year: doy, hour, solar_hour: hour as f64 + shift,
+                    ghi: w.ghi[i], dni: w.dni[i], dhi: w.dhi[i], temp_c: w.temp[i], wind_ms: w.wind[i],
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PvgisQuery {
+    pub lat: f64,
+    pub lng: f64,
+}
+
+fn bad_gateway(msg: &str) -> ApiError {
+    (StatusCode::BAD_GATEWAY, Json(json!({ "ok": false, "error": msg })))
+}
+
+/// GET /api/design/sim/pvgis: the PVGIS typical year of one point, as columns the simulation accepts.
+/// The browser cannot fetch it itself: PVGIS sends no CORS headers.
+pub async fn pvgis(Query(q): Query<PvgisQuery>) -> ApiResult<Json<WeatherColumns>> {
+    if !q.lat.is_finite() || !q.lng.is_finite() || q.lat.abs() > 85.0 || q.lng.abs() > 180.0 {
+        return Err(bad_request("invalid coordinates"));
+    }
+    let url = format!("https://re.jrc.ec.europa.eu/api/v5_3/tmy?lat={:.5}&lon={:.5}&outputformat=json&usehorizon=1", q.lat, q.lng);
+    let fail = |e: reqwest::Error| {
+        tracing::error!("PVGIS fetch failed: {e}");
+        bad_gateway("pvgis_unavailable")
+    };
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(45)).build().map_err(fail)?;
+    let resp = client.get(&url).send().await.map_err(fail)?;
+    if !resp.status().is_success() {
+        tracing::error!("PVGIS returned HTTP {}", resp.status());
+        // 400 is PVGIS saying the point is outside its data, such as open sea.
+        return Err(if resp.status() == 400 { bad_request("pvgis_no_data") } else { bad_gateway("pvgis_unavailable") });
+    }
+    let body: Value = resp.json().await.map_err(fail)?;
+    pvgis_columns(&body, q.lng).map(Json).map_err(|e| {
+        tracing::error!("PVGIS response not understood: {e}");
+        bad_gateway("pvgis_unexpected")
+    })
+}
+
+fn pvgis_columns(body: &Value, lng: f64) -> Result<WeatherColumns, String> {
+    let rows = body.pointer("/outputs/tmy_hourly").and_then(Value::as_array).ok_or("no tmy_hourly")?;
+    if rows.len() != 8760 {
+        return Err(format!("{} rows", rows.len()));
+    }
+    // PVGIS counts in UTC. Whole hours of the point's longitude keep the year at 8,760 rows, starting at midnight there.
+    let offset = (lng / 15.0).round();
+    let col = |key: &str| -> Result<Vec<f64>, String> {
+        let mut v = rows.iter().map(|r| r.get(key).and_then(Value::as_f64).ok_or_else(|| format!("{key} missing"))).collect::<Result<Vec<f64>, String>>()?;
+        v.rotate_right((offset as i64).rem_euclid(8760) as usize);
+        Ok(v)
+    };
+    let text = |p: &str| body.pointer(p).and_then(Value::as_str).unwrap_or("").to_string();
+    let years = match (body.pointer("/inputs/meteo_data/year_min").and_then(Value::as_i64), body.pointer("/inputs/meteo_data/year_max").and_then(Value::as_i64)) {
+        (Some(a), Some(b)) => format!(", {a} sampai {b}"),
+        _ => String::new(),
+    };
+    let w = WeatherColumns {
+        name: format!("{}{years}", text("/inputs/meteo_data/radiation_db")),
+        utc_offset_h: offset, instant_h: 0.0,
+        ghi: col("G(h)")?, dni: col("Gb(n)")?, dhi: col("Gd(h)")?, temp: col("T2m")?, wind: col("WS10m")?,
+    };
+    hours_from_columns(&w, lng).map(|_| w)
+}
+
 /// Solar geometry + isotropic transposition (POA)
 /// Azimuth convention: 0° = North (Indonesia / Southern Hemisphere optimal), 180° = South
 fn compute_poa_and_cos_aoi(
@@ -282,7 +407,7 @@ fn compute_poa_and_cos_aoi(
     tilt_deg: f64,
     panel_az_deg: f64,
     doy: u32,
-    hour: u32,
+    solar_hour: f64,
     ghi: f64,
     dni: f64,
     dhi: f64,
@@ -298,8 +423,7 @@ fn compute_poa_and_cos_aoi(
 
     // Solar declination (Cooper 1969)
     let decl = (23.45 * ((360.0 * (284.0 + doy as f64) / 365.0).to_radians()).sin()).to_radians();
-    // Hour angle (solar noon at 12:30 LST center of hour bin)
-    let omega = (15.0 * (hour as f64 + 0.5 - 12.0)).to_radians();
+    let omega = (15.0 * (solar_hour - 12.0)).to_radians();
 
     let cos_theta_z = (lat.sin() * decl.sin() + lat.cos() * decl.cos() * omega.cos()).clamp(-1.0, 1.0);
     if cos_theta_z <= 0.05 {
@@ -340,7 +464,10 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
     }
 
     let year = req.weather_year.clamp(2015, 2025);
-    let weather = fetch_nasa_power_hourly(req.lat, req.lng, year).await?;
+    let (weather, weather_name) = match &req.weather {
+        Some(w) => (hours_from_columns(w, req.lng).map_err(|e| bad_request(&e))?, w.name.clone()),
+        None => (fetch_nasa_power_hourly(req.lat, req.lng, year).await?, format!("NASA POWER {year}")),
+    };
 
     let inv_ac_kw = req
         .inverter_ac_kw
@@ -408,7 +535,7 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
             req.tilt_deg,
             req.azimuth_deg,
             w.day_of_year,
-            w.hour,
+            w.solar_hour,
             w.ghi,
             w.dni,
             w.dhi,
@@ -570,7 +697,8 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
 
     Ok(Json(json!({
         "ok": true,
-        "source": format!("NASA POWER Hourly API ({year}, {} jam) + Model Fisika Terbuka IEC 61724", weather.len()),
+        "source": format!("{weather_name} ({} jam) + Model Fisika Terbuka IEC 61724", weather.len()),
+        "weatherName": weather_name,
         "weatherYear": year,
         "hoursSimulated": weather.len(),
         "capacityKwp": req.capacity_kwp,
@@ -594,4 +722,40 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
             "datasheetOnly": true
         }
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn columns() -> WeatherColumns {
+        WeatherColumns { name: "x".into(), utc_offset_h: 7.0, instant_h: 0.5, ghi: vec![0.0; 8760], dni: vec![0.0; 8760], dhi: vec![0.0; 8760], temp: vec![27.0; 8760], wind: vec![2.0; 8760] }
+    }
+
+    #[test]
+    fn columns_become_one_year_in_solar_time() {
+        let h = hours_from_columns(&columns(), 110.42).unwrap();
+        assert_eq!((h.len(), h[0].month, h[8759].month, h[8759].day_of_year, h[8759].hour), (8760, 1, 12, 365, 23));
+        // Semarang is 5.42 degrees east of the WIB meridian: 21.7 minutes ahead, plus the equation of time (-3 min on 1 Jan).
+        assert!((h[12].solar_hour - (12.5 + 0.361 - 0.05)).abs() < 0.01, "{}", h[12].solar_hour);
+        // Early November the sun runs 16.4 minutes ahead of the clock.
+        assert!((equation_of_time_h(307) * 60.0 - 16.4).abs() < 0.3);
+    }
+
+    #[test]
+    fn incomplete_or_impossible_weather_is_refused() {
+        let mut short = columns();
+        short.dhi.pop();
+        assert!(hours_from_columns(&short, 110.0).is_err());
+        let mut wrong = columns();
+        wrong.ghi[4000] = -5.0;
+        assert_eq!(hours_from_columns(&wrong, 110.0).unwrap_err(), "weather ghi: row 4001 is outside 0..1600");
+    }
+
+    #[test]
+    fn pvgis_utc_rows_move_to_the_local_day() {
+        let rows: Vec<Value> = (0..8760).map(|i| json!({"G(h)": if i % 24 == 5 { 900.0 } else { 0.0 }, "Gb(n)": 0.0, "Gd(h)": 0.0, "T2m": 27.0, "WS10m": 2.0})).collect();
+        let w = pvgis_columns(&json!({"inputs": {"meteo_data": {"radiation_db": "PVGIS-ERA5", "year_min": 2005, "year_max": 2023}}, "outputs": {"tmy_hourly": rows}}), 110.42).unwrap();
+        assert_eq!((w.name.as_str(), w.utc_offset_h, w.ghi[12], w.ghi[5]), ("PVGIS-ERA5, 2005 sampai 2023", 7.0, 900.0, 0.0));
+    }
 }

@@ -96,6 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(calculator::get_calculator).post(calculator::upsert_calculator),
         )
         .route("/api/design/sim/hourly", post(sim::run_hourly_sim))
+        .route("/api/design/sim/pvgis", get(sim::pvgis))
         .layer(CookieManagerLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())

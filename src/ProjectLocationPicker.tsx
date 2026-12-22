@@ -14,6 +14,10 @@ type Props = {
   lang: "id" | "en";
   /** Fills its container: the map edge to edge with the search box on top, and no address field of its own. */
   frame?: boolean;
+  /** Outlines drawn over the satellite picture, and extra pins. Clicks pass through to the map. */
+  shapes?: Array<{ id: string; path: Array<{ lat: number; lng: number }>; color: string }>;
+  pins?: Array<{ id: string; lat: number; lng: number; title: string }>;
+  note?: string;
 };
 
 type SearchHit = {
@@ -63,7 +67,7 @@ function loadGoogleMaps(apiKey: string): Promise<any> {
   return win.__sonusGmapsPromise;
 }
 
-export default function ProjectLocationPicker({ value, onChange, lang, frame = false }: Props) {
+export default function ProjectLocationPicker({ value, onChange, lang, frame = false, shapes, pins, note }: Props) {
   const mapElRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
@@ -295,6 +299,16 @@ export default function ProjectLocationPicker({ value, onChange, lang, frame = f
     };
   }, []);
 
+  useEffect(() => {
+    const gmaps = (window as any).google?.maps, map = mapRef.current;
+    if (!mapReady || !gmaps || !map) return;
+    const drawn = [
+      ...(shapes ?? []).map((s) => new gmaps.Polygon({ map, paths: s.path, strokeColor: "#b8f36b", strokeWeight: 1.5, fillColor: "#b8f36b", fillOpacity: 0.16, clickable: false })),
+      ...(pins ?? []).map((p) => new gmaps.Marker({ map, position: { lat: p.lat, lng: p.lng }, title: p.title, clickable: false, icon: { path: gmaps.SymbolPath?.CIRCLE ?? 0, scale: 6, fillColor: "#5b9bd5", fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 } })),
+    ];
+    return () => drawn.forEach((d) => d.setMap(null));
+  }, [mapReady, shapes, pins]);
+
   // Another place can come from outside the map: a cancelled choice, or somebody else's edit.
   useEffect(() => {
     if (!frame || !mapReady || value.lat === null || value.lng === null) return;
@@ -339,6 +353,7 @@ export default function ProjectLocationPicker({ value, onChange, lang, frame = f
           <div>{searching && <p>Mencari lokasi...</p>}{hits.map((h, i) => <button key={`${h.lat}-${h.lon}-${i}`} type="button" onClick={() => selectHit(h)}><MapPin size={14} aria-hidden="true" /><span>{h.display_name}</span></button>)}</div>
         )}
       </div>
+      {note && mapReady && <p className="s2-map-label">{note}</p>}
       {(statusMsg || !mapReady) && <p className="s2-map-note" role="status">{statusMsg || ((window as any).GOOGLE_MAPS_API_KEY ? "Memuat citra satelit..." : "Peta tidak tersedia. Cari alamat atau koordinat di atas.")}</p>}
     </div>
   );
