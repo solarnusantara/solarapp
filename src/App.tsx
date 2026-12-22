@@ -723,7 +723,7 @@ export default function App() {
           </div>
         </header>}
 
-        <div className={`page-content ${v2 && !v2Body ? "is-legacy" : ""}`}>
+        <div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
           {v2Body ?? (active === "dashboard" || active === "projects" ? (
             <>
               <div className="welcome-row">

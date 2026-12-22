@@ -44,6 +44,15 @@ function samePlane(a: Pick<Plane, "tilt" | "azimuth">, b: Pick<Plane, "tilt" | "
   return Math.abs(a.tilt - b.tilt) <= 1 && Math.min(turn, 360 - turn) <= 3;
 }
 
+/** What a project uses until somebody picks an inverter. The layout editor and the Listrik screens must agree on it. */
+export function suggestedElectrical(dcKwp: number): ElectricalDesignConfig {
+  const rec = recommendInverter(dcKwp);
+  return {
+    inverterId: rec.inverter.id, inverterCount: rec.count, secondaryInverterId: null, secondaryInverterCount: 0,
+    stringCableId: "6-Cu", acCableId: "185-Cu", manualModulesPerString: null, tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null,
+  };
+}
+
 export function siteCoords(layout: SavedLayout | null, project: Project | null): { lat: number; lng: number } | null {
   const site: any = layout?.site;
   for (const c of [site?.coordinates, site, project] as any[]) {
@@ -93,18 +102,19 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   let solution: ElectricalSolution | null = null;
   let config: ElectricalDesignConfig | null = null;
   if (panels.length && dcKwp) {
-    const rec = recommendInverter(dcKwp);
+    const rec = suggestedElectrical(dcKwp);
     config = {
-      inverterId: cfg?.inverterId || rec.inverter.id,
-      inverterCount: fin(cfg?.inverterCount) || rec.count,
+      ...rec,
+      inverterId: cfg?.inverterId || rec.inverterId,
+      inverterCount: fin(cfg?.inverterCount) || rec.inverterCount,
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
       secondaryInverterCount: fin(cfg?.secondaryInverterCount) || 0,
       moduleId,
-      stringCableId: cfg?.stringCableId || "6-Cu",
-      acCableId: cfg?.acCableId || "185-Cu",
+      stringCableId: cfg?.stringCableId || rec.stringCableId,
+      acCableId: cfg?.acCableId || rec.acCableId,
       manualModulesPerString: cfg?.manualModulesPerString ?? cfg?.modulesPerString ?? null,
-      tMinC: fin(cfg?.tMinC) ?? 20,
-      tMaxCellC: fin(cfg?.tMaxCellC) ?? 65,
+      tMinC: fin(cfg?.tMinC) ?? rec.tMinC,
+      tMaxCellC: fin(cfg?.tMaxCellC) ?? rec.tMaxCellC,
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
     };

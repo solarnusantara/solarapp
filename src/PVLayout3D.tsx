@@ -1,6 +1,8 @@
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
+import { readUi } from "./v2/flag";
+import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
@@ -135,7 +137,6 @@ export default function PVLayout3D({
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
-  const isInitialMount = useRef(true);
 
   // Time & Sun simulation state
   const [simDate, setSimDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -147,37 +148,48 @@ export default function PVLayout3D({
   const [sunInfo, setSunInfo] = useState({ azimuth: 0, elevation: 0 });
   const [glFailed, setGlFailed] = useState(false);
   const id = lang === "id";
+  // The layout everyone shares. The copy in this browser is only the fallback for a project that is not on the server.
+  const [shared, setShared] = useState<any>(null);
+  const drawSunRef = useRef<((date: Date) => void) | null>(null);
+  const viewRef = useRef<{ key: string; position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const [siteAt, setSiteAt] = useState({ lat: -6.36, lng: 107.17 });
+  const [obstacleCount, setObstacleCount] = useState(0);
 
-  // Load saved 3D settings on mount
+  const roofState = { surfaceMode, ridgeAxis, roofFitMode, customRoofW, customRoofH, wallHeight, roofPitchDeg };
+  const roofKey = JSON.stringify(roofState);
+  // What is already stored; only a difference from this is an edit worth saving.
+  const storedKey = useRef<string | null>(null);
+
   useEffect(() => {
+    if (!session) return;
+    let live = true;
+    const read = (doc: any) => { if (live && doc) setShared(doc); };
+    void session.open().then(read);
+    const onSaved = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.projectId === projectId) read(d.layout); };
+    window.addEventListener(api.LAYOUT_SAVED_EVENT, onSaved);
+    return () => { live = false; window.removeEventListener(api.LAYOUT_SAVED_EVENT, onSaved); };
+  }, [session, projectId]);
+
+  // Roof settings: the shared ones first, this browser's copy when the server has none.
+  const sharedRoof = shared ? JSON.stringify(shared.settings?.roof3d ?? null) : undefined;
+  useEffect(() => {
+    if (projectId && sharedRoof === undefined) return;
+    let r3d: any = sharedRoof ? JSON.parse(sharedRoof) : null;
     try {
-      let r3d: any = null;
-      const rawSaved = localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey);
-      const parsed = rawSaved ? JSON.parse(rawSaved) : null;
-      const direct = localStorage.getItem(roofConfigKey);
-      if (parsed?.roof3dConfig) {
-        r3d = parsed.roof3dConfig;
-      } else if (direct) {
-        r3d = JSON.parse(direct);
-      } else if (parsed?.settings?.roof3d) {
-        r3d = parsed.settings.roof3d;
-      }
-      if (r3d) {
-        if (r3d.surfaceMode) setSurfaceMode(r3d.surfaceMode);
-        if (r3d.ridgeAxis) setRidgeAxis(r3d.ridgeAxis);
-        if (r3d.roofFitMode) setRoofFitMode(r3d.roofFitMode);
-        if (r3d.customRoofW) setCustomRoofW(Number(r3d.customRoofW));
-        if (r3d.customRoofH) setCustomRoofH(Number(r3d.customRoofH));
-        if (r3d.wallHeight) setWallHeight(Number(r3d.wallHeight));
-        if (r3d.roofPitchDeg) setRoofPitchDeg(Number(r3d.roofPitchDeg));
-        if (r3d.savedAt) setLastSavedTime(r3d.savedAt);
-      } else if (projectId?.includes("mas-silueta")) {
-        setSurfaceMode("roof-multi-3");
-        setRidgeAxis("NS");
-        setRoofFitMode("fit-panels");
-      }
-    } catch {}
-  }, [projectId, roofConfigKey, scopedStorageKey, userScopedStorageKey]);
+      const own = JSON.parse(localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey) || "null");
+      r3d ??= own?.roof3dConfig ?? JSON.parse(localStorage.getItem(roofConfigKey) || "null") ?? own?.settings?.roof3d ?? null;
+    } catch { /* unreadable local copy */ }
+    if (!r3d && projectId?.includes("mas-silueta")) r3d = { surfaceMode: "roof-multi-3", ridgeAxis: "NS", roofFitMode: "fit-panels" };
+    const next = {
+      surfaceMode: r3d?.surfaceMode || surfaceMode, ridgeAxis: r3d?.ridgeAxis || ridgeAxis, roofFitMode: r3d?.roofFitMode || roofFitMode,
+      customRoofW: Number(r3d?.customRoofW) || customRoofW, customRoofH: Number(r3d?.customRoofH) || customRoofH,
+      wallHeight: Number(r3d?.wallHeight) || wallHeight, roofPitchDeg: Number(r3d?.roofPitchDeg) || roofPitchDeg,
+    };
+    storedKey.current = JSON.stringify(next);
+    setSurfaceMode(next.surfaceMode); setRidgeAxis(next.ridgeAxis); setRoofFitMode(next.roofFitMode);
+    setCustomRoofW(next.customRoofW); setCustomRoofH(next.customRoofH); setWallHeight(next.wallHeight); setRoofPitchDeg(next.roofPitchDeg);
+    if (r3d?.savedAt) setLastSavedTime(r3d.savedAt);
+  }, [projectId, sharedRoof]);
 
   // Save handler: writes to localStorage and syncs with cloud server
   const handleSaveConfig = async (manualClick = false) => {
@@ -187,8 +199,8 @@ export default function PVLayout3D({
       surfaceMode,
       ridgeAxis,
       roofFitMode,
-      customRoofW: customRoofW > 0 ? customRoofW : activeBuildingDim.w,
-      customRoofH: customRoofH > 0 ? customRoofH : activeBuildingDim.h,
+      customRoofW,
+      customRoofH,
       wallHeight,
       roofPitchDeg,
       savedAt: nowStr,
@@ -230,15 +242,13 @@ export default function PVLayout3D({
 
   // Debounced auto-save so user never loses their 3D configuration
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
+    if (storedKey.current === null || storedKey.current === roofKey) return;
     const timer = setTimeout(() => {
+      storedKey.current = roofKey;
       handleSaveConfig(false);
     }, 1200);
     return () => clearTimeout(timer);
-  }, [surfaceMode, ridgeAxis, roofFitMode, customRoofW, customRoofH, wallHeight, roofPitchDeg]);
+  }, [roofKey]);
 
   const handleZoomIn = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -333,12 +343,19 @@ export default function PVLayout3D({
       if (event.key === scopedStorageKey || event.key === roofConfigKey || event.key === null) setNotice(v => v + 1);
     };
     window.addEventListener("storage", onStorage);
-    const timer = window.setInterval(() => setNotice(v => v + 1), 60000);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.clearInterval(timer);
     };
   }, [scopedStorageKey, roofConfigKey]);
+
+  const dateRef = useRef(currentDateObj);
+  dateRef.current = currentDateObj;
+  // Rebuild for what the scene shows, not for the roof settings saved from here or a tilt typed elsewhere in the document.
+  const sceneKey = useMemo(() => {
+    if (!shared) return "";
+    const { roof3d: _roof, mounting: _mounting, ...settings } = shared.settings ?? {};
+    return JSON.stringify([settings, shared.segments ?? shared.panels, shared.obstacles, shared.site]);
+  }, [shared]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -349,6 +366,7 @@ export default function PVLayout3D({
     } catch {
       saved = {};
     }
+    if (shared?.segments || shared?.panels) saved = { ...shared, dem: saved.dem };
     if (!saved?.panels || !saved.panels.length) {
       const defaultData = getProjectDefaultLayout(projectId);
       if (defaultData) saved = defaultData as any;
@@ -451,8 +469,8 @@ export default function PVLayout3D({
     const lat = site?.coordinates?.lat ?? (Number.isFinite(Number(rawLat)) ? Number(rawLat) : -6.36);
     const lng = site?.coordinates?.lng ?? (Number.isFinite(Number(rawLng)) ? Number(rawLng) : 107.17);
 
-    const sun = solarPosition(currentDateObj, lat, lng);
-    setSunInfo(sun);
+    setSiteAt((at) => (at.lat === lat && at.lng === lng ? at : { lat, lng }));
+    setObstacleCount(obstacles.length);
 
     const rawWatts = Number(visibleSegments[0]?.moduleWatts) || Number(settings.panelWatts) || Number(settings.watts) || 580;
     const watts = rawWatts > 1000 ? rawWatts / 10 : rawWatts; // Protect against 7440 Wp typo
@@ -478,113 +496,127 @@ export default function PVLayout3D({
     renderer.setSize(host.clientWidth, host.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Nothing in the scene moves by itself: redraw the shadows only when the sun or the scene changes.
+    renderer.shadowMap.autoUpdate = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
 
-    // Hemisphere ambient light
-    const isDay = sun.elevation > 0;
-    const hemiLight = new THREE.HemisphereLight(
-      isDay ? 0xdceaff : 0x1e293b,
-      0x1a2638,
-      isDay ? Math.max(0.85, Math.min(1.65, (sun.elevation / 90) * 1.8)) : 0.35
-    );
-    scene.add(hemiLight);
+    // Everything that depends on the time of day lives in one group, so moving the clock never rebuilds the building.
+    const sunGroup = new THREE.Group();
+    scene.add(sunGroup);
+    // The drawing is turned to line up with the building, so north turns with it, as in the 2D view.
+    const northDeg = Number((site as any)?.rotationDeg) || 0;
+    const drawSun = (date: Date) => {
+      sunGroup.traverse((o: any) => { o.shadow?.dispose?.(); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+      sunGroup.clear();
+      const sun = solarPosition(date, lat, lng);
+      setSunInfo(sun);
+      // Hemisphere ambient light
+      const isDay = sun.elevation > 0;
+      const hemiLight = new THREE.HemisphereLight(
+        isDay ? 0xdceaff : 0x1e293b,
+        0x1a2638,
+        isDay ? Math.max(0.85, Math.min(1.65, (sun.elevation / 90) * 1.8)) : 0.35
+      );
+      sunGroup.add(hemiLight);
 
-    // Sun directional vector & light
-    const sunRad = Math.max(0.01, (sun.elevation * Math.PI) / 180);
-    const az = (sun.azimuth * Math.PI) / 180;
-    const sunDir = new THREE.Vector3(
-      Math.sin(az) * Math.cos(sunRad),
-      Math.sin(sunRad),
-      -Math.cos(az) * Math.cos(sunRad)
-    );
+      // Sun directional vector & light
+      const sunRad = Math.max(0.01, (sun.elevation * Math.PI) / 180);
+      const az = ((sun.azimuth + northDeg) * Math.PI) / 180;
+      const sunDir = new THREE.Vector3(
+        Math.sin(az) * Math.cos(sunRad),
+        Math.sin(sunRad),
+        -Math.cos(az) * Math.cos(sunRad)
+      );
 
-    const sunIntensity = isDay ? Math.max(0.4, Math.min(3.2, (sun.elevation / 90) * 3.4)) : 0.05;
-    const sunColor = sun.elevation > 15 ? 0xfff6dd : sun.elevation > 0 ? 0xffaa55 : 0x334466;
-    const sunLight = new THREE.DirectionalLight(sunColor, sunIntensity);
-    const halfDiag = Math.hypot(buildingW, buildingH) / 2 + 8;
-    const lightDist = halfDiag * 3.2;
+      const sunIntensity = isDay ? Math.max(0.4, Math.min(3.2, (sun.elevation / 90) * 3.4)) : 0.05;
+      const sunColor = sun.elevation > 15 ? 0xfff6dd : sun.elevation > 0 ? 0xffaa55 : 0x334466;
+      const sunLight = new THREE.DirectionalLight(sunColor, sunIntensity);
+      const halfDiag = Math.hypot(buildingW, buildingH) / 2 + 8;
+      const lightDist = halfDiag * 3.2;
 
-    sunLight.position.copy(sunDir.clone().multiplyScalar(lightDist));
-    sunLight.castShadow = isDay;
-    const shadowRes = Math.min(4096, renderer.capabilities.maxTextureSize);
-    sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-    Object.assign(sunLight.shadow.camera, {
-      left: -halfDiag,
-      right: halfDiag,
-      top: halfDiag,
-      bottom: -halfDiag,
-      near: 0.5,
-      far: lightDist + halfDiag * 2
-    });
-    sunLight.shadow.camera.updateProjectionMatrix();
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.02;
-    scene.add(sunLight);
-    scene.add(sunLight.target);
-
-    // --- 1. VISIBLE 3D SUN ORB & GLOW AURA IN SKY ---
-    if (sun.elevation > -8) {
-      const sunRadius = Math.max(2.2, span * 0.045);
-      const sunGeom = new THREE.SphereGeometry(sunRadius, 32, 32);
-      const sunMat = new THREE.MeshBasicMaterial({
-        color: sun.elevation > 15 ? 0xffea78 : 0xff6622,
+      sunLight.position.copy(sunDir.clone().multiplyScalar(lightDist));
+      sunLight.castShadow = isDay;
+      const shadowRes = Math.min(4096, renderer.capabilities.maxTextureSize);
+      sunLight.shadow.mapSize.set(shadowRes, shadowRes);
+      Object.assign(sunLight.shadow.camera, {
+        left: -halfDiag,
+        right: halfDiag,
+        top: halfDiag,
+        bottom: -halfDiag,
+        near: 0.5,
+        far: lightDist + halfDiag * 2
       });
-      const sunMesh = new THREE.Mesh(sunGeom, sunMat);
-      sunMesh.position.copy(sunDir.clone().multiplyScalar(lightDist * 0.95));
-      scene.add(sunMesh);
+      sunLight.shadow.camera.updateProjectionMatrix();
+      sunLight.shadow.bias = -0.0004;
+      sunLight.shadow.normalBias = 0.02;
+      sunGroup.add(sunLight, sunLight.target);
 
-      const canvas = document.createElement("canvas");
-      canvas.width = 128;
-      canvas.height = 128;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-        grad.addColorStop(0, "rgba(255, 245, 180, 1)");
-        grad.addColorStop(0.25, isDay ? "rgba(255, 205, 80, 0.75)" : "rgba(255, 120, 40, 0.75)");
-        grad.addColorStop(0.65, isDay ? "rgba(255, 140, 40, 0.25)" : "rgba(255, 60, 20, 0.25)");
-        grad.addColorStop(1, "rgba(255, 100, 0, 0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 128, 128);
-        const sunTex = new THREE.CanvasTexture(canvas);
-        const spriteMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending });
-        const sunSprite = new THREE.Sprite(spriteMat);
-        sunSprite.scale.set(sunRadius * 4.6, sunRadius * 4.6, 1);
-        sunSprite.position.copy(sunMesh.position);
-        scene.add(sunSprite);
-      }
-    }
+      // --- 1. VISIBLE 3D SUN ORB & GLOW AURA IN SKY ---
+      if (sun.elevation > -8) {
+        const sunRadius = Math.max(2.2, span * 0.045);
+        const sunGeom = new THREE.SphereGeometry(sunRadius, 32, 32);
+        const sunMat = new THREE.MeshBasicMaterial({
+          color: sun.elevation > 15 ? 0xffea78 : 0xff6622,
+        });
+        const sunMesh = new THREE.Mesh(sunGeom, sunMat);
+        sunMesh.position.copy(sunDir.clone().multiplyScalar(lightDist * 0.95));
+        sunGroup.add(sunMesh);
 
-    // --- 2. SOLAR PATH TRAJECTORY ARC (06:00 to 18:00) ---
-    const arcPoints: THREE.Vector3[] = [];
-    const arcDist = lightDist * 0.95;
-    for (let h = 5.5; h <= 18.5; h += 0.25) {
-      const d = new Date(currentDateObj);
-      d.setHours(Math.floor(h), Math.floor((h % 1) * 60), 0);
-      const pos = solarPosition(d, lat, lng);
-      if (pos.elevation >= -3) {
-        const sRad = (pos.elevation * Math.PI) / 180;
-        const sAz = (pos.azimuth * Math.PI) / 180;
-        arcPoints.push(new THREE.Vector3(
-          Math.sin(sAz) * Math.cos(sRad) * arcDist,
-          Math.sin(sRad) * arcDist,
-          -Math.cos(sAz) * Math.cos(sRad) * arcDist
-        ));
+        const canvas = document.createElement("canvas");
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+          grad.addColorStop(0, "rgba(255, 245, 180, 1)");
+          grad.addColorStop(0.25, isDay ? "rgba(255, 205, 80, 0.75)" : "rgba(255, 120, 40, 0.75)");
+          grad.addColorStop(0.65, isDay ? "rgba(255, 140, 40, 0.25)" : "rgba(255, 60, 20, 0.25)");
+          grad.addColorStop(1, "rgba(255, 100, 0, 0)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 128, 128);
+          const sunTex = new THREE.CanvasTexture(canvas);
+          const spriteMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending });
+          const sunSprite = new THREE.Sprite(spriteMat);
+          sunSprite.scale.set(sunRadius * 4.6, sunRadius * 4.6, 1);
+          sunSprite.position.copy(sunMesh.position);
+          sunGroup.add(sunSprite);
+        }
       }
-    }
-    if (arcPoints.length >= 2) {
-      const arcGeom = new THREE.BufferGeometry().setFromPoints(arcPoints);
-      const arcMat = new THREE.LineDashedMaterial({
-        color: 0xf59e0b,
-        dashSize: Math.max(1, span * 0.04),
-        gapSize: Math.max(0.5, span * 0.02),
-        transparent: true,
-        opacity: 0.65,
-      });
-      const arcLine = new THREE.Line(arcGeom, arcMat);
-      arcLine.computeLineDistances();
-      scene.add(arcLine);
-    }
+
+      // --- 2. SOLAR PATH TRAJECTORY ARC (06:00 to 18:00) ---
+      const arcPoints: THREE.Vector3[] = [];
+      const arcDist = lightDist * 0.95;
+      for (let h = 5.5; h <= 18.5; h += 0.25) {
+        const d = new Date(date);
+        d.setHours(Math.floor(h), Math.floor((h % 1) * 60), 0);
+        const pos = solarPosition(d, lat, lng);
+        if (pos.elevation >= -3) {
+          const sRad = (pos.elevation * Math.PI) / 180;
+          const sAz = ((pos.azimuth + northDeg) * Math.PI) / 180;
+          arcPoints.push(new THREE.Vector3(
+            Math.sin(sAz) * Math.cos(sRad) * arcDist,
+            Math.sin(sRad) * arcDist,
+            -Math.cos(sAz) * Math.cos(sRad) * arcDist
+          ));
+        }
+      }
+      if (arcPoints.length >= 2) {
+        const arcGeom = new THREE.BufferGeometry().setFromPoints(arcPoints);
+        const arcMat = new THREE.LineDashedMaterial({
+          color: 0xf59e0b,
+          dashSize: Math.max(1, span * 0.04),
+          gapSize: Math.max(0.5, span * 0.02),
+          transparent: true,
+          opacity: 0.65,
+        });
+        const arcLine = new THREE.Line(arcGeom, arcMat);
+        arcLine.computeLineDistances();
+        sunGroup.add(arcLine);
+      }
+      renderer.shadowMap.needsUpdate = true;
+    };
+    drawSunRef.current = drawSun;
 
     const dem = saved.dem && saved.dem.elevations?.length === saved.dem.rows * saved.dem.cols ? saved.dem : null;
     const demValues = dem?.elevations ?? [];
@@ -856,11 +888,11 @@ export default function PVLayout3D({
     // Directional Compass Markers on ground
     const compassDist = span * 0.76;
     const dirs = [
-      { label: id ? "UTARA (N)" : "NORTH (N)", x: 0, z: -compassDist, color: "#38bdf8" },
-      { label: id ? "SELATAN (S)" : "SOUTH (S)", x: 0, z: compassDist, color: "#94a3b8" },
-      { label: id ? "TIMUR (E)" : "EAST (E)", x: compassDist, z: 0, color: "#f59e0b" },
-      { label: id ? "BARAT (W)" : "WEST (W)", x: -compassDist, z: 0, color: "#f59e0b" },
-    ];
+      { label: id ? "UTARA (N)" : "NORTH (N)", at: 0, color: "#38bdf8" },
+      { label: id ? "TIMUR (E)" : "EAST (E)", at: 90, color: "#f59e0b" },
+      { label: id ? "SELATAN (S)" : "SOUTH (S)", at: 180, color: "#94a3b8" },
+      { label: id ? "BARAT (W)" : "WEST (W)", at: 270, color: "#f59e0b" },
+    ].map(({ at, ...d }) => { const a = ((at + northDeg) * Math.PI) / 180; return { ...d, x: compassDist * Math.sin(a), z: -compassDist * Math.cos(a) }; });
     dirs.forEach(d => {
       const c = document.createElement("canvas");
       c.width = 180;
@@ -1132,19 +1164,23 @@ export default function PVLayout3D({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.enableZoom = false; // Disable default wheel capture so outer page scrolls naturally
+    // The old page scrolls, so the wheel stays with it there; the new screen is all canvas.
+    controls.enableZoom = readUi() === "v2";
     controls.target.set(0, mode.startsWith("roof-") ? baseRoofY : 0, 0);
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minDistance = 2;
     controls.maxDistance = viewDist * 3.5;
+    const viewKey = `${projectId}:${buildingW}x${buildingH}`;
+    if (viewRef.current?.key === viewKey) { camera.position.copy(viewRef.current.position); controls.target.copy(viewRef.current.target); }
     controls.update();
+    drawSun(dateRef.current);
 
     controlsRef.current = controls;
     cameraRef.current = camera;
 
     // Shift + Scroll for 3D camera zoom
     const handle3DWheel = (e: WheelEvent) => {
-      if (e.shiftKey) {
+      if (e.shiftKey && !controls.enableZoom) {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 0.88 : 1.14;
         camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);
@@ -1171,6 +1207,8 @@ export default function PVLayout3D({
 
     return () => {
       cancelAnimationFrame(frame);
+      viewRef.current = { key: viewKey, position: camera.position.clone(), target: controls.target.clone() };
+      drawSunRef.current = null;
       observer.disconnect();
       host.removeEventListener("wheel", handle3DWheel);
       controls.dispose();
@@ -1188,7 +1226,7 @@ export default function PVLayout3D({
       while (host.firstChild) host.removeChild(host.firstChild);
     };
   }, [
-    currentDateObj,
+    sceneKey,
     notice,
     surfaceMode,
     surfaceSlope,
@@ -1204,6 +1242,8 @@ export default function PVLayout3D({
     glFailed
   ]);
 
+  useEffect(() => { drawSunRef.current?.(currentDateObj); }, [currentDateObj]);
+
   // Shadow evaluation
   const shadowStatus = useMemo(() => {
     const el = sunInfo.elevation;
@@ -1213,6 +1253,80 @@ export default function PVLayout3D({
     if (el < 65) return { label: id ? "Bayangan Sedang (Produksi Optimal)" : "Moderate Shadows (Optimal PV)", color: "#84cc16" };
     return { label: id ? "Bayangan Minimal (Peak Solar Irradiance)" : "Minimal Shadows (Peak Solar)", color: "#10b981" };
   }, [sunInfo.elevation, id]);
+
+  const readDxf = async (file: File) => {
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/);
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let idx = 0; idx < lines.length - 1; idx++) {
+        const code = lines[idx].trim();
+        const val = parseFloat(lines[idx + 1].trim());
+        if (!Number.isFinite(val)) continue;
+        if (code === "10" || code === "11") xs.push(val);
+        if (code === "20" || code === "21") ys.push(val);
+      }
+      if (xs.length >= 2 && ys.length >= 2) {
+        let dx = Math.max(...xs) - Math.min(...xs);
+        let dy = Math.max(...ys) - Math.min(...ys);
+        if (dx > 500 || dy > 500) { dx = dx / 1000; dy = dy / 1000; }
+        const wM = Math.max(5, Math.round(dx));
+        const hM = Math.max(5, Math.round(dy));
+        setCustomRoofW(wM);
+        setCustomRoofH(hM);
+        setRoofFitMode("custom");
+        setDxfImportMsg(`${file.name} terbaca: dimensi bangunan ${wM}m × ${hM}m diterapkan ke 3D.`);
+      } else {
+        setDxfImportMsg(`Tidak ditemukan entitas geometri X/Y yang valid pada ${file.name}.`);
+      }
+    } catch {
+      setDxfImportMsg("Gagal membaca file .DXF.");
+    }
+  };
+
+  const curves = useMemo(() => readUi() !== "v2" ? [] : ([["21 Jun", 5, "#f2b544"], ["21 Mar", 2, "#9aa6a0"], ["21 Des", 11, "#5eb1ff"]] as const).map(([label, month, color]) => ({
+    label, color,
+    points: Array.from({ length: 53 }, (_, i) => solarPosition(new Date(Number(simDate.slice(0, 4)), month, 21, 5, i * 15), siteAt.lat, siteAt.lng)).filter((p) => p.elevation >= 0) as SunPos[],
+  })), [simDate.slice(0, 4), siteAt]);
+
+  if (readUi() === "v2") {
+    const look = (v: View) => {
+      const cam = cameraRef.current, ctl = controlsRef.current;
+      if (!cam || !ctl) return;
+      if (v === "iso") return handleResetCamera();
+      const { w, h, y } = buildingDimRef.current, d = Math.max(w, h, 30) * 1.25;
+      const north = ((Number(shared?.site?.rotationDeg) || 0) + (v === "north" ? 0 : 180)) * Math.PI / 180;
+      ctl.target.set(0, y, 0);
+      // A hair off the axis: looking exactly straight down has no defined up direction.
+      if (v === "top") cam.position.set(0, y + d, 0.01); else cam.position.set(Math.sin(north) * d, y + d * 0.45, -Math.cos(north) * d);
+      ctl.update();
+    };
+    const offset = -currentDateObj.getTimezoneOffset() / 60;
+    return (
+      <View3DFrame
+        canvas={<div ref={hostRef} className="s2-3d-host" />}
+        notice={glFailed && <WebGLUnavailable lang="id" />}
+        modules={panelCount} kwp={capacity} obstacles={obstacleCount}
+        sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
+        zone={({ 7: "WIB", 8: "WITA", 9: "WIT" } as Record<number, string>)[offset] ?? "waktu komputer"}
+        surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
+        surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
+        size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg }}
+        saved={lastSavedTime} dem={surfaceMode === "terrain" ? { busy: demLoading, note: demStatus } : null}
+        onDate={setSimDate} onHour={setSimHour} onPlay={() => setIsPlaying((v) => !v)} onView={look}
+        onZoom={(f) => (f < 1 ? handleZoomIn() : handleZoomOut())}
+        onSurface={(v) => setSurfaceMode(v as typeof surfaceMode)} onRidge={setRidgeAxis}
+        onFit={(f) => { setRoofFitMode(f); setCustomRoofW(0); setCustomRoofH(0); }}
+        onSize={({ w, h, wall, pitch }) => {
+          if (w || h) { setCustomRoofW(w ?? activeBuildingDim.w); setCustomRoofH(h ?? activeBuildingDim.h); setRoofFitMode("custom"); }
+          if (wall) setWallHeight(wall);
+          if (pitch) setRoofPitchDeg(pitch);
+        }}
+        onDxf={(f) => void readDxf(f)} dxfNote={dxfImportMsg} onDem={() => void fetchDem()}
+      />
+    );
+  }
 
   return (
     <section style={{ color: "#e5edf8", display: "grid", gap: 14 }}>
@@ -1367,39 +1481,7 @@ export default function PVLayout3D({
                 type="file"
                 accept=".dxf"
                 style={{ display: "none" }}
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  try {
-                    const text = await file.text();
-                    const lines = text.split(/\r?\n/);
-                    const xs: number[] = [];
-                    const ys: number[] = [];
-                    for (let idx = 0; idx < lines.length - 1; idx++) {
-                      const code = lines[idx].trim();
-                      const val = parseFloat(lines[idx + 1].trim());
-                      if (!Number.isFinite(val)) continue;
-                      if (code === "10" || code === "11") xs.push(val);
-                      if (code === "20" || code === "21") ys.push(val);
-                    }
-                    if (xs.length >= 2 && ys.length >= 2) {
-                      let dx = Math.max(...xs) - Math.min(...xs);
-                      let dy = Math.max(...ys) - Math.min(...ys);
-                      if (dx > 500 || dy > 500) { dx = dx / 1000; dy = dy / 1000; }
-                      const wM = Math.max(5, Math.round(dx));
-                      const hM = Math.max(5, Math.round(dy));
-                      setCustomRoofW(wM);
-                      setCustomRoofH(hM);
-                      setRoofFitMode("custom");
-                      setDxfImportMsg(`✅ ${file.name} terbaca: dimensi bangunan ${wM}m × ${hM}m diterapkan ke 3D. Klik "Simpan Konfigurasi 3D" untuk menyimpan.`);
-                    } else {
-                      setDxfImportMsg(`⚠️ Tidak ditemukan entitas geometri X/Y yang valid pada ${file.name}.`);
-                    }
-                  } catch {
-                    setDxfImportMsg("⚠️ Gagal membaca file .DXF.");
-                  }
-                  e.target.value = "";
-                }}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) void readDxf(f); e.target.value = ""; }}
               />
             </label>
             {dxfImportMsg && <div style={{ width: "100%", fontSize: 11, color: "#d8b4fe", fontWeight: 600 }}>{dxfImportMsg}</div>}

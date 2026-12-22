@@ -3,6 +3,7 @@ import type { Project } from "../api";
 import EnergyScreen from "./EnergyScreen";
 import { CableScreen, ProtectionScreen, SldScreen, StringScreen } from "./ElectricalScreens";
 import Home from "./Home";
+import MountingScreen from "./MountingScreen";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
 import type { StudioData } from "./useStudioData";
@@ -30,6 +31,8 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "cable": return <CableScreen data={p.data} go={p.go} />;
     case "protection": return <ProtectionScreen data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
+    // Ground mounting needs posts and foundations, which the existing calculator covers.
+    case "mounting": return p.data.design.ground ? null : <MountingScreen data={p.data} go={p.go} />;
     default: return null;
   }
 }
