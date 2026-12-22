@@ -64,6 +64,8 @@ export type SolarYieldResult = {
   coordinates: { lat: number; lng: number };
   capacityKwp: number;
   annualGhi: number; // Peak Sun Hours (PSH / day)
+  annualGhiTotalKwhM2?: number; // Exact annual sum (kWh/m²/yr) without 365-day rounding drift
+  annualPoaTotalKwhM2?: number; // Exact annual Plane-of-Array sum (kWh/m²/yr)
   annualTemp: number; // °C
   pr: number; // Performance Ratio (e.g. 0.805)
   specificYield: number; // kWh/kWp/year

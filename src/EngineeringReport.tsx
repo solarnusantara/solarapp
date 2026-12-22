@@ -1789,6 +1789,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       coordinates: { lat, lng },
       capacityKwp: sim.capacityKwp,
       annualGhi: Number((sim.ghiKwhM2 / 365).toFixed(2)),
+      annualGhiTotalKwhM2: sim.ghiKwhM2,
+      annualPoaTotalKwhM2: sim.poaKwhM2,
       annualTemp: sim.avgDaytimeTempC,
       pr: sim.pr,
       specificYield: Math.round(sim.specificYield),
@@ -3273,7 +3275,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         locationName={savedLayout?.site?.address || coords.name || "Indonesia"}
         lat={coords.lat}
         lng={coords.lng}
-        annualGhi={(yieldData?.annualGhi || 5.0) * 365}
+        annualGhi={yieldData?.annualGhiTotalKwhM2 ?? (yieldData?.annualGhi || 5.0) * 365}
+        annualPoa={yieldData?.annualPoaTotalKwhM2}
         avgTempC={yieldData?.annualTemp || 27.5}
         nearestSubstation={nearestGi}
         mapSvgSlot={mapSvg}

@@ -422,6 +422,7 @@ export function EditorialPage2(props: {
   lat: number;
   lng: number;
   annualGhi: number;
+  annualPoa?: number;
   avgTempC: number;
   nearestSubstation: string;
   mapSvgSlot: ReactNode;
@@ -494,6 +495,7 @@ export function EditorialPage2(props: {
                 ["Koordinat", `${props.lat.toFixed(5)}, ${props.lng.toFixed(5)}`],
                 ["Zona waktu", props.lng >= 135 ? "WIT (UTC+9)" : props.lng >= 115 ? "WITA (UTC+8)" : "WIB (UTC+7)"],
                 ["Iradiasi GHI", `${fmtIdNum(props.annualGhi, 1)} kWh/m²/tahun`],
+                ...(props.annualPoa ? [["Iradiasi POA (bidang panel)", `${fmtIdNum(props.annualPoa, 1)} kWh/m²/tahun`]] : []),
                 ["Suhu ambien rata-rata", `${fmtIdNum(props.avgTempC, 1)} °C`],
                 ["Gardu Induk PLN", props.nearestSubstation],
                 ["Kabel DC / AC", `PV1-F ${props.dcCableMm2} mm² (${fmtIdNum(props.dcDropPct, 2)}%) · AC ${props.acCableMm2} mm² (${fmtIdNum(props.acDropPct, 2)}%)`],

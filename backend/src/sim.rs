@@ -482,9 +482,15 @@ fn compute_poa(
         + sin_theta_z * beta.sin() * (sun_az - panel_az).cos())
     .clamp(0.0, 1.0);
 
-    // Reconstruct beam horizontal if DNI missing/tiny
+    // Maintain irradiance closure with GHI and DHI (NASA POWER LST DNI can drift from GHI - DHI by >10%).
     let beam_h = (ghi - dhi).max(0.0);
-    let eff_dni = if dni > 1.0 { dni } else { beam_h / cos_theta_z };
+    let eff_dni = if dhi > 0.0 {
+        (beam_h / cos_theta_z).min(1350.0)
+    } else if dni > 1.0 {
+        dni
+    } else {
+        beam_h / cos_theta_z
+    };
     let poa_beam = (eff_dni * cos_aoi).min(1350.0);
     let poa_diffuse = dhi * (1.0 + beta.cos()) / 2.0;
     let poa_ground = ghi * albedo * (1.0 - beta.cos()) / 2.0;
