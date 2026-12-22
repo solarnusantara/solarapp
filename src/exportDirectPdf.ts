@@ -1,11 +1,156 @@
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
-
 /**
- * Directly exports every .a4-page-sheet inside the given container into a
- * multi-page A4 PDF (210 x 297 mm) with zero print dialog and zero white border
- * on full-bleed cover pages.
+ * Exports every .a4-page-sheet inside the report preview into a TRUE vector A4 PDF
+ * rendered by server-side headless Chromium (POST /api/design/report/pdf).
+ *
+ * Why this guarantees Preview === Download:
+ * - Same Chromium layout engine, same fonts, same CSS rules inside .solar-studio-app.
+ * - Live <canvas> elements (satellite map / charts) are serialized to lossless PNG data URLs.
+ * - Output is a sharp, selectable, searchable vector PDF with zero html2canvas bugs.
  */
+
+function collectDocumentStyles(): string {
+  const parts: string[] = [];
+
+  // Inline every <style> tag present in the active document
+  document.querySelectorAll("style").forEach((styleEl) => {
+    if (styleEl.textContent) parts.push(styleEl.textContent);
+  });
+
+  // Preserve accessible rules from <link rel="stylesheet"> tags so Chromium has identical CSS
+  // even without extra network latency; also keep same-origin stylesheet links as fallback.
+  document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]').forEach((link) => {
+    if (!link.href) return;
+    parts.push(`@import url("${link.href}");`);
+  });
+
+  return parts.join("\n");
+}
+
+function serializeSheetHtml(sheetEl: HTMLElement): string {
+  const clone = sheetEl.cloneNode(true) as HTMLElement;
+
+  // Convert live <canvas> elements (e.g. GeoMapCanvasImage, 3D snapshots) into crisp PNG <img>
+  const srcCanvases = Array.from(sheetEl.querySelectorAll("canvas"));
+  const dstCanvases = Array.from(clone.querySelectorAll("canvas"));
+  srcCanvases.forEach((srcCanvas, idx) => {
+    const dstCanvas = dstCanvases[idx];
+    if (!dstCanvas) return;
+    try {
+      const dataUrl = srcCanvas.toDataURL("image/png");
+      const img = document.createElement("img");
+      img.src = dataUrl;
+      img.alt = srcCanvas.getAttribute("aria-label") || "Rendered visual";
+      img.style.cssText = dstCanvas.style.cssText;
+      if (!img.style.width && srcCanvas.clientWidth) {
+        img.style.width = `${srcCanvas.clientWidth}px`;
+      }
+      if (!img.style.height && srcCanvas.clientHeight) {
+        img.style.height = `${srcCanvas.clientHeight}px`;
+      }
+      img.style.display = img.style.display || "block";
+      img.className = dstCanvas.className;
+      dstCanvas.replaceWith(img);
+    } catch {
+      // Ignore tainted canvas; leave original element in place
+    }
+  });
+
+  // Ensure relative <img> src values resolve cleanly against origin
+  clone.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+    const raw = img.getAttribute("src") || "";
+    if (raw && !raw.startsWith("data:") && !raw.startsWith("http://") && !raw.startsWith("https://")) {
+      try {
+        img.setAttribute("src", new URL(raw, window.location.origin).href);
+      } catch {
+        // leave as-is
+      }
+    }
+  });
+
+  // Strip any preview-only inline transforms/margins on the root sheet
+  clone.style.margin = "0";
+  clone.style.boxShadow = "none";
+  clone.style.borderRadius = "0";
+  clone.style.transform = "none";
+
+  return clone.outerHTML;
+}
+
+function buildPrintableHtml(sheetNodes: HTMLElement[], title: string): string {
+  const styles = collectDocumentStyles();
+  const sheetsHtml = sheetNodes.map(serializeSheetHtml).join("\n");
+  const origin = window.location.origin;
+
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <base href="${origin}/" />
+  <title>${title.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</title>
+  <style>
+${styles}
+
+/* Exact A4 sheet isolation matching the 820px preview geometry */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+html, body {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 820px !important;
+  background: #ffffff !important;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+
+.solar-studio-app.pdf-export-root {
+  margin: 0 !important;
+  padding: 0 !important;
+  width: 820px !important;
+  background: #ffffff !important;
+  display: block !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.solar-studio-app.pdf-export-root .a4-page-sheet {
+  width: 820px !important;
+  max-width: 820px !important;
+  min-width: 820px !important;
+  min-height: 1159px !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  box-sizing: border-box !important;
+  page-break-after: always !important;
+  break-after: page !important;
+  overflow: hidden !important;
+  position: relative !important;
+}
+
+.solar-studio-app.pdf-export-root .a4-page-sheet:last-child {
+  page-break-after: auto !important;
+  break-after: auto !important;
+}
+
+.solar-studio-app.pdf-export-root .a4-page-sheet.a4-cover-sheet {
+  height: 1159px !important;
+  max-height: 1159px !important;
+  padding: 0 !important;
+  background: #0f1712 !important;
+}
+  </style>
+</head>
+<body class="${document.body.className}">
+  <div class="solar-studio-app pdf-export-root">
+${sheetsHtml}
+  </div>
+</body>
+</html>`;
+}
+
 export async function exportReportSheetsToPdf(
   sheetSelector: string,
   filename: string,
@@ -16,105 +161,37 @@ export async function exportReportSheetsToPdf(
     throw new Error("Tidak ada halaman laporan A4 yang ditemukan untuk diekspor.");
   }
 
-  const pdf = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-    compress: true,
+  const safeName = filename.endsWith(".pdf") ? filename : `${filename}.pdf`;
+  onProgress?.(1, nodes.length);
+
+  const html = buildPrintableHtml(nodes, safeName.replace(/\.pdf$/i, ""));
+
+  const res = await fetch("/api/design/report/pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ html, filename: safeName }),
   });
 
-  const pageW = 210;
-  const pageH = 297;
-
-  for (let i = 0; i < nodes.length; i++) {
-    onProgress?.(i + 1, nodes.length);
-    const el = nodes[i];
-    const isCover = el.classList.contains("a4-cover-sheet");
-
-    const captureW = 820;
-    const canvas = await html2canvas(el, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      backgroundColor: isCover ? "#0f1712" : "#ffffff",
-      logging: false,
-      width: captureW,
-      windowWidth: captureW,
-      scrollX: 0,
-      scrollY: 0,
-      x: 0,
-      y: 0,
-      onclone: (clonedDoc, clonedEl) => {
-        // Isolate the cloned A4 sheet directly on clonedDoc.body so no modal
-        // flex centering, scroll offset, or dark backdrop can ever crop or shift it.
-        const html = clonedDoc.documentElement;
-        html.style.margin = "0";
-        html.style.padding = "0";
-        html.style.width = `${captureW}px`;
-        html.style.overflow = "visible";
-
-        const body = clonedDoc.body;
-        body.className = "";
-        body.style.margin = "0";
-        body.style.padding = "0";
-        body.style.width = `${captureW}px`;
-        body.style.height = "auto";
-        body.style.overflow = "visible";
-        body.style.background = isCover ? "#0f1712" : "#ffffff";
-
-        clonedEl.style.position = "static";
-        clonedEl.style.left = "0";
-        clonedEl.style.top = "0";
-        clonedEl.style.margin = "0";
-        clonedEl.style.width = `${captureW}px`;
-        clonedEl.style.maxWidth = `${captureW}px`;
-        clonedEl.style.minWidth = `${captureW}px`;
-        clonedEl.style.boxSizing = "border-box";
-        clonedEl.style.boxShadow = "none";
-        clonedEl.style.borderRadius = "0";
-        clonedEl.style.transform = "none";
-        clonedEl.style.overflow = "hidden";
-
-        clonedEl.querySelectorAll<HTMLElement>("div").forEach((d) => {
-          if (d.style.display === "grid") {
-            d.style.minWidth = "0";
-            Array.from(d.children).forEach((ch) => {
-              if (ch instanceof HTMLElement) ch.style.minWidth = "0";
-            });
-          }
-        });
-
-        body.replaceChildren(clonedEl);
-      },
-    });
-
-    const imgData = canvas.toDataURL("image/jpeg", 0.92);
-    if (i > 0) pdf.addPage("a4", "portrait");
-
-    if (isCover) {
-      // Full-bleed edge-to-edge cover (fill dark background first, then fit)
-      pdf.setFillColor(15, 23, 18);
-      pdf.rect(0, 0, pageW, pageH, "F");
-      const ratio = canvas.height / canvas.width;
-      const drawW = pageW;
-      const drawH = Math.min(pageH, drawW * ratio);
-      pdf.addImage(imgData, "JPEG", 0, 0, drawW, drawH, undefined, "FAST");
-    } else {
-      const marginX = 6;
-      const marginY = 6;
-      const availW = pageW - marginX * 2;
-      const availH = pageH - marginY * 2;
-      const imgRatio = canvas.height / canvas.width;
-      let drawW = availW;
-      let drawH = drawW * imgRatio;
-      if (drawH > availH) {
-        drawH = availH;
-        drawW = drawH / imgRatio;
-      }
-      const x = (pageW - drawW) / 2;
-      pdf.addImage(imgData, "JPEG", x, marginY, drawW, drawH, undefined, "FAST");
+  if (!res.ok) {
+    let msg = `Server PDF mengembalikan status ${res.status}.`;
+    try {
+      const err = await res.json();
+      if (err?.error) msg = String(err.error);
+    } catch {
+      // ignore non-JSON body
     }
+    throw new Error(msg);
   }
 
-  pdf.save(filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  onProgress?.(nodes.length, nodes.length);
 }
