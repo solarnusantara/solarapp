@@ -191,6 +191,7 @@ function getDatasheetPdfUrl(idOrModel: string): string | null {
   if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-125-150-g01.pdf`;
   if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-60-75.pdf`;
   if (s.includes("hsnv25") || s.includes("hsnv30") || s.includes("hsnv36") || s.includes("hsnv40") || s.includes("hsnv50")) return `${DATASHEET_PDF_BASE}/hopewind-hsnv-25-50k-g01.pdf`;
+  if (s.includes("hopesun")) return `${DATASHEET_PDF_BASE}/hopewind-hopesun-8-33ktl.pdf`;
   if (s.includes("sg50cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg50cx.pdf`;
   if (s.includes("sg20cx")) return `${DATASHEET_PDF_BASE}/sungrow-sg20cx.pdf`;
   return null;
@@ -204,6 +205,7 @@ function getDatasheetThumbUrl(idOrModel: string): string | null {
   if (s.includes("hsnv125") || s.includes("hsnv150")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-125-150-g01.jpg`;
   if (s.includes("hsnv60") || s.includes("hsnv75")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-60-75.jpg`;
   if (s.includes("hsnv25") || s.includes("hsnv30") || s.includes("hsnv36") || s.includes("hsnv40") || s.includes("hsnv50")) return `${DATASHEET_THUMB_BASE}/hopewind-hsnv-25-50k-g01.jpg`;
+  if (s.includes("hopesun")) return `${DATASHEET_THUMB_BASE}/hopewind-hopesun-8-33ktl.jpg`;
   if (s.includes("sg50cx")) return `${DATASHEET_THUMB_BASE}/sungrow-sg50cx.jpg`;
   if (s.includes("sg20cx") || s.includes("sg20rt")) return `${DATASHEET_THUMB_BASE}/sungrow-sg20cx.jpg`;
   return null;
