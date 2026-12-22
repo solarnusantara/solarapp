@@ -48,6 +48,36 @@ export default function ConditionSetTab({
   );
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [calculating, setCalculating] = useState(false);
+  const [soilingRec, setSoilingRec] = useState<{
+    recommendedSoilingPct: number;
+    hsuRawPct: number;
+    pm25AvgUgM3: number;
+    pm10AvgUgM3: number;
+    rainDays5mmPerYear: number;
+    maxDryStreakDays: number;
+    source: string;
+  } | null>(null);
+  const [soilingLoading, setSoilingLoading] = useState(false);
+
+  useEffect(() => {
+    if (!Number.isFinite(coords?.lat) || !Number.isFinite(coords?.lng)) return;
+    let cancelled = false;
+    setSoilingLoading(true);
+    fetch(`/api/design/sim/soiling?lat=${coords.lat.toFixed(5)}&lng=${coords.lng.toFixed(5)}&tilt_deg=10`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.ok && Number.isFinite(d.recommendedSoilingPct)) {
+          setSoilingRec(d);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSoilingLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coords?.lat, coords?.lng]);
 
   // Live recalculation based on current settings
   const simulatedYield = useMemo(() => {
@@ -411,6 +441,65 @@ export default function ConditionSetTab({
               <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
                 3. Irradiance & Soiling Losses (Pengotoran Debu & Bayangan)
               </h3>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                background: "#0d1b12",
+                border: "1px solid #22402c",
+                borderRadius: 8,
+                padding: "8px 10px",
+                marginBottom: 12,
+                fontSize: 10.5,
+                color: "#cfe0d5",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, color: "#b8f36b", marginBottom: 2 }}>
+                  Rekomendasi Soiling Dinamis (Open-Meteo + HSU)
+                </div>
+                {soilingLoading ? (
+                  <span style={{ color: "#8aa092" }}>Mengambil data PM2.5, PM10 &amp; curah hujan 365 hari...</span>
+                ) : soilingRec ? (
+                  <span style={{ color: "#9fb3a6" }}>
+                    Estimasi <strong style={{ color: "#edf5ef" }}>{soilingRec.recommendedSoilingPct.toFixed(2)}%</strong>
+                    {" · "}PM2.5 {soilingRec.pm25AvgUgM3} · PM10 {soilingRec.pm10AvgUgM3} µg/m³
+                    {" · "}Hujan ≥5mm: {soilingRec.rainDays5mmPerYear} hari/thn (kering maks {soilingRec.maxDryStreakDays} hari)
+                    {" · "}HSU mentah: {soilingRec.hsuRawPct.toFixed(2)}%
+                  </span>
+                ) : (
+                  <span style={{ color: "#8aa092" }}>Data API belum tersedia; gunakan slider manual (default 2,8%).</span>
+                )}
+              </div>
+              {soilingRec && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      soilingFlatPct: Number(soilingRec.recommendedSoilingPct.toFixed(1)),
+                    })
+                  }
+                  style={{
+                    background: "#163020",
+                    color: "#b8f36b",
+                    border: "1px solid #2e593d",
+                    borderRadius: 6,
+                    padding: "5px 10px",
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Terapkan {soilingRec.recommendedSoilingPct.toFixed(1)}%
+                </button>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
