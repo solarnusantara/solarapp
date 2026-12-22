@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, ShieldCheck, Users, FolderOpen, Database, ArrowRight } from "lucide-react";
+import { RefreshCw, Search, ShieldCheck, Users, FolderOpen, Database, ArrowRight, Globe, Server } from "lucide-react";
 import * as api from "./api";
 import type { AdminOverview, AdminStudioUser } from "./api";
 
@@ -16,6 +16,157 @@ const panelStyle: React.CSSProperties = {
 
 const ROLE_OPTIONS = ["admin", "engineer", "user"];
 
+interface ApiRegistryItem {
+  name: string;
+  endpoint: string;
+  method: string;
+  auth: string;
+  location: string;
+  purpose: string;
+  status: "Aktif" | "Opsional" | "Siap Pakai";
+}
+
+const EXTERNAL_APIS: ApiRegistryItem[] = [
+  {
+    name: "NASA POWER Hourly API",
+    endpoint: "https://power.larc.nasa.gov/api/temporal/hourly/point",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "backend/src/sim.rs",
+    purpose: "Data cuaca & radiasi per jam (GHI, DNI, DIFF, T2M, WS2M) untuk simulasi 8.784 jam & perhitungan PR.",
+    status: "Aktif",
+  },
+  {
+    name: "NASA POWER Climatology API",
+    endpoint: "https://power.larc.nasa.gov/api/temporal/climatology/point",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "src/gisSolarService.ts",
+    purpose: "Data klimatologi bulanan jangka panjang untuk estimasi awal lokasi & fallback.",
+    status: "Aktif",
+  },
+  {
+    name: "PVGIS v5.3 TMY (EU JRC)",
+    endpoint: "https://re.jrc.ec.europa.eu/api/v5_3/tmy",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "backend/src/sim.rs",
+    purpose: "Data Typical Meteorological Year (TMY) sebagai pembanding / sumber cuaca alternatif.",
+    status: "Siap Pakai",
+  },
+  {
+    name: "Google Maps JS & Static Maps API",
+    endpoint: "https://maps.googleapis.com/maps/api/{js,staticmap}",
+    method: "GET",
+    auth: "API Key (VITE_GOOGLE_MAPS_API_KEY)",
+    location: "src/GoogleMapsModal.tsx, src/ProjectLocationPicker.tsx",
+    purpose: "Peta satelit interaktif, pemilihan koordinat tapak, dan tangkapan peta 2D/PDF.",
+    status: "Aktif",
+  },
+  {
+    name: "Google Solar API",
+    endpoint: "https://solar.googleapis.com/v1/buildingInsights:findClosest",
+    method: "GET",
+    auth: "API Key (Google Cloud)",
+    location: "src/gisSolarService.ts",
+    purpose: "Insight bentuk atap & potensi surya otomatis pada area yang didukung Google Solar.",
+    status: "Opsional",
+  },
+  {
+    name: "Open-Meteo Elevation API",
+    endpoint: "https://api.open-meteo.com/v1/elevation",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "src/PVLayout3D.tsx",
+    purpose: "Data ketinggian permukaan (DEM) untuk visualisasi kontur tapak 3D.",
+    status: "Aktif",
+  },
+  {
+    name: "OpenStreetMap Nominatim",
+    endpoint: "https://nominatim.openstreetmap.org/{search,reverse}",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "src/ProjectLocationPicker.tsx",
+    purpose: "Pencarian alamat ke koordinat (geocoding) dan koordinat ke alamat (reverse geocoding).",
+    status: "Aktif",
+  },
+  {
+    name: "OpenStreetMap Overpass API",
+    endpoint: "https://overpass-api.de/api/interpreter",
+    method: "POST",
+    auth: "Tanpa API key (Publik)",
+    location: "src/gisSolarService.ts",
+    purpose: "Pencarian gardu induk / infrastruktur jaringan listrik terdekat untuk interkoneksi PLN.",
+    status: "Aktif",
+  },
+];
+
+const INTERNAL_APIS: ApiRegistryItem[] = [
+  {
+    name: "Health Check",
+    endpoint: "/health",
+    method: "GET",
+    auth: "Publik",
+    location: "backend/src/main.rs",
+    purpose: "Status kesehatan microservice sonus-studio-api (Rust Axum, port 4100).",
+    status: "Aktif",
+  },
+  {
+    name: "Admin Overview & Users",
+    endpoint: "/api/design/studio-me, /admin/overview, /admin/users/{id}",
+    method: "GET, PATCH",
+    auth: "Cookie Session (Admin)",
+    location: "backend/src/admin.rs",
+    purpose: "Sesi pengguna Studio, ringkasan metrik, kelola role & status aktif akun.",
+    status: "Aktif",
+  },
+  {
+    name: "Katalog Komponen",
+    endpoint: "/api/design/catalog (+ /pv, /inverter)",
+    method: "GET, POST, DELETE",
+    auth: "Cookie Session",
+    location: "backend/src/catalog.rs",
+    purpose: "CRUD database modul PV & inverter di PostgreSQL (studio_pv_modules, studio_inverters).",
+    status: "Aktif",
+  },
+  {
+    name: "Simulasi Energi 8.784 Jam",
+    endpoint: "/api/design/sim/hourly, /sim/pvgis",
+    method: "POST, GET",
+    auth: "Cookie Session / Internal",
+    location: "backend/src/sim.rs",
+    purpose: "Perhitungan POA, suhu sel (Ross), IAM (ASHRAE), clipping DC/AC, dan PR IEC 61724.",
+    status: "Aktif",
+  },
+  {
+    name: "Ekonomi Proyek (ROI)",
+    endpoint: "/api/design/economics/{project_id}",
+    method: "GET, POST",
+    auth: "Cookie Session",
+    location: "backend/src/economics.rs",
+    purpose: "Simpan & baca asumsi finansial, CAPEX, tarif PLN, dan proyeksi ROI per proyek.",
+    status: "Aktif",
+  },
+  {
+    name: "Kalkulator Daya PLN",
+    endpoint: "/api/design/calculator/{project_id}",
+    method: "GET, POST",
+    auth: "Cookie Session",
+    location: "backend/src/calculator.rs",
+    purpose: "Simpan & baca profil tagihan 12 bulan, daya kontrak kVA, dan rekomendasi kapasitas kWp.",
+    status: "Aktif",
+  },
+  {
+    name: "Condition Set (Rugi Sistem)",
+    endpoint: "/api/design/conditions/{project_id}",
+    method: "GET, POST",
+    auth: "Cookie Session",
+    location: "backend/src/conditions.rs",
+    purpose: "Simpan & baca asumsi soiling, racking, suhu sel, dan efisiensi inverter di PostgreSQL.",
+    status: "Siap Pakai",
+  },
+];
+
 function formatDate(value: string | null): string {
   if (!value) return "-";
   const d = new Date(value);
@@ -27,7 +178,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"users" | "projects">("users");
+  const [tab, setTab] = useState<"users" | "projects" | "apis">("users");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -95,6 +246,11 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
       label: "Katalog (PV + Inverter)",
       value: `${overview?.catalogCounts.modules ?? 0} + ${overview?.catalogCounts.inverters ?? 0}`,
       icon: <Database size={16} />,
+    },
+    {
+      label: "API Terdaftar",
+      value: `${EXTERNAL_APIS.length} + ${INTERNAL_APIS.length}`,
+      icon: <Globe size={16} />,
     },
   ];
 
@@ -185,6 +341,22 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
               }}
             >
               Semua Proyek ({projects.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("apis")}
+              style={{
+                border: "none",
+                borderRadius: 6,
+                padding: "7px 14px",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+                background: tab === "apis" ? "#b8f36b" : "transparent",
+                color: tab === "apis" ? "#0a130c" : "#8aa092",
+              }}
+            >
+              Inventaris API ({EXTERNAL_APIS.length + INTERNAL_APIS.length})
             </button>
           </div>
 
@@ -288,7 +460,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
               </tbody>
             </table>
           </div>
-        ) : (
+        ) : tab === "projects" ? (
           <div className="table-wrap">
             <table>
               <thead>
@@ -324,6 +496,114 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
                 )}
               </tbody>
             </table>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 13, fontWeight: 700, color: "#edf5ef" }}>
+                <Globe size={15} color="#b8f36b" /> API Eksternal (Pihak Ketiga) — {EXTERNAL_APIS.length} endpoint
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nama API</th>
+                      <th>Endpoint</th>
+                      <th>Method &amp; Auth</th>
+                      <th>Fungsi</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {EXTERNAL_APIS.map((item) => (
+                      <tr key={item.name}>
+                        <td>
+                          <strong>{item.name}</strong>
+                          <div style={{ fontSize: 10, color: "#8aa092", fontFamily: "monospace" }}>{item.location}</div>
+                        </td>
+                        <td style={{ fontSize: 11, fontFamily: "monospace", color: "#cfe0d5", wordBreak: "break-all" }}>{item.endpoint}</td>
+                        <td style={{ fontSize: 11 }}>
+                          <div style={{ fontWeight: 700, color: "#b8f36b" }}>{item.method}</div>
+                          <div style={{ color: "#8aa092" }}>{item.auth}</div>
+                        </td>
+                        <td style={{ fontSize: 12, color: "#cfe0d5", maxWidth: 320 }}>{item.purpose}</td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "3px 8px",
+                              borderRadius: 999,
+                              background: item.status === "Aktif" ? "#12291a" : "#1a221d",
+                              color: item.status === "Aktif" ? "#b8f36b" : "#9fb3a6",
+                              border: `1px solid ${item.status === "Aktif" ? "#2a4a33" : "#2e3d33"}`,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {item.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 13, fontWeight: 700, color: "#edf5ef" }}>
+                <Server size={15} color="#b8f36b" /> API Internal (`sonus-studio-api` / PostgreSQL) — {INTERNAL_APIS.length} grup route
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Modul</th>
+                      <th>Endpoint</th>
+                      <th>Method &amp; Auth</th>
+                      <th>Fungsi</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {INTERNAL_APIS.map((item) => (
+                      <tr key={item.name}>
+                        <td>
+                          <strong>{item.name}</strong>
+                          <div style={{ fontSize: 10, color: "#8aa092", fontFamily: "monospace" }}>{item.location}</div>
+                        </td>
+                        <td style={{ fontSize: 11, fontFamily: "monospace", color: "#cfe0d5", wordBreak: "break-all" }}>{item.endpoint}</td>
+                        <td style={{ fontSize: 11 }}>
+                          <div style={{ fontWeight: 700, color: "#b8f36b" }}>{item.method}</div>
+                          <div style={{ color: "#8aa092" }}>{item.auth}</div>
+                        </td>
+                        <td style={{ fontSize: 12, color: "#cfe0d5", maxWidth: 320 }}>{item.purpose}</td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "3px 8px",
+                              borderRadius: 999,
+                              background: item.status === "Aktif" ? "#12291a" : "#1a221d",
+                              color: item.status === "Aktif" ? "#b8f36b" : "#9fb3a6",
+                              border: `1px solid ${item.status === "Aktif" ? "#2a4a33" : "#2e3d33"}`,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {item.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style={{ background: "#0e1712", border: "1px solid #24382b", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#9fb3a6", lineHeight: 1.5 }}>
+              <strong style={{ color: "#edf5ef" }}>Catatan integrasi berikutnya (opsional):</strong> API Soiling (debu PV) belum terpasang. Untuk estimasi dinamis per koordinat di Indonesia, bisa memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality API</strong> (PM2.5/PM10 gratis + curah hujan NASA POWER) atau <strong style={{ color: "#b8f36b" }}>Solcast API</strong> (berbayar) dengan model HSU (Humboldt State University).
+            </div>
           </div>
         )}
       </div>
