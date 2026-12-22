@@ -1,7 +1,8 @@
 // Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
-import { railRuns } from "./mounting";
+import { groundTables, postPoints, runsOf } from "./ground";
+import { mountingInputs } from "./mounting";
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Line { x1: number; y1: number; x2: number; y2: number }
@@ -16,6 +17,8 @@ export interface Plan {
   cables: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
   /** One bonding point at the start of every rail. */
   bonds: Array<{ x: number; y: number }>;
+  /** Posts of a ground system, once their spacing is known. */
+  posts: Array<{ x: number; y: number }>;
   box: Rect;
   /** `box` plus equipment standing beside the array: what a sheet with equipment has to show. */
   view: Rect;
@@ -44,7 +47,9 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
     ...(layout?.obstacles ?? []).filter(shown).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, label: o.label || "Penghalang" })),
     ...((layout?.walkways ?? []) as any[]).filter((w) => shown(w) && [w.x, w.y, w.w, w.h].every(Number.isFinite)).map((w) => ({ x: w.x, y: w.y, w: w.w, h: w.h, label: "Jalur jalan" })),
   ];
-  const rails = d.ground ? [] : railRuns(d.panels).flatMap((r) => [0.25, 0.75].map((k): Line => {
+  const runs = runsOf(d.ground, d.panels);
+  const posts = d.ground ? (segs.length ? segs.map((x) => x.panels as Rect[]) : [d.panels]).flatMap((x) => postPoints(groundTables(runsOf(true, x)), mountingInputs(layout))) : [];
+  const rails = runs.flatMap((r) => [0.25, 0.75].map((k): Line => {
     const at = r.at + r.depth * k;
     return r.along === "x" ? { x1: r.from, y1: at, x2: r.to, y2: at } : { x1: at, y1: r.from, x2: at, y2: r.to };
   }));
@@ -54,7 +59,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const panel = d.config?.mdpPin && s ? { x: s.mdpPin.x, y: s.mdpPin.y } : null;
   const cables = panel ? inverters.map((i) => ({ label: i.label, points: [{ x: i.x, y: i.y }, { x: panel.x, y: i.y }, panel] })) : [];
   const spots = [...inverters, ...(panel ? [panel] : [])].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
-  return { modules, blocks, keepouts, rails, inverters, panel, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), box: bounds([...modules, ...keepouts]), view: bounds([...modules, ...keepouts, ...spots]) };
+  return { modules, blocks, keepouts, rails, inverters, panel, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: bounds([...modules, ...keepouts]), view: bounds([...modules, ...keepouts, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number } = PAPER.area): number {
@@ -62,7 +67,7 @@ export function fitScale(box: Rect, area: { w: number; h: number } = PAPER.area)
   return SCALES.find((s) => s >= need) ?? Math.ceil(need / 1000) * 1000;
 }
 
-export type SheetId = "layout" | "string" | "mounting" | "cable" | "earth" | "load";
+export type SheetId = "layout" | "string" | "mounting" | "cable" | "earth" | "load" | "section";
 /** AutoCAD R12 text, which every CAD program reads. One drawing unit is one millimetre; y points up. */
 export function planDxf(p: Plan, sheet: SheetId): string {
   const o: Array<string | number> = [];
@@ -76,7 +81,7 @@ export function planDxf(p: Plan, sheet: SheetId): string {
     o.push(0, "SEQEND", 8, layer);
   };
   const text = (x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
-  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(withRails ? ["REL"] : []), ...(withUnits ? ["INVERTER"] : []), ...(sheet === "cable" ? ["KABEL_AC"] : []), ...(sheet === "earth" ? ["BONDING"] : [])];
+  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(withRails ? ["REL"] : []), ...(sheet === "mounting" && p.posts.length ? ["TIANG"] : []), ...(withUnits ? ["INVERTER"] : []), ...(sheet === "cable" ? ["KABEL_AC"] : []), ...(sheet === "earth" ? ["BONDING"] : [])];
   o.push(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC");
   o.push(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length);
   layers.forEach((l, i) => o.push(0, "LAYER", 2, l, 70, 0, 62, i + 1, 6, "CONTINUOUS"));
@@ -86,6 +91,7 @@ export function planDxf(p: Plan, sheet: SheetId): string {
   for (const k of p.keepouts) { rect(k, "PENGHALANG"); text(k.x, k.y - 150, 300, k.label, "PENGHALANG"); }
   const line = (l: Line, layer: string) => o.push(0, "LINE", 8, layer, 10, f(l.x1), 20, f(-l.y1), 30, 0, 11, f(l.x2), 21, f(-l.y2), 31, 0);
   if (withRails) for (const l of p.rails) line(l, "REL");
+  if (sheet === "mounting") for (const b of p.posts) o.push(0, "CIRCLE", 8, "TIANG", 10, f(b.x), 20, f(-b.y), 30, 0, 40, 60);
   if (sheet === "earth") for (const b of p.bonds) o.push(0, "CIRCLE", 8, "BONDING", 10, f(b.x), 20, f(-b.y), 30, 0, 40, 100);
   if (sheet === "cable") for (const c of p.cables) c.points.slice(1).forEach((q, i) => line({ x1: c.points[i].x, y1: c.points[i].y, x2: q.x, y2: q.y }, "KABEL_AC"));
   if (sheet === "cable" && p.panel) { rect({ x: p.panel.x - 500, y: p.panel.y - 350, w: 1000, h: 700 }, "INVERTER"); text(p.panel.x - 500, p.panel.y - 500, 400, "Panel AC", "INVERTER"); }

@@ -2,11 +2,14 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleCheck, Download, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
 import { PAPER, fitScale, planDxf, planOf, type Plan, type SheetId } from "./drawings";
+import { groundParts, sectionDxf, sectionOf } from "./ground";
+import { mountingInputs } from "./mounting";
+import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import { inverterRows, protection } from "./electrical";
 import { num } from "./format";
 import { printDocument } from "./print";
 import { NumberField } from "./LayoutFrame";
-import { TABLE_ROW, TABLE_W, cableTable, groundingInputs, groundingTable, loadTable, tableHeight, type GroundingInputs, type SheetTable } from "./sheets";
+import { TABLE_ROW, TABLE_W, cableTable, groundingInputs, groundingTable, loadTable, tableHeight, tableTable, type GroundingInputs, type SheetTable } from "./sheets";
 import SldDiagram from "./SldDiagram";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
@@ -37,27 +40,30 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   if (!plan) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
+  const parts = d.ground ? groundParts(layout, d) : [], first = parts.reduce<(typeof parts)[number] | null>((a, p) => (!a || p.slopeM > a.slopeM ? p : a), null);
+  const section = first && sectionOf(first, mountingInputs(layout));
   const sheets: Sheet[] = [
     { id: "layout", no: "PV-001", title: "Layout modul", gap: null, why: null },
     { id: "string", no: "PV-002", title: "Pembagian inverter", gap: plan.inverters.length ? null : "Posisi inverter belum diletakkan di Layout", why: d.solution ? null : "Inverter belum ada" },
-    { id: "mounting", no: "PV-003", title: "Rencana rel", gap: "Jarak dudukan atap dari ahli struktur", why: d.ground ? "Struktur tanah belum digambar otomatis" : null },
+    { id: "mounting", no: "PV-003", title: d.ground ? "Rencana gording dan tiang" : "Rencana rel", gap: d.ground ? (plan.posts.length ? "Profil rangka dari ahli struktur" : "Jarak dan jumlah tiang dari ahli struktur") : "Jarak dudukan atap dari ahli struktur", why: null },
+    ...(d.ground ? [{ id: "section", no: "PV-004", title: "Potongan meja", gap: "Ukuran fondasi dan profil rangka", why: section ? null : "Isi jarak bebas ke tanah di Struktur dan mounting", table: tableTable(d, layout) } as Sheet] : []),
     { id: "sld", no: "EL-001", title: "Diagram satu garis", gap: "Data trafo dan arus hubung singkat PLN", why: prot && d.solution ? null : "Inverter belum ada" },
     { id: "cable", no: "EL-002", title: "Jalur kabel AC", gap: "Jalur turun dan ukuran tray", why: !d.solution ? "Inverter belum ada" : plan.cables.length ? null : "Letakkan inverter dan panel AC di Layout", table: plan.cables.length ? cableTable(d, rows, layout) : undefined },
-    { id: "earth", no: "EL-003", title: "Grounding", gap: "Letak elektroda dan jalur PE dari rel", why: d.ground ? "Struktur tanah belum digambar otomatis" : null, table: groundingTable(d, layout, rows) },
-    { id: "load", no: "ST-001", title: "Beban struktur", gap: "Persetujuan ahli struktur", why: d.ground ? "Struktur tanah belum digambar otomatis" : null, table: loadTable(d, layout) },
+    { id: "earth", no: "EL-003", title: "Grounding", gap: `Letak elektroda dan jalur PE dari ${d.ground ? "gording" : "rel"}`, why: null, table: groundingTable(d, layout, rows) },
+    { id: "load", no: "ST-001", title: "Beban struktur", gap: "Persetujuan ahli struktur", why: null, table: loadTable(d, layout) },
   ];
   const ready = sheets.filter((s) => !s.why);
   const sheet = ready.find((s) => s.id === pick) ?? ready[0];
   const name = project?.name ?? "Proyek";
   const areaOf = (s: Sheet) => ({ ...PAPER.area, h: PAPER.area.h - (s.table ? tableHeight(s.table) + 14 : 0) });
-  const scaleOf = (s: Sheet) => fitScale(withUnits(s.id) ? plan.view : plan.box, areaOf(s));
+  const scaleOf = (s: Sheet) => fitScale(s.id === "section" && section ? sectionSize(section) : withUnits(s.id) ? plan.view : plan.box, areaOf(s));
   const scale = scaleOf(sheet);
   const earth = groundingInputs(layout);
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
   const draw = (s: Sheet) => (
-    <SheetSvg key={s.id} sheet={s} project={name} client={project?.client_name ?? ""} kwp={d.dcKwp} modules={d.modules} scale={s.id === "sld" ? null : scaleOf(s)} rotation={layout?.site?.rotationDeg ?? 0}>
+    <SheetSvg key={s.id} sheet={s} project={name} client={project?.client_name ?? ""} kwp={d.dcKwp} modules={d.modules} scale={s.id === "sld" ? null : scaleOf(s)} north={s.id !== "section"} rotation={layout?.site?.rotationDeg ?? 0}>
       {s.id === "sld" ? <svg x={PAPER.area.x} y={PAPER.area.y} width={PAPER.area.w} height={PAPER.area.h} viewBox="0 0 870 730"><SldDiagram name={name} rows={rows} solution={d.solution!} protection={prot!} /></svg>
-        : <><PlanDrawing plan={plan} sheet={s.id} scale={scaleOf(s)} area={areaOf(s)} />{s.table && <TableDrawing table={s.table} y={PAPER.area.y + PAPER.area.h - tableHeight(s.table)} />}</>}
+        : <>{s.id === "section" && section ? <SectionDrawing section={section} scale={scaleOf(s)} area={areaOf(s)} /> : <PlanDrawing plan={plan} sheet={s.id} scale={scaleOf(s)} area={areaOf(s)} />}{s.table && <TableDrawing table={s.table} y={PAPER.area.y + PAPER.area.h - tableHeight(s.table)} />}</>}
     </SheetSvg>
   );
   const print = (all: boolean) => {
@@ -69,12 +75,12 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <Section title="Unduh">
         <button type="button" className="s2-btn is-wide is-primary" onClick={() => print(true)}><Printer size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
         <button type="button" className="s2-btn is-wide" onClick={() => print(false)}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
-        {sheet.id !== "sld" && <button type="button" className="s2-btn is-wide" onClick={() => download(`${sheet.no} ${name}.dxf`, planDxf(plan, sheet.id as SheetId), "application/dxf")}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>}
+        {sheet.id !== "sld" && <button type="button" className="s2-btn is-wide" onClick={() => download(`${sheet.no} ${name}.dxf`, sheet.id === "section" && section ? sectionDxf(section) : planDxf(plan, sheet.id as SheetId), "application/dxf")}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>}
         <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF berskala 1:1 dalam milimeter.</p>
       </Section>
       <Section title="Isi lembar">
         <Row label="Modul" value={num(d.modules)} />
-        <Row label="Ukuran" value={`${num(plan.box.w / 1000, 2)} × ${num(plan.box.h / 1000, 2)} m`} />
+        <Row label="Ukuran array" value={`${num(plan.box.w / 1000, 2)} × ${num(plan.box.h / 1000, 2)} m`} />
         <Row label="Skala di A3" value={sheet.id === "sld" ? "Tanpa skala" : `1:${num(scale)}`} />
       </Section>
       {sheet.id === "earth" && <Section title="Elektroda bumi">
@@ -130,6 +136,7 @@ export function PlanDrawing({ plan, sheet, scale, area }: { plan: Plan; sheet: S
     <g>
       {plan.modules.map((m, i) => <rect key={i} className="m" x={X(m.x)} y={Y(m.y)} width={L(m.w)} height={L(m.h)} style={sheet === "string" ? { fill: TINTS[m.inverter % TINTS.length] } : undefined} />)}
       {rails && plan.rails.map((l, i) => <line key={i} className="r" x1={X(l.x1)} y1={Y(l.y1)} x2={X(l.x2)} y2={Y(l.y2)} />)}
+      {sheet === "mounting" && plan.posts.map((p, i) => <circle key={i} cx={X(p.x)} cy={Y(p.y)} r={0.6} style={{ fill: "#b45309" }} />)}
       {sheet === "earth" && plan.bonds.map((p, i) => <circle key={i} className="g" cx={X(p.x)} cy={Y(p.y)} r={0.7} />)}
       {sheet === "cable" && plan.cables.map((c) => <polyline key={c.label} className="a" points={c.points.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} />)}
       {plan.keepouts.map((o, i) => <g key={i}><rect className="k" x={X(o.x)} y={Y(o.y)} width={L(o.w)} height={L(o.h)} /><text className="s" x={X(o.x)} y={Y(o.y) - 0.8}>{o.label}</text></g>)}
@@ -143,8 +150,8 @@ export function PlanDrawing({ plan, sheet, scale, area }: { plan: Plan; sheet: S
   );
 }
 
-function SheetSvg({ sheet, project, client, kwp, modules, scale, rotation, children }: {
-  sheet: Sheet; project: string; client: string; kwp: number | null; modules: number; scale: number | null; rotation: number; children: ReactNode;
+function SheetSvg({ sheet, project, client, kwp, modules, scale, rotation, north, children }: {
+  sheet: Sheet; project: string; client: string; kwp: number | null; modules: number; scale: number | null; rotation: number; north: boolean; children: ReactNode;
 }) {
   const x = 336, w = 74;
   const lines: Array<[string, string]> = [
@@ -156,7 +163,7 @@ function SheetSvg({ sheet, project, client, kwp, modules, scale, rotation, child
       <rect width={PAPER.w} height={PAPER.h} style={{ fill: "#fff" }} />
       <rect className="f" x={10} y={10} width={400} height={277} /><path className="f" d={`M${x - 4} 10V287`} />
       {children}
-      {scale && <g transform={`translate(${x + w / 2} 36) rotate(${rotation})`}><path className="f" d="M0 12V-12M-4 -5L0 -12L4 -5" /><text className="c b" y={-14}>U</text></g>}
+      {scale && north && <g transform={`translate(${x + w / 2} 36) rotate(${rotation})`}><path className="f" d="M0 12V-12M-4 -5L0 -12L4 -5" /><text className="c b" y={-14}>U</text></g>}
       <text className="h" x={x} y={72}>SONUS STUDIO</text>
       {lines.map(([k, v], i) => <g key={k} transform={`translate(${x} ${84 + i * 17})`}><path className="t" d={`M-4 -5H${w}`} /><text className="s">{k}</text>{wrap(v, 38).map((t, j) => <text key={j} y={4.6 + j * 4}>{t}</text>)}</g>)}
       <path className="t" d={`M${x - 4} 258H410`} /><text className="s" x={x} y={264}>Nomor gambar</text><text x={x} y={276} style={{ fontSize: "10px", fontWeight: 700 }}>{sheet.no}</text>

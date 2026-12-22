@@ -9,25 +9,31 @@ export interface MountingInputs {
   windMs: number | null;
   heightM: number | null;
   exposure: "B" | "C" | "D" | null;
+  /** Ground systems only. */
+  legs: 1 | 2 | null;
+  postSpanM: number | null;
+  clearanceM: number | null;
+  foundation: "pile" | "ram" | "strip" | "anchor" | null;
 }
-export const DEFAULT_MOUNTING: MountingInputs = { railStockM: 4.2, wastePct: 5, supportSpacingM: null, railKgPerM: null, windMs: null, heightM: null, exposure: null };
+export const DEFAULT_MOUNTING: MountingInputs = { railStockM: 4.2, wastePct: 5, supportSpacingM: null, railKgPerM: null, windMs: null, heightM: null, exposure: null, legs: null, postSpanM: null, clearanceM: null, foundation: null };
 
 export function mountingInputs(layout: SavedLayout | null): MountingInputs {
   return { ...DEFAULT_MOUNTING, ...((layout?.settings as any)?.mounting ?? {}) };
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
-/** Modules clamped to the same pair of rails. Rails cross the long side of the module. */
+/** Modules clamped to the same pair of rails. */
 export interface Run { along: "x" | "y"; from: number; to: number; at: number; depth: number; panels: Box[] }
 
 /** Modules further apart than this do not share a mid clamp; it is a walkway, an obstacle or another array. */
 const MAX_CLAMP_GAP_MM = 60;
 const RAILS = 2;
 
-export function railRuns(panels: Box[]): Run[] {
+/** Rails cross the long side of the module, unless `fixed` gives their direction. */
+export function railRuns(panels: Box[], fixed?: "x" | "y"): Run[] {
   const lines = new Map<string, Box[]>();
   for (const p of panels) {
-    const along = p.w <= p.h ? "x" : "y";
+    const along = fixed ?? (p.w <= p.h ? "x" : "y");
     const key = `${along}${Math.round(along === "x" ? p.y : p.x)}:${Math.round(along === "x" ? p.h : p.w)}`;
     const line = lines.get(key);
     if (line) line.push(p); else lines.set(key, [p]);

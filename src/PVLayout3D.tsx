@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
 import { renderOnDemand } from "./renderLoop";
+import { SHADE_TIMES, jpegOf, storePictures } from "./v2/pictures";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
 import {
   RotateCcw,
@@ -151,6 +152,8 @@ export default function PVLayout3D({
   const id = lang === "id";
   // The layout everyone shares. The copy in this browser is only the fallback for a project that is not on the server.
   const [shared, setShared] = useState<any>(null);
+  const shootRef = useRef<((date: Date) => Promise<Blob>) | null>(null);
+  const [keep, setKeep] = useState({ busy: false, note: "" });
   const drawSunRef = useRef<((date: Date) => void) | null>(null);
   const viewRef = useRef<{ key: string; position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const [siteAt, setSiteAt] = useState({ lat: -6.36, lng: 107.17 });
@@ -354,7 +357,7 @@ export default function PVLayout3D({
   // Rebuild for what the scene shows, not for the roof settings saved from here or a tilt typed elsewhere in the document.
   const sceneKey = useMemo(() => {
     if (!shared) return "";
-    const { roof3d: _roof, mounting: _mounting, ...settings } = shared.settings ?? {};
+    const { roof3d: _roof, mounting: _mounting, report: _report, ...settings } = shared.settings ?? {};
     return JSON.stringify([settings, shared.segments ?? shared.panels, shared.obstacles, shared.site]);
   }, [shared]);
 
@@ -1216,11 +1219,25 @@ export default function PVLayout3D({
     observer.observe(host);
 
     loop = renderOnDemand(controls, () => renderer.render(scene, camera));
+    // The drawing buffer is cleared after a frame, so the picture is taken right after its own render.
+    shootRef.current = (date) => {
+      drawSun(date);
+      // On paper: white around the model, dark compass letters, no grid.
+      const { background, fog } = scene, letters: Array<{ m: THREE.SpriteMaterial; color: THREE.Color }> = [];
+      scene.background = new THREE.Color(0xffffff); scene.fog = null; grid.visible = false;
+      scene.traverse((o) => { if (o instanceof THREE.Sprite) { letters.push({ m: o.material, color: o.material.color.clone() }); o.material.color.set(0x000000); } });
+      renderer.render(scene, camera);
+      const picture = jpegOf(renderer.domElement);
+      scene.background = background; scene.fog = fog; grid.visible = true;
+      for (const l of letters) l.m.color.copy(l.color);
+      return picture;
+    };
 
     return () => {
       loop?.stop();
       viewRef.current = { key: viewKey, position: camera.position.clone(), target: controls.target.clone() };
       drawSunRef.current = null;
+      shootRef.current = null;
       observer.disconnect();
       host.removeEventListener("wheel", handle3DWheel);
       controls.dispose();
@@ -1315,13 +1332,32 @@ export default function PVLayout3D({
       ctl.update();
     };
     const offset = -currentDateObj.getTimezoneOffset() / 60;
+    const zone = ({ 7: "WIB", 8: "WITA", 9: "WIT" } as Record<number, string>)[offset] ?? "waktu komputer";
+    const keepPictures = async (kind: "view" | "shade") => {
+      const shoot = shootRef.current;
+      if (!shoot || !projectId || !session) return;
+      setIsPlaying(false);
+      setKeep({ busy: true, note: "Menyimpan gambar" });
+      const at = (d: Date) => `${d.toLocaleDateString("id-ID", { day: "numeric", month: "long" })}, pukul ${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")} ${zone}`;
+      try {
+        const dates = kind === "view" ? [currentDateObj] : SHADE_TIMES.map(([day, hour]) => { const d = new Date(`${simDate.slice(0, 4)}-${day}T00:00:00`); d.setHours(hour); return d; });
+        const shots: Array<{ blob: Blob; caption: string }> = [];
+        for (const d of dates) shots.push({ blob: await shoot(d), caption: at(d) });
+        drawSunRef.current?.(currentDateObj);
+        await storePictures(projectId, session, kind, shots, panelCount);
+        setKeep({ busy: false, note: "Tersimpan. Gambarnya ada di Laporan." });
+      } catch (e) {
+        drawSunRef.current?.(currentDateObj);
+        setKeep({ busy: false, note: (e as Error).message });
+      }
+    };
     return (
       <View3DFrame
         canvas={<div ref={hostRef} className="s2-3d-host" />}
         notice={glFailed && <WebGLUnavailable lang="id" />}
         modules={panelCount} kwp={capacity} obstacles={obstacleCount}
         sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
-        zone={({ 7: "WIB", 8: "WITA", 9: "WIT" } as Record<number, string>)[offset] ?? "waktu komputer"}
+        zone={zone} onKeep={projectId && !glFailed ? (k) => void keepPictures(k) : undefined} keep={keep}
         surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
         surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
         size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg }}

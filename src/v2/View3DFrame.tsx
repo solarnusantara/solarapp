@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Box, Minus, Pause, Play, Plus, RotateCcw, Save, Square, Sun } from "lucide-react";
+import { Box, Camera, Minus, Pause, Play, Plus, RotateCcw, Save, Square, Sun } from "lucide-react";
 import { NumberField } from "./LayoutFrame";
 import { num } from "./format";
 import { Row, Section } from "./ui";
@@ -14,6 +14,8 @@ interface Props {
   surface: string; surfaces: Array<[string, string]>; ridge: "NS" | "WE"; fit: string;
   size: { w: number; h: number; wall: number; pitch: number };
   saved: string | null; dem: { busy: boolean; note: string } | null;
+  /** Keeps pictures of the model for the report; undefined when there is no project to keep them in. */
+  onKeep?: (kind: "view" | "shade") => void; keep: { busy: boolean; note: string };
   onDate: (d: string) => void; onHour: (h: number) => void; onPlay: () => void; onView: (v: View) => void; onZoom: (f: number) => void;
   onSurface: (s: string) => void; onRidge: (r: "NS" | "WE") => void; onFit: (f: "fit-panels" | "full-site") => void;
   onSize: (p: Partial<{ w: number; h: number; wall: number; pitch: number }>) => void; onDxf: (f: File) => void; dxfNote: string; onDem: () => void;
@@ -98,6 +100,11 @@ export default function View3DFrame(p: Props) {
         <Section title="Tanggal acuan">
           <div className="s2-toggle">{[["03-21", "21 Mar"], ["06-21", "21 Jun"], ["12-21", "21 Des"]].map(([d, l]) => <button type="button" key={d} aria-pressed={p.date.slice(5) === d} onClick={() => p.onDate(`${year}-${d}`)}>{l}</button>)}</div>
         </Section>
+        {p.onKeep && <Section title="Gambar untuk laporan">
+          <button type="button" className="s2-btn is-wide" disabled={p.keep.busy} onClick={() => p.onKeep!("view")}><Camera size={14} aria-hidden="true" />Simpan sudut ini</button>
+          <button type="button" className="s2-btn is-wide" disabled={p.keep.busy} onClick={() => p.onKeep!("shade")}>Simpan 4 gambar bayangan</button>
+          <p className="s2-note" role="status">{p.keep.note || "Bayangan diambil pada 21 Jun dan 21 Des, pukul 09.00 dan 15.00, dari sudut ini."}</p>
+        </Section>}
         <Section title="Dalam model">
           <Row label="Modul" value={num(p.modules)} />
           <Row label="Kapasitas DC" value={`${num(p.kwp, 1)} kWp`} />

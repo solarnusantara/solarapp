@@ -20,6 +20,8 @@ export interface Energy {
   poa: number | null;
   ghi: number | null;
   monthlyKwh: Array<number | null>;
+  /** Average AC power in kW by month and hour of the weather data; null when the source has no hourly profile. */
+  heatmap: number[][] | null;
   losses: LossLine[];
   totalLossPct: number | null;
   pValues: PValue[];
@@ -46,7 +48,7 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
   return {
     source: "engine", engineLabel: `Engine ${r.engine_version}`, weather: sourceLabel(r), ranAt: r.ran_at ?? null,
     p50Kwh: o.annual_p50_kwh, specificYield: nn(o.specific_yield_kwh_kwp), prPct: pr, poa: nn(o.annual_poa_kwh_m2),
-    ghi: nn(lossTree(r).find((x) => x.key === "ghi")?.annual), monthlyKwh: months,
+    ghi: nn(lossTree(r).find((x) => x.key === "ghi")?.annual), monthlyKwh: months, heatmap: null,
     losses: lossTree(r).filter((x) => !NOT_A_LOSS.has(x.key) && x.status !== "not_modeled" && isNum(x.delta_pct)).map((x) => ({
       key: x.key, label: x.label, deltaPct: x.delta_pct as number,
       source: x.status === "approximated" ? "Perkiraan" : "Simulasi per jam", assumed: x.status === "approximated",
@@ -75,7 +77,7 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
   return {
     source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
     p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
-    poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months,
+    poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months, heatmap: sim.heatmap12x24?.length === 12 ? sim.heatmap12x24 : null,
     losses: [
       ...(sim.ghiKwhM2 > 0 ? [{ key: "poa", label: "Kemiringan bidang modul", deltaPct: (sim.poaKwhM2 / sim.ghiKwhM2 - 1) * 100, source: "Simulasi per jam", assumed: false }] : []),
       line("iam", "Pantulan kaca (IAM)", l.iamPct, "Simulasi per jam"),

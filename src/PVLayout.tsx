@@ -92,6 +92,9 @@ export interface FieldSegment {
   moduleWidth: number; // mm
   moduleHeight: number; // mm
   moduleId?: string;
+  /** Rows that stand on one table, and the free distance to the next table in mm. Unset: rows only have `gap` between them. */
+  tableRows?: number;
+  rowSpacing?: number;
   panels: Panel[];
   visible: boolean;
 }
@@ -336,7 +339,8 @@ export function generatePanelsForSegment(
     return false;
   };
 
-  for (let y = minY; y <= maxY - modH + FIT_EPS_MM; y += stepY) {
+  const extra = seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, perTable = Math.max(1, Math.round(seg.tableRows || 1));
+  for (let y = minY, row = 1; y <= maxY - modH + FIT_EPS_MM; y += stepY + (row % perTable ? 0 : extra), row++) {
     for (let x = minX; x <= maxX - modW + FIT_EPS_MM; x += stepX) {
       const candidate: Panel = { id: ++idCounter, x, y, w: modW, h: modH, segmentId: seg.id };
       if (isPanelInsidePolygon(candidate, setbackPoly) && !collidesWithObsOrWalk(candidate)) {
@@ -1267,6 +1271,37 @@ export default function PVLayout({
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
     setNotice(isId ? `⚡ ${generated.length} modul berhasil digenerate untuk ${target.name}.` : `⚡ ${generated.length} modules generated for ${target.name}.`);
+  };
+
+  /** Fills several segments in one step, so one undo takes it back. */
+  const fillSegments = (list: FieldSegment[]) => {
+    const visible = list.filter((s) => s.visible !== false);
+    // Ids are made per segment from the clock; numbering them together keeps them apart.
+    let id = Math.max(Date.now(), ...list.flatMap((s) => s.panels.map((p) => p.id)));
+    const next = list.map((s) => (visible.includes(s) ? { ...s, panels: generatePanelsForSegment(s, obstacles, walkways).map((p) => ({ ...p, id: ++id })) } : s));
+    setSegments(next);
+    setSelectedIds(new Set());
+    pushHistory(next, obstacles, walkways);
+    saveDraft(next);
+    setNotice(`${visible.reduce((n, s) => n + next.find((x) => x.id === s.id)!.panels.length, 0).toLocaleString("id-ID")} modul di ${visible.length} segmen.`);
+  };
+
+  /** Puts the module or the arrangement of the active segment on every segment. Drawn modules stay as they are until refilled. */
+  const copyToAll = (what: "module" | "rows") => {
+    if (!activeSegment) return;
+    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing } = activeSegment;
+    const next = segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing }) }));
+    setSegments(next);
+    pushHistory(next, obstacles, walkways);
+    saveDraft(next);
+    setNotice(`${what === "module" ? `Modul ${moduleWatts} W` : "Susunan ini"} dipakai di ${segments.length} segmen. Tekan Isi semua segmen supaya gambarnya ikut berubah.`);
+  };
+
+  const fitSegmentToMap = () => {
+    const pad = Number(site?.cropPaddingM ?? 5), areaW = settings.areaWidth / 1000, areaH = settings.areaHeight / 1000;
+    const w = Number(site?.boxes?.[0]?.widthM) || Math.max(5, areaW - pad * 2), h = Number(site?.boxes?.[0]?.heightM) || Math.max(5, areaH - pad * 2);
+    handleUpdateSegmentGeometry(Math.max(0, (areaW - w) / 2), Math.max(0, (areaH - h) / 2), w, h);
+    setNotice(`Segmen sekarang ${w.toFixed(1).replace(".", ",")} × ${h.toFixed(1).replace(".", ",")} m, sama dengan area peta.`);
   };
 
   const handleClearSegmentPanels = (segId: string) => {
@@ -2311,9 +2346,9 @@ export default function PVLayout({
   if (readUi() === "v2") {
     const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
-    const editSegment = (key: keyof FieldSegment, value: any) => {
+    const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
-      const next = segments.map((s) => (s.id === activeSegment.id ? { ...s, [key]: value } : s));
+      const next = segments.map((s) => (s.id === activeSegment.id ? { ...s, ...patch } : s));
       setSegments(next);
       pushHistory(next, obstacles, walkways);
       saveDraft(next);
@@ -2364,7 +2399,14 @@ export default function PVLayout({
               key={activeSegment.id}
               seg={activeSegment}
               bounds={segBounds}
-              onChange={editSegment}
+              onChange={(key, value) => patchSegment({ [key]: value })}
+              onPatch={patchSegment}
+              others={segments.length - 1}
+              lat={site && Number.isFinite(site.coordinates?.lat) ? site.coordinates.lat : null}
+              ground={settings.system === "Ground-mounted"}
+              onFillAll={() => fillSegments(segments)}
+              onCopy={copyToAll}
+              onFitMap={site ? fitSegmentToMap : undefined}
               onModule={handleSelectModulePreset}
               onSize={handleUpdateSegmentGeometry}
               onFill={() => handleGenerateSegmentPanels(activeSegment.id)}

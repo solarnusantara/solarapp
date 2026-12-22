@@ -3,7 +3,9 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
-import { mountingInputs, railRuns, takeoff } from "./mounting";
+import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
+import { mountingInputs } from "./mounting";
+import { partsTables } from "./mountingRows";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number }
@@ -39,14 +41,19 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (p0?.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(p0.incomerA)} A`, "Icu perlu data", "unit", 1, "Listrik, Proteksi");
     if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", 1, "Listrik, Proteksi");
   }
-  if (d.ground) add("sync-mt-frame", "Mounting", "Struktur mounting tanah", "", "set", null, "Hitung di Struktur dan mounting");
-  else {
-    const m = mountingInputs(layout), t = takeoff(railRuns(d.panels), m);
-    add("sync-mt-rail", "Mounting", `Rel aluminium, batang ${num(m.railStockM, 1)} m`, "", "btg", t.bars, `${num(t.railM)} m ditambah ${num(m.wastePct)}%`);
-    add("sync-mt-splice", "Mounting", "Sambungan rel", "", "pcs", t.splices, "Struktur dan mounting");
+  {
+    const m = mountingInputs(layout), t = takeoffOf(d.ground, d.panels, m), g = d.ground ? groundTakeoff(partsTables(layout, d), m) : null;
+    const rail = g ? "Gording" : "Rel";
+    if (g) {
+      add("sync-mt-frame", "Mounting", "Rangka meja", "Profil dari ahli struktur", "set", g.frames, g.frames === null ? "Isi jarak antar tiang" : `${num(g.tables)} meja`);
+      add("sync-mt-post", "Mounting", "Tiang", "Profil dari ahli struktur", "pcs", g.posts, g.posts === null ? "Isi data tiang" : `${num(m.legs)} per rangka`);
+      add("sync-mt-found", "Civil", m.foundation ? FOUNDATIONS[m.foundation] : "Fondasi", "Ukuran dari uji tanah", m.foundation === "strip" ? "blok" : "titik", g.foundations, g.foundations === null ? "Pilih jenis fondasi" : "Struktur dan mounting");
+    }
+    add("sync-mt-rail", "Mounting", `${g ? "Gording" : "Rel aluminium"}, batang ${num(m.railStockM, 1)} m`, "", "btg", t.bars, `${num(t.railM)} m ditambah ${num(m.wastePct)}%`);
+    add("sync-mt-splice", "Mounting", `Sambungan ${rail.toLowerCase()}`, "", "pcs", t.splices, "Struktur dan mounting");
     add("sync-mt-mid", "Mounting", "Mid clamp", "", "pcs", t.midClamps, "Struktur dan mounting");
     add("sync-mt-end", "Mounting", "End clamp", "", "pcs", t.endClamps, "Struktur dan mounting");
-    add("sync-mt-support", "Mounting", "Dudukan atap", "", "pcs", t.supports, t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(m.supportSpacingM, 2)} m`);
+    if (!g) add("sync-mt-support", "Mounting", "Dudukan atap", "", "pcs", t.supports, t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(m.supportSpacingM, 2)} m`);
   }
   add("sync-earth", "Grounding", "Elektroda bumi", "", "set", null, "Desain grounding belum ada");
   return out;

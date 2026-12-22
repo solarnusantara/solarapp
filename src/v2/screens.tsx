@@ -39,7 +39,7 @@ export interface ScreenProps {
 export function v2Screen(p: ScreenProps): ReactNode {
   switch (p.active) {
     case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
-    case "tools": return <Tools lang={p.lang} />;
+    case "tools": return <Tools data={p.data} />;
     case "components": return <CatalogScreen data={p.data} canEdit={p.canEditCatalog} go={p.go} />;
     case "settings": return <SettingsScreen user={p.user} />;
     case "calculator": return <CalculatorScreen data={p.data} onProject={p.onProject} />;
@@ -55,8 +55,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "cable": return <CableScreen data={p.data} go={p.go} />;
     case "protection": return <ProtectionScreen data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
-    // Ground mounting needs posts and foundations, which the existing calculator covers.
-    case "mounting": return p.data.design.ground ? null : <MountingScreen data={p.data} go={p.go} />;
+    case "mounting": return <MountingScreen data={p.data} go={p.go} />;
     default: return null;
   }
 }

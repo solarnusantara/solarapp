@@ -5,11 +5,13 @@ import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
 import { guessModule } from "./design";
 import { compass, localName, num, shortName } from "./format";
+import { noShadeGapM } from "./ground";
 import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
+  tableRows?: number; rowSpacing?: number;
 }
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray";
@@ -73,15 +75,27 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
   );
 }
 
-export function SegmentInspector({ seg, bounds, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+/** A module that is not in the catalogue: only its power and size are known. */
+export const MANUAL_MODULE = "manual";
+
+export function SegmentInspector({ seg, bounds, others, lat, ground, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike; bounds: { x: number; y: number; w: number; h: number };
   onChange: (key: any, value: unknown) => void; onModule: (id: string) => void; onSize: (x: number, y: number, w: number, h: number) => void;
+  /** Number of other segments in the project. */
+  others: number; lat: number | null; ground: boolean;
+  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number }) => void;
+  onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
   const modules = AUTHENTIC_PV_MODULES.filter((m) => m.widthMm !== undefined && m.heightMm !== undefined);
   const n = seg.panels.length;
   const chosen = modules.some((x) => x.id === seg.moduleId);
-  const guess = chosen ? null : guessModule(seg.moduleWatts, seg.moduleWidth, seg.moduleHeight);
+  const manual = seg.moduleId === MANUAL_MODULE;
+  const first = seg.panels[0] as { w: number; h: number } | undefined;
+  const oldSize = !!first && Math.abs(Math.max(first.w, first.h) - Math.max(seg.moduleWidth, seg.moduleHeight)) + Math.abs(Math.min(first.w, first.h) - Math.min(seg.moduleWidth, seg.moduleHeight)) > 2;
+  const rows = Math.max(1, seg.tableRows ?? 1), slopeM = (rows * (seg.orientation === "landscape" ? Math.min(seg.moduleWidth, seg.moduleHeight) : Math.max(seg.moduleWidth, seg.moduleHeight)) + (rows - 1) * seg.gap) / 1000;
+  const sunGap = lat === null || !seg.tilt ? null : noShadeGapM(lat, seg.azimuth, slopeM * Math.sin((seg.tilt * Math.PI) / 180)) - slopeM * (1 - Math.cos((seg.tilt * Math.PI) / 180));
+  const guess = chosen || manual ? null : guessModule(seg.moduleWatts, seg.moduleWidth, seg.moduleHeight);
   const m = { x: bounds.x / 1000, y: bounds.y / 1000, w: bounds.w / 1000, h: bounds.h / 1000 };
   return (
     <>
@@ -91,12 +105,23 @@ export function SegmentInspector({ seg, bounds, onChange, onModule, onSize, onFi
         <button type="button" className="s2-icon" onClick={onRemove} aria-label="Hapus segmen"><Trash2 size={16} /></button>
       </div>
       <Section title="Modul">
-        <select className="s2-select" aria-label="Tipe modul" value={chosen ? seg.moduleId : ""} onChange={(e) => onModule(e.target.value)}>
+        <select className="s2-select" aria-label="Tipe modul" value={chosen || manual ? seg.moduleId : ""} onChange={(e) => (e.target.value === MANUAL_MODULE ? onPatch({ moduleId: MANUAL_MODULE }) : onModule(e.target.value))}>
           <option value="" disabled>Pilih tipe modul</option>
           {modules.map((x) => <option key={x.id} value={x.id}>{x.manufacturer} {x.model}, {num(x.powerWp)} W</option>)}
+          <option value={MANUAL_MODULE}>Isi daya dan ukuran sendiri</option>
         </select>
-        {!chosen && <p className="s2-note is-warn">Tipe belum dipilih.{guess && <> Hitungan sementara memakai {guess.manufacturer} {guess.model}, karena daya dan ukurannya sama. <button type="button" className="s2-link" onClick={() => onModule(guess.id)}>Pakai tipe ini</button></>}</p>}
-        <p className="s2-note">{num(seg.moduleWatts)} W, {num(seg.moduleWidth)} × {num(seg.moduleHeight)} mm</p>
+        {manual && <>
+          <NumberField label="Daya modul" unit="W" digits={1} min={50} max={1000} value={seg.moduleWatts} onCommit={(v) => onPatch({ moduleWatts: v })} />
+          <div className="s2-form-2">
+            <NumberField label="Sisi panjang" unit="mm" min={300} max={3000} value={Math.max(seg.moduleWidth, seg.moduleHeight)} onCommit={(v) => onPatch({ moduleWidth: Math.max(v, Math.min(seg.moduleWidth, seg.moduleHeight)), moduleHeight: Math.min(v, Math.min(seg.moduleWidth, seg.moduleHeight)) })} />
+            <NumberField label="Sisi pendek" unit="mm" min={300} max={3000} value={Math.min(seg.moduleWidth, seg.moduleHeight)} onCommit={(v) => onPatch({ moduleWidth: Math.max(v, Math.max(seg.moduleWidth, seg.moduleHeight)), moduleHeight: Math.min(v, Math.max(seg.moduleWidth, seg.moduleHeight)) })} />
+          </div>
+          <p className="s2-note is-warn">Tegangan, arus dan suhu modul ini tidak diketahui, jadi hitungan listrik memakai perkiraan. Tambahkan datasheetnya di Katalog.</p>
+        </>}
+        {!chosen && !manual && <p className="s2-note is-warn">Tipe belum dipilih.{guess && <> Hitungan sementara memakai {guess.manufacturer} {guess.model}, karena daya dan ukurannya sama. <button type="button" className="s2-link" onClick={() => onModule(guess.id)}>Pakai tipe ini</button></>}</p>}
+        {!manual && <p className="s2-note">{num(seg.moduleWatts)} W, {num(seg.moduleWidth)} × {num(seg.moduleHeight)} mm</p>}
+        {oldSize && <p className="s2-note is-warn">Modul di gambar masih ukuran lama. Tekan Isi ulang modul.</p>}
+        {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("module")}>Pakai modul ini di semua segmen</button>}
       </Section>
       <Section title="Susunan">
         <div className="s2-toggle" role="group" aria-label="Orientasi modul">
@@ -109,7 +134,14 @@ export function SegmentInspector({ seg, bounds, onChange, onModule, onSize, onFi
           <NumberField label="Jarak tepi" unit="mm" min={0} value={seg.setback} onCommit={(v) => onChange("setback", v)} />
         </div>
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.</p>
+        <div className="s2-form-2">
+          <NumberField label="Baris per meja" min={1} max={20} value={seg.tableRows ?? NaN} onCommit={(v) => onPatch({ tableRows: Math.round(v) })} onClear={() => onPatch({ tableRows: undefined })} />
+          <NumberField label="Jarak antar meja" unit="m" digits={2} min={0} max={30} value={seg.rowSpacing === undefined ? NaN : seg.rowSpacing / 1000} onCommit={(v) => onPatch({ rowSpacing: Math.round(v * 1000) })} onClear={() => onPatch({ rowSpacing: undefined })} />
+        </div>
+        <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
         <button type="button" className="s2-btn is-primary is-wide" onClick={onFill}><Grid3x3 size={14} aria-hidden="true" />{n ? "Isi ulang modul" : "Isi dengan modul"}</button>
+        {others > 0 && <button type="button" className="s2-btn is-wide" onClick={onFillAll}>Isi semua segmen</button>}
+        {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
         {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
       </Section>
       <Section title="Area segmen">
@@ -120,6 +152,7 @@ export function SegmentInspector({ seg, bounds, onChange, onModule, onSize, onFi
           <NumberField label="Posisi Y" unit="m" digits={2} value={m.y} onCommit={(v) => onSize(m.x, v, m.w, m.h)} />
         </div>
         <p className="s2-note">Mengubah angka ini membuat bentuk segmen menjadi persegi.</p>
+        {onFitMap && <button type="button" className="s2-link" onClick={onFitMap}>Samakan dengan area peta</button>}
       </Section>
       <Section title="Segmen ini">
         <Row label="Modul" value={num(n)} />

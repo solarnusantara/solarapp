@@ -2,17 +2,20 @@ import { useMemo, useState } from "react";
 import { CheckMark } from "./ElectricalScreens";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
-import { mountingInputs, railRuns, takeoff, velocityPressure, type MountingInputs, type Run } from "./mounting";
-import { moduleKg } from "./sheets";
-import { surveyOf } from "./survey";
+import { PAPER_CSS } from "./DrawingsScreen";
+import { fitScale } from "./drawings";
+import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
+import { mountingInputs, type Box, type MountingInputs, type Run } from "./mounting";
+import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
+import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Status, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
-const G = 9.80665;
+const NO_POSTS: Array<{ x: number; y: number }> = [];
 
 /** Plan of one segment. A single path per kind keeps a large segment cheap to draw. */
-function Plan({ runs, name }: { runs: Run[]; name: string }) {
+function Plan({ runs, name, posts, rail }: { runs: Run[]; name: string; posts: Array<{ x: number; y: number }>; rail: string }) {
   const { modules, rails, clamps, box, unit } = useMemo(() => {
     let modules = "", rails = "", clamps = "", x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const r of runs) {
@@ -31,92 +34,95 @@ function Plan({ runs, name }: { runs: Run[]; name: string }) {
   }, [runs]);
   return (
     <figure className="s2-mount-plan">
-      <svg viewBox={box.join(" ")} role="img" aria-label={`${name}, tampak atas dengan rel dan mid clamp`}>
+      <svg viewBox={box.join(" ")} role="img" aria-label={`${name}, tampak atas dengan ${rail.toLowerCase()} dan mid clamp`}>
         <path d={modules} fill="#1f3a6b" stroke="#6f9be8" strokeWidth={unit * 0.6} />
         <path d={rails} stroke="var(--bar)" strokeWidth={unit * 1.3} />
         <path d={clamps} stroke="#fff" strokeWidth={unit * 3} />
+        <path d={posts.map((p) => `M${p.x} ${p.y}h0`).join("")} stroke="var(--warn)" strokeWidth={unit * 6} strokeLinecap="round" />
       </svg>
-      <figcaption><span><i style={{ background: "var(--bar)" }} />Rel, 2 per baris</span><span><i style={{ background: "#fff" }} />Mid clamp</span></figcaption>
+      <figcaption><span><i style={{ background: "var(--bar)" }} />{rail}, 2 per baris</span><span><i style={{ background: "#fff" }} />Mid clamp</span>{posts.length > 0 && <span><i style={{ background: "var(--warn)" }} />Tiang</span>}</figcaption>
     </figure>
   );
 }
 
-interface Line { item: string; value: string | null; unit: string; from: string }
 const cols = (head: string) => [
-  { head: "Item", cell: (r: Line) => r.item, width: "27%" },
-  { head: "Jumlah", cell: (r: Line) => <><b>{r.value ?? "-"}</b> <i className="s2-unit">{r.unit}</i></>, right: true, width: "20%" },
-  { head, cell: (r: Line) => r.from },
-  { head: "Status", cell: (r: Line) => (r.value === null ? <CheckMark v="need" /> : <Status tone="muted">Terhitung</Status>), width: "17%" },
+  { head: "Item", cell: (r: MountingLine) => r.item, width: "27%" },
+  { head: "Jumlah", cell: (r: MountingLine) => <><b>{r.value ?? "-"}</b> <i className="s2-unit">{r.unit}</i></>, right: true, width: "20%" },
+  { head, cell: (r: MountingLine) => r.from },
+  { head: "Status", cell: (r: MountingLine) => (r.value === null ? <CheckMark v="need" /> : <Status tone="muted">Terhitung</Status>), width: "17%" },
 ];
 
 export default function MountingScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
-  const { design, layout, session } = data;
+  const { design, layout, session } = data, ground = design.ground;
   const inputs = useMemo(() => mountingInputs(layout), [layout]);
   const parts = useMemo(() => (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length)
-    .map((s) => ({ id: s.id, name: s.name, runs: railRuns(s.panels as any) })), [layout?.segments]);
-  const runs = useMemo(() => (parts.length ? parts.flatMap((p) => p.runs) : railRuns(design.panels)), [parts, design.panels]);
+    .map((s) => ({ id: s.id, name: s.name, runs: runsOf(ground, s.panels as Box[]) })), [layout?.segments, ground]);
+  const whole = useMemo(() => runsOf(ground, design.panels), [ground, design.panels]);
   const [pick, setPick] = useState<string | null>(null);
   if (!design.modules) return (
     <Screen label="Struktur dan mounting"><Title>Struktur dan mounting</Title>
       <Empty title="Belum ada modul" body="Rel dan clamp dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
     </Screen>
   );
-  const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", runs };
-  const t = takeoff(runs, inputs), wind = velocityPressure(inputs);
-  const area = (design.panels.reduce((n, p) => n + p.w * p.h, 0)) / 1e6;
-  const { kg, oneType: sameType } = moduleKg(layout, design);
+  const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", runs: whole };
+  const t = takeoffOf(ground, design.panels, inputs), { quantities, loads } = mountingRows(design, layout);
+  const part = ground ? groundParts(layout, design).find((p) => p.id === shown.id) ?? null : null;
+  const g = ground ? groundTakeoff(partsTables(layout, design), inputs) : null, section = part && sectionOf(part, inputs);
+  const sun = part && design.coords ? noShadeGapM(design.coords.lat, part.azimuth, part.riseM) : null;
   const set = (p: Partial<MountingInputs>) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, mounting: { ...doc.settings?.mounting, ...p } } }));
 
-  const quantities: Line[] = [
-    { item: "Jalur rel", value: num(t.rails), unit: "jalur", from: `${num(t.runs)} baris modul × 2` },
-    { item: "Panjang rel", value: num(t.railM), unit: "m", from: "Panjang tiap baris × 2" },
-    { item: `Batang rel ${num(inputs.railStockM, 2)} m`, value: num(t.bars), unit: "batang", from: `Ditambah ${num(inputs.wastePct, 1)}% potongan` },
-    { item: "Sambungan rel", value: num(t.splices), unit: "pcs", from: "Batang per jalur dikurangi 1" },
-    { item: "Mid clamp", value: num(t.midClamps), unit: "pcs", from: "Celah antar modul × 2 rel" },
-    { item: "End clamp", value: num(t.endClamps), unit: "pcs", from: "2 ujung tiap jalur rel" },
-    { item: "Dudukan atap", value: t.supports === null ? null : num(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(inputs.supportSpacingM, 2)} m dan di kedua ujung` },
-  ];
-  const capacity = surveyOf(data.layout).capacityKnM2;
-  const loads: Line[] = [
-    { item: "Berat modul", value: kg === null ? null : num(kg * design.modules), unit: "kg", from: kg === null ? (sameType ? "Berat tidak ada di datasheet" : "Lebih dari satu tipe modul") : `${num(design.modules)} × ${num(kg, 1)} kg, datasheet` },
-    { item: "Beban mati modul", value: kg === null ? null : num((kg * design.modules * G) / 1000 / area, 3), unit: "kN/m²", from: "Berat dibagi luas modul" },
-    { item: "Beban mati rel", value: inputs.railKgPerM ? num((inputs.railKgPerM * t.railM * G) / 1000 / area, 3) : null, unit: "kN/m²", from: inputs.railKgPerM ? `${num(inputs.railKgPerM, 2)} kg/m, tanpa clamp` : "Isi berat rel" },
-    { item: "Tekanan kecepatan angin", value: wind ? num(wind.q, 3) : null, unit: "kN/m²", from: wind ? `SNI 1727:2020, Kz ${num(wind.kz, 2)}, Kd 0,85` : "Isi angin, tinggi, dan eksposur" },
-    { item: "Hisap angin di atap", value: null, unit: "kN/m²", from: "Butuh koefisien zona atap dari ahli struktur" },
-    { item: "Kapasitas atap", value: capacity ? num(capacity, 2) : null, unit: "kN/m²", from: capacity ? "Survey" : "Isi di Survey, dari ahli struktur" },
-  ];
   const side = (
     <>
-      <Section title="Rel dan dudukan">
-        <NumberField label="Panjang batang rel" unit="m" digits={2} min={1} max={12} value={inputs.railStockM} onCommit={(v) => set({ railStockM: v })} />
+      {ground && <Section title="Tiang dan fondasi">
+        <NumberField label="Jarak antar tiang" unit="m" digits={2} min={0.5} max={12} value={inputs.postSpanM ?? NaN} onCommit={(v) => set({ postSpanM: v })} onClear={() => set({ postSpanM: null })} />
+        <div className="s2-field">Tiang per rangka
+          <div className="s2-toggle" role="group" aria-label="Tiang per rangka">{([1, 2] as const).map((n) => <button type="button" key={n} aria-pressed={inputs.legs === n} onClick={() => set({ legs: n })}>{n === 1 ? "1 tiang" : "2 tiang"}</button>)}</div>
+        </div>
+        <NumberField label="Jarak bebas tepi bawah ke tanah" unit="m" digits={2} min={0.1} max={6} value={inputs.clearanceM ?? NaN} onCommit={(v) => set({ clearanceM: v })} onClear={() => set({ clearanceM: null })} />
+        <label className="s2-field">Fondasi
+          <select className="s2-select" value={inputs.foundation ?? ""} onChange={(e) => set({ foundation: (e.target.value || null) as MountingInputs["foundation"] })}>
+            <option value="">Belum dipilih</option>{Object.entries(FOUNDATIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        <p className="s2-note">Isi dari ahli struktur dan uji tanah.</p>
+      </Section>}
+      <Section title={ground ? "Gording" : "Rel dan dudukan"}>
+        <NumberField label={ground ? "Panjang batang gording" : "Panjang batang rel"} unit="m" digits={2} min={1} max={12} value={inputs.railStockM} onCommit={(v) => set({ railStockM: v })} />
         <NumberField label="Cadangan potongan" unit="%" digits={1} min={0} max={50} value={inputs.wastePct} onCommit={(v) => set({ wastePct: v })} />
-        <NumberField label="Jarak dudukan" unit="m" digits={2} min={0.2} max={5} value={inputs.supportSpacingM ?? NaN} onCommit={(v) => set({ supportSpacingM: v })} onClear={() => set({ supportSpacingM: null })} />
-        <NumberField label="Berat rel" unit="kg/m" digits={2} min={0.1} max={20} value={inputs.railKgPerM ?? NaN} onCommit={(v) => set({ railKgPerM: v })} onClear={() => set({ railKgPerM: null })} />
+        {!ground && <NumberField label="Jarak dudukan" unit="m" digits={2} min={0.2} max={5} value={inputs.supportSpacingM ?? NaN} onCommit={(v) => set({ supportSpacingM: v })} onClear={() => set({ supportSpacingM: null })} />}
+        <NumberField label={ground ? "Berat gording" : "Berat rel"} unit="kg/m" digits={2} min={0.1} max={20} value={inputs.railKgPerM ?? NaN} onCommit={(v) => set({ railKgPerM: v })} onClear={() => set({ railKgPerM: null })} />
       </Section>
       <Section title="Angin">
         <NumberField label="Kecepatan angin dasar" unit="m/s" digits={1} min={10} max={100} value={inputs.windMs ?? NaN} onCommit={(v) => set({ windMs: v })} onClear={() => set({ windMs: null })} />
         <p className="s2-note">Dari peta angin SNI 1727:2020.</p>
-        <NumberField label="Tinggi atap" unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => set({ heightM: v })} onClear={() => set({ heightM: null })} />
+        <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => set({ heightM: v })} onClear={() => set({ heightM: null })} />
         <label className="s2-field">Kategori eksposur
           <select className="s2-select" value={inputs.exposure ?? ""} onChange={(e) => set({ exposure: (e.target.value || null) as MountingInputs["exposure"] })}>
             <option value="">Belum dipilih</option><option value="B">B, perkotaan atau hutan</option><option value="C">C, terbuka</option><option value="D">D, tepi air</option>
           </select>
         </label>
       </Section>
-      <p className="s2-note">Hisap angin belum dikurangi beban mati. Balok dan lendutan butuh data rangka atap dari survey.</p>
+      <p className="s2-note">{ground ? "Letak tiang sepanjang kemiringan hanya skema. Profil rangka dan ukuran fondasi belum dihitung." : "Hisap angin belum dikurangi beban mati. Balok dan lendutan butuh data rangka atap dari survey."}</p>
     </>
   );
   return (
     <Screen label="Struktur dan mounting" side={side}>
       <Title sub={`Dihitung dari ${num(design.modules)} modul di ${num(parts.length || 1)} segmen`}>Struktur dan mounting</Title>
       <div className="s2-cards">
-        <Card label="Rel" value={num(t.railM)} unit="m" note={`${num(t.bars)} batang ${num(inputs.railStockM, 2)} m`} />
+        <Card label={ground ? "Gording" : "Rel"} value={num(t.railM)} unit="m" note={`${num(t.bars)} batang ${num(inputs.railStockM, 2)} m`} />
         <Card label="Clamp" value={num(t.midClamps + t.endClamps)} unit="pcs" note={`${num(t.midClamps)} mid, ${num(t.endClamps)} end`} />
-        <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(inputs.supportSpacingM, 2)} m`} />
+{g ? <><Card label="Meja" value={num(g.tables)} unit="meja" note={`Paling banyak ${num(g.mostRows)} baris modul`} /><Card label="Tiang" value={g.posts === null ? "-" : num(g.posts)} unit="pcs" note={g.posts === null ? "Isi jarak dan jumlah tiang" : `${num(g.frames)} rangka`} /></>
+          : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(inputs.supportSpacingM, 2)} m`} />}
       </div>
       <Section title="Tampak atas" end={parts.length > 1 && <select className="s2-select" aria-label="Segmen" value={shown.id} onChange={(e) => setPick(e.target.value)}>{parts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}>
-        <Plan runs={shown.runs} name={shown.name} />
+        <Plan runs={shown.runs} name={shown.name} rail={ground ? "Gording" : "Rel"} posts={ground ? postPoints(groundTables(shown.runs), inputs) : NO_POSTS} />
+        {g && g.mostRows > 4 && <p className="s2-note is-warn">Ada meja dengan {num(g.mostRows)} baris modul. Atur baris per meja dan jarak antar meja di Layout. <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>}
       </Section>
+      {part && <Section title="Tampak samping">
+        {section ? <div className="s2-paper"><style>{PAPER_CSS}</style><svg className="dw" viewBox="0 0 250 100" role="img" aria-label={`Potongan meja ${shown.name}`}><rect width={250} height={100} style={{ fill: "#fff" }} /><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 240, h: 92 })} area={{ x: 5, y: 4, w: 240, h: 92 }} /></svg></div>
+          : <p className="s2-note">Isi jarak bebas ke tanah untuk melihat potongan meja.</p>}
+        {sun !== null && <p className={`s2-note ${part.gapM !== null && part.gapM < sun - 0.005 ? "is-warn" : ""}`}>Supaya baris belakang tidak teduh pukul 09.00 sampai 15.00 pada 21 Juni dan 21 Desember, jarak bebas antar meja minimal {num(sun, 2)} m. {part.gapM === null ? "Baru ada satu baris meja." : `Di gambar sekarang ${num(part.gapM, 2)} m.`}</p>}
+      </Section>}
       <Section title="Kuantitas mounting"><Table label="Kuantitas mounting" cols={cols("Dihitung dari")} rows={quantities} rowKey={(r) => r.item} empty="" /></Section>
       <Section title="Beban"><Table label="Beban" cols={cols("Sumber")} rows={loads} rowKey={(r) => r.item} empty="" /></Section>
     </Screen>
