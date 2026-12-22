@@ -1,0 +1,40 @@
+/* One curve for every movement in v2. All of it switches off with "reduce motion". */
+.sv2,::view-transition{--ease:cubic-bezier(.65,0,.35,1)}
+@media(prefers-reduced-motion:no-preference){
+  .sv2 :is(button,a,input,select,textarea,summary,label),.sv2 :is(.s2-table tr,.s2-card,.s2-status,.s2-steps i,.s2-steps-line,.s2-search,.s2-project b,.s2-plan path,.pv-kpi-badge){transition:background-color .2s var(--ease),border-color .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease),opacity .2s var(--ease),fill .24s var(--ease),fill-opacity .24s var(--ease),transform .2s var(--ease)}
+  .s2-btn:active:not(:disabled),.s2-icon:active{transform:scale(.97)}
+  .s2-btn.is-primary svg{transition:transform .2s var(--ease)}
+  .s2-btn.is-primary:hover svg:last-child{transform:translateX(2px)}
+
+  /* menus stay in the page, so they can ease out as well as in */
+  .s2-menu-list{transform-origin:top;transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s}
+  .s2-menu-btn svg{transition:transform .2s var(--ease)}
+  .s2-menu-btn[aria-expanded=true] svg{transform:rotate(180deg)}
+
+  /* numbers and bars */
+  .s2-tick{animation:s2-in .32s var(--ease)}
+  .s2-bars i{transform-origin:bottom;transition:height .4s var(--ease);animation:s2-grow .5s var(--ease)}
+  .s2-warnings li,.s2-empty,.s2-next{animation:s2-in .28s var(--ease)}
+
+  /* moving between screens, opening and closing dialogs */
+  .sv2 .page-content{view-transition-name:s2-page}
+  .s2-tabs .is-on::after{view-transition-name:s2-tab}
+  .s2-steps .is-on i{view-transition-name:s2-step}
+  .modal-card{view-transition-name:s2-modal}
+  ::view-transition-group(*){animation-duration:.3s;animation-timing-function:cubic-bezier(.65,0,.35,1)}
+  ::view-transition-old(*),::view-transition-new(*){animation-duration:.3s;animation-timing-function:cubic-bezier(.65,0,.35,1)}
+  ::view-transition-old(s2-page){animation:s2-out .3s cubic-bezier(.65,0,.35,1) both}
+  ::view-transition-new(s2-page){animation:s2-rise .3s cubic-bezier(.65,0,.35,1) both}
+  ::view-transition-old(s2-modal){animation:s2-shrink .24s cubic-bezier(.65,0,.35,1) both}
+  ::view-transition-new(s2-modal){animation:s2-pop .3s cubic-bezier(.65,0,.35,1) both}
+}
+.s2-menu-list:not(.is-open){opacity:0;transform:translateY(-6px) scale(.98);visibility:hidden;pointer-events:none}
+.s2-tabs button{position:relative}
+.s2-tabs .is-on{box-shadow:none}
+.s2-tabs .is-on::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--green)}
+@keyframes s2-in{from{opacity:0}}
+@keyframes s2-out{to{opacity:0}}
+@keyframes s2-rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes s2-pop{from{opacity:0;transform:scale(.96)}}
+@keyframes s2-shrink{to{opacity:0;transform:scale(.96)}}
+@keyframes s2-grow{from{transform:scaleY(0)}}
