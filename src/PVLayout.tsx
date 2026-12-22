@@ -1,4 +1,5 @@
 import { ModuleLayer } from "./pv/ModuleLayer";
+import { modulesIn } from "./pv/pick";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
@@ -6,9 +7,9 @@ import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
 import { suggestedElectrical } from "./v2/design";
-import { shortName } from "./v2/format";
+import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
-import { LayoutFrame, NumberField, SegmentInspector, type Pane } from "./v2/LayoutFrame";
+import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
 import {
   Download,
@@ -813,9 +814,8 @@ export default function PVLayout({
   }), []);
   const [selectedKeepout, setSelectedKeepout] = useState<KeepoutRef | null>(null);
   const [draggingKeepout, setDraggingKeepout] = useState<KeepoutRef | null>(null);
-  const [draggingId, setDraggingId] = useState<number | null>(null);
-  const [hasMovedDuringDrag, setHasMovedDuringDrag] = useState(false);
-  const [marquee, setMarquee] = useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
+  /** Where the select tool was pressed. It becomes a selection rectangle once the pointer has moved. */
+  const pickFrom = useRef<{ clientX: number; clientY: number; x: number; y: number } | null>(null);
   const keepoutDragStartRef = useRef<{
     ref: KeepoutRef;
     mouseX: number;
@@ -838,7 +838,7 @@ export default function PVLayout({
     initialPt: { x: 0, y: 0 },
   });
   const [drawingRect, setDrawingRect] = useState<{ startX: number; startY: number; currentX: number; currentY: number } | null>(null);
-  const [drawingKind, setDrawingKind] = useState<"segment" | "keepout" | "walkway" | null>(null);
+  const [drawingKind, setDrawingKind] = useState<"segment" | "keepout" | "walkway" | "pick" | null>(null);
 
   // Viewport Pan & Zoom
   const [zoom, setZoom] = useState(1);
@@ -963,6 +963,7 @@ export default function PVLayout({
   /** The system took the pointer away (a call, a gesture, a dialog): keep what is on screen. */
   const endDrag = () => {
     setDrawingRect(null);
+    pickFrom.current = null;
     isPanningRef.current = false;
     if (!isDragging) return;
     setDraggingSegmentId(null); setDraggingCorner(null); setDraggingKeepout(null); setDraggingElecPin(null);
@@ -1035,7 +1036,7 @@ export default function PVLayout({
       pushHistory(segments, nextObstacles, walkways);
       saveDraft(segments, nextObstacles, walkways);
     }
-    setNotice(isId ? "Objek keepout berhasil dihapus." : "Keepout object deleted.");
+    setNotice(isId ? "Objek dihapus." : "Keepout object deleted.");
   };
 
   const patchKeepout = (ref: KeepoutRef, patch: KeepoutPatch) => {
@@ -1081,26 +1082,26 @@ export default function PVLayout({
       const newWalkway: Walkway = {
         id: `w-${Date.now()}`,
         x, y, w, h,
-        label: `Walkway ${walkways.length + 1}`,
+        label: `${isId ? "Jalur jalan" : "Walkway"} ${walkways.length + 1}`,
       };
       const nextWalkways = [...walkways, newWalkway];
       setWalkways(nextWalkways);
       setSelectedKeepout({ kind: "walkway", id: newWalkway.id });
       pushHistory(segments, obstacles, nextWalkways);
       saveDraft(segments, obstacles, nextWalkways);
-      setNotice(isId ? "Walkway baru berhasil digambar. Geser atau edit di panel Keepouts." : "New walkway drawn.");
+      setNotice(isId ? "Jalur jalan ditambahkan." : "New walkway drawn.");
     } else {
       const newObstacle: Obstacle = {
         id: Date.now(),
         x, y, w, h,
-        label: `Keepout ${obstacles.length + 1}`,
+        label: `${isId ? "Penghalang" : "Keepout"} ${obstacles.length + 1}`,
       };
       const nextObstacles = [...obstacles, newObstacle];
       setObstacles(nextObstacles);
       setSelectedKeepout({ kind: "obstacle", id: newObstacle.id });
       pushHistory(segments, nextObstacles, walkways);
       saveDraft(segments, nextObstacles, walkways);
-      setNotice(isId ? "Keepout baru berhasil digambar." : "New keepout drawn.");
+      setNotice(isId ? "Penghalang ditambahkan. Isi tingginya supaya bayangannya dihitung." : "New keepout drawn.");
     }
     setSelectedIds(new Set());
     setToolMode("select");
@@ -1121,6 +1122,22 @@ export default function PVLayout({
     (e.currentTarget as any).setPointerCapture?.(e.pointerId);
   };
 
+  const deleteSelected = () => {
+    const next = segments.map(s => ({ ...s, panels: s.panels.filter(p => !selectedIds.has(p.id)) }));
+    setSegments(next);
+    setSelectedIds(new Set());
+    pushHistory(next, obstacles, walkways);
+    saveDraft(next);
+  };
+
+  const beginSegmentDrag = (e: ReactPointerEvent, seg: FieldSegment) => {
+    e.stopPropagation();
+    setActiveSegmentId(seg.id);
+    setDraggingSegmentId(seg.id);
+    dragSegmentStartRef.current = { mouseX: e.clientX, mouseY: e.clientY, initialPoly: seg.polygon.map(p => ({ ...p })) };
+    (e.currentTarget as any).setPointerCapture(e.pointerId);
+  };
+
   // --- Segment Management ---
   const handleAddSegment = () => {
     const letter = String.fromCharCode(65 + segments.length);
@@ -1129,7 +1146,7 @@ export default function PVLayout({
     const offset = (segments.length * 8000) % Math.max(10000, settings.areaHeight - 10000);
     const newSeg: FieldSegment = {
       id: newId,
-      name: `Segment ${letter}`,
+      name: `${isId ? "Segmen" : "Segment"} ${letter}`,
       color,
       polygon: [
         { x: 3000, y: 2000 + offset },
@@ -1333,6 +1350,7 @@ export default function PVLayout({
         return;
       }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === "Escape") { setSelectedIds(new Set()); setSelectedKeepout(null); return; }
         if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
         if (e.key === "h" || e.key === "H") { setToolMode("pan"); return; }
         if (e.key === "f" || e.key === "F") { setZoom(1); setPan({ x: 0, y: 0 }); return; }
@@ -1372,14 +1390,7 @@ export default function PVLayout({
         }
         if (selectedIds.size > 0) {
           e.preventDefault();
-          const next = segments.map(s => ({
-            ...s,
-            panels: s.panels.filter(p => !selectedIds.has(p.id))
-          }));
-          setSegments(next);
-          setSelectedIds(new Set());
-          pushHistory(next, obstacles, walkways);
-          saveDraft(next);
+          deleteSelected();
         }
       }
     };
@@ -1624,6 +1635,9 @@ export default function PVLayout({
                 }
               } else if (toolMode === "select") {
                 setSelectedKeepout(null);
+                const at = e.button === 0 && !draggingElecPin && toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
+                // No pointer capture yet: a press without movement must still reach the module as a click.
+                if (at) pickFrom.current = { clientX: e.clientX, clientY: e.clientY, x: Math.round(at.x), y: Math.round(at.y) };
               }
             }}
             onPointerLeave={() => {
@@ -1655,6 +1669,13 @@ export default function PVLayout({
                     return { ...prev, inverterPins: pins };
                   });
                 }
+                return;
+              }
+              const from = pickFrom.current;
+              if (from && !drawingRect && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 4) {
+                setDrawingRect({ startX: from.x, startY: from.y, currentX: from.x, currentY: from.y });
+                setDrawingKind("pick");
+                (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
                 return;
               }
               if (isPanningRef.current) {
@@ -1703,6 +1724,10 @@ export default function PVLayout({
             }}
             onPointerCancel={endDrag}
             onPointerUp={e => {
+              const picking = pickFrom.current;
+              pickFrom.current = null;
+              // A click on a module selects it right after this.
+              if (picking && !drawingRect && !e.shiftKey && selectedIds.size) setSelectedIds(new Set());
               if (drawingRect) {
                 const x1 = Math.min(drawingRect.startX, drawingRect.currentX);
                 const y1 = Math.min(drawingRect.startY, drawingRect.currentY);
@@ -1711,7 +1736,10 @@ export default function PVLayout({
                 const kind = drawingKind;
                 setDrawingRect(null);
                 setDrawingKind(null);
-                if (kind === "keepout" || kind === "walkway") {
+                if (kind === "pick") {
+                  const hit = modulesIn(segments, { x: x1, y: y1, w, h });
+                  setSelectedIds((prev) => new Set(e.shiftKey ? [...prev, ...hit] : hit));
+                } else if (kind === "keepout" || kind === "walkway") {
                   if (isValidRect({ x: x1, y: y1, w, h }) && w > 200 && h > 200) {
                     createKeepoutFromRect(kind, x1, y1, w, h);
                   }
@@ -1721,7 +1749,7 @@ export default function PVLayout({
                   const newId = `seg-${Date.now()}`;
                   const newSeg: FieldSegment = {
                     id: newId,
-                    name: `Segment ${letter}`,
+                    name: `${isId ? "Segmen" : "Segment"} ${letter}`,
                     color,
                     polygon: [
                       { x: x1, y: y1 },
@@ -1904,7 +1932,7 @@ export default function PVLayout({
                       fontWeight="500"
                       visibility={w.w * scale / px > 56 ? undefined : "hidden"}
                     >
-                      {w.label || "WALKWAY"}
+                      {isId ? localName(w.label || "Walkway") : w.label || "Walkway"}
                     </text>
                   </g>
                   );
@@ -1935,7 +1963,7 @@ export default function PVLayout({
                       fontWeight="500"
                       visibility={obs.w * scale / px > 56 ? undefined : "hidden"}
                     >
-                      {obs.label}
+                      {isId ? localName(obs.label) : obs.label}
                     </text>
                   </g>
                   );
@@ -1955,18 +1983,22 @@ export default function PVLayout({
                         fillOpacity={isActive ? "0.08" : "0.05"}
                         stroke={isActive ? "#b8f36b" : "#64786c"}
                         strokeWidth={isActive ? 1.5 : 0.75}
-                        style={{ cursor: "move" }}
+                        style={{ cursor: toolMode === "select" && !seg.panels.length ? "move" : undefined }}
+                        onClick={() => { if (toolMode === "select") setActiveSegmentId(seg.id); }}
                         onPointerDown={e => {
-                          e.stopPropagation();
-                          setActiveSegmentId(seg.id);
-                          setDraggingSegmentId(seg.id);
-                          dragSegmentStartRef.current = {
-                            mouseX: e.clientX,
-                            mouseY: e.clientY,
-                            initialPoly: seg.polygon.map(p => ({ ...p })),
-                          };
-                          (e.currentTarget as any).setPointerCapture(e.pointerId);
+                          // Inside a filled segment a drag selects modules, and a drawing tool draws; its outline still moves it.
+                          if (toolMode !== "select" || seg.panels.length || e.button !== 0) return;
+                          beginSegmentDrag(e, seg);
                         }}
+                      />
+                      <polygon
+                        points={ptsStr}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={(coarse ? 20 : 10) * px}
+                        pointerEvents={toolMode === "select" ? "stroke" : "none"}
+                        style={{ cursor: "move" }}
+                        onPointerDown={e => { if (e.button === 0) beginSegmentDrag(e, seg); }}
                       />
                     </g>
                   );
@@ -1976,16 +2008,18 @@ export default function PVLayout({
                 {drawingRect && (() => {
                   const isWalkway = drawingKind === "walkway";
                   const isKeepout = drawingKind === "keepout";
+                  const isPick = drawingKind === "pick";
                   return (
                     <rect
                       x={originX + Math.min(drawingRect.startX, drawingRect.currentX) * scale}
                       y={originY + Math.min(drawingRect.startY, drawingRect.currentY) * scale}
                       width={Math.abs(drawingRect.currentX - drawingRect.startX) * scale}
                       height={Math.abs(drawingRect.currentY - drawingRect.startY) * scale}
-                      fill={isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
-                      stroke={isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
+                      fill={isPick ? "#9cc3f526" : isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
+                      stroke={isPick ? "#9cc3f5" : isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
                       strokeWidth="1"
-                      strokeDasharray="4 3"
+                      strokeDasharray={isPick ? undefined : "4 3"}
+                      pointerEvents="none"
                     />
                   );
                 })()}
@@ -2209,7 +2243,11 @@ export default function PVLayout({
             </svg>
           </div>
   );
-  const keepoutPane = (
+  const keepoutItem = keepoutViews.find((v) => sameKeepout(v, selectedKeepout)) ?? null;
+  const keepoutPane = readUi() === "v2" ? (
+            <KeepoutInspector key={keepoutItem?.key} item={keepoutItem} onRemove={() => keepoutItem && deleteKeepout(keepoutItem)}
+              onChange={(patch) => { if (keepoutItem) { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); } }} />
+  ) : (
             <KeepoutsPanel
               walkways={walkways}
               obstacles={obstacles}
@@ -2318,6 +2356,9 @@ export default function PVLayout({
           hasImage={!!backgroundImage}
           notice={notice}
           canvas={canvas}
+          picked={selectedIds.size}
+          onDeletePicked={deleteSelected}
+          onUnpick={() => setSelectedIds(new Set())}
           side={pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : activeSegment && (
             <SegmentInspector
               key={activeSegment.id}
@@ -2915,7 +2956,6 @@ export default function PVLayout({
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: 13, fontWeight: 800, color: "#edf5ef" }}>Katalog Modul Surya</span>
-                <span className="pv-badge" style={{ background: "#152a1c", color: "#b8f36b", fontSize: 10 }}>.PAN Verified</span>
               </div>
               <div>
                 <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Pilih Model Presets</label>

@@ -3,11 +3,12 @@
 import type { HourlySimRequest, Project } from "../api";
 import { rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
 import { acVoltage } from "./electrical";
+import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
-export interface Plane { tilt: number | null; azimuth: number | null; modules: number }
+export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number }> }
 export interface SegmentInfo { id: string; name: string; modules: number; dcKwp: number; tilt: number | null; azimuth: number | null }
 
 export interface StudioDesign {
@@ -18,6 +19,8 @@ export interface StudioDesign {
   moduleWidthMm: number;
   moduleHeightMm: number;
   module: PVModuleSpec | null;
+  /** false: `module` only has the same power and size as the drawn one, nobody picked it. */
+  moduleChosen: boolean;
   segments: SegmentInfo[];
   planes: Plane[];
   tilt: number;
@@ -66,6 +69,10 @@ export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: 
   return { config: of(ranked[0]), fits: false };
 }
 
+/** The first catalogue module with this power and size, in either direction. */
+export const guessModule = (watt: number, widthMm: number, heightMm: number): PVModuleSpec | null =>
+  AUTHENTIC_PV_MODULES.find((m) => m.powerWp === watt && ((m.widthMm === widthMm && m.heightMm === heightMm) || (m.widthMm === heightMm && m.heightMm === widthMm))) ?? null;
+
 export function siteCoords(layout: SavedLayout | null, project: Project | null): { lat: number; lng: number } | null {
   const site: any = layout?.site;
   for (const c of [site?.coordinates, site, project] as any[]) {
@@ -102,15 +109,14 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   for (const x of segments) {
     if (!x.modules) continue;
     const hit = planes.find((p) => samePlane(p, x));
-    if (hit) hit.modules += x.modules;
-    else planes.push({ tilt: x.tilt, azimuth: x.azimuth, modules: x.modules });
+    const at = (segs.find((s) => s.id === x.id)?.panels ?? []).map((p: any) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm }));
+    if (hit) { hit.modules += x.modules; hit.kwp += x.dcKwp; hit.panels.push(...at); }
+    else planes.push({ tilt: x.tilt, azimuth: x.azimuth, modules: x.modules, kwp: x.dcKwp, panels: at });
   }
 
   const moduleId = first?.moduleId || s.moduleId || cfg?.moduleId || null;
-  const module = AUTHENTIC_PV_MODULES.find((m) => m.id === moduleId)
-    ?? AUTHENTIC_PV_MODULES.find((m) => m.powerWp === moduleWatts
-      && ((m.widthMm === moduleWidthMm && m.heightMm === moduleHeightMm) || (m.widthMm === moduleHeightMm && m.heightMm === moduleWidthMm)))
-    ?? null;
+  const picked = AUTHENTIC_PV_MODULES.find((m) => m.id === moduleId) ?? null;
+  const module = picked ?? guessModule(moduleWatts, moduleWidthMm, moduleHeightMm);
 
   let solution: ElectricalSolution | null = null;
   let config: ElectricalDesignConfig | null = null;
@@ -139,8 +145,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   }
 
   return {
-    modules: panels.length, dcKwp, moduleWatts, moduleWidthMm, moduleHeightMm, module, segments, planes,
-    tilt: fin(s.tilt) || 10, tiltSet: !!fin(s.tilt), azimuth: fin(first?.azimuth ?? s.azimuth) ?? 0,
+    modules: panels.length, dcKwp, moduleWatts, moduleWidthMm, moduleHeightMm, module, moduleChosen: !!picked, segments, planes,
+    tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
     solution, config, panels, inverterChosen: !!cfg?.inverterId, suggestionFits,
@@ -148,7 +154,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
 }
 
 /** The 8,760-hour request, built with the report's rules. null when location or layout is missing. */
-export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings): HourlySimRequest | null {
+export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings, shade: PlaneShade[] | null = null): HourlySimRequest | null {
   if (!d.coords || !d.dcKwp || !d.solution) return null;
   const known = c.rackingType === "flush" || c.rackingType === "tilted" || c.rackingType === "ground";
   return {
@@ -160,8 +166,11 @@ export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings): Hourl
     inverterEffPct: d.solution.inverter.euroEfficiencyPct || c.inverterEfficiencyPct || 98.4,
     mountingType: known ? c.rackingType : d.ground ? "ground" : d.tilt >= 10 ? "tilted" : "flush",
     albedo: 0.2,
-    soilingPct: c.soilingFlatPct ?? 4.5, shadingPct: c.shadingLossPct ?? 2.0, mismatchPct: c.mismatchLossPct ?? 1.5,
+    soilingPct: c.soilingFlatPct ?? 4.5, shadingPct: shade ? 0 : c.shadingLossPct ?? 2.0, mismatchPct: c.mismatchLossPct ?? 1.5,
     lidPct: c.lidLossPct ?? 1.0, dcLossPct: c.dcWiringLossPct ?? 1.5, acLossPct: c.acWiringLossPct ?? 1.0,
     availabilityPct: c.availabilityPct ?? 98.8, weatherYear: 2024,
+    planes: d.planes.length
+      ? d.planes.map((p, i) => ({ tiltDeg: p.tilt ?? d.tilt, azimuthDeg: p.azimuth ?? d.azimuth, kwp: p.kwp, ...(shade && { beamShade: shade[i].beam, diffuseShade: shade[i].diffuse }) }))
+      : [{ tiltDeg: d.tilt, azimuthDeg: d.azimuth, kwp: d.dcKwp }],
   };
 }

@@ -33,10 +33,10 @@ function Plan({ runs, name }: { runs: Run[]; name: string }) {
     <figure className="s2-mount-plan">
       <svg viewBox={box.join(" ")} role="img" aria-label={`${name}, tampak atas dengan rel dan mid clamp`}>
         <path d={modules} fill="#1f3a6b" stroke="#6f9be8" strokeWidth={unit * 0.6} />
-        <path d={rails} stroke="var(--green)" strokeWidth={unit * 1.3} />
+        <path d={rails} stroke="var(--bar)" strokeWidth={unit * 1.3} />
         <path d={clamps} stroke="#fff" strokeWidth={unit * 3} />
       </svg>
-      <figcaption><span><i style={{ background: "var(--green)" }} />Rel, 2 per baris</span><span><i style={{ background: "#fff" }} />Mid clamp</span></figcaption>
+      <figcaption><span><i style={{ background: "var(--bar)" }} />Rel, 2 per baris</span><span><i style={{ background: "#fff" }} />Mid clamp</span></figcaption>
     </figure>
   );
 }

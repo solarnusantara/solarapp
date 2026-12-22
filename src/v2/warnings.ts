@@ -2,19 +2,23 @@
 import type { StudioDesign } from "./design";
 import type { Energy } from "./energy";
 import { acVoltage } from "./electrical";
-import { num } from "./format";
+import { localName, num } from "./format";
+import type { Shading } from "./shading";
 import { LOSS_FIELDS, type ProjectLosses } from "./losses";
 import type { ModuleId } from "./steps";
 
 export interface Warning { id: string; title: string; body: string; action?: { label: string; to: ModuleId } }
 
 export function collectWarnings(x: {
-  design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses;
+  design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses; shading: Shading;
 }): Warning[] {
-  const { design: d, energy: e, energyFailed, losses } = x;
+  const { design: d, energy: e, energyFailed, losses, shading } = x;
   const w: Warning[] = [];
   if (!d.coords) w.push({ id: "coords", title: "Lokasi belum diisi", body: "Tanpa koordinat, cuaca dan energi tidak dihitung.", action: { label: "Isi lokasi", to: "location" } });
   if (!d.modules) w.push({ id: "layout", title: "Layout belum digambar", body: "Kapasitas, string dan energi dihitung dari modul di layout.", action: { label: "Buka Layout", to: "layout" } });
+  if (d.modules && !d.moduleChosen) w.push({
+    id: "module", title: "Tipe modul belum dipilih", body: d.module ? `Hitungan sementara memakai ${d.module.manufacturer} ${d.module.model}, karena daya dan ukurannya sama.` : `Tidak ada modul ${num(d.moduleWatts)} W dengan ukuran ini di katalog. Suhu dan tegangan memakai asumsi umum.`, action: { label: "Pilih modul", to: "layout" },
+  });
   if (d.solution && !d.inverterChosen) w.push({
     id: "inverter", title: "Inverter belum dipilih", body: d.suggestionFits ? `Hitungan memakai saran otomatis: ${d.solution.inverterSummaryLabel}.`
       : `Tidak ada inverter di katalog yang lolos semua pemeriksaan untuk ${num(d.modules)} modul ini. Yang paling dekat: ${d.solution.inverterSummaryLabel}.`, action: { label: "Pilih inverter", to: "string" },
@@ -28,16 +32,17 @@ export function collectWarnings(x: {
   });
   if (energyFailed) w.push({ id: "sim", title: "Simulasi energi gagal", body: "Server simulasi atau data cuaca tidak menjawab. Angka energi dikosongkan." });
   if (e?.source === "hourly") {
-    if (d.planes.length > 1) w.push({
-      id: "planes", title: `${d.planes.length} arah atap dihitung sebagai satu`,
-      body: `Simulasi memakai kemiringan ${num(d.tilt)}° dan azimut ${num(d.azimuth, 1)}° untuk semua modul.`,
+    const shaded = shading.state === "ok" && !losses.own.has("shadingLossPct");
+    if (shading.state === "need" && !losses.own.has("shadingLossPct")) w.push({
+      id: "shading", title: "Bayangan belum dihitung", body: `Tinggi belum diisi: ${[...new Set(shading.missing)].slice(0, 4).map(localName).join(", ")}${new Set(shading.missing).size > 4 ? " dan lainnya" : ""}. Sementara ini memakai asumsi.`,
+      action: shading.missing.length === 1 && shading.missing[0].startsWith("Tinggi atap") ? { label: "Isi di Survey", to: "survey" } : { label: "Buka Layout", to: "layout" },
     });
-    const open = LOSS_FIELDS.length - losses.own.size;
+    const open = LOSS_FIELDS.length - losses.own.size - (shaded ? 1 : 0);
     if (losses.onlyHere) w.push({
       id: "conditions", title: "Kondisi rugi hanya ada di browser ini", body: "Orang lain di proyek ini melihat angka energi yang berbeda. Simpan ke proyek.", action: { label: "Buka kondisi rugi", to: "energy" },
     });
     else if (open) w.push({
-      id: "conditions", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Debu, bayangan, kabel dan variasi cuaca memakai asumsi umum.", action: { label: "Isi kondisi rugi", to: "energy" },
+      id: "conditions", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Lihat baris bertanda asumsi bawaan di Rugi-rugi.", action: { label: "Isi kondisi rugi", to: "energy" },
     });
   }
   if (e?.source === "engine" && d.dcKwp) {

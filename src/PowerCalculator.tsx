@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, ClipboardPaste, Download, RotateCcw } from "lucide-react";
 import * as api from "./api";
+import { parseNumber } from "./v2/calculator";
 import type { PowerCalculatorData, PowerCalculatorMonth, Project } from "./api";
 
 type Props = {
@@ -82,28 +83,6 @@ function fmtNum(n: number, dec = 1) {
     minimumFractionDigits: dec,
     maximumFractionDigits: dec,
   });
-}
-
-function parseExcelNumber(raw: string): number {
-  const cleaned = raw.trim().replace(/\s+/g, "");
-  if (!cleaned) return 0;
-  // Support both 1,234,567.89 and 1.234.567,89
-  if (cleaned.includes(",") && cleaned.includes(".")) {
-    const lastComma = cleaned.lastIndexOf(",");
-    const lastDot = cleaned.lastIndexOf(".");
-    if (lastComma > lastDot) {
-      return Number(cleaned.replace(/\./g, "").replace(",", ".")) || 0;
-    }
-    return Number(cleaned.replace(/,/g, "")) || 0;
-  }
-  if (cleaned.includes(",") && !cleaned.includes(".")) {
-    const parts = cleaned.split(",");
-    if (parts.length === 2 && parts[1].length <= 2) {
-      return Number(cleaned.replace(",", ".")) || 0;
-    }
-    return Number(cleaned.replace(/,/g, "")) || 0;
-  }
-  return Number(cleaned) || 0;
 }
 
 export default function PowerCalculator({
@@ -285,7 +264,7 @@ export default function PowerCalculator({
     setMonths((prev) =>
       prev.map((m, i) => {
         if (i >= tokens.length) return m;
-        const val = parseExcelNumber(tokens[i]);
+        const val = parseNumber(tokens[i]);
         return pasteMode === "total" ? { ...m, kwhTotal: Math.max(0, val) } : { ...m, kwhLwbp: Math.max(0, val) };
       })
     );
@@ -391,9 +370,9 @@ export default function PowerCalculator({
               {saveState === "saving"
                 ? (isId ? "Menyimpan..." : "Saving...")
                 : saveState === "saved"
-                ? (isId ? "Tersimpan di PostgreSQL" : "Saved in PostgreSQL")
+                ? (isId ? "Tersimpan" : "Saved")
                 : saveState === "local"
-                ? (isId ? "Mode lokal" : "Local mode")
+                ? (isId ? "Belum tersimpan di server" : "Not saved to the server")
                 : (isId ? "Siap" : "Ready")}
             </span>
           )}

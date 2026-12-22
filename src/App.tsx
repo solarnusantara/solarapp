@@ -572,7 +572,7 @@ export default function App() {
   const v2 = UI === "v2";
   const studio = useStudioData(v2 ? activeProject : null, active);
   const v2Body = v2 ? v2Screen({
-    active, lang, data: studio, projects, loading, go: openModule,
+    active, lang, data: studio, user, canEditCatalog, projects, loading, go: openModule,
     openProject: (p) => openProject(p), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
     onProject: (u) => { setActiveProject(u); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
   }) : null;
@@ -676,7 +676,7 @@ export default function App() {
         {v2 && <>
           <V2Header active={active} project={activeProject} projects={projects} user={user} isAdmin={isAdmin} data={studio} go={openModule}
             openProject={(p) => openProject(p, stepOf(active) ? active : "layout")} newProject={openNewProjectModal} editProject={openEditProjectModal} />
-          {activeProject && <V2Tabs active={active} go={openModule} />}
+          {activeProject && <V2Tabs active={active} go={openModule} data={studio} user={user} />}
         </>}
         {!v2 && <header className="topbar">
           <div className="topbar-left">
@@ -1043,7 +1043,7 @@ export default function App() {
                 {v2 ? (lang === "id" ? "Pakai tampilan lama" : "Use the old interface") : (lang === "id" ? "Coba tampilan baru" : "Try the new interface")}
               </button>
               <p className="muted-value" style={{ marginTop: 20 }}>
-                Status: Terhubung dengan SonusID SuperApp Monolith · Sesi: {user.name} ({user.email})
+                {lang === "id" ? "Masuk sebagai" : "Signed in as"} {user.name} ({user.email})
               </p>
             </section>
           ) : (
@@ -1060,7 +1060,7 @@ export default function App() {
         {!v2 && <footer className="app-footer">
           <span>© 2026 PT Solar Nusantara Indonesia (SonusID) · Studio Desain PLTS EPC</span>
           <span>
-            <span className="footer-dot" /> SonusID SuperApp Monolith · v1.0.0
+            <span className="footer-dot" /> Sonus Studio
           </span>
         </footer>}
       </main>

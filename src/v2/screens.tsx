@@ -1,14 +1,18 @@
 import type { ReactNode } from "react";
-import type { Project } from "../api";
+import type { Project, SonusUser } from "../api";
 import BoqScreen from "./BoqScreen";
+import CalculatorScreen from "./CalculatorScreen";
+import CatalogScreen from "./CatalogScreen";
 import DrawingsScreen from "./DrawingsScreen";
 import EconomicsScreen from "./EconomicsScreen";
 import EnergyScreen from "./EnergyScreen";
 import { CableScreen, ProtectionScreen, SldScreen, StringScreen } from "./ElectricalScreens";
 import Home from "./Home";
+import LoadScreen from "./LoadScreen";
 import LocationScreen from "./LocationScreen";
 import MountingScreen from "./MountingScreen";
 import ReportScreen from "./ReportScreen";
+import SettingsScreen from "./SettingsScreen";
 import SurveyScreen from "./SurveyScreen";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
@@ -18,6 +22,8 @@ export interface ScreenProps {
   active: ModuleId;
   lang: "id" | "en";
   data: StudioData;
+  user: SonusUser;
+  canEditCatalog: boolean;
   projects: Project[];
   loading: boolean;
   go: (m: ModuleId) => void;
@@ -34,6 +40,10 @@ export function v2Screen(p: ScreenProps): ReactNode {
   switch (p.active) {
     case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
     case "tools": return <Tools lang={p.lang} />;
+    case "components": return <CatalogScreen data={p.data} canEdit={p.canEditCatalog} go={p.go} />;
+    case "settings": return <SettingsScreen user={p.user} />;
+    case "calculator": return <CalculatorScreen data={p.data} onProject={p.onProject} />;
+    case "structure": return <LoadScreen data={p.data} go={p.go} />;
     case "energy": return <EnergyScreen data={p.data} go={p.go} />;
     case "location": return <LocationScreen data={p.data} onProject={p.onProject} edit={p.editProject} />;
     case "survey": return <SurveyScreen data={p.data} go={p.go} />;

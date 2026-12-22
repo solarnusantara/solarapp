@@ -483,6 +483,8 @@ export type HourlySimRequest = {
   acLossPct?: number;
   availabilityPct?: number;
   weatherYear?: number;
+  /** Roof directions, simulated one by one. Shade is the part without sun, by month and hour of solar time. */
+  planes?: Array<{ tiltDeg: number; azimuthDeg: number; kwp: number; beamShade?: number[][]; diffuseShade?: number }>;
   /** One year of hourly weather; the server uses NASA POWER for `weatherYear` without it. */
   weather?: { name: string; utcOffsetH: number; instantH: number; ghi: number[]; dni: number[]; dhi: number[]; temp: number[]; wind: number[] };
 };
@@ -494,6 +496,8 @@ export type HourlySimResponse = {
   /** Missing on servers that only know NASA POWER. */
   weatherName?: string;
   hoursSimulated: number;
+  /** How many roof directions were simulated; missing on servers that take one for all. */
+  planes?: number;
   capacityKwp: number;
   inverterAcKw: number;
   ghiKwhM2: number;

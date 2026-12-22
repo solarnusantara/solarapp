@@ -60,8 +60,8 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
   };
 }
 
-/** `own`: the loss assumptions somebody set for this project; the others are built-in. */
-export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetSettings, own: ReadonlySet<string>): Energy | null {
+/** `own`: the loss assumptions somebody set for this project; the others are built-in. `shaded`: shade was worked out from drawn obstacles. */
+export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetSettings, own: ReadonlySet<string>, shaded = false): Energy | null {
   if (!sim || !isNum(sim.energyAcKwh)) return null;
   const l = sim.losses;
   const from = (...keys: LossKey[]) => (keys.every((k) => own.has(k)) ? "Diisi untuk proyek" : "Asumsi bawaan");
@@ -80,13 +80,13 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
       ...(sim.ghiKwhM2 > 0 ? [{ key: "poa", label: "Kemiringan bidang modul", deltaPct: (sim.poaKwhM2 / sim.ghiKwhM2 - 1) * 100, source: "Simulasi per jam", assumed: false }] : []),
       line("iam", "Pantulan kaca (IAM)", l.iamPct, "Simulasi per jam"),
       fromCond("soiling", "Debu", l.soilingPct, "soilingFlatPct"),
-      fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
+      shaded ? line("shading", "Bayangan", l.shadingPct, "Dari penghalang di layout") : fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
       line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
-      fromCond("mismatch", "Mismatch", l.mismatchPct, "mismatchLossPct"),
-      fromCond("lid", "LID", l.lidPct, "lidLossPct"),
+      fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
+      fromCond("lid", "Penurunan awal modul (LID)", l.lidPct, "lidLossPct"),
       fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
       line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter"),
-      line("clipping", "Clipping", l.clippingPct, "Simulasi per jam"),
+      line("clipping", "Terpotong di inverter (clipping)", l.clippingPct, "Simulasi per jam"),
       fromCond("ac", "Kabel AC", l.acWiringPct, "acWiringLossPct"),
       fromCond("availability", "Ketersediaan sistem", l.availabilityPct, "availabilityPct"),
     ],

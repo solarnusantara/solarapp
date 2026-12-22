@@ -12,6 +12,7 @@ import { energyFromEngine, energyFromHourly, type Energy } from "./energy";
 import { collectWarnings, type Warning } from "./warnings";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { loadWeather, weatherOf } from "./weather";
+import { shadingOf, type Shading } from "./shading";
 
 export type Status = "idle" | "loading" | "ok" | "error";
 export interface StudioData {
@@ -25,6 +26,7 @@ export interface StudioData {
   /** The hourly simulation behind `energy`; null when the linked engine supplied it. */
   sim: api.HourlySimResponse | null;
   losses: ProjectLosses;
+  shading: Shading;
   /** Every loss assumption was set for this project. */
   conditionSaved: boolean;
   warnings: Warning[];
@@ -85,7 +87,10 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineResult = engineReady ? engine.data : null;
   const engineEnergy = useMemo(() => energyFromEngine(engineResult), [engineResult]);
 
-  const req = useMemo(() => (layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition) : null), [design, condition, layout.id, layout.status, id]);
+  // A percentage somebody typed for this project goes before the calculation.
+  const shading = useMemo(() => shadingOf(current, design), [current, design]);
+  const shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
+  const req = useMemo(() => (layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition, shade) : null), [design, condition, shade, layout.id, layout.status, id]);
   const weatherId = weatherOf(current)?.id ?? null;
   const key = req && engineReady && !engineEnergy ? JSON.stringify([req, weatherId]) : null;
   const reqRef = useRef({ req, id, weatherId });
@@ -103,6 +108,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
       let res = weather === null ? null : await api.runHourlySimulation({ ...now.req!, weather });
       // Numbers from other weather than the project chose are worse than no numbers.
       if (weather && res && res.weatherName !== weather.name) res = null;
+      if (res && res.planes !== now.req!.planes!.length) res = null;
       if (res) simCache.set(key, res);
       if (live) setSim({ key, data: res, status: res ? "ok" : "error" });
     }, 400);
@@ -113,14 +119,14 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   useEffect(() => { setSim({ key: null, data: null, status: "idle" }); }, [id]);
 
   const energy = useMemo(
-    () => engineEnergy ?? (key ? energyFromHourly(sim.data, condition, losses.own) : null),
-    [engineEnergy, key, sim.data, losses],
+    () => engineEnergy ?? (key ? energyFromHourly(sim.data, condition, losses.own, !!shade) : null),
+    [engineEnergy, key, sim.data, losses, shade],
   );
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses }) : []),
-    [id, settled, design, energy, energyStatus, losses],
+    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading }) : []),
+    [id, settled, design, energy, energyStatus, losses, shading],
   );
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
@@ -130,5 +136,5 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 
-  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, shading, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
 }

@@ -53,7 +53,7 @@ function useInverter(data: StudioData) {
   return { rows, at: i, pick: setAt, row: rows[i] as InverterRow | undefined };
 }
 
-const COLORS = ["#b8f36b", "#5eb1ff", "#ff8a65", "#c9a7ff", "#f2b544", "#58d6c4"];
+const COLORS = ["#5eb1ff", "#7fc8a0", "#ff8a65", "#c9a7ff", "#f2b544", "#58d6c4"];
 
 /** Module plan coloured by inverter. One path per inverter keeps 1,200 modules cheap to draw. */
 function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: number) => void }) {
