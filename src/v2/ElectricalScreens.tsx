@@ -1,0 +1,279 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
+import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
+import { downloadPreliminarySldDxf } from "../PreliminarySLD";
+import { AUTHENTIC_INVERTERS, isDesignableInverter } from "../pvDatabase";
+import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
+import { num } from "./format";
+import SldDiagram from "./SldDiagram";
+import type { ModuleId } from "./steps";
+import { Empty, Row, Screen, Section, Table, Title } from "./ui";
+import type { StudioData } from "./useStudioData";
+
+interface Props { data: StudioData; go: (m: ModuleId) => void }
+
+const LABEL: Record<Check, string> = { ok: "Lolos", warn: "Periksa", error: "Tidak lolos", need: "Perlu data" };
+export const CheckMark = ({ v }: { v: Check }) => (
+  <span className={`s2-check is-${v}`}>{v === "ok" ? <CircleCheck size={14} aria-hidden="true" /> : v === "need" ? <CircleAlert size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{LABEL[v]}</span>
+);
+
+const NoLayout = ({ go, title }: { go: Props["go"]; title: string }) => (
+  <Screen label={title}><Title>{title}</Title>
+    <Empty title="Belum ada modul" body="String, kabel dan proteksi dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
+  </Screen>
+);
+
+function InverterList({ rows, at, pick, children }: { rows: InverterRow[]; at: number; pick: (i: number) => void; children?: ReactNode }) {
+  return (
+    <aside className="s2-left" aria-label="Inverter">
+      <h2>Inverter</h2>
+      <div className="s2-list">
+        {rows.map((r) => (
+          <button type="button" key={r.index} className={r.index === at ? "is-on" : undefined} aria-pressed={r.index === at} onClick={() => pick(r.index)}>
+            <span><b>{r.label}</b><i>DC/AC {num(r.dcAc, 2)}</i></span><small>{num(r.strings)} string, {num(r.dcKwp, 1)} kWp</small>
+          </button>
+        ))}
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+/** Engine tables for a linked project, opened on request so they cost nothing until then. */
+function EngineReport({ id, render }: { id: string | null; render: (designId: string) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (!id) return null;
+  return <Section title="Hasil engine" end={<button type="button" className="s2-link" onClick={() => setOpen((v) => !v)}>{open ? "Tutup" : "Buka"}</button>}>{open && render(id)}</Section>;
+}
+
+function useInverter(data: StudioData) {
+  const rows = useMemo(() => inverterRows(data.design), [data.design]);
+  const [at, setAt] = useState(0);
+  const i = Math.min(at, Math.max(0, rows.length - 1));
+  return { rows, at: i, pick: setAt, row: rows[i] as InverterRow | undefined };
+}
+
+const COLORS = ["#b8f36b", "#5eb1ff", "#ff8a65", "#c9a7ff", "#f2b544", "#58d6c4"];
+
+/** Module plan coloured by inverter. One path per inverter keeps 1,200 modules cheap to draw. */
+function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: number) => void }) {
+  const s = data.design.solution!, panels = data.design.panels;
+  const { paths, box } = useMemo(() => {
+    const paths = s.stringGroups.map(() => "");
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of panels) {
+      const i = s.panelClusterMap.get(p.id) ?? 0;
+      if (paths[i] !== undefined) paths[i] += `M${p.x} ${p.y}h${p.w}v${p.h}h${-p.w}z`;
+      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h);
+    }
+    for (const p of s.inverterPins) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.04;
+    return { paths, box: [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad] };
+  }, [s, panels]);
+  const r = Math.max(box[2], box[3]) / 70;
+  return (
+    <svg className="s2-plan" viewBox={box.join(" ")} role="img" aria-label="Denah modul per inverter">
+      {paths.map((d, i) => <path key={i} d={d} fill={COLORS[i % COLORS.length]} fillOpacity={i === at ? 0.85 : 0.25} stroke="#0e1311" strokeWidth={r / 14} onClick={() => pick(i)} />)}
+      {s.inverterPins.map((p, i) => (
+        <g key={p.id} onClick={() => pick(i)}>
+          <circle cx={p.x} cy={p.y} r={r} fill="#0c100f" stroke={COLORS[i % COLORS.length]} strokeWidth={r / 6} />
+          <text x={p.x} y={p.y} dy={r * 0.38} textAnchor="middle" fontSize={r * 1.1} fontWeight={600} fill="#e8eee9">{i + 1}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function InverterForm({ data }: { data: StudioData }) {
+  const cfg = data.design.config!, s = data.design.solution!;
+  const start = { inverterId: s.inverter.id, count: String(s.inverterCount), perString: cfg.manualModulesPerString ? String(cfg.manualModulesPerString) : "" };
+  const [form, setForm] = useState(start);
+  const [state, setState] = useState<{ busy: boolean; error: string | null; done: boolean }>({ busy: false, error: null, done: false });
+  const key = JSON.stringify(start);
+  useEffect(() => { setForm(JSON.parse(key)); }, [key]);
+  const options = useMemo(() => AUTHENTIC_INVERTERS.filter(isDesignableInverter).slice().sort((a, b) => a.manufacturer.localeCompare(b.manufacturer) || a.ratedPowerKw - b.ratedPowerKw), [s]);
+  const count = Number(form.count), per = form.perString === "" ? null : Number(form.perString);
+  const valid = Number.isInteger(count) && count >= 1 && count <= 500 && (per === null || (Number.isInteger(per) && per >= 1 && per <= 60));
+  const changed = JSON.stringify(form) !== key || !data.design.inverterChosen;
+  const save = async () => {
+    setState({ busy: true, error: null, done: false });
+    const error = await data.saveElectrical({ inverterId: form.inverterId, inverterCount: count, manualModulesPerString: per });
+    setState({ busy: false, error, done: !error });
+  };
+  return (
+    <Section title="Pilihan inverter">
+      <form className="s2-form" onSubmit={(e) => { e.preventDefault(); if (valid) save(); }}>
+        <label className="s2-field">Tipe
+          <select className="s2-input" value={form.inverterId} onChange={(e) => setForm({ ...form, inverterId: e.target.value })}>
+            {options.map((i) => <option key={i.id} value={i.id}>{i.manufacturer} {i.model}, {num(i.ratedPowerKw)} kW</option>)}
+          </select></label>
+        <div className="s2-form-2">
+          <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} /></label>
+          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} /></label>
+        </div>
+        <button type="submit" className="s2-btn is-wide" disabled={!valid || !changed || state.busy}>{state.busy ? "Menyimpan" : data.design.inverterChosen ? "Simpan" : "Pakai pilihan ini"}</button>
+        <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Sekarang memakai saran otomatis.")}</p>
+      </form>
+    </Section>
+  );
+}
+
+export function StringScreen({ data, go }: Props) {
+  const { rows, at, pick, row } = useInverter(data);
+  const s = data.design.solution;
+  if (!s || !row) return <NoLayout go={go} title="String" />;
+  const inv = row.inverter;
+  const spare = rows.reduce((a, r) => a + r.unassigned, 0);
+  return (
+    <div className="s2-with-left">
+      <InverterList rows={rows} at={at} pick={pick}>
+        <p className="s2-note">{num(s.totalStrings)} string, {num(s.totalModules - spare)} dari {num(s.totalModules)} modul terhubung.</p>
+        {spare > 0 && <p className="s2-note is-warn">{num(spare)} modul belum masuk string. Ubah modul per string atau jumlah modul.</p>}
+      </InverterList>
+      <Screen label="String" side={<>
+        <InverterForm data={data} />
+        <Section title={`${inv.manufacturer} ${inv.model}`}>
+          <Row label="Daya AC" value={`${num(inv.ratedPowerKw)} kW`} />
+          <Row label="Jendela MPPT" value={`${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V`} />
+          <Row label="Tegangan DC maks" value={`${num(inv.maxDcVoltageV)} V`} />
+          <Row label="Arus DC maks" value={`${num(inv.maxDcCurrentA)} A`} />
+          <Row label="MPPT, input DC" value={`${num(inv.mpptCount)}, ${num(inv.totalDcInputs)}`} />
+        </Section>
+        <Section title={`Pemeriksaan string, ${s.chosenModulesPerString} modul seri`}>
+          <ul className="s2-checks">{s.validations.map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
+        </Section>
+      </>}>
+        <Plan data={data} at={at} pick={pick} />
+        <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
+          <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
+            cols={[
+              { head: "MPPT", cell: (r) => `MPPT ${r.mppt}` },
+              { head: "String", right: true, cell: (r) => num(r.strings) },
+              { head: "Modul", right: true, cell: (r) => num(r.modules) },
+              { head: "Voc maks", right: true, cell: () => `${num(s.stringVocColdV, 1)} V` },
+              { head: "Vmp min", right: true, cell: () => `${num(s.stringVmpHotV, 1)} V` },
+              { head: "Imp", right: true, cell: (r) => `${num(r.impA, 1)} A` },
+              { head: "Input", cell: (r) => <CheckMark v={r.check} /> },
+            ]} />
+          <p className="s2-note">String dibagi rata ke semua MPPT.</p>
+        </Section>
+        <EngineReport id={data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
+      </Screen>
+    </div>
+  );
+}
+
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function CableScreen({ data, go }: Props) {
+  const { rows } = useInverter(data);
+  const s = data.design.solution;
+  if (!s || !rows.length) return <NoLayout go={go} title="Kabel" />;
+  const dcTotal = rows.reduce((a, r) => a + r.strings * r.dcLengthM * 2, 0);
+  const noAc = rows.some((r) => r.acLengthM === null);
+  const safe = (data.project?.name ?? "proyek").replace(/[^\w-]+/g, "-");
+  return (
+    <Screen label="Kabel" side={<>
+      <Section title="Parameter">
+        <Row label="ρ tembaga 70 °C" value="0,0217 Ω·mm²/m" />
+        <Row label="Batas drop DC" value="1,5 %" />
+        <Row label="Batas drop AC" value="2,0 %" />
+        <Row label="KHA per ukuran" value="IEC 60364-5-52" />
+        <Row label="Panjang DC" value="Siku, ditambah 4 m" />
+      </Section>
+      <Section title="Total DC"><Row label={s.stringCable.label} value={`${num(dcTotal)} m`} /><p className="s2-note">Kutub plus dan minus, belum termasuk sisa potong.</p></Section>
+      <Section title="Belum dihitung">
+        <Row label="Koreksi suhu atap" value="Perlu data" tone="warn" /><Row label="Pengelompokan di tray" value="Perlu data" tone="warn" /><Row label="Isi tray" value="Perlu data" tone="warn" />
+        <p className="s2-note">KHA memakai faktor koreksi 1,00. Untuk tray, pakai Alat cepat.</p>
+        <button type="button" className="s2-link" onClick={() => go("tools")}>Buka Alat cepat</button>
+      </Section>
+    </>}>
+      <Title sub="Panjang DC dari posisi modul dan inverter di layout." end={<button type="button" className="s2-btn" onClick={() => download(`Jadwal-kabel-${safe}.csv`, cableCsv(data.design, rows), "text/csv;charset=utf-8")}><Download size={14} aria-hidden="true" />Unduh jadwal kabel</button>}>Kabel DC dan AC</Title>
+      <Section title="String DC" end={<span className="s2-unit">{num(s.totalStrings)} string</span>}>
+        <Table label="Kabel string DC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
+          { head: "Tujuan", cell: (r) => r.label }, { head: "String", right: true, cell: (r) => num(r.strings) },
+          { head: "Panjang satu arah", right: true, cell: (r) => `${num(r.dcLengthM, 1)} m` }, { head: "Imp", right: true, cell: () => `${num(s.moduleSpec.imp, 2)} A` },
+          { head: "Kabel", cell: () => s.stringCable.label }, { head: "KHA", right: true, cell: () => `${num(s.stringCable.ampacityA)} A` },
+          { head: "Drop", right: true, cell: (r) => `${num(r.dcDropPct, 2)} %` }, { head: "Status", cell: (r) => <CheckMark v={r.dcCheck} /> },
+        ]} />
+        <p className="s2-note">Panjang adalah rata-rata semua string ke inverter itu.</p>
+      </Section>
+      <Section title="Feeder AC">
+        <Table label="Feeder AC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
+          { head: "Ruas", cell: (r) => `${r.label} ke ACDB` }, { head: "Ib", right: true, cell: (r) => `${num(r.ibA, 1)} A` }, { head: "1,25 × Ib", right: true, cell: (r) => `${num(r.ibA * 1.25, 1)} A` },
+          { head: "Kabel", cell: () => s.acCable.label }, { head: "KHA", right: true, cell: () => `${num(s.acCable.ampacityA)} A` },
+          { head: "Panjang", right: true, cell: (r) => (r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`) }, { head: "Drop", right: true, cell: (r) => (r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)} %`) },
+          { head: "Status", cell: (r) => <CheckMark v={r.acCheck} /> },
+        ]} />
+        {noAc && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC butuh posisi panel AC. Geser penanda MDP di layout.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
+      </Section>
+      <EngineReport id={data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
+    </Screen>
+  );
+}
+
+const ProtectionTable = ({ title, rows }: { title: string; rows: ProtectionRow[] }) => (
+  <Section title={title}>
+    <Table label={title} rows={rows} rowKey={(r) => r.item} empty="" cols={[
+      { head: "Komponen", width: "18%", cell: (r) => r.item }, { head: "Syarat", width: "24%", cell: (r) => <span className="s2-dim">{r.rule}</span> },
+      { head: "Hitungan", width: "12%", right: true, cell: (r) => (r.value === null ? "-" : `${num(r.value, r.digits)} ${r.unit}`) },
+      { head: "Dipilih", width: "14%", cell: (r) => r.picked ?? "-" }, { head: "Status", width: "13%", cell: (r) => <CheckMark v={r.check} /> },
+      { head: "Sumber", cell: (r) => <small className="s2-dim">{r.source}</small> },
+    ]} />
+  </Section>
+);
+
+export function ProtectionScreen({ data, go }: Props) {
+  const { rows, at, pick } = useInverter(data);
+  const p = useMemo(() => protection(data.design, rows, at), [data.design, rows, at]);
+  if (!p) return <NoLayout go={go} title="Proteksi dan grounding" />;
+  const need = [...p.dc, ...p.ac, ...p.earth].filter((r) => r.check === "need").length;
+  return (
+    <div className="s2-with-left">
+      <InverterList rows={rows} at={at} pick={pick} />
+      <Screen label="Proteksi dan grounding" side={<>
+        <Section title="Ambang commissioning">
+          <Row label={<>Tahanan isolasi DC<small className="s2-sub">IEC 62446-1</small></>} value="≥ 1,0 MΩ" />
+          <Row label={<>Tahanan elektroda bumi<small className="s2-sub">PUIL 2011</small></>} value="< 5,0 Ω" />
+          <Row label={<>Pemutusan anti-islanding<small className="s2-sub">IEC 62116</small></>} value="< 2,0 s" />
+        </Section>
+        {need > 0 && <p className="s2-note">{need} baris &quot;Perlu data&quot; belum punya sumber. Isinya tidak ditebak.</p>}
+      </>}>
+        <Title sub="Per inverter. Arus dan tegangan dari datasheet, string dan kabel proyek ini.">Proteksi, breaker dan grounding</Title>
+        <ProtectionTable title="Sisi DC" rows={p.dc} />
+        <ProtectionTable title="Sisi AC" rows={p.ac} />
+        <ProtectionTable title="Grounding" rows={p.earth} />
+        <EngineReport id={data.engineDesignId} render={(id) => <ProtectionPanel designId={id} />} />
+      </Screen>
+    </div>
+  );
+}
+
+export function SldScreen({ data, go }: Props) {
+  const { rows } = useInverter(data);
+  const p = useMemo(() => protection(data.design, rows, 0), [data.design, rows]);
+  const s = data.design.solution;
+  if (!s || !p) return <NoLayout go={go} title="SLD" />;
+  const name = data.project?.name ?? "Proyek";
+  return (
+    <Screen label="SLD" side={<>
+      <Section title="Komponen">
+        <Row label="Array PV" value={num(rows.length)} /><Row label="Inverter" value={num(rows.length)} />
+        <Row label="MCCB inverter" value={p.mccbA ? `${rows.length} × ${num(p.mccbA)} A` : "-"} /><Row label="Incomer ACDB" value={p.incomerA ? `${num(p.incomerA)} A` : "-"} />
+        <Row label="Feeder AC" value={s.acCable.label} /><Row label="PE feeder" value={`${peSizeMm2(s.acCable.sizeMm2)} mm²`} />
+      </Section>
+      <Section title="Butuh data"><Row label="LVMDP eksisting" value="-" /><Row label="Meter PLN" value="-" /><Row label="Trafo" value="-" /></Section>
+      <Section title="Ekspor">
+        <button type="button" className="s2-btn is-wide" onClick={() => downloadPreliminarySldDxf(s, name)}><Download size={14} aria-hidden="true" />DXF</button>
+        <p className="s2-note">Gambar awal. Lengkapi garis putus-putus sebelum dipakai untuk SLO.</p>
+      </Section>
+    </>}>
+      <SldDiagram name={name} rows={rows} solution={s} protection={p} />
+    </Screen>
+  );
+}

@@ -26,6 +26,9 @@ export interface StudioDesign {
   address: string | null;
   ground: boolean;
   solution: ElectricalSolution | null;
+  /** The settings `solution` was solved with; null while nothing is drawn. */
+  config: ElectricalDesignConfig | null;
+  panels: Array<{ id: number; x: number; y: number; w: number; h: number }>;
   /** false: the inverter is the automatic recommendation, nobody picked it. */
   inverterChosen: boolean;
 }
@@ -88,9 +91,10 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     ?? null;
 
   let solution: ElectricalSolution | null = null;
+  let config: ElectricalDesignConfig | null = null;
   if (panels.length && dcKwp) {
     const rec = recommendInverter(dcKwp);
-    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, fin(s.areaWidth) || 220000, fin(s.areaHeight) || 120000, {
+    config = {
       inverterId: cfg?.inverterId || rec.inverter.id,
       inverterCount: fin(cfg?.inverterCount) || rec.count,
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
@@ -103,7 +107,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       tMaxCellC: fin(cfg?.tMaxCellC) ?? 65,
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
-    });
+    };
+    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, fin(s.areaWidth) || 220000, fin(s.areaHeight) || 120000, config);
   }
 
   return {
@@ -111,7 +116,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: fin(s.tilt) || 10, tiltSet: !!fin(s.tilt), azimuth: fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, inverterChosen: !!cfg?.inverterId,
+    solution, config, panels, inverterChosen: !!cfg?.inverterId,
   };
 }
 
