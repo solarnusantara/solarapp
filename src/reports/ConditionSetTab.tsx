@@ -226,62 +226,57 @@ function EnergyFlowSvg({
         const xEnd = barLeft + wEnd;
         const isZero = r.pct <= 0.001;
 
-        // Smooth thick 90° Bézier curved ribbon proportional to loss %
-        const thickness = isZero ? 1.2 : Math.max(2.2, Math.min(20, (r.pct / 10) * 24));
+        // Exact concentric 90° quarter-circle Sankey elbow:
+        // thickness t === exact step width (xStart - xEnd), so no bump, no overlap, uniform bend!
+        const stepW = Math.max(0, xStart - xEnd);
+        const t = isZero ? 1.0 : Math.max(1.5, stepW);
+        const rIn = isZero ? 6 : 8;
+        const rOut = rIn + t;
+        const cx = xStart + rIn;
+        const cy = y + 2;
         const rColor = r.isCustom ? customColor : lossBarColor;
-        const ribbonY = y + 14;
-        const turnR = Math.min(20, Math.max(8, (ribbonEndX - xEnd) * 0.35));
+        const labelY = cy + rIn + t / 2;
 
-        const outerPath = [
-          `M ${xEnd} ${y + 2}`,
-          `C ${xEnd} ${ribbonY - turnR * 0.1}, ${xEnd + turnR * 0.2} ${ribbonY - thickness / 2}, ${xEnd + turnR} ${ribbonY - thickness / 2}`,
-          `L ${ribbonEndX} ${ribbonY - thickness / 2}`,
-          `L ${ribbonEndX} ${ribbonY + thickness / 2}`,
-          `L ${xEnd + turnR} ${ribbonY + thickness / 2}`,
-          `C ${xEnd + turnR * 0.1} ${ribbonY + thickness / 2}, ${xStart} ${y + thickness + 10}, ${xEnd} ${y + thickness + 12}`,
+        const elbowPath = [
+          `M ${xEnd.toFixed(2)} ${cy.toFixed(2)}`,
+          `A ${rOut.toFixed(2)} ${rOut.toFixed(2)} 0 0 0 ${cx.toFixed(2)} ${(cy + rOut).toFixed(2)}`,
+          `L ${ribbonEndX.toFixed(2)} ${(cy + rOut).toFixed(2)}`,
+          `L ${ribbonEndX.toFixed(2)} ${(cy + rIn).toFixed(2)}`,
+          `L ${cx.toFixed(2)} ${(cy + rIn).toFixed(2)}`,
+          `A ${rIn.toFixed(2)} ${rIn.toFixed(2)} 0 0 1 ${xStart.toFixed(2)} ${cy.toFixed(2)}`,
           "Z",
         ].join(" ");
 
         return (
           <g key={r.key}>
-            {/* Solid crisp stepped green bar */}
+            {/* Solid crisp stepped green column — completely flush with zero bump */}
             <rect
               x={barLeft}
               y={y}
               width={wEnd}
-              height={rowH + 0.4}
+              height={rowH + 0.5}
               fill={barColor}
             />
-            {/* Top shoulder notch representing the energy peeled off at this stage */}
-            {!isZero && (
-              <rect
-                x={xEnd}
-                y={y}
-                width={Math.max(1.5, xStart - xEnd)}
-                height={Math.min(thickness * 0.6, rowH * 0.35)}
-                fill={barColor}
-              />
-            )}
 
-            {/* Smooth curved loss ribbon */}
+            {/* Exact concentric curved loss ribbon */}
             {isZero ? (
               <line
                 x1={xEnd}
-                y1={ribbonY}
+                y1={labelY}
                 x2={ribbonEndX}
-                y2={ribbonY}
+                y2={labelY}
                 stroke={muted}
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
             ) : (
-              <path d={outerPath} fill={rColor} opacity={r.isCustom ? 0.92 : 0.85} />
+              <path d={elbowPath} fill={rColor} />
             )}
 
             {/* Right-side label, source, %, MWh */}
             <text
               x={labelX}
-              y={ribbonY + 2}
+              y={labelY + 1}
               fontSize={10.2}
               fontWeight={isZero ? 500 : 700}
               fill={r.isCustom ? customColor : isZero ? muted : ink}
@@ -289,12 +284,12 @@ function EnergyFlowSvg({
               {r.label}
               {r.isCustom ? " [Kustom]" : ""}
             </text>
-            <text x={labelX} y={ribbonY + 13} fontSize={8} fill={muted}>
+            <text x={labelX} y={labelY + 12} fontSize={8} fill={muted}>
               {r.source.length > 36 ? `${r.source.slice(0, 36)}…` : r.source}
             </text>
             <text
               x={pctX}
-              y={ribbonY + 2}
+              y={labelY + 1}
               fontSize={10}
               fontWeight={isZero ? 500 : 700}
               fill={r.isCustom ? customColor : isZero ? muted : ink}
@@ -302,7 +297,7 @@ function EnergyFlowSvg({
             >
               {isZero ? "0%" : `-${fmtId(r.pct, 2)}%`}
             </text>
-            <text x={mwhX} y={ribbonY + 2} fontSize={10} fill={subInk} textAnchor="end">
+            <text x={mwhX} y={labelY + 1} fontSize={10} fill={subInk} textAnchor="end">
               {isZero ? "—" : fmtId(r.lossMwh, 1)}
             </text>
           </g>
