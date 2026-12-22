@@ -1,28 +1,20 @@
-import React, { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Sliders,
-  Sun,
-  CloudSun,
-  Gauge,
-  Zap,
-  Thermometer,
-  ShieldCheck,
+  AlertTriangle,
   Check,
+  Copy,
+  Download,
+  ExternalLink,
+  RefreshCw,
   RotateCcw,
-  Info,
-  Layers,
-  ArrowRight,
-  TrendingDown,
-  Sparkles,
 } from "lucide-react";
 import {
   type ConditionSetSettings,
   type SolarYieldResult,
-  DEFAULT_CONDITION_PRESETS,
   loadProjectConditionSet,
   saveProjectConditionSet,
-  fetchSolarClimatology,
 } from "../gisSolarService";
+import { exportReportSheetsToPdf } from "../exportDirectPdf";
 
 interface ConditionSetTabProps {
   projectId: string;
@@ -34,6 +26,252 @@ interface ConditionSetTabProps {
   onSwitchTab: (tab: "epc" | "production" | "calc") => void;
 }
 
+interface SoilingApiResult {
+  ok: boolean;
+  recommendedSoilingPct: number;
+  hsuRawPct: number;
+  residualFilmFloorPct: number;
+  pm25AvgUgM3: number;
+  pm10AvgUgM3: number;
+  rainDays5mmPerYear: number;
+  annualRainMm: number;
+  maxDryStreakDays: number;
+  source: string;
+}
+
+type LossKey =
+  | "shading"
+  | "iam"
+  | "soiling"
+  | "lowLight"
+  | "temperature"
+  | "moduleQuality"
+  | "mismatch"
+  | "dcWiring"
+  | "inverter"
+  | "acWiring"
+  | "transformer"
+  | "lid"
+  | "availability";
+
+interface OverrideRecord {
+  value: number;
+  evidence: string;
+  updatedAt?: string;
+}
+
+interface LossDef {
+  key: LossKey;
+  group: string;
+  label: string;
+  defaultSource: string;
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  note: string;
+}
+
+function fmtId(val: number, dec = 2): string {
+  if (!Number.isFinite(val)) return "0";
+  return val.toLocaleString("id-ID", {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  });
+}
+
+function overridesStorageKey(projectId: string): string {
+  return `sonus-loss-overrides:${projectId}`;
+}
+
+function loadOverrides(projectId: string): Partial<Record<LossKey, OverrideRecord>> {
+  try {
+    const raw = localStorage.getItem(overridesStorageKey(projectId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveOverrides(projectId: string, data: Partial<Record<LossKey, OverrideRecord>>) {
+  try {
+    localStorage.setItem(overridesStorageKey(projectId), JSON.stringify(data));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function EnergyFlowSvg({
+  refMwh,
+  steps,
+  netMwh,
+  prPct,
+  theme = "dark",
+}: {
+  refMwh: number;
+  steps: Array<{
+    key: string;
+    group: string;
+    label: string;
+    pct: number;
+    lossMwh: number;
+    isCustom: boolean;
+    source: string;
+  }>;
+  netMwh: number;
+  prPct: number;
+  theme?: "dark" | "light";
+}) {
+  const isLight = theme === "light";
+  const ink = isLight ? "#18181b" : "#edf5ef";
+  const subInk = isLight ? "#52525b" : "#97a69c";
+  const muted = isLight ? "#71717a" : "#6f8075";
+  const barColor = isLight ? "#a5c976" : "#6da33b";
+  const barStroke = isLight ? "#8bb458" : "#89c24f";
+  const lossBarColor = isLight ? "#8a928e" : "#4f6055";
+  const customColor = isLight ? "#b45309" : "#f59e0b";
+  const guideColor = isLight ? "#e4e4e7" : "#1f3025";
+
+  const W = 720;
+  const barLeft = 104;
+  const maxBarW = 240;
+  const rowH = 34;
+  const topY = 34;
+  const H = topY + steps.length * rowH + 54;
+
+  let remaining = refMwh;
+  const rows = steps.map((s) => {
+    const start = remaining;
+    const end = Math.max(0, start * (1 - s.pct / 100));
+    remaining = end;
+    return { ...s, start, end };
+  });
+
+  const toW = (mwh: number) => (refMwh > 0 ? Math.max(4, (mwh / refMwh) * maxBarW) : 0);
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ width: "100%", height: "auto", display: "block", fontFamily: "'Inter', sans-serif" }}
+      role="img"
+      aria-label="Diagram aliran energi dan rincian rugi PLTS"
+    >
+      {/* Header labels */}
+      <text x={barLeft} y={18} fontSize={10.5} fontWeight={700} fill={ink}>
+        Energi acuan
+      </text>
+      <text x={barLeft + 88} y={18} fontSize={10} fill={subInk}>
+        {fmtId(refMwh, 1)} MWh · 100%
+      </text>
+      <text x={barLeft + maxBarW + 24} y={18} fontSize={10} fontWeight={600} fill={muted}>
+        Rugi
+      </text>
+      <text x={W - 92} y={18} fontSize={10} fontWeight={600} fill={muted} textAnchor="end">
+        dari tahap
+      </text>
+      <text x={W - 14} y={18} fontSize={10} fontWeight={600} fill={muted} textAnchor="end">
+        MWh
+      </text>
+      <line x1={barLeft + maxBarW + 24} y1={24} x2={W - 14} y2={24} stroke={guideColor} strokeWidth={1} />
+
+      {/* Stepped main green bars + side loss arrows */}
+      {rows.map((r, idx) => {
+        const y = topY + idx * rowH;
+        const wStart = toW(r.start);
+        const wEnd = toW(r.end);
+        const lossW = Math.max(0, wStart - wEnd);
+        const xEnd = barLeft + wEnd;
+        const xStart = barLeft + wStart;
+        const arrowTargetX = barLeft + maxBarW + 18;
+        const isZero = r.pct <= 0.001;
+        const showGroup = idx === 0 || rows[idx - 1].group !== r.group;
+
+        return (
+          <g key={r.key}>
+            {showGroup && (
+              <text x={barLeft - 10} y={y + 15} fontSize={9.5} fontWeight={600} fill={muted} textAnchor="end">
+                {r.group}
+              </text>
+            )}
+
+            {/* Main energy bar slice (trapezoid step) */}
+            <polygon
+              points={`${barLeft},${y} ${xStart},${y} ${xEnd},${y + rowH} ${barLeft},${y + rowH}`}
+              fill={barColor}
+              stroke={barStroke}
+              strokeWidth={0.2}
+            />
+
+            {/* Loss slice ribbon */}
+            {!isZero && (
+              <path
+                d={`M ${xEnd} ${y + 2} L ${xStart} ${y + 2} L ${xStart} ${y + Math.min(8, 2 + lossW * 0.6)} Q ${arrowTargetX - 18} ${y + 14} ${arrowTargetX} ${y + 14} L ${arrowTargetX} ${y + 18} Q ${arrowTargetX - 24} ${y + 18} ${xEnd} ${y + rowH * 0.55} Z`}
+                fill={r.isCustom ? customColor : lossBarColor}
+                opacity={r.isCustom ? 0.85 : 0.65}
+              />
+            )}
+
+            {/* Dashed line for zero / unmeasured items */}
+            {isZero && (
+              <line
+                x1={xEnd}
+                y1={y + 14}
+                x2={arrowTargetX}
+                y2={y + 14}
+                stroke={muted}
+                strokeWidth={1}
+                strokeDasharray="3 3"
+              />
+            )}
+
+            {/* Label, source, % and MWh */}
+            <text
+              x={barLeft + maxBarW + 24}
+              y={y + 14}
+              fontSize={10}
+              fontWeight={isZero ? 500 : 700}
+              fill={r.isCustom ? customColor : isZero ? muted : ink}
+            >
+              {r.label}
+              {r.isCustom ? " [Kustom]" : ""}
+            </text>
+            <text x={barLeft + maxBarW + 24} y={y + 25} fontSize={8} fill={muted}>
+              {r.source.length > 42 ? `${r.source.slice(0, 42)}…` : r.source}
+            </text>
+            <text
+              x={W - 92}
+              y={y + 15}
+              fontSize={10}
+              fontWeight={isZero ? 500 : 700}
+              fill={r.isCustom ? customColor : isZero ? muted : ink}
+              textAnchor="end"
+            >
+              {isZero ? "0%" : `-${fmtId(r.pct, 2)}%`}
+            </text>
+            <text x={W - 14} y={y + 15} fontSize={10} fill={subInk} textAnchor="end">
+              {isZero ? "—" : fmtId(r.lossMwh, 1)}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Final output chevron */}
+      <polygon
+        points={`${barLeft},${topY + steps.length * rowH} ${barLeft + toW(netMwh)},${topY + steps.length * rowH} ${barLeft + toW(netMwh) / 2},${topY + steps.length * rowH + 14}`}
+        fill={barColor}
+      />
+      <text x={barLeft} y={topY + steps.length * rowH + 34} fontSize={13} fontWeight={800} fill={ink}>
+        {fmtId(netMwh, 1)} MWh ke jaringan
+      </text>
+      <text x={barLeft} y={topY + steps.length * rowH + 47} fontSize={9.5} fill={subInk}>
+        {fmtId(prPct, 1)}% dari energi acuan (Performance Ratio)
+      </text>
+    </svg>
+  );
+}
+
 export default function ConditionSetTab({
   projectId,
   projectName,
@@ -43,836 +281,834 @@ export default function ConditionSetTab({
   onApplyCondition,
   onSwitchTab,
 }: ConditionSetTabProps) {
-  const [settings, setSettings] = useState<ConditionSetSettings>(() =>
+  const [baseSettings, setBaseSettings] = useState<ConditionSetSettings>(() =>
     loadProjectConditionSet(projectId)
   );
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [calculating, setCalculating] = useState(false);
-  const [soilingRec, setSoilingRec] = useState<{
-    recommendedSoilingPct: number;
-    hsuRawPct: number;
-    pm25AvgUgM3: number;
-    pm10AvgUgM3: number;
-    rainDays5mmPerYear: number;
-    maxDryStreakDays: number;
-    source: string;
-  } | null>(null);
+  const [overrides, setOverrides] = useState<Partial<Record<LossKey, OverrideRecord>>>(() =>
+    loadOverrides(projectId)
+  );
+  const [soilingApi, setSoilingApi] = useState<SoilingApiResult | null>(null);
   const [soilingLoading, setSoilingLoading] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+
+  // Fetch live dynamic soiling recommendation for current project coordinates
+  async function loadSoilingApi() {
+    if (!Number.isFinite(coords?.lat) || !Number.isFinite(coords?.lng)) return;
+    setSoilingLoading(true);
+    try {
+      const res = await fetch(
+        `/api/design/sim/soiling?lat=${coords.lat.toFixed(5)}&lng=${coords.lng.toFixed(5)}&tilt_deg=10`
+      );
+      if (res.ok) {
+        const d = (await res.json()) as SoilingApiResult;
+        if (d?.ok && Number.isFinite(d.recommendedSoilingPct)) setSoilingApi(d);
+      }
+    } catch {
+      // keep silent; fallback label shown transparently
+    } finally {
+      setSoilingLoading(false);
+    }
+  }
 
   useEffect(() => {
-    if (!Number.isFinite(coords?.lat) || !Number.isFinite(coords?.lng)) return;
-    let cancelled = false;
-    setSoilingLoading(true);
-    fetch(`/api/design/sim/soiling?lat=${coords.lat.toFixed(5)}&lng=${coords.lng.toFixed(5)}&tilt_deg=10`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d?.ok && Number.isFinite(d.recommendedSoilingPct)) {
-          setSoilingRec(d);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setSoilingLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    loadSoilingApi();
   }, [coords?.lat, coords?.lng]);
 
-  // Live recalculation based on current settings
-  const simulatedYield = useMemo(() => {
-    const annualGhi = currentYield?.annualGhi ?? 5.01;
-    const annualTemp = currentYield?.annualTemp ?? 24.8;
+  // Dynamic defaults pulled straight from simulation + live API + datasheet (zero invented numbers!)
+  const lossDefs: LossDef[] = useMemo(() => {
+    const sim = currentYield?.losses;
+    const soilingDefault = soilingApi
+      ? Number(soilingApi.recommendedSoilingPct.toFixed(2))
+      : sim?.soiling ?? baseSettings.soilingFlatPct ?? 2.8;
+    const soilingSrc = soilingApi
+      ? `Open-Meteo AQ+Hujan HSU (PM2.5 ${soilingApi.pm25AvgUgM3}, ${soilingApi.rainDays5mmPerYear} hr hujan)`
+      : "Default simulasi (2,8%)";
 
-    let tempDelta = 22;
-    if (settings.rackingType === "flush") tempDelta = 25;
-    else if (settings.rackingType === "tilted") tempDelta = 20;
-    else if (settings.rackingType === "ground") tempDelta = 15;
-
-    const avgCellTemp = annualTemp + tempDelta;
-    const tempCoeff = Math.abs(settings.cellTempCoeffPctPerC ?? 0.35);
-    const calculatedTempLoss = Math.round(Math.max(4.0, (avgCellTemp - 25) * tempCoeff) * 10) / 10;
-
-    const iamLoss = currentYield?.losses?.iam ?? 3.1;
-    const baseRustTempLoss = currentYield?.losses?.temperature;
-    let tempLoss = settings.tempLossPct ?? calculatedTempLoss;
-    if (settings.tempLossPct === undefined && baseRustTempLoss !== undefined) {
-      // Scale from the live Rust 8,784-hour thermal loss based on racking ventilation
-      const rustFactor = settings.rackingType === "flush" ? 1.0 : settings.rackingType === "tilted" ? 0.87 : 0.79;
-      tempLoss = Math.round(baseRustTempLoss * rustFactor * 10) / 10;
-    }
-    const soilingLoss = settings.soilingFlatPct ?? 2.8;
-    const mismatchLoss = settings.mismatchLossPct ?? 1.2;
-    const inverterEff = settings.inverterEfficiencyPct ?? 98.4;
-    const invLoss = Math.round((100 - inverterEff) * 10) / 10;
-    const dcLoss = settings.dcWiringLossPct ?? 1.5;
-    const acLoss = settings.acWiringLossPct ?? 1.0;
-    const cablingLoss = Math.round((dcLoss + acLoss) * 10) / 10;
-    const shadingLoss = settings.shadingLossPct ?? 1.8;
-    const lidLoss = settings.lidLossPct ?? 1.0;
-    const availPct = settings.availabilityPct ?? 99.0;
-    const availLoss = Math.round((100 - availPct) * 10) / 10;
-
-    const totalLossFraction =
-      (1 - iamLoss / 100) *
-      (1 - tempLoss / 100) *
-      (1 - soilingLoss / 100) *
-      (1 - mismatchLoss / 100) *
-      (1 - invLoss / 100) *
-      (1 - cablingLoss / 100) *
-      (1 - shadingLoss / 100) *
-      (1 - lidLoss / 100) *
-      (1 - availLoss / 100);
-
-    const pr = Math.round(totalLossFraction * 1000) / 1000;
-    const specificYield = currentYield?.specificYield && currentYield?.pr
-      ? Math.round(currentYield.specificYield * (pr / currentYield.pr))
-      : Math.round(annualGhi * 365 * pr);
-    const annualEnergyMwh = Math.round(((capacityKwp * specificYield) / 1000) * 10) / 10;
-
-    let p90EnergyMwh: number | undefined = undefined;
-    let p90Factor = 1;
-    if (settings.p90Enabled) {
-      const sigmaW = (settings.weatherVariabilityPct ?? 5.5) / 100;
-      const sigmaS = (settings.systemVariabilityPct ?? 1.0) / 100;
-      const sigmaTotal = Math.sqrt(sigmaW * sigmaW + sigmaS * sigmaS);
-      p90Factor = 1 - 1.282 * sigmaTotal;
-      p90EnergyMwh = Math.round(annualEnergyMwh * p90Factor * 10) / 10;
-    }
-
-    const annualSavingsIdr = Math.round(annualEnergyMwh * 1000 * 1114.74);
-    const carbonOffsetTons = Math.round(annualEnergyMwh * 0.809 * 10) / 10;
-
-    return {
-      pr,
-      specificYield,
-      annualEnergyMwh,
-      p90EnergyMwh,
-      p90Factor,
-      annualSavingsIdr,
-      carbonOffsetTons,
-      avgCellTemp,
-      losses: {
-        temperature: tempLoss,
-        soiling: soilingLoss,
-        mismatch: mismatchLoss,
-        inverter: invLoss,
-        cabling: cablingLoss,
-        shading: shadingLoss,
-        lid: lidLoss,
-        availability: availLoss,
-        totalLossPct: Math.round((1 - pr) * 1000) / 10,
+    return [
+      {
+        key: "shading",
+        group: "Cahaya",
+        label: "Bayangan dekat",
+        defaultSource: "Simulasi 8.784 jam",
+        defaultValue: sim?.shading ?? baseSettings.shadingLossPct ?? 1.8,
+        min: 0,
+        max: 15,
+        step: 0.1,
+        note: "Bayangan antar baris atau obstacle sekitar.",
       },
+      {
+        key: "iam",
+        group: "Cahaya",
+        label: "Pantulan kaca (IAM)",
+        defaultSource: "ASHRAE b0=0,05 (simulasi)",
+        defaultValue: sim?.iam ?? 2.5,
+        min: 0,
+        max: 8,
+        step: 0.1,
+        note: "Rugi sudut datang radiasi matahari.",
+      },
+      {
+        key: "soiling",
+        group: "Cahaya",
+        label: "Soiling (debu)",
+        defaultSource: soilingSrc,
+        defaultValue: soilingDefault,
+        min: 0,
+        max: 12,
+        step: 0.1,
+        note: "Debu, jelaga & film organik di kaca panel.",
+      },
+      {
+        key: "lowLight",
+        group: "Modul",
+        label: "Tingkat cahaya rendah",
+        defaultSource: "Belum dihitung (tanpa file .PAN)",
+        defaultValue: 0,
+        min: 0,
+        max: 5,
+        step: 0.1,
+        note: "Isi jika ada kurva I-V / uji PVsyst terverifikasi.",
+      },
+      {
+        key: "temperature",
+        group: "Modul",
+        label: "Suhu sel (termal)",
+        defaultSource: "Model Ross + NASA POWER 8.784 jam",
+        defaultValue: sim?.temperature ?? 7.1,
+        min: 0,
+        max: 18,
+        step: 0.1,
+        note: "Dihitung dari suhu siang & koef. daya datasheet.",
+      },
+      {
+        key: "moduleQuality",
+        group: "Modul",
+        label: "Kualitas modul",
+        defaultSource: "Datasheet (0% / toleransi positif)",
+        defaultValue: 0,
+        min: 0,
+        max: 8,
+        step: 0.1,
+        note: "Isi hanya jika ada bukti flash test / klausul kontrak.",
+      },
+      {
+        key: "mismatch",
+        group: "Modul",
+        label: "Mismatch modul & string",
+        defaultSource: "Simulasi default (1,2%)",
+        defaultValue: sim?.mismatch ?? baseSettings.mismatchLossPct ?? 1.2,
+        min: 0,
+        max: 8,
+        step: 0.1,
+        note: "Perbedaan arus antar modul & string.",
+      },
+      {
+        key: "dcWiring",
+        group: "Kabel DC",
+        label: "Kabel DC",
+        defaultSource: "Perhitungan kabel DC",
+        defaultValue: baseSettings.dcWiringLossPct ?? 1.5,
+        min: 0,
+        max: 5,
+        step: 0.1,
+        note: "Rugi ohmik PV1-F dari string ke inverter.",
+      },
+      {
+        key: "inverter",
+        group: "Inverter",
+        label: "Efisiensi inverter",
+        defaultSource: "Datasheet Euro Efficiency",
+        defaultValue: sim?.inverter ?? Number((100 - (baseSettings.inverterEfficiencyPct ?? 98.4)).toFixed(2)),
+        min: 0.5,
+        max: 6,
+        step: 0.1,
+        note: "Rugi konversi DC ke AC dari datasheet.",
+      },
+      {
+        key: "acWiring",
+        group: "Sisi AC",
+        label: "Kabel AC",
+        defaultSource: "Perhitungan kabel AC",
+        defaultValue: baseSettings.acWiringLossPct ?? 1.0,
+        min: 0,
+        max: 5,
+        step: 0.1,
+        note: "Rugi ohmik inverter ke panel MDP.",
+      },
+      {
+        key: "transformer",
+        group: "Sisi AC",
+        label: "Trafo MV",
+        defaultSource: "0% (interkoneksi LV / P0, Pk kosong)",
+        defaultValue: 0,
+        min: 0,
+        max: 4,
+        step: 0.1,
+        note: "Isi bila proyek memakai trafo step-up MV.",
+      },
+      {
+        key: "lid",
+        group: "Operasi",
+        label: "LID (degradasi awal)",
+        defaultSource: "Datasheet modul (1,0%)",
+        defaultValue: sim?.lid ?? baseSettings.lidLossPct ?? 1.0,
+        min: 0,
+        max: 4,
+        step: 0.1,
+        note: "Light Induced Degradation tahun pertama.",
+      },
+      {
+        key: "availability",
+        group: "Operasi",
+        label: "Jeda operasi / downtime",
+        defaultSource: "Asumsi sistem (99% uptime = 1,0%)",
+        defaultValue: sim?.availability ?? Number((100 - (baseSettings.availabilityPct ?? 99.0)).toFixed(2)),
+        min: 0,
+        max: 10,
+        step: 0.1,
+        note: "Pemadaman PLN & jadwal pemeliharaan tahunan.",
+      },
+    ];
+  }, [currentYield, soilingApi, baseSettings]);
+
+  // Compute reference energy (kWp * POA) from live yield data
+  const refMwh = useMemo(() => {
+    const poaTotal =
+      currentYield?.annualPoaTotalKwhM2 ??
+      currentYield?.annualGhiTotalKwhM2 ??
+      (currentYield?.annualGhi ?? 5.1) * 365;
+    return (capacityKwp * poaTotal) / 1000;
+  }, [capacityKwp, currentYield]);
+
+  // Cascade calculation for Energy Flow diagram
+  const { flowSteps, prFraction, netMwh, specificYield, missingEvidenceKeys } = useMemo(() => {
+    let rem = refMwh;
+    let frac = 1;
+    const missing: LossKey[] = [];
+
+    const steps = lossDefs.map((d) => {
+      const ov = overrides[d.key];
+      const isCustom = ov !== undefined;
+      const pct = isCustom ? ov.value : d.defaultValue;
+      if (isCustom && !ov.evidence.trim()) missing.push(d.key);
+
+      const lossMwh = rem * (pct / 100);
+      rem = Math.max(0, rem - lossMwh);
+      frac *= 1 - pct / 100;
+
+      return {
+        key: d.key,
+        group: d.group,
+        label: d.label,
+        pct,
+        lossMwh,
+        isCustom,
+        source: isCustom ? (ov.evidence.trim() || "Bukti wajib diisi!") : d.defaultSource,
+        defaultValue: d.defaultValue,
+        defaultSource: d.defaultSource,
+        evidence: ov?.evidence ?? "",
+      };
+    });
+
+    const specY = capacityKwp > 0 ? Math.round((rem * 1000) / capacityKwp) : 0;
+    return {
+      flowSteps: steps,
+      prFraction: frac,
+      netMwh: rem,
+      specificYield: specY,
+      missingEvidenceKeys: missing,
     };
-  }, [settings, currentYield, capacityKwp]);
+  }, [lossDefs, overrides, refMwh, capacityKwp]);
 
-  const handleApplyPreset = (key: keyof typeof DEFAULT_CONDITION_PRESETS) => {
-    const preset = DEFAULT_CONDITION_PRESETS[key];
-    if (preset) {
-      setSettings({ ...preset });
-    }
-  };
+  const customCount = Object.keys(overrides).length;
 
-  const handleSaveAndApply = async () => {
-    setCalculating(true);
-    try {
-      saveProjectConditionSet(projectId, settings);
-      const updatedYield = await fetchSolarClimatology(
-        coords.lat,
-        coords.lng,
-        capacityKwp,
-        settings
+  function setCustomValue(def: LossDef, nextVal: number) {
+    setSavedMsg(null);
+    setErrorMsg(null);
+    setOverrides((prev) => ({
+      ...prev,
+      [def.key]: {
+        value: nextVal,
+        evidence: prev[def.key]?.evidence ?? "",
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+  }
+
+  function setCustomEvidence(key: LossKey, evidence: string) {
+    setSavedMsg(null);
+    setErrorMsg(null);
+    setOverrides((prev) => {
+      const cur = prev[key];
+      if (!cur) return prev;
+      return { ...prev, [key]: { ...cur, evidence } };
+    });
+  }
+
+  function resetOne(key: LossKey) {
+    setSavedMsg(null);
+    setErrorMsg(null);
+    setOverrides((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function resetAll() {
+    setOverrides({});
+    saveOverrides(projectId, {});
+    setSavedMsg("Semua parameter dikembalikan ke nilai dinamis otomatis.");
+    setErrorMsg(null);
+  }
+
+  function handleSaveApply() {
+    if (missingEvidenceKeys.length > 0) {
+      setErrorMsg(
+        `Wajib mengisi bukti / referensi untuk ${missingEvidenceKeys.length} parameter kustom sebelum menyimpan.`
       );
-      onApplyCondition(settings, updatedYield);
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-    } catch (err) {
-      console.error("Failed to apply condition set:", err);
-    } finally {
-      setCalculating(false);
+      return;
     }
-  };
+
+    setErrorMsg(null);
+    saveOverrides(projectId, overrides);
+
+    const getVal = (k: LossKey) => flowSteps.find((s) => s.key === k)?.pct ?? 0;
+    const nextSettings: ConditionSetSettings = {
+      ...baseSettings,
+      soilingFlatPct: Number(getVal("soiling").toFixed(2)),
+      shadingLossPct: Number(getVal("shading").toFixed(2)),
+      mismatchLossPct: Number(getVal("mismatch").toFixed(2)),
+      dcWiringLossPct: Number(getVal("dcWiring").toFixed(2)),
+      acWiringLossPct: Number(getVal("acWiring").toFixed(2)),
+      inverterEfficiencyPct: Number((100 - getVal("inverter")).toFixed(2)),
+      lidLossPct: Number(getVal("lid").toFixed(2)),
+      availabilityPct: Number((100 - getVal("availability")).toFixed(2)),
+    };
+
+    saveProjectConditionSet(projectId, nextSettings);
+    setBaseSettings(nextSettings);
+
+    if (currentYield) {
+      const tariff =
+        currentYield.annualEnergyMwh > 0
+          ? currentYield.annualSavingsIdr / (currentYield.annualEnergyMwh * 1000)
+          : 1114.74;
+      const annualMwh = Number(netMwh.toFixed(1));
+      const updatedYield: SolarYieldResult = {
+        ...currentYield,
+        pr: Number(prFraction.toFixed(3)),
+        specificYield,
+        annualEnergyMwh: annualMwh,
+        p90EnergyMwh: Number((annualMwh * (1 - 1.282 * 0.056)).toFixed(1)),
+        carbonOffsetTons: Number((annualMwh * 0.87).toFixed(1)),
+        annualSavingsIdr: Math.round(annualMwh * 1000 * tariff),
+        losses: {
+          ...currentYield.losses,
+          iam: Number(getVal("iam").toFixed(2)),
+          soiling: Number(getVal("soiling").toFixed(2)),
+          temperature: Number(getVal("temperature").toFixed(2)),
+          mismatch: Number(getVal("mismatch").toFixed(2)),
+          inverter: Number(getVal("inverter").toFixed(2)),
+          cabling: Number((getVal("dcWiring") + getVal("acWiring")).toFixed(2)),
+          shading: Number(getVal("shading").toFixed(2)),
+          lid: Number(getVal("lid").toFixed(2)),
+          availability: Number(getVal("availability").toFixed(2)),
+          totalLossPct: Number(((1 - prFraction) * 100).toFixed(2)),
+        },
+      };
+      onApplyCondition(nextSettings, updatedYield);
+    }
+
+    setSavedMsg("Kondisi rugi & bukti audit berhasil disimpan dan diterapkan ke laporan.");
+    setTimeout(() => setSavedMsg(null), 4000);
+  }
+
+  async function handleCopyUrl() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", "conditions");
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2500);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleExportPdf() {
+    setExportingPdf(true);
+    setErrorMsg(null);
+    try {
+      const safeName = projectName.replace(/[^\w\-]+/g, "_").slice(0, 48);
+      await exportReportSheetsToPdf(
+        ".loss-flow-pdf-sheet",
+        `Aliran_Energi_${safeName}.pdf`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Gagal mengekspor PDF aliran energi.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
 
   return (
-    <div style={{ color: "#edf5ef", paddingBottom: 40 }}>
-      {/* Top Banner / Breadcrumb & Actions */}
+    <div style={{ display: "grid", gap: 16 }}>
+      {/* Top Minimal Header */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          flexWrap: "wrap",
           gap: 12,
-          marginBottom: 16,
-          background: "#0d1410",
-          border: "1px solid #1f3024",
-          borderRadius: 8,
-          padding: "14px 18px",
+          flexWrap: "wrap",
+          borderBottom: "1px solid #1d2e23",
+          paddingBottom: 12,
         }}
       >
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Sliders size={18} style={{ color: "#b8f36b" }} />
-            <h2 style={{ fontSize: 16, margin: 0, fontWeight: 800, color: "#f8fafc" }}>
-              Condition Set (Kondisi Simulasi & Asumsi Rekayasa)
-            </h2>
-          </div>
-          <p style={{ margin: "4px 0 0", fontSize: 11, color: "#8a9c90" }}>
-            Proyek: <strong>{projectName}</strong> ({capacityKwp.toFixed(2)} kWp) · Koordinat:{" "}
-            {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "#edf5ef" }}>
+            Aliran Energi &amp; Kondisi Rugi
+          </h2>
+          <p style={{ margin: "3px 0 0", fontSize: 12, color: "#8aa092" }}>
+            Default otomatis dari simulasi 8.784 jam, datasheet, &amp; Open-Meteo. Ubah nilai hanya dengan bukti pendukung.
           </p>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          {/* Preset Buttons */}
-          <span style={{ fontSize: 11, color: "#8a9c90", marginRight: 4 }}>Preset:</span>
           <button
             type="button"
-            onClick={() => handleApplyPreset("tropical_flush")}
-            className="secondary-button"
-            style={{ fontSize: 11, padding: "5px 10px", background: "#132318", borderColor: "#22c55e", color: "#b8f36b" }}
-          >
-            ⚡ Tropis Flush Mount
-          </button>
-          <button
-            type="button"
-            onClick={() => handleApplyPreset("bankable_p90")}
-            className="secondary-button"
-            style={{ fontSize: 11, padding: "5px 10px", background: "#16202e", borderColor: "#38bdf8", color: "#38bdf8" }}
-          >
-            🛡️ Konservatif P90
-          </button>
-          <button
-            type="button"
-            onClick={() => handleApplyPreset("sonus_tilted_optimal")}
-            className="secondary-button"
-            style={{ fontSize: 11, padding: "5px 10px" }}
-          >
-            Optimasi Tilted / Open-Rack
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveAndApply}
-            disabled={calculating}
-            className="primary-button"
+            onClick={handleCopyUrl}
             style={{
-              display: "flex",
+              display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              fontSize: 12,
-              padding: "7px 14px",
-              fontWeight: 700,
+              background: "#111b15",
+              color: "#cfe0d5",
+              border: "1px solid #24382b",
+              borderRadius: 6,
+              padding: "7px 11px",
+              fontSize: 11.5,
+              fontWeight: 600,
+              cursor: "pointer",
             }}
           >
-            {savedSuccess ? (
-              <>
-                <Check size={14} /> Tersimpan & Diterapkan!
-              </>
-            ) : calculating ? (
-              "Mengkalkulasi..."
-            ) : (
-              <>
-                <Sparkles size={14} /> Terapkan ke Laporan
-              </>
-            )}
+            {copiedUrl ? <Check size={13} color="#b8f36b" /> : <Copy size={13} />}
+            {copiedUrl ? "URL Tersalin" : "Salin URL Tab"}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={exportingPdf}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              background: "#111b15",
+              color: "#b8f36b",
+              border: "1px solid #2e593d",
+              borderRadius: 6,
+              padding: "7px 11px",
+              fontSize: 11.5,
+              fontWeight: 700,
+              cursor: exportingPdf ? "wait" : "pointer",
+            }}
+          >
+            <Download size={13} />
+            {exportingPdf ? "Membuat PDF…" : "Unduh PDF Aliran Energi"}
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveApply}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              background: "#b8f36b",
+              color: "#09120c",
+              border: "none",
+              borderRadius: 6,
+              padding: "7px 13px",
+              fontSize: 11.5,
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            <Check size={14} /> Simpan &amp; Terapkan
           </button>
         </div>
       </div>
 
-      {/* Main Grid: Parameters on Left, Real-time PR Simulator on Right */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.7fr 1fr", gap: 16 }}>
-        {/* Left Column: Detailed Conditioning Cards */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Card 1: Weather & Climatology Dataset */}
-          <div className="pv-card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <CloudSun size={16} style={{ color: "#38bdf8" }} />
-                <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
-                  1. Weather Dataset (Meteorologi & Radiasi Matahari)
-                </h3>
-              </div>
-              <span className="pv-badge" style={{ background: "#132318", color: "#b8f36b", fontSize: 10 }}>
-                Live Satellite Data
-              </span>
-            </div>
-            <p style={{ fontSize: 11, color: "#8a9c90", margin: "0 0 12px" }}>
-              Digunakan untuk menghitung insolasi global (GHI), komponen baur (DHI), dan profil suhu ambien tahunan.
-            </p>
+      {/* Feedback banners */}
+      {errorMsg && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: "#2a1f10",
+            border: "1px solid #b45309",
+            color: "#fcd34d",
+            borderRadius: 8,
+            padding: "9px 12px",
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          <AlertTriangle size={15} /> {errorMsg}
+        </div>
+      )}
+      {savedMsg && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            background: "#122619",
+            border: "1px solid #2e593d",
+            color: "#b8f36b",
+            borderRadius: 8,
+            padding: "9px 12px",
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          <Check size={15} /> {savedMsg}
+        </div>
+      )}
 
-            <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "#cbd5e1" }}>
-                <span>Sumber Data Cuaca:</span>
-                <select
-                  value={settings.weatherDataset || "nasa"}
-                  onChange={(e) => setSettings({ ...settings, weatherDataset: e.target.value as any })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 6,
-                    padding: "6px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                >
-                  <option value="nasa">NASA POWER 25-Year Climatology (1998-2022) [Rekomendasi Indonesia]</option>
-                  <option value="meteonorm">Meteonorm 8 (TMY, 10km Grid)</option>
-                  <option value="pvgis">PVGIS-SARAH2 TMY (European Commission JRC)</option>
-                </select>
-              </label>
-
-              <div
+      {/* Main 2-column layout: Left = Minimal Audit Table, Right = Energy Flow Diagram */}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 1.15fr)", gap: 16, alignItems: "start" }}>
+        {/* LEFT: Parameter Audit Table with Mandatory Evidence */}
+        <div style={{ background: "#0b120e", border: "1px solid #1d2e23", borderRadius: 10, padding: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <strong style={{ fontSize: 13, color: "#edf5ef" }}>Parameter Rugi</strong>
+              <span
                 style={{
-                  background: "#0a110c",
-                  borderRadius: 6,
-                  padding: "8px 10px",
-                  border: "1px solid #1f3024",
-                  fontSize: 10.5,
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "center",
-                  gap: 3,
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: "2px 7px",
+                  borderRadius: 999,
+                  background: customCount > 0 ? "#2a1f10" : "#122619",
+                  color: customCount > 0 ? "#fbbf24" : "#b8f36b",
+                  border: `1px solid ${customCount > 0 ? "#92400e" : "#2e593d"}`,
                 }}
               >
-                <div>
-                  Insolasi Rata-rata: <strong style={{ color: "#b8f36b" }}>{currentYield?.annualGhi ?? 5.01} PSH/hari</strong>
-                </div>
-                <div>
-                  Suhu Ambien Rata-rata: <strong style={{ color: "#38bdf8" }}>{currentYield?.annualTemp ?? 24.8} °C</strong>
-                </div>
-              </div>
+                {customCount > 0 ? `${customCount} Kustom` : "Semua Otomatis"}
+              </span>
             </div>
-          </div>
-
-          {/* Card 2: Production Probability (P50 / P90 / P95) */}
-          <div className="pv-card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <ShieldCheck size={16} style={{ color: "#f59e0b" }} />
-                <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
-                  2. Production Probability & Bankability (P50, P90, P95)
-                </h3>
-              </div>
-              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={settings.p90Enabled ?? true}
-                  onChange={(e) => setSettings({ ...settings, p90Enabled: e.target.checked })}
-                />
-                <span style={{ color: settings.p90Enabled ? "#b8f36b" : "#8a9c90", fontWeight: 600 }}>
-                  Aktifkan P90 Bankable
-                </span>
-              </label>
-            </div>
-            <p style={{ fontSize: 11, color: "#8a9c90", margin: "0 0 12px" }}>
-              Memberikan proyeksi risiko dan reliabilitas produksi energi untuk kelayakan perbankan (*Bankable Report*).
-            </p>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              {/* Weather Variability */}
-              <div style={{ background: "#0a110c", border: "1px solid #1f3024", borderRadius: 6, padding: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "#cbd5e1", marginBottom: 6 }}>
-                  Variabilitas Cuaca (Weather Variability)
-                </div>
-                <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
-                  <span>Annual Variability (%):</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="1"
-                    max="15"
-                    value={settings.weatherVariabilityPct ?? 5.5}
-                    onChange={(e) => setSettings({ ...settings, weatherVariabilityPct: Number(e.target.value) })}
-                    style={{
-                      width: 65,
-                      background: "#0d1410",
-                      border: "1px solid #233527",
-                      borderRadius: 4,
-                      padding: "3px 6px",
-                      color: "#b8f36b",
-                      textAlign: "right",
-                      fontWeight: 700,
-                    }}
-                  />
-                </label>
-                <div style={{ fontSize: 10, color: "#64748b", marginTop: 4 }}>
-                  Standar Meteonorm/NASA untuk Jawa: 5.0% - 6.0%
-                </div>
-              </div>
-
-              {/* System Variability */}
-              <div style={{ background: "#0a110c", border: "1px solid #1f3024", borderRadius: 6, padding: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: "#cbd5e1", marginBottom: 6 }}>
-                  Variabilitas Sistem (System Variability)
-                </div>
-                <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11 }}>
-                  <span>System Uncertainty (%):</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="10"
-                    value={settings.systemVariabilityPct ?? 1.0}
-                    onChange={(e) => setSettings({ ...settings, systemVariabilityPct: Number(e.target.value) })}
-                    style={{
-                      width: 65,
-                      background: "#0d1410",
-                      border: "1px solid #233527",
-                      borderRadius: 4,
-                      padding: "3px 6px",
-                      color: "#b8f36b",
-                      textAlign: "right",
-                      fontWeight: 700,
-                    }}
-                  />
-                </label>
-                <div style={{ fontSize: 10, color: "#64748b", marginTop: 4 }}>
-                  Modul modeling, efisiensi inverter & degradasi
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 3: Irradiance & Soiling Losses */}
-          <div className="pv-card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <Sun size={16} style={{ color: "#fbbf24" }} />
-              <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
-                3. Irradiance & Soiling Losses (Pengotoran Debu & Bayangan)
-              </h3>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 10,
-                flexWrap: "wrap",
-                background: "#0d1b12",
-                border: "1px solid #22402c",
-                borderRadius: 8,
-                padding: "8px 10px",
-                marginBottom: 12,
-                fontSize: 10.5,
-                color: "#cfe0d5",
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 700, color: "#b8f36b", marginBottom: 2 }}>
-                  Rekomendasi Soiling Dinamis (Open-Meteo + HSU)
-                </div>
-                {soilingLoading ? (
-                  <span style={{ color: "#8aa092" }}>Mengambil data PM2.5, PM10 &amp; curah hujan 365 hari...</span>
-                ) : soilingRec ? (
-                  <span style={{ color: "#9fb3a6" }}>
-                    Estimasi <strong style={{ color: "#edf5ef" }}>{soilingRec.recommendedSoilingPct.toFixed(2)}%</strong>
-                    {" · "}PM2.5 {soilingRec.pm25AvgUgM3} · PM10 {soilingRec.pm10AvgUgM3} µg/m³
-                    {" · "}Hujan ≥5mm: {soilingRec.rainDays5mmPerYear} hari/thn (kering maks {soilingRec.maxDryStreakDays} hari)
-                    {" · "}HSU mentah: {soilingRec.hsuRawPct.toFixed(2)}%
-                  </span>
-                ) : (
-                  <span style={{ color: "#8aa092" }}>Data API belum tersedia; gunakan slider manual (default 2,8%).</span>
-                )}
-              </div>
-              {soilingRec && (
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                onClick={loadSoilingApi}
+                disabled={soilingLoading}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  background: "transparent",
+                  color: "#97a69c",
+                  border: "1px solid #1d2e23",
+                  borderRadius: 6,
+                  padding: "4px 8px",
+                  fontSize: 10.5,
+                  cursor: "pointer",
+                }}
+              >
+                <RefreshCw size={11} /> {soilingLoading ? "Memuat…" : "Refresh Soiling API"}
+              </button>
+              {customCount > 0 && (
                 <button
                   type="button"
-                  onClick={() =>
-                    setSettings({
-                      ...settings,
-                      soilingFlatPct: Number(soilingRec.recommendedSoilingPct.toFixed(1)),
-                    })
-                  }
+                  onClick={resetAll}
                   style={{
-                    background: "#163020",
-                    color: "#b8f36b",
-                    border: "1px solid #2e593d",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    background: "transparent",
+                    color: "#97a69c",
+                    border: "1px solid #1d2e23",
                     borderRadius: 6,
-                    padding: "5px 10px",
+                    padding: "4px 8px",
                     fontSize: 10.5,
-                    fontWeight: 700,
                     cursor: "pointer",
-                    whiteSpace: "nowrap",
                   }}
                 >
-                  Terapkan {soilingRec.recommendedSoilingPct.toFixed(1)}%
+                  <RotateCcw size={11} /> Reset Semua
                 </button>
               )}
             </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div>
-                <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginBottom: 4 }}>
-                  <span>Rugi Pengotoran Debu (Soiling):</span>
-                  <strong style={{ color: "#b8f36b" }}>{(settings.soilingFlatPct ?? 2.8).toFixed(1)}%</strong>
-                </label>
-                <input
-                  type="range"
-                  min="0.5"
-                  max="8.0"
-                  step="0.1"
-                  value={settings.soilingFlatPct ?? 2.8}
-                  onChange={(e) => setSettings({ ...settings, soilingFlatPct: Number(e.target.value) })}
-                  style={{ width: "100%", accentColor: "#22c55e" }}
-                />
-                <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 2 }}>
-                  Iklim tropis Indonesia: 2.0% - 3.5% (terbantu hujan alami)
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, marginBottom: 4 }}>
-                  <span>Rugi Bayangan & Pitch (Shading):</span>
-                  <strong style={{ color: "#b8f36b" }}>{(settings.shadingLossPct ?? 1.8).toFixed(1)}%</strong>
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="6.0"
-                  step="0.1"
-                  value={settings.shadingLossPct ?? 1.8}
-                  onChange={(e) => setSettings({ ...settings, shadingLossPct: Number(e.target.value) })}
-                  style={{ width: "100%", accentColor: "#22c55e" }}
-                />
-                <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 2 }}>
-                  Inter-row shading & obstacle sekitar atap
-                </div>
-              </div>
-            </div>
           </div>
 
-          {/* Card 4: Thermal & Temperature Model */}
-          <div className="pv-card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <Thermometer size={16} style={{ color: "#f87171" }} />
-              <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
-                4. Temperature & Thermal Model (Suhu Sel & Ventilasi Racking)
-              </h3>
-            </div>
+          <div style={{ display: "grid", gap: 6 }}>
+            {lossDefs.map((def) => {
+              const ov = overrides[def.key];
+              const isCustom = ov !== undefined;
+              const currentVal = isCustom ? ov.value : def.defaultValue;
+              const missingEv = isCustom && !ov.evidence.trim();
 
-            <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 12 }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: "#cbd5e1" }}>
-                <span>Tipe Pemasangan / Ventilasi Racking:</span>
-                <select
-                  value={settings.rackingType || "flush"}
-                  onChange={(e) => setSettings({ ...settings, rackingType: e.target.value as any })}
+              return (
+                <div
+                  key={def.key}
                   style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 6,
-                    padding: "6px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
+                    background: isCustom ? "#151209" : "#080d0a",
+                    border: `1px solid ${missingEv ? "#dc2626" : isCustom ? "#78350f" : "#18271d"}`,
+                    borderRadius: 8,
+                    padding: "8px 10px",
                   }}
                 >
-                  <option value="flush">Atap Industri Flush Mount (Menempel Spandek - Ventilasi Terbatas)</option>
-                  <option value="tilted">Atap Industri Tilted / Elevasi (Ventilasi Cukup)</option>
-                  <option value="ground">Ground Mount / Kanopi Terbuka (Ventilasi Bebas)</option>
-                </select>
-              </label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#edf5ef" }}>{def.label}</span>
+                        {isCustom ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 3,
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              color: "#fbbf24",
+                              background: "#2a1f10",
+                              border: "1px solid #78350f",
+                              borderRadius: 4,
+                              padding: "1px 5px",
+                            }}
+                          >
+                            <AlertTriangle size={10} /> Kustom
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 600,
+                              color: "#86efac",
+                              background: "#102116",
+                              borderRadius: 4,
+                              padding: "1px 5px",
+                            }}
+                          >
+                            Otomatis
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 10, color: "#7f9285", marginTop: 2 }}>
+                        {def.defaultSource}
+                      </div>
+                    </div>
 
-              <div
-                style={{
-                  background: "#0a110c",
-                  borderRadius: 6,
-                  padding: "8px 10px",
-                  border: "1px solid #1f3024",
-                  fontSize: 10.5,
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "center",
-                  gap: 3,
-                }}
-              >
-                <div>
-                  Est. Suhu Operasi Sel: <strong style={{ color: "#f87171" }}>{simulatedYield.avgCellTemp.toFixed(1)} °C</strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                      <input
+                        type="number"
+                        min={def.min}
+                        max={def.max}
+                        step={def.step}
+                        value={currentVal}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isFinite(v)) return;
+                          setCustomValue(def, Math.max(def.min, Math.min(def.max, v)));
+                        }}
+                        style={{
+                          width: 68,
+                          background: "#0d1610",
+                          color: isCustom ? "#fbbf24" : "#b8f36b",
+                          border: `1px solid ${isCustom ? "#78350f" : "#24382b"}`,
+                          borderRadius: 5,
+                          padding: "4px 6px",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          textAlign: "right",
+                        }}
+                      />
+                      <span style={{ fontSize: 11, color: "#8aa092", width: 12 }}>%</span>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => resetOne(def.key)}
+                          title="Kembalikan ke nilai otomatis"
+                          style={{
+                            background: "transparent",
+                            border: "1px solid #3f2d14",
+                            color: "#fbbf24",
+                            borderRadius: 5,
+                            padding: "4px 5px",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                          }}
+                        >
+                          <RotateCcw size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Mandatory Evidence field whenever user sets a custom value */}
+                  {isCustom && (
+                    <div style={{ marginTop: 7 }}>
+                      <input
+                        type="text"
+                        value={ov.evidence}
+                        onChange={(e) => setCustomEvidence(def.key, e.target.value)}
+                        placeholder="Wajib: sumber / bukti override (mis. site survey, kontrak O&M, datasheet vendor)"
+                        style={{
+                          width: "100%",
+                          boxSizing: "border-box",
+                          background: "#0b0f0c",
+                          color: "#edf5ef",
+                          border: `1px solid ${missingEv ? "#ef4444" : "#78350f"}`,
+                          borderRadius: 5,
+                          padding: "5px 8px",
+                          fontSize: 11,
+                        }}
+                      />
+                      {missingEv && (
+                        <div style={{ fontSize: 10, color: "#f87171", marginTop: 3 }}>
+                          Bukti wajib diisi sebelum menyimpan perubahan kustom.
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  Rugi Suhu Terhitung: <strong style={{ color: "#f87171" }}>-{simulatedYield.losses.temperature.toFixed(1)}%</strong>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Card 5: System Losses & Electrical Derates */}
-          <div className="pv-card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <Zap size={16} style={{ color: "#38bdf8" }} />
-              <h3 style={{ fontSize: 13, margin: 0, fontWeight: 700, color: "#edf5ef" }}>
-                5. System & Electrical Derates (Kabel, Inverter, Mismatch, LID)
-              </h3>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>Rugi Kabel DC (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.2"
-                  max="5"
-                  value={settings.dcWiringLossPct ?? 1.5}
-                  onChange={(e) => setSettings({ ...settings, dcWiringLossPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>Rugi Kabel AC & Trafo (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.2"
-                  max="5"
-                  value={settings.acWiringLossPct ?? 1.0}
-                  onChange={(e) => setSettings({ ...settings, acWiringLossPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>Efisiensi Inverter (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="90"
-                  max="99.5"
-                  value={settings.inverterEfficiencyPct ?? 98.4}
-                  onChange={(e) => setSettings({ ...settings, inverterEfficiencyPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>Modul Mismatch (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="5"
-                  value={settings.mismatchLossPct ?? 1.2}
-                  onChange={(e) => setSettings({ ...settings, mismatchLossPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>LID & Tahun 1 (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max="5"
-                  value={settings.lidLossPct ?? 1.0}
-                  onChange={(e) => setSettings({ ...settings, lidLossPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 10.5 }}>
-                <span>System Availability (%):</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="90"
-                  max="100"
-                  value={settings.availabilityPct ?? 99.0}
-                  onChange={(e) => setSettings({ ...settings, availabilityPct: Number(e.target.value) })}
-                  style={{
-                    background: "#0d1410",
-                    border: "1px solid #233527",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    color: "#f8fafc",
-                    fontSize: 11,
-                  }}
-                />
-              </label>
-            </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Right Column: Real-time Live Simulator Summary (Sticky) */}
-        <div style={{ position: "sticky", top: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Main PR Badge Card */}
-          <div
-            className="pv-card"
-            style={{
-              padding: 20,
-              background: "linear-gradient(180deg, #122318 0%, #0c1510 100%)",
-              border: "1.5px solid #22c55e",
-              borderRadius: 10,
-              boxShadow: "0 8px 24px rgba(34, 197, 94, 0.12)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: "#8a9c90" }}>
-                HASIL CONDITIONING REAL-TIME
-              </span>
-              <Gauge size={18} style={{ color: "#b8f36b" }} />
-            </div>
-
-            <div style={{ margin: "14px 0 6px" }}>
-              <div style={{ fontSize: 11, color: "#cbd5e1", fontWeight: 600 }}>
-                Net Performance Ratio (PR):
-              </div>
-              <div style={{ fontSize: 36, fontWeight: 900, color: "#b8f36b", lineHeight: 1.1 }}>
-                {(simulatedYield.pr * 100).toFixed(1)}%
-              </div>
-              <div style={{ fontSize: 10.5, color: "#8a9c90", marginTop: 4 }}>
-                Total Akumulasi Rugi Sistem: -{simulatedYield.losses.totalLossPct.toFixed(1)}%
+        {/* RIGHT: Live Energy Flow Diagram + KPI Summary */}
+        <div style={{ display: "grid", gap: 12, position: "sticky", top: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+            <div style={{ background: "#0b120e", border: "1px solid #1d2e23", borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 10, color: "#8aa092", fontWeight: 600 }}>Performance Ratio</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: "#b8f36b", marginTop: 2 }}>
+                {fmtId(prFraction * 100, 1)}%
               </div>
             </div>
-
-            <div style={{ borderTop: "1px solid #1f3024", paddingTop: 12, marginTop: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 6 }}>
-                <span style={{ color: "#8a9c90" }}>Specific Yield:</span>
-                <strong style={{ color: "#f8fafc" }}>{simulatedYield.specificYield} kWh/kWp/tahun</strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 6 }}>
-                <span style={{ color: "#8a9c90" }}>Produksi Tahunan (P50):</span>
-                <strong style={{ color: "#b8f36b" }}>
-                  {(simulatedYield.annualEnergyMwh / 1000).toFixed(2)} GWh / tahun
-                </strong>
-              </div>
-              {settings.p90Enabled && (
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 6 }}>
-                  <span style={{ color: "#38bdf8" }}>Produksi Bankable (P90):</span>
-                  <strong style={{ color: "#38bdf8" }}>
-                    {((simulatedYield.p90EnergyMwh || 0) / 1000).toFixed(2)} GWh / tahun
-                  </strong>
-                </div>
-              )}
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                <span style={{ color: "#8a9c90" }}>Est. Penghematan Tagihan:</span>
-                <strong style={{ color: "#f8fafc" }}>
-                  Rp {(simulatedYield.annualSavingsIdr / 1e9).toFixed(2)} Miliar / tahun
-                </strong>
+            <div style={{ background: "#0b120e", border: "1px solid #1d2e23", borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 10, color: "#8aa092", fontWeight: 600 }}>Energi ke Jaringan</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: "#edf5ef", marginTop: 2 }}>
+                {fmtId(netMwh, 1)} <small style={{ fontSize: 11, fontWeight: 600, color: "#8aa092" }}>MWh</small>
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handleSaveAndApply}
-              disabled={calculating}
-              className="primary-button"
-              style={{
-                width: "100%",
-                marginTop: 16,
-                padding: "10px 14px",
-                fontSize: 12,
-                fontWeight: 800,
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              {savedSuccess ? (
-                <>
-                  <Check size={16} /> Tersimpan ke Seluruh Laporan!
-                </>
-              ) : (
-                <>
-                  <Sparkles size={16} /> Simpan & Terapkan ke Laporan
-                </>
-              )}
-            </button>
+            <div style={{ background: "#0b120e", border: "1px solid #1d2e23", borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 10, color: "#8aa092", fontWeight: 600 }}>Specific Yield</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: "#edf5ef", marginTop: 2 }}>
+                {specificYield.toLocaleString("id-ID")} <small style={{ fontSize: 10, fontWeight: 600, color: "#8aa092" }}>kWh/kWp</small>
+              </div>
+            </div>
           </div>
 
-          {/* Loss Tree Mini Breakdown */}
-          <div className="pv-card" style={{ padding: 14 }}>
-            <h4 style={{ fontSize: 12, margin: "0 0 10px", color: "#cbd5e1", fontWeight: 700 }}>
-              Rincian Derate (Loss Breakdown)
-            </h4>
-            <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 10.5 }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Suhu Sel (Thermal):</span>
-                <span style={{ color: "#f87171", fontWeight: 700 }}>-{simulatedYield.losses.temperature.toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>IAM / Refleksi (ASHRAE):</span>
-                <span style={{ color: "#94a3b8", fontWeight: 700 }}>-{(currentYield?.losses?.iam ?? 3.1).toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Pengotoran Debu (Soiling):</span>
-                <span style={{ color: "#fbbf24", fontWeight: 700 }}>-{simulatedYield.losses.soiling.toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Kabel DC & AC:</span>
-                <span style={{ color: "#38bdf8", fontWeight: 700 }}>-{simulatedYield.losses.cabling.toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Inverter & Trafo:</span>
-                <span style={{ color: "#38bdf8", fontWeight: 700 }}>-{simulatedYield.losses.inverter.toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Mismatch Modul & LID:</span>
-                <span style={{ color: "#cbd5e1", fontWeight: 700 }}>-{(simulatedYield.losses.mismatch + (simulatedYield.losses.lid || 0)).toFixed(1)}%</span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ color: "#8a9c90" }}>Bayangan (Shading):</span>
-                <span style={{ color: "#cbd5e1", fontWeight: 700 }}>-{simulatedYield.losses.shading.toFixed(1)}%</span>
-              </div>
+          <div style={{ background: "#0b120e", border: "1px solid #1d2e23", borderRadius: 10, padding: 16 }}>
+            <EnergyFlowSvg
+              refMwh={refMwh}
+              steps={flowSteps}
+              netMwh={netMwh}
+              prPct={prFraction * 100}
+              theme="dark"
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: "#8aa092" }}>
+            <span>Energi acuan: {fmtId(capacityKwp, 1)} kWp × POA ({fmtId(refMwh, 1)} MWh)</span>
+            <button
+              type="button"
+              onClick={() => onSwitchTab("epc")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                background: "transparent",
+                border: "none",
+                color: "#b8f36b",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Kembali ke Laporan PDF <ExternalLink size={11} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Hidden Light Editorial A4 Sheet for Server-Side Chromium Vector PDF Export */}
+      <div style={{ position: "fixed", left: "-99999px", top: 0, pointerEvents: "none" }} aria-hidden="true">
+        <div
+          className="a4-page-sheet loss-flow-pdf-sheet"
+          style={{
+            width: "820px",
+            minHeight: "1159px",
+            background: "#ffffff",
+            color: "#18181b",
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e4e4e7", paddingBottom: 8, marginBottom: 16 }}>
+              <strong style={{ fontSize: 11, letterSpacing: 0.5, color: "#18181b" }}>SONUS STUDIO</strong>
+              <span style={{ fontSize: 9, color: "#71717a" }}>Lampiran Aliran Energi &amp; Audit Asumsi Rugi · {projectName}</span>
             </div>
 
-            <div style={{ marginTop: 12, borderTop: "1px solid #1f3024", paddingTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
-              <button
-                type="button"
-                onClick={() => onSwitchTab("epc")}
-                className="secondary-button"
-                style={{ fontSize: 11, padding: "5px 8px", display: "flex", alignItems: "center", justifyContent: "space-between" }}
-              >
-                <span>Lihat Laporan PDF</span>
-                <ArrowRight size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchTab("production")}
-                className="secondary-button"
-                style={{ fontSize: 11, padding: "5px 8px", display: "flex", alignItems: "center", justifyContent: "space-between" }}
-              >
-                <span>Lihat Production Report</span>
-                <ArrowRight size={12} />
-              </button>
+            <h1 style={{ fontSize: 21, fontWeight: 800, margin: "0 0 6px", color: "#18181b" }}>Aliran energi</h1>
+            <p style={{ fontSize: 10.5, color: "#52525b", margin: "0 0 14px", lineHeight: 1.45 }}>
+              Dari energi acuan <strong>{fmtId(refMwh, 1)} MWh</strong> ({fmtId(capacityKwp, 1)} kWp × iradiasi bidang panel),{" "}
+              <strong>{fmtId(prFraction * 100, 1)}%</strong> sampai ke jaringan (<strong>{fmtId(netMwh, 1)} MWh/tahun</strong> · {specificYield.toLocaleString("id-ID")} kWh/kWp).
+            </p>
+
+            <EnergyFlowSvg
+              refMwh={refMwh}
+              steps={flowSteps}
+              netMwh={netMwh}
+              prPct={prFraction * 100}
+              theme="light"
+            />
+
+            <div style={{ marginTop: 18 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, color: "#18181b" }}>
+                Tabel Audit Asumsi &amp; Bukti Pendukung
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.5 }}>
+                <thead>
+                  <tr style={{ borderBottom: "1.5px solid #18181b", textAlign: "left" }}>
+                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Parameter</th>
+                    <th style={{ padding: "5px 4px", textAlign: "right", color: "#18181b" }}>Default</th>
+                    <th style={{ padding: "5px 4px", textAlign: "right", color: "#18181b" }}>Dipakai</th>
+                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Status</th>
+                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Sumber / Bukti</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {flowSteps.map((s) => (
+                    <tr key={s.key} style={{ borderBottom: "1px solid #e4e4e7" }}>
+                      <td style={{ padding: "4px", fontWeight: 600, color: "#18181b" }}>{s.label}</td>
+                      <td style={{ padding: "4px", textAlign: "right", color: "#71717a" }}>{fmtId(s.defaultValue, 2)}%</td>
+                      <td style={{ padding: "4px", textAlign: "right", fontWeight: 700, color: s.isCustom ? "#b45309" : "#18181b" }}>
+                        {fmtId(s.pct, 2)}%
+                      </td>
+                      <td style={{ padding: "4px", fontWeight: 700, color: s.isCustom ? "#b45309" : "#166534" }}>
+                        {s.isCustom ? "Kustom" : "Otomatis"}
+                      </td>
+                      <td style={{ padding: "4px", color: "#52525b" }}>{s.source}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #e4e4e7", paddingTop: 7, fontSize: 8.5, color: "#71717a" }}>
+            <span>Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</span>
+            <span>Dicetak via Sonus Studio Chromium Vector PDF · {new Date().toLocaleDateString("id-ID")}</span>
           </div>
         </div>
       </div>

@@ -1446,7 +1446,28 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<number>(0);
   const [viewMode, setViewMode] = useState<"screen" | "a4-light">("screen");
-  const [activeReportTab, setActiveReportTab] = useState<"epc" | "production" | "conditions" | "calc">("epc");
+  const [activeReportTab, setActiveReportTab] = useState<"epc" | "production" | "conditions" | "calc">(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      if (t === "conditions" || t === "production" || t === "calc" || t === "epc") return t;
+    } catch {
+      // ignore
+    }
+    return "epc";
+  });
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (activeReportTab === "epc") {
+        url.searchParams.delete("tab");
+      } else {
+        url.searchParams.set("tab", activeReportTab);
+      }
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // ignore
+    }
+  }, [activeReportTab]);
   const [active3DHour, setActive3DHour] = useState<number>(12.0);
 
   // Synchronized 3D Camera State across all viewports (Screen Dashboard, PDF Page 3 Siang, PDF Page 3 Malam)
@@ -3487,7 +3508,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 gap: 6,
               }}
             >
-              <Sliders size={13} aria-hidden="true" /> {UI_V2 ? "Kondisi rugi" : "Condition Set"}
+              <Sliders size={13} aria-hidden="true" /> Aliran Energi &amp; Kondisi
             </button>
           </div>
 
