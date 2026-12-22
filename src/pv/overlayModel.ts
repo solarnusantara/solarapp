@@ -12,7 +12,7 @@ export interface Overlay {
   id: string;
   name: string;
   mime: OverlayMime;
-  /** Data URL, persisted with the existing layout payload. */
+  /** Data URL, or the address of a file stored with the project. */
   dataUrl: string;
   /** Canvas placement, millimetres. */
   x: number;
@@ -22,6 +22,8 @@ export interface Overlay {
   /** 0..1 */
   opacity: number;
   visible: boolean;
+  /** Degrees clockwise about its centre. */
+  rot?: number;
 }
 
 export interface OverlayFileLike {
@@ -99,7 +101,7 @@ export function normalizeOverlay(raw: unknown): Overlay | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Partial<Overlay>;
   if (typeof o.id !== "string" || !o.id) return null;
-  if (typeof o.dataUrl !== "string" || !o.dataUrl.startsWith("data:image/")) return null;
+  if (typeof o.dataUrl !== "string" || !/^(data:image\/|\/api\/design\/projects\/[^/]+\/files\/photo-[\w-]+$)/.test(o.dataUrl)) return null;
   if (o.mime !== "image/jpeg" && o.mime !== "image/png") return null;
   if (
     typeof o.x !== "number" || !Number.isFinite(o.x) ||
@@ -120,5 +122,6 @@ export function normalizeOverlay(raw: unknown): Overlay | null {
     h: o.h as number,
     opacity,
     visible: o.visible !== false,
+    ...(typeof o.rot === "number" && Number.isFinite(o.rot) && o.rot ? { rot: o.rot } : {}),
   };
 }
