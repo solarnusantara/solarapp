@@ -228,8 +228,8 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 
 /* layout editor */
 .s2-cad{display:flex;height:100%;min-height:0}
-.s2-rail{flex:0 0 48px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-right:1px solid var(--border);background:var(--sidebar);overflow-y:auto}
-.s2-rail button{flex:none;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:6px;background:none;color:var(--text-2);cursor:pointer}
+.s2-rail{flex:0 0 76px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-right:1px solid var(--border);background:var(--sidebar);overflow-y:auto}
+.s2-rail button{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:70px;min-height:46px;padding:4px 0;font-size:12px;line-height:14px;border:0;border-radius:6px;background:none;color:var(--text-2);cursor:pointer}
 .s2-rail button:hover{background:var(--panel-hover);color:var(--text)}
 .s2-rail [aria-pressed=true]{background:var(--accent-soft);color:var(--green)}
 .s2-rail hr{width:24px;margin:4px 0;border:0;border-top:1px solid var(--border)}
@@ -412,3 +412,19 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-checks{display:grid;gap:2px}
 .s2-checks label{display:flex;align-items:center;gap:8px;min-height:28px;color:var(--text);font-size:13px;cursor:pointer}
 .sv2 .s2-checks input{width:16px;height:16px;margin:0;accent-color:var(--text-2)}
+/* Drawing on the canvas */
+.s2-draft{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+.s2-dyn{position:absolute;display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:4px;background:var(--panel);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.s2-dyn span{color:var(--text-2)}.s2-dyn .is-typed{color:var(--green)}.s2-dyn .is-typed i{display:inline-block;width:1px;height:14px;margin-left:1px;vertical-align:-2px;background:currentColor;animation:s2-caret 1s steps(2) infinite}
+@keyframes s2-caret{to{opacity:0}}
+.s2-prompt{position:absolute;left:50%;bottom:56px;margin:0;padding:6px 12px;border-radius:6px;background:var(--panel);border:1px solid var(--border-strong);font-size:13px;white-space:nowrap;transform:translateX(-50%)}
+.s2-prompt.is-error{color:var(--red,#ff7b72)}
+.s2-scale{position:absolute;left:50%;top:16px;display:grid;gap:10px;width:300px;padding:14px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px;transform:translateX(-50%);pointer-events:auto}
+.s2-scale label{display:grid;gap:6px}.s2-scale label.is-check{display:flex;align-items:center;gap:8px}.s2-scale input[type=checkbox]{accent-color:var(--text-2)}.s2-scale>div{display:flex;gap:8px}.s2-scale p{margin:0}.s2-scale .s2-unit-input{display:block;width:100%}.s2-scale .s2-unit-input input{width:100%}
+.s2-edge{position:absolute;width:86px;transform:translate(-50%,-50%);pointer-events:auto}
+.s2-edge input{width:100%;height:28px;padding:0 8px;border:1px solid var(--green);border-radius:4px;background:var(--bg);color:var(--text);font-size:13px;text-align:center;outline:0}
+.s2-ctx{position:absolute;z-index:20;min-width:208px;padding:6px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);box-shadow:0 8px 24px #0006}
+.s2-ctx button{display:flex;justify-content:space-between;gap:24px;width:100%;padding:7px 8px;border:0;border-radius:5px;background:none;color:var(--text);font-size:13px;text-align:left;cursor:pointer}
+.s2-ctx button:hover,.s2-ctx button:focus-visible{background:var(--hover)}.s2-ctx kbd{color:var(--text-2);font:inherit;font-size:12px}.s2-ctx hr{margin:6px 0;border:0;border-top:1px solid var(--border)}
+.s2-canvas.is-over::after{content:"Lepas untuk memakai sebagai draft";position:absolute;inset:8px;z-index:30;display:grid;place-items:center;border:2px dashed var(--green);border-radius:8px;background:#0c100fcc;font-size:15px;pointer-events:none}
+.s2-obj-new{margin:0;font:600 15px/20px "Space Grotesk",sans-serif}

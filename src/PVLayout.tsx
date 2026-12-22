@@ -9,8 +9,14 @@ import { useLayoutSession } from "./collab/session";
 import { suggestedElectrical } from "./v2/design";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
-import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane } from "./v2/LayoutFrame";
+import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
+import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
+import { AreaHandles } from "./v2/AreaHandles";
+import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
+import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
+import { readDraft } from "./v2/draftImage";
+import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
   Download,
   Grid2X2,
@@ -19,6 +25,7 @@ import {
   Trash2,
   WandSparkles,
   ImagePlus,
+  Ruler,
   X,
   Globe,
   MapPin,
@@ -69,7 +76,7 @@ import {
   updateObstacleRect, updateWalkwayRect, isValidRect,
   type KeepoutRef,
 } from "./pv/keepoutModel";
-import { normalizeOverlay, type Overlay } from "./pv/overlayModel";
+import { normalizeOverlay, updateOverlay, type Overlay } from "./pv/overlayModel";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "./engine/types/local";
 import { AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
 
@@ -254,7 +261,8 @@ function computeInsetPolygon(
     const l2 = offsetLines[i];
     const det = l1.a * l2.b - l1.b * l2.a;
     if (Math.abs(det) < 1e-6) {
-      insetVertices.push(corners[i]);
+      // A point in the middle of a straight edge moves in with that edge.
+      insetVertices.push({ x: Math.round(corners[i].x + setback * l2.a), y: Math.round(corners[i].y + setback * l2.b) });
     } else {
       const x = (-l1.c * l2.b - l1.b * (-l2.c)) / det;
       const y = (l1.a * (-l2.c) - (-l1.c) * l2.a) / det;
@@ -296,7 +304,20 @@ function isPanelInsidePolygon(
     { x: p.x + p.w - e, y: p.y + p.h - e },
     { x: p.x + e, y: p.y + p.h - e },
   ];
-  return corners.every(c => isPointInPolygon(c.x, c.y, poly));
+  if (!corners.every(c => isPointInPolygon(c.x, c.y, poly))) return false;
+  // In a shape with a notch all four corners can be inside while an edge runs through the module.
+  return poly.length <= 4 || !poly.some((a, i) => edgeCrosses(a, poly[(i + 1) % poly.length], corners[0], corners[2]));
+}
+
+/** Whether the line a-b runs through the inside of the box between two corners. */
+function edgeCrosses(a: { x: number; y: number }, b: { x: number; y: number }, lo: { x: number; y: number }, hi: { x: number; y: number }): boolean {
+  let t0 = 0, t1 = 1;
+  for (const [p, q] of [[a.x - b.x, a.x - lo.x], [b.x - a.x, hi.x - a.x], [a.y - b.y, a.y - lo.y], [b.y - a.y, hi.y - a.y]]) {
+    if (p === 0) { if (q <= 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+  }
+  return t0 < t1 - 1e-9;
 }
 
 export function generatePanelsForSegment(
@@ -792,8 +813,19 @@ export default function PVLayout({
   const [draggingElecPin, setDraggingElecPin] = useState<{ kind: "inverter" | "mdp"; index?: number } | null>(null);
   const elecPinDragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number } | null>(null);
   const [activeLeftTab, setActiveLeftTab] = useState<"segment" | "module">("segment");
-  const [toolMode, setToolMode] = useState<"select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray">("select");
+  const [toolMode, setToolMode] = useState<Tool>("select");
   const [isMapsModalOpen, setIsMapsModalOpen] = useState(false);
+  const v2 = readUi() === "v2";
+  const wrapRef = useRef<HTMLDivElement>(null);
+  /** The segment as it was when a drag began, and whether its modules may be laid again while dragging. */
+  const dragFrom = useRef<FieldSegment | null>(null);
+  const liveFill = useRef(false);
+  const [livePanels, setLivePanels] = useState<{ id: string; panels: Panel[] } | null>(null);
+  const lastTool = useRef<Tool>("polygon");
+  const clip = useRef<{ segment: FieldSegment } | { keepout: "walkway" | "obstacle"; rect: { x: number; y: number; w: number; h: number; label?: string; heightM?: number } } | null>(null);
+  const [menu, setMenu] = useState<CanvasTarget | null>(null);
+  /** Kept in this tab so another page of the same PDF can be shown. */
+  const draftFile = useRef<{ file: File; page: number; pages: number } | null>(null);
   const [notice, setNotice] = useState("");
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -972,6 +1004,8 @@ export default function PVLayout({
     if (!isDragging) return;
     setDraggingSegmentId(null); setDraggingCorner(null); setDraggingKeepout(null); setDraggingElecPin(null);
     keepoutDragStartRef.current = null; elecPinDragStartRef.current = null;
+    if (draggingSegmentId || draggingCorner) { settleDrag(); return; }
+    if (draggingKeepout) { settleKeepouts(obstacles, walkways); return; }
     pushHistory(segments, obstacles, walkways);
     void saveDraft();
   };
@@ -1012,6 +1046,230 @@ export default function PVLayout({
     setHistoryIndex(targetIndex);
   };
 
+  // --- Drawing, v2 -------------------------------------------------------------------------------
+  const starter = v2 && isStarter(segments);
+  const draft = overlays.find((o) => o.id.startsWith("draft-")) ?? null;
+  const pickTool = (t: Tool) => {
+    if (t !== "select" && t !== "pan" && t !== "scale" && t !== "place") lastTool.current = t;
+    if (t === "polygon" || t === "rectangle") setActiveStep(2);
+    if (t === "keepout" || t === "walkway") setActiveStep(3);
+    if (t !== "pan") setSelectedIds(new Set());
+    setMenu(null);
+    setToolMode(t);
+  };
+  /** Corners a new point can land on. */
+  const cornersOf = (except: string | null): Pt[] => [
+    ...(starter ? [] : segments.filter((s) => s.visible && s.id !== except).flatMap((s) => s.polygon)),
+    ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h })),
+  ];
+  /** Modules follow the segments that changed. */
+  const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = { obstacles, walkways }): FieldSegment[] => {
+    if (!v2) return next;
+    const was = history[historyIndex] ?? now, kept: string[] = [];
+    const out = next.map((s) => {
+      const before = segments.find((x) => x.id === s.id);
+      if (!before || (before === s && was.obstacles === now.obstacles && was.walkways === now.walkways)) return s;
+      const r = follow(before, s, segments, was, now, generatePanelsForSegment);
+      if (r.kept) kept.push(shortName(s.name));
+      return r.segment;
+    });
+    if (kept.length) setNotice(`Modul di ${kept.join(", ")} pernah diedit satu per satu, jadi tidak diisi ulang otomatis.`);
+    return renumber(out);
+  };
+  const store = (next: FieldSegment[]) => { setSegments(next); pushHistory(next, obstacles, walkways); void saveDraft(next); };
+  const settleKeepouts = (o: Obstacle[], w: Walkway[]) => {
+    const next = refit(segments, { obstacles: o, walkways: w });
+    if (next !== segments) setSegments(next);
+    pushHistory(next, o, w);
+    void saveDraft(next, o, w);
+  };
+  const beginCornerDrag = (seg: FieldSegment) => {
+    dragFrom.current = seg;
+    liveFill.current = v2 && seg.panels.length > 0 && seg.panels.length < 4000 && isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment);
+  };
+  const settleDrag = () => {
+    const from = dragFrom.current;
+    dragFrom.current = null;
+    setLivePanels(null);
+    if (!v2 || !from) { void saveDraft(segments, obstacles, walkways); pushHistory(segments, obstacles, walkways); return; }
+    const now = segments.find((s) => s.id === from.id);
+    if (!now) return;
+    const polygon = tidy(now.polygon), why = badArea(polygon);
+    if (why) { setNotice(why); setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); void saveDraft(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
+    if (polygon.length === from.polygon.length && polygon.every((p, i) => p.x === from.polygon[i].x && p.y === from.polygon[i].y)) { setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
+    const r = follow(from, { ...now, polygon }, segments, { obstacles, walkways }, { obstacles, walkways }, generatePanelsForSegment);
+    if (r.kept) setNotice(`Modul di ${shortName(now.name)} pernah diedit satu per satu, jadi tidak diisi ulang otomatis.`);
+    store(renumber(segments.map((s) => (s.id === from.id ? r.segment : s))));
+  };
+  const reshape = (seg: FieldSegment, polygon: Pt[]) => {
+    const p = tidy(polygon), why = badArea(p);
+    if (why) { setNotice(why); return; }
+    store(refit(segments.map((s) => (s.id === seg.id ? { ...s, polygon: p } : s))));
+  };
+  /** A drawn outline becomes a segment full of modules, with the settings of the segment worked on last. */
+  const addArea = (polygon: Pt[]) => {
+    const base = activeSegment ?? segments[0], rest = starter ? [] : segments;
+    const seg: FieldSegment = { ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, panels: [], visible: true };
+    seg.panels = fill(seg, rest, { obstacles, walkways }, generatePanelsForSegment);
+    store(renumber([...rest, seg]));
+    setActiveSegmentId(seg.id);
+    setSelectedKeepout(null);
+    setActiveStep(2);
+    setToolMode("select");
+    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.` : `${seg.name} terlalu sempit untuk modul ini.`);
+  };
+  const copyPicked = () => {
+    const k = selectedKeepout && keepoutViews.find((v) => sameKeepout(v, selectedKeepout));
+    if (k) clip.current = { keepout: k.kind, rect: { x: k.x, y: k.y, w: k.w, h: k.h, heightM: obstacles.find((o) => k.kind === "obstacle" && o.id === k.id)?.heightM } };
+    else if (activeSegment && !starter) clip.current = { segment: activeSegment };
+    else return;
+    pickTool("place");
+  };
+  const clipOutline = (): Pt[] | null => { const c = clip.current; return !c ? null : "segment" in c ? c.segment.polygon : rectOf(c.rect, { x: c.rect.x + c.rect.w, y: c.rect.y + c.rect.h }); };
+  const placeCopy = (dx: number, dy: number) => {
+    const c = clip.current;
+    if (!c) return;
+    if ("segment" in c) {
+      const src = c.segment, k = { obstacles, walkways }, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
+      const seg: FieldSegment = { ...src, id, name: nextName(segments.map((s) => s.name)), color: SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length], polygon };
+      seg.panels = src.panels.length ? fill(seg, segments, k, generatePanelsForSegment) : [];
+      store(renumber([...segments, seg]));
+      setActiveSegmentId(id); setActiveStep(2);
+    } else {
+      const r = { x: Math.round(c.rect.x + dx), y: Math.round(c.rect.y + dy), w: c.rect.w, h: c.rect.h };
+      if (c.keepout === "walkway") {
+        const next = [...walkways, { id: `w-${Date.now()}`, ...r, label: `Jalur jalan ${walkways.length + 1}` }];
+        setWalkways(next); settleKeepouts(obstacles, next); setSelectedKeepout({ kind: "walkway", id: next[next.length - 1].id });
+      } else {
+        const next = [...obstacles, { id: Date.now(), ...r, label: `Penghalang ${obstacles.length + 1}`, heightM: c.rect.heightM }];
+        setObstacles(next); settleKeepouts(next, walkways); setSelectedKeepout({ kind: "obstacle", id: next[next.length - 1].id });
+      }
+      setActiveStep(3);
+    }
+    setToolMode("select");
+  };
+
+  // The draft under the drawing
+  const canvasIsFree = starter && !backgroundImage && !obstacles.length && !walkways.length;
+  const dropDraftFile = (o: Overlay) => { const id = /\/files\/(photo-[\w-]+)$/.exec(o.dataUrl)?.[1]; if (id && projectId) void deleteFile(projectId, id).catch(() => undefined); };
+  const addDraft = async (file: File, page = 1) => {
+    setNotice("Membuka draft.");
+    try {
+      const pic = await readDraft(file, page), id = `photo-${crypto.randomUUID()}`;
+      let src = "";
+      if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
+      else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
+      draftFile.current = { file, page: pic.page, pages: pic.pages };
+      const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
+      const next: Overlay = { id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h, opacity: 0.75, visible: true };
+      latest.current.applyOverlays([...latest.current.overlays.filter((o) => !o.id.startsWith("draft-")), next]);
+      if (draft) dropDraftFile(draft);
+      setZoom(1); setPan({ x: 0, y: 0 });
+      setActiveStep(1);
+      setToolMode("scale");
+      setNotice("");
+    } catch (e) { setNotice((e as Error).message); }
+  };
+  const scaleDraft = (a: Pt, b: Pt, length: number, straight: boolean) => {
+    if (!draft) return;
+    let o = calibrate(draft, a, b, length, straight), nextSettings = settings, next = segments;
+    if (canvasIsFree) {
+      // Nothing is drawn yet: the canvas becomes as large as the draft.
+      const box = overlayBox(o);
+      o = { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) };
+      nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
+      next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
+      setSettings(nextSettings); setSegments(next);
+      setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
+    }
+    const all = overlays.map((x) => (x.id === draft.id ? o : x));
+    setOverlays(all);
+    void saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, all, nextSettings);
+    setZoom(1); setPan({ x: 0, y: 0 });
+    pickTool(starter ? "polygon" : "select");
+  };
+
+  // An empty drawing opens ready to draw.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!v2 || opened.current || (projectId && !sharedDoc)) return;
+    opened.current = true;
+    if (starter) pickTool("polygon");
+  }, [v2, projectId, sharedDoc, starter]);
+  // A picture or a copied segment can be pasted, a file can be dropped (LayoutFrame).
+  const latest = useRef({ paste: (_: ClipboardEvent) => {}, applyOverlays: (_: Overlay[]) => {}, overlays });
+  latest.current = {
+    overlays, applyOverlays: (next) => applyOverlays(next),
+    paste: (e) => {
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "") || isMapsModalOpen) return;
+      const file = [...(e.clipboardData?.files ?? [])][0];
+      if (file) { e.preventDefault(); void addDraft(file); } else if (clip.current) { e.preventDefault(); pickTool("place"); }
+    },
+  };
+  useEffect(() => {
+    if (!v2) return;
+    const on = (e: ClipboardEvent) => latest.current.paste(e);
+    window.addEventListener("paste", on);
+    return () => window.removeEventListener("paste", on);
+  }, [v2]);
+  /** Drawing keys. True when the key was used. */
+  const keysV2 = (e: KeyboardEvent): boolean => {
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      if (k === "c" && !window.getSelection()?.toString() && (selectedKeepout || !starter)) {
+        const tool = toolMode; copyPicked(); setToolMode(tool); setNotice("Disalin. Ctrl+V lalu klik untuk menaruh.");
+        return true;
+      }
+      if (k === "d") { copyPicked(); return true; }
+      return false;
+    }
+    if (e.altKey) return false;
+    if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
+    const tool = ({ p: "polygon", r: "rectangle", k: "keepout", w: "walkway", m: "measure" } as Record<string, Tool>)[k];
+    if (tool) { pickTool(tool); return true; }
+    // Enter repeats the last tool, as in CAD, unless a button has the focus.
+    if (k === "enter" && toolMode === "select" && (document.activeElement === document.body || !document.activeElement)) { pickTool(lastTool.current); return true; }
+    return false;
+  };
+  const openMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (toolMode !== "select" && toolMode !== "pan") return;
+    const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale), r = wrapRef.current?.getBoundingClientRect();
+    if (!at || !r) return;
+    const tol = 10 * mmPerPx(), inBox = (o: { x: number; y: number; w: number; h: number }) => at.x >= o.x && at.x <= o.x + o.w && at.y >= o.y && at.y <= o.y + o.h;
+    const target: CanvasTarget = { left: e.clientX - r.left, top: e.clientY - r.top, at };
+    const keep = [...keepoutViews].reverse().find((v) => v.visible && inBox(v));
+    if (keep) { target.keepout = { kind: keep.kind, id: keep.id }; setSelectedKeepout(target.keepout); setActiveStep(3); }
+    else if (!starter) {
+      const shown = segments.filter((s) => s.visible), byModule = [...shown].reverse().find((s) => s.panels.some(inBox));
+      const seg = byModule ?? [...shown].reverse().find((s) => isPointInPolygon(at.x, at.y, s.polygon)) ?? shown.find((s) => nearestEdge(s.polygon, at).off <= tol);
+      if (seg) {
+        target.segment = seg.id;
+        target.module = seg.panels.find(inBox)?.id;
+        const corner = seg.polygon.findIndex((p) => Math.hypot(p.x - at.x, p.y - at.y) <= tol), edge = nearestEdge(seg.polygon, at);
+        if (corner >= 0) target.corner = corner; else if (edge.off <= tol) target.edge = edge;
+        setActiveSegmentId(seg.id); setSelectedKeepout(null); setActiveStep(2);
+      }
+    }
+    setMenu(target);
+  };
+  const menuItems = (t: CanvasTarget): Array<[string, () => void, string?] | null> => {
+    const seg = segments.find((s) => s.id === t.segment), items: Array<[string, () => void, string?] | null> = [];
+    if (t.keepout) items.push(["Salin", copyPicked, "Ctrl+D"], ["Hapus", () => deleteKeepout(t.keepout as KeepoutRef), "Del"]);
+    if (seg) {
+      if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
+      if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
+      if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
+      if (items.length) items.push(null);
+      items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
+      if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
+      items.push(null, ["Hapus segmen", () => handleDeleteSegment(seg.id)]);
+    }
+    if (!t.keepout && !seg) items.push(["Gambar area", () => pickTool("polygon"), "P"], ["Gambar kotak", () => pickTool("rectangle"), "R"], ["Penghalang", () => pickTool("keepout"), "K"], ["Pas ke layar", () => { setZoom(1); setPan({ x: 0, y: 0 }); }, "F"]);
+    if (clip.current && !t.keepout) items.push(null, ["Tempel", () => pickTool("place"), "Ctrl+V"]);
+    return items;
+  };
+
   const applyOverlays = (next: Overlay[]) => {
     setOverlays(next);
     saveDraft(segments, obstacles, walkways, site, backgroundImage, backgroundOpacity, next);
@@ -1031,14 +1289,12 @@ export default function PVLayout({
       const nextWalkways = deleteWalkway(walkways, String(ref.id));
       setWalkways(nextWalkways);
       setSelectedKeepout(null);
-      pushHistory(segments, obstacles, nextWalkways);
-      saveDraft(segments, obstacles, nextWalkways);
+      settleKeepouts(obstacles, nextWalkways);
     } else {
       const nextObstacles = deleteObstacle(obstacles, Number(ref.id));
       setObstacles(nextObstacles);
       setSelectedKeepout(null);
-      pushHistory(segments, nextObstacles, walkways);
-      saveDraft(segments, nextObstacles, walkways);
+      settleKeepouts(nextObstacles, walkways);
     }
     setNotice(isId ? "Objek dihapus." : "Keepout object deleted.");
   };
@@ -1060,8 +1316,7 @@ export default function PVLayout({
   const commitKeepoutEdit = () => {
     const liveWalkways = walkwaysRef.current;
     const liveObstacles = obstaclesRef.current;
-    pushHistory(segments, liveObstacles, liveWalkways);
-    saveDraft(segments, liveObstacles, liveWalkways);
+    settleKeepouts(liveObstacles, liveWalkways);
   };
 
   const toggleKeepoutVisibility = (ref: KeepoutRef) => {
@@ -1091,8 +1346,7 @@ export default function PVLayout({
       const nextWalkways = [...walkways, newWalkway];
       setWalkways(nextWalkways);
       setSelectedKeepout({ kind: "walkway", id: newWalkway.id });
-      pushHistory(segments, obstacles, nextWalkways);
-      saveDraft(segments, obstacles, nextWalkways);
+      settleKeepouts(obstacles, nextWalkways);
       setNotice(isId ? "Jalur jalan ditambahkan." : "New walkway drawn.");
     } else {
       const newObstacle: Obstacle = {
@@ -1103,12 +1357,12 @@ export default function PVLayout({
       const nextObstacles = [...obstacles, newObstacle];
       setObstacles(nextObstacles);
       setSelectedKeepout({ kind: "obstacle", id: newObstacle.id });
-      pushHistory(segments, nextObstacles, walkways);
-      saveDraft(segments, nextObstacles, walkways);
+      settleKeepouts(nextObstacles, walkways);
       setNotice(isId ? "Penghalang ditambahkan. Isi tingginya supaya bayangannya dihitung." : "New keepout drawn.");
     }
     setSelectedIds(new Set());
-    setToolMode("select");
+    // A roof has many of these: the tool stays on until Esc.
+    if (!v2) setToolMode("select");
   };
 
   const beginKeepoutDrag = (e: React.PointerEvent, view: { kind: "walkway" | "obstacle"; id: string | number; x: number; y: number; w: number; h: number }) => {
@@ -1136,6 +1390,7 @@ export default function PVLayout({
 
   const beginSegmentDrag = (e: ReactPointerEvent, seg: FieldSegment) => {
     e.stopPropagation();
+    dragFrom.current = seg;
     setActiveSegmentId(seg.id);
     setDraggingSegmentId(seg.id);
     dragSegmentStartRef.current = { mouseX: e.clientX, mouseY: e.clientY, initialPoly: seg.polygon.map(p => ({ ...p })) };
@@ -1202,9 +1457,11 @@ export default function PVLayout({
           }
         : s
     );
+    const settled = refit(next);
     setSettings(nextSettings);
-    setSegments(next);
-    saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, overlays, nextSettings);
+    setSegments(settled);
+    if (v2) pushHistory(settled, obstacles, walkways);
+    saveDraft(settled, obstacles, walkways, site, backgroundImage, backgroundOpacity, overlays, nextSettings);
   };
 
   const segBounds = useMemo(() => {
@@ -1236,12 +1493,22 @@ export default function PVLayout({
       { x: x + w, y: y + h },
       { x, y: y + h },
     ];
-    const next = segments.map(s => s.id === activeSegment.id ? { ...s, polygon: newPoly } : s);
+    const next = refit(segments.map(s => s.id === activeSegment.id ? { ...s, polygon: newPoly } : s));
     setSegments(next);
+    if (v2) pushHistory(next, obstacles, walkways);
     saveDraft(next);
   };
 
   const handleDeleteSegment = (segId: string) => {
+    if (segments.length <= 1 && v2) {
+      // Back to an empty drawing, ready for the first segment.
+      const next = [{ ...segments[0], id: "seg-a", name: "Segment A", panels: [], polygon: starterPolygon(settings.areaWidth, settings.areaHeight) }];
+      setSegments(next); setActiveSegmentId("seg-a");
+      pushHistory(next, obstacles, walkways);
+      saveDraft(next);
+      setNotice("Segmen dihapus.");
+      return;
+    }
     if (segments.length <= 1) {
       setNotice(isId ? "Minimal harus ada 1 segmen field." : "At least one segment must exist.");
       return;
@@ -1265,12 +1532,12 @@ export default function PVLayout({
   const handleGenerateSegmentPanels = (segId: string) => {
     const target = segments.find(s => s.id === segId);
     if (!target) return;
-    const generated = generatePanelsForSegment(target, obstacles, walkways);
-    const next = segments.map(s => s.id === segId ? { ...s, panels: generated } : s);
+    const generated = v2 ? fill(target, segments, { obstacles, walkways }, generatePanelsForSegment) : generatePanelsForSegment(target, obstacles, walkways);
+    const filled = segments.map(s => s.id === segId ? { ...s, panels: generated } : s), next = v2 ? renumber(filled) : filled;
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
-    setNotice(isId ? `⚡ ${generated.length} modul berhasil digenerate untuk ${target.name}.` : `⚡ ${generated.length} modules generated for ${target.name}.`);
+    setNotice(v2 ? `${generated.length.toLocaleString("id-ID")} modul di ${shortName(target.name)}.` : isId ? `⚡ ${generated.length} modul berhasil digenerate untuk ${target.name}.` : `⚡ ${generated.length} modules generated for ${target.name}.`);
   };
 
   /** Fills several segments in one step, so one undo takes it back. */
@@ -1290,11 +1557,11 @@ export default function PVLayout({
   const copyToAll = (what: "module" | "rows") => {
     if (!activeSegment) return;
     const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing } = activeSegment;
-    const next = segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing }) }));
+    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing }) })));
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
-    setNotice(`${what === "module" ? `Modul ${moduleWatts} W` : "Susunan ini"} dipakai di ${segments.length} segmen. Tekan Isi semua segmen supaya gambarnya ikut berubah.`);
+    setNotice(`${what === "module" ? `Modul ${moduleWatts} W` : "Susunan ini"} dipakai di ${segments.length} segmen.`);
   };
 
   const fitSegmentToMap = () => {
@@ -1379,11 +1646,15 @@ export default function PVLayout({
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
       if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "SELECT" || activeEl.tagName === "TEXTAREA")) return;
+      // Enter in a field may already have closed it, so the key is judged by where it was pressed.
+      if (e.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        handleManualSave();
+        if (v2) { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); }
+        else handleManualSave();
         return;
       }
+      if (v2 && keysV2(e)) { e.preventDefault(); return; }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === "Escape") { setSelectedIds(new Set()); setSelectedKeepout(null); return; }
         if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
@@ -1412,13 +1683,11 @@ export default function PVLayout({
           if (selectedKeepout.kind === "walkway") {
             const nextWalkways = deleteWalkway(walkways, String(selectedKeepout.id));
             setWalkways(nextWalkways);
-            pushHistory(segments, obstacles, nextWalkways);
-            saveDraft(segments, obstacles, nextWalkways);
+            settleKeepouts(obstacles, nextWalkways);
           } else {
             const nextObstacles = deleteObstacle(obstacles, Number(selectedKeepout.id));
             setObstacles(nextObstacles);
-            pushHistory(segments, nextObstacles, walkways);
-            saveDraft(segments, nextObstacles, walkways);
+            settleKeepouts(nextObstacles, walkways);
           }
           setSelectedKeepout(null);
           return;
@@ -1438,7 +1707,7 @@ export default function PVLayout({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [segments, obstacles, walkways, selectedIds, selectedKeepout, historyIndex, history, sharedDoc]);
+  }, [segments, obstacles, walkways, selectedIds, selectedKeepout, historyIndex, history, sharedDoc, toolMode, activeSegmentId]);
 
   const selectionTag = selectedKeepout
     ? `${selectedKeepout.kind === "walkway" ? "walkways" : "obstacles"}/${selectedKeepout.id}`
@@ -1612,6 +1881,8 @@ export default function PVLayout({
   const canvas = (
           <div
             className="pv-canvas-wrap"
+            ref={wrapRef}
+            onContextMenu={e => { if (v2) openMenu(e); }}
             style={{
               flex: 1,
               position: "relative",
@@ -1746,6 +2017,16 @@ export default function PVLayout({
               } else if (draggingCorner) {
                 const dx = (e.clientX - dragCornerStartRef.current.mouseX) * mmPerPx();
                 const dy = (e.clientY - dragCornerStartRef.current.mouseY) * mmPerPx();
+                if (v2) {
+                  const seg = segments.find(s => s.id === draggingCorner.segId);
+                  if (!seg) return;
+                  const start = dragCornerStartRef.current.initialPt, own = seg.polygon.filter((_, i) => i !== draggingCorner.cornerIndex);
+                  const at = snap({ x: start.x + dx, y: start.y + dy }, { points: [], targets: [...own, ...cornersOf(seg.id)], tol: 9 * mmPerPx(), off: e.ctrlKey || e.metaKey }).at;
+                  const next = { ...seg, polygon: seg.polygon.map((p, i) => (i === draggingCorner.cornerIndex ? at : p)) };
+                  setSegments(prev => prev.map(s => (s.id === seg.id ? { ...s, polygon: next.polygon } : s)));
+                  if (liveFill.current && !badArea(next.polygon)) setLivePanels({ id: seg.id, panels: fill(next, segments, { obstacles, walkways }, generatePanelsForSegment) });
+                  return;
+                }
                 setSegments(prev => prev.map(s => {
                   if (s.id !== draggingCorner.segId) return s;
                   const newPoly = [...s.polygon];
@@ -1836,8 +2117,7 @@ export default function PVLayout({
                     : obstaclesRef.current;
                   if (start.ref.kind === "walkway") setWalkways(liveWalkways);
                   else setObstacles(liveObstacles);
-                  pushHistory(segments, liveObstacles, liveWalkways);
-                  saveDraft(segments, liveObstacles, liveWalkways);
+                  settleKeepouts(liveObstacles, liveWalkways);
                 }
                 setDraggingKeepout(null);
                 keepoutDragStartRef.current = null;
@@ -1845,8 +2125,7 @@ export default function PVLayout({
               if (draggingSegmentId || draggingCorner) {
                 setDraggingSegmentId(null);
                 setDraggingCorner(null);
-                saveDraft(segments, obstacles, walkways);
-                pushHistory(segments, obstacles, walkways);
+                settleDrag();
               }
               isPanningRef.current = false;
               try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -1921,6 +2200,7 @@ export default function PVLayout({
                     href={o.dataUrl}
                     x={originX + o.x * scale}
                     y={originY + o.y * scale}
+                    transform={o.rot ? `rotate(${o.rot} ${originX + (o.x + o.w / 2) * scale} ${originY + (o.y + o.h / 2) * scale})` : undefined}
                     width={Math.max(1, o.w * scale)}
                     height={Math.max(1, o.h * scale)}
                     opacity={o.opacity}
@@ -1936,7 +2216,7 @@ export default function PVLayout({
                     y={originY}
                     width={siteW * scale}
                     height={siteH * scale}
-                    fill={backgroundImage ? "#0f171220" : "#101713"}
+                    fill={backgroundImage ? "#0f171220" : overlays.some(o => o.visible) ? "none" : "#101713"}
                     stroke="#4b5d52"
                     strokeWidth="1"
                   />
@@ -2006,7 +2286,7 @@ export default function PVLayout({
 
                 {/* 5. Field Segments Outlines & Tags */}
                 {layers.fieldSegments && segments.map(seg => {
-                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3) return null;
+                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3 || starter) return null;
                   const ptsStr = seg.polygon.map(p => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ");
                   const isActive = seg.id === activeSegment?.id;
 
@@ -2061,22 +2341,24 @@ export default function PVLayout({
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
                 {layers.pvModules && segments.map(seg => seg.visible && (
-                  <ModuleLayer key={seg.id} panels={seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
+                  <g key={seg.id} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
+                    <ModuleLayer panels={livePanels?.id === seg.id ? livePanels.panels : seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
+                  </g>
                 ))}
 
                 {/* 6b. Segment names and corner handles, above the modules so they stay readable */}
                 {layers.fieldSegments && segments.map(seg => {
-                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3) return null;
+                  if (!seg.visible || !seg.polygon || seg.polygon.length < 3 || starter) return null;
                   const isActive = seg.id === activeSegment?.id;
                   const xs = seg.polygon.map(p => p.x), ys = seg.polygon.map(p => p.y);
                   const x = originX + Math.min(...xs) * scale, y = originY + Math.min(...ys) * scale;
                   const w = (Math.max(...xs) - Math.min(...xs)) * scale / px, h = (Math.max(...ys) - Math.min(...ys)) * scale / px;
-                  const name = shortName(seg.name), tag = isActive ? name : name.match(/\d+/)?.[0] ?? name.slice(0, 3);
+                  const name = shortName(seg.name), tag = isActive ? name : /^Segmen (.{1,3})$/.exec(name)?.[1] ?? name.match(/\d+/)?.[0] ?? name.slice(0, 3);
                   const wide = tag.length * 7 + 10;
                   return (
                     <g key={`tag-${seg.id}`}>
                       {layers.segmentLabels !== false && (isActive || (w > wide + 12 && h > 30)) && (
-                        <g transform={`translate(${x} ${y}) scale(${px})`} pointerEvents="none">
+                        <g transform={`translate(${x} ${isActive && v2 && w < 250 ? y - 18 * px : y}) scale(${px})`} pointerEvents="none">
                           <rect x={isActive ? 0 : 3} y={isActive ? -24 : 3} width={wide} height={17} rx={2} fill="#0c100f" fillOpacity={0.85} />
                           <text x={(isActive ? 0 : 3) + wide / 2} y={isActive ? -11.5 : 15.5} textAnchor="middle" fill={isActive ? "#b8f36b" : "#cfdad3"} fontSize={12} fontWeight={500}>{tag}</text>
                         </g>
@@ -2087,7 +2369,9 @@ export default function PVLayout({
                           transform={`translate(${originX + pt.x * scale} ${originY + pt.y * scale}) scale(${px})`}
                           style={{ cursor: "crosshair" }}
                           onPointerDown={e => {
+                            if (e.button !== 0) return;
                             e.stopPropagation();
+                            beginCornerDrag(seg);
                             setDraggingCorner({ segId: seg.id, cornerIndex: idx });
                             dragCornerStartRef.current = { mouseX: e.clientX, mouseY: e.clientY, initialPt: { ...pt } };
                             (e.currentTarget as any).setPointerCapture(e.pointerId);
@@ -2255,6 +2539,23 @@ export default function PVLayout({
                     })()}
                   </g>
                 )}
+                {v2 && !starter && toolMode === "select" && activeSegment?.visible && activeStep !== 4 && layers.fieldSegments && !draggingSegmentId && (
+                  <AreaHandles key={activeSegment.id} polygon={activeSegment.polygon} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} host={wrapRef.current} dragging={!!draggingCorner}
+                    onLength={(i, mm) => reshape(activeSegment, setEdge(activeSegment.polygon, i, mm))}
+                    onSplit={(e, i, at) => {
+                      beginCornerDrag(activeSegment);
+                      const polygon = [...activeSegment.polygon.slice(0, i + 1), at, ...activeSegment.polygon.slice(i + 1)];
+                      setSegments(prev => prev.map(s => (s.id === activeSegment.id ? { ...s, polygon } : s)));
+                      setDraggingCorner({ segId: activeSegment.id, cornerIndex: i + 1 });
+                      dragCornerStartRef.current = { mouseX: e.clientX, mouseY: e.clientY, initialPt: at };
+                      wrapRef.current?.setPointerCapture(e.pointerId);
+                    }} />
+                )}
+                {v2 && isDraftTool(toolMode) && (
+                  <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
+                    host={wrapRef.current} targets={cornersOf(null)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
+                    onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
+                )}
                 <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
               </g>
 
@@ -2343,40 +2644,47 @@ export default function PVLayout({
       />
   );
 
-  if (readUi() === "v2") {
+  if (v2) {
     const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
-      const next = segments.map((s) => (s.id === activeSegment.id ? { ...s, ...patch } : s));
+      const next = refit(segments.map((s) => (s.id === activeSegment.id ? { ...s, ...patch } : s)));
       setSegments(next);
       pushHistory(next, obstacles, walkways);
       saveDraft(next);
     };
     const imagePane = (
       <>
-        <Section title="Citra latar">
-          <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />Ambil dari peta</button>
-          <button type="button" className="s2-btn is-wide" onClick={() => imageInputRef.current?.click()}><ImagePlus size={14} aria-hidden="true" />Unggah gambar</button>
-          <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={(e) => { handleBackgroundUpload(e.target.files?.[0]); e.currentTarget.value = ""; }} />
-          {!backgroundImage && <p className="s2-note">Belum ada citra. Ambil dari peta supaya skala dan arahnya ikut terisi.</p>}
+        <Section title="Draft">
+          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
+          {draft && <>
+            {draftFile.current && draftFile.current.pages > 1 && <NumberField label={`Halaman, dari ${draftFile.current.pages}`} min={1} max={draftFile.current.pages} value={draftFile.current.page} onCommit={(v) => void addDraft(draftFile.current!.file, Math.round(v))} />}
+            <button type="button" className="s2-btn is-wide" onClick={() => pickTool("scale")}><Ruler size={14} aria-hidden="true" />Atur skala</button>
+            <label className="s2-field">Terang {Math.round(draft.opacity * 100)}%
+              <input type="range" min="0.1" max="1" step="0.05" value={draft.opacity} onChange={(e) => setOverlays(updateOverlay(overlays, draft.id, { opacity: Number(e.target.value) }))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
+            </label>
+            <div className="s2-checks"><label><input type="checkbox" checked={draft.visible} onChange={(e) => applyOverlays(updateOverlay(overlays, draft.id, { visible: e.target.checked }))} />Tampilkan draft</label></div>
+            <button type="button" className="s2-link" onClick={() => { applyOverlays(overlays.filter((o) => o.id !== draft.id)); dropDraftFile(draft); draftFile.current = null; }}>Hapus draft</button>
+          </>}
         </Section>
-        {backgroundImage && (
-          <Section title="Tampilan">
+        <Section title="Citra peta">
+          <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />{backgroundImage ? "Ubah area peta" : "Ambil dari peta"}</button>
+          {backgroundImage && <>
             <label className="s2-field">Opasitas {Math.round(backgroundOpacity * 100)}%
               <input type="range" min="0.1" max="1" step="0.05" value={backgroundOpacity} onChange={(e) => setBackgroundOpacity(Number(e.target.value))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
             </label>
             {site && <NumberField label="Putar" unit="°" digits={1} min={0} max={360} value={site.rotationDeg || 0} onCommit={(v) => setSiteAndSave({ ...site, rotationDeg: v % 360 })} />}
             <button type="button" className="s2-link" onClick={() => { setBackgroundImage(""); saveDraft(segments, obstacles, walkways, site, ""); }}>Hapus citra</button>
-          </Section>
-        )}
+          </>}
+        </Section>
       </>
     );
     return (
       <>
         <LayoutFrame
           session={session}
-          segments={segments}
+          segments={starter ? [] : segments}
           keepouts={keepoutViews}
           activeSegment={activeSegment?.id ?? null}
           activeKeepout={selectedKeepout}
@@ -2399,6 +2707,8 @@ export default function PVLayout({
               key={activeSegment.id}
               seg={activeSegment}
               bounds={segBounds}
+              starter={starter}
+              boxy={activeSegment.polygon.length === 4 && activeSegment.polygon.every((p, i, all) => { const q = all[(i + 1) % 4]; return p.x === q.x || p.y === q.y; })}
               onChange={(key, value) => patchSegment({ [key]: value })}
               onPatch={patchSegment}
               others={segments.length - 1}
@@ -2409,23 +2719,30 @@ export default function PVLayout({
               onFitMap={site ? fitSegmentToMap : undefined}
               onModule={handleSelectModulePreset}
               onSize={handleUpdateSegmentGeometry}
+              onMove={(x, y) => reshape(activeSegment, moveBy(activeSegment.polygon, x * 1000 - segBounds.x, y * 1000 - segBounds.y))}
               onFill={() => handleGenerateSegmentPanels(activeSegment.id)}
               onClear={() => handleClearSegmentPanels(activeSegment.id)}
               onRemove={() => handleDeleteSegment(activeSegment.id)}
               onToggle={() => handleToggleSegmentVisibility(activeSegment.id)}
             />
           )}
-          onTool={setToolMode}
+          onTool={pickTool}
           onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5 }[next])}
           onSegment={(id) => { setActiveSegmentId(id); setSelectedKeepout(null); setActiveStep(2); }}
           onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
-          onAdd={handleAddSegment}
+          onAdd={() => pickTool("polygon")}
           onZoom={(next) => setZoom(Math.min(8, Math.max(0.4, next)))}
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
+          starter={starter}
+          hasDraft={!!draft}
+          onDraft={(file) => void addDraft(file)}
+          onCopy={copyPicked}
+          canCopy={!!selectedKeepout || !starter}
+          overlay={menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}
           onDxf={handleExportDxf}
           onCsv={handleExportCsv}
         />
