@@ -542,12 +542,31 @@ export default function App() {
 
   if (loading) {
     return (
-      <main style={{ minHeight: "60vh", display: "grid", placeItems: "center", background: "#0c100f", color: "#e8eee9" }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-          <Sun size={32} color="#b8f36b" className="animate-spin" />
-          <span>Memuat Studio Desain SonusID...</span>
+      <div className="studio-loader" role="status" aria-live="polite" aria-label={lang === "id" ? "Memuat Sonus Studio" : "Loading Sonus Studio"}>
+        <div className="studio-loader-inner">
+          <div className="studio-loader-brand">
+            <img
+              src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
+              alt="Sonus Studio"
+              className="studio-loader-logo"
+            />
+            <span className="studio-loader-title">
+              SONUS <span>STUDIO</span>
+            </span>
+          </div>
+          <div className="studio-loader-array" aria-hidden="true">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <span key={i} className="studio-loader-cell" />
+            ))}
+          </div>
+          <div className="studio-loader-bar" aria-hidden="true">
+            <i />
+          </div>
+          <span className="studio-loader-label">
+            {lang === "id" ? "Menyiapkan ruang kerja..." : "Preparing workspace..."}
+          </span>
         </div>
-      </main>
+      </div>
     );
   }
 
