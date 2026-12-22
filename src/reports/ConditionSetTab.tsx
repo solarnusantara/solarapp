@@ -128,18 +128,22 @@ function EnergyFlowSvg({
   const ink = isLight ? "#18181b" : "#edf5ef";
   const subInk = isLight ? "#52525b" : "#97a69c";
   const muted = isLight ? "#71717a" : "#6f8075";
-  const barColor = isLight ? "#a5c976" : "#6da33b";
-  const barStroke = isLight ? "#8bb458" : "#89c24f";
-  const lossBarColor = isLight ? "#8a928e" : "#4f6055";
+  const barColor = isLight ? "#a6c97a" : "#6ea53b";
+  const lossBarColor = isLight ? "#7c8480" : "#56685d";
   const customColor = isLight ? "#b45309" : "#f59e0b";
   const guideColor = isLight ? "#e4e4e7" : "#1f3025";
+  const insideInk = isLight ? "#18181b" : "#0b140d";
 
-  const W = 720;
-  const barLeft = 104;
-  const maxBarW = 240;
-  const rowH = 34;
-  const topY = 34;
-  const H = topY + steps.length * rowH + 54;
+  const W = 740;
+  const barLeft = 96;
+  const maxBarW = 290;
+  const rowH = 44;
+  const topY = 38;
+  const ribbonEndX = barLeft + maxBarW + 26;
+  const labelX = ribbonEndX + 12;
+  const pctX = W - 66;
+  const mwhX = W - 10;
+  const H = topY + steps.length * rowH + 62;
 
   let remaining = refMwh;
   const rows = steps.map((s) => {
@@ -149,7 +153,29 @@ function EnergyFlowSvg({
     return { ...s, start, end };
   });
 
-  const toW = (mwh: number) => (refMwh > 0 ? Math.max(4, (mwh / refMwh) * maxBarW) : 0);
+  const toW = (mwh: number) => (refMwh > 0 ? Math.max(10, (mwh / refMwh) * maxBarW) : 0);
+
+  // Build group bracket spans on the left edge
+  const groups: Array<{ name: string; startIdx: number; endIdx: number }> = [];
+  rows.forEach((r, i) => {
+    const last = groups[groups.length - 1];
+    if (last && last.name === r.group) {
+      last.endIdx = i;
+    } else {
+      groups.push({ name: r.group, startIdx: i, endIdx: i });
+    }
+  });
+
+  // Milestone values inside the main green Sankey column
+  const findAfter = (key: string) => rows.find((r) => r.key === key)?.end ?? null;
+  const nameplateIdx = rows.findIndex((r) => r.key === "lowLight");
+  const dcInIdx = rows.findIndex((r) => r.key === "dcWiring");
+  const acOutIdx = rows.findIndex((r) => r.key === "inverter");
+  const milestones = [
+    { idx: nameplateIdx >= 0 ? nameplateIdx : 2, label: "Nameplate", val: findAfter("soiling") },
+    { idx: dcInIdx >= 0 ? dcInIdx : 6, label: "DC masuk inverter", val: findAfter("dcWiring") },
+    { idx: acOutIdx >= 0 ? acOutIdx : 8, label: "AC keluar inverter", val: findAfter("inverter") },
+  ].filter((m) => m.val !== null);
 
   return (
     <svg
@@ -158,91 +184,117 @@ function EnergyFlowSvg({
       role="img"
       aria-label="Diagram aliran energi dan rincian rugi PLTS"
     >
-      {/* Header labels */}
+      {/* Top column headers */}
       <text x={barLeft} y={18} fontSize={10.5} fontWeight={700} fill={ink}>
         Energi acuan
       </text>
       <text x={barLeft + 88} y={18} fontSize={10} fill={subInk}>
-        {fmtId(refMwh, 1)} MWh · 100%
+        {fmtId(refMwh, 1)} MWh, 100%
       </text>
-      <text x={barLeft + maxBarW + 24} y={18} fontSize={10} fontWeight={600} fill={muted}>
+      <text x={labelX} y={18} fontSize={9.5} fontWeight={600} fill={muted}>
         Rugi
       </text>
-      <text x={W - 92} y={18} fontSize={10} fontWeight={600} fill={muted} textAnchor="end">
+      <text x={pctX} y={18} fontSize={9.5} fontWeight={600} fill={muted} textAnchor="end">
         dari tahap
       </text>
-      <text x={W - 14} y={18} fontSize={10} fontWeight={600} fill={muted} textAnchor="end">
+      <text x={mwhX} y={18} fontSize={9.5} fontWeight={600} fill={muted} textAnchor="end">
         MWh
       </text>
-      <line x1={barLeft + maxBarW + 24} y1={24} x2={W - 14} y2={24} stroke={guideColor} strokeWidth={1} />
+      <line x1={labelX} y1={25} x2={mwhX} y2={25} stroke={guideColor} strokeWidth={1} />
 
-      {/* Stepped main green bars + side loss arrows */}
+      {/* Left vertical group brackets */}
+      {groups.map((g) => {
+        const y1 = topY + g.startIdx * rowH + 6;
+        const y2 = topY + (g.endIdx + 1) * rowH - 6;
+        const ym = (y1 + y2) / 2;
+        return (
+          <g key={`${g.name}-${g.startIdx}`}>
+            <line x1={barLeft - 10} y1={y1} x2={barLeft - 10} y2={y2} stroke={guideColor} strokeWidth={1.2} />
+            <text x={barLeft - 16} y={ym + 3} fontSize={9} fontWeight={600} fill={muted} textAnchor="end">
+              {g.name}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Stepped vertical green column (crisp horizontal steps!) */}
       {rows.map((r, idx) => {
         const y = topY + idx * rowH;
         const wStart = toW(r.start);
         const wEnd = toW(r.end);
-        const lossW = Math.max(0, wStart - wEnd);
-        const xEnd = barLeft + wEnd;
         const xStart = barLeft + wStart;
-        const arrowTargetX = barLeft + maxBarW + 18;
+        const xEnd = barLeft + wEnd;
         const isZero = r.pct <= 0.001;
-        const showGroup = idx === 0 || rows[idx - 1].group !== r.group;
+
+        // Smooth thick 90° Bézier curved ribbon proportional to loss %
+        const thickness = isZero ? 1.2 : Math.max(2.2, Math.min(20, (r.pct / 10) * 24));
+        const rColor = r.isCustom ? customColor : lossBarColor;
+        const ribbonY = y + 14;
+        const turnR = Math.min(20, Math.max(8, (ribbonEndX - xEnd) * 0.35));
+
+        const outerPath = [
+          `M ${xEnd} ${y + 2}`,
+          `C ${xEnd} ${ribbonY - turnR * 0.1}, ${xEnd + turnR * 0.2} ${ribbonY - thickness / 2}, ${xEnd + turnR} ${ribbonY - thickness / 2}`,
+          `L ${ribbonEndX} ${ribbonY - thickness / 2}`,
+          `L ${ribbonEndX} ${ribbonY + thickness / 2}`,
+          `L ${xEnd + turnR} ${ribbonY + thickness / 2}`,
+          `C ${xEnd + turnR * 0.1} ${ribbonY + thickness / 2}, ${xStart} ${y + thickness + 10}, ${xEnd} ${y + thickness + 12}`,
+          "Z",
+        ].join(" ");
 
         return (
           <g key={r.key}>
-            {showGroup && (
-              <text x={barLeft - 10} y={y + 15} fontSize={9.5} fontWeight={600} fill={muted} textAnchor="end">
-                {r.group}
-              </text>
-            )}
-
-            {/* Main energy bar slice (trapezoid step) */}
-            <polygon
-              points={`${barLeft},${y} ${xStart},${y} ${xEnd},${y + rowH} ${barLeft},${y + rowH}`}
+            {/* Solid crisp stepped green bar */}
+            <rect
+              x={barLeft}
+              y={y}
+              width={wEnd}
+              height={rowH + 0.4}
               fill={barColor}
-              stroke={barStroke}
-              strokeWidth={0.2}
             />
-
-            {/* Loss slice ribbon */}
+            {/* Top shoulder notch representing the energy peeled off at this stage */}
             {!isZero && (
-              <path
-                d={`M ${xEnd} ${y + 2} L ${xStart} ${y + 2} L ${xStart} ${y + Math.min(8, 2 + lossW * 0.6)} Q ${arrowTargetX - 18} ${y + 14} ${arrowTargetX} ${y + 14} L ${arrowTargetX} ${y + 18} Q ${arrowTargetX - 24} ${y + 18} ${xEnd} ${y + rowH * 0.55} Z`}
-                fill={r.isCustom ? customColor : lossBarColor}
-                opacity={r.isCustom ? 0.85 : 0.65}
+              <rect
+                x={xEnd}
+                y={y}
+                width={Math.max(1.5, xStart - xEnd)}
+                height={Math.min(thickness * 0.6, rowH * 0.35)}
+                fill={barColor}
               />
             )}
 
-            {/* Dashed line for zero / unmeasured items */}
-            {isZero && (
+            {/* Smooth curved loss ribbon */}
+            {isZero ? (
               <line
                 x1={xEnd}
-                y1={y + 14}
-                x2={arrowTargetX}
-                y2={y + 14}
+                y1={ribbonY}
+                x2={ribbonEndX}
+                y2={ribbonY}
                 stroke={muted}
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
+            ) : (
+              <path d={outerPath} fill={rColor} opacity={r.isCustom ? 0.92 : 0.85} />
             )}
 
-            {/* Label, source, % and MWh */}
+            {/* Right-side label, source, %, MWh */}
             <text
-              x={barLeft + maxBarW + 24}
-              y={y + 14}
-              fontSize={10}
+              x={labelX}
+              y={ribbonY + 2}
+              fontSize={10.2}
               fontWeight={isZero ? 500 : 700}
               fill={r.isCustom ? customColor : isZero ? muted : ink}
             >
               {r.label}
               {r.isCustom ? " [Kustom]" : ""}
             </text>
-            <text x={barLeft + maxBarW + 24} y={y + 25} fontSize={8} fill={muted}>
-              {r.source.length > 42 ? `${r.source.slice(0, 42)}…` : r.source}
+            <text x={labelX} y={ribbonY + 13} fontSize={8} fill={muted}>
+              {r.source.length > 36 ? `${r.source.slice(0, 36)}…` : r.source}
             </text>
             <text
-              x={W - 92}
-              y={y + 15}
+              x={pctX}
+              y={ribbonY + 2}
               fontSize={10}
               fontWeight={isZero ? 500 : 700}
               fill={r.isCustom ? customColor : isZero ? muted : ink}
@@ -250,8 +302,23 @@ function EnergyFlowSvg({
             >
               {isZero ? "0%" : `-${fmtId(r.pct, 2)}%`}
             </text>
-            <text x={W - 14} y={y + 15} fontSize={10} fill={subInk} textAnchor="end">
+            <text x={mwhX} y={ribbonY + 2} fontSize={10} fill={subInk} textAnchor="end">
               {isZero ? "—" : fmtId(r.lossMwh, 1)}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Inline milestone labels inside the green column */}
+      {milestones.map((m) => {
+        const y = topY + m.idx * rowH + 16;
+        return (
+          <g key={m.label}>
+            <text x={barLeft + 14} y={y} fontSize={9.5} fontWeight={700} fill={insideInk}>
+              {m.label}
+            </text>
+            <text x={barLeft + 14} y={y + 12} fontSize={9.5} fontWeight={500} fill={insideInk} opacity={0.85}>
+              {fmtId(m.val ?? 0, 1)} MWh
             </text>
           </g>
         );
@@ -259,14 +326,14 @@ function EnergyFlowSvg({
 
       {/* Final output chevron */}
       <polygon
-        points={`${barLeft},${topY + steps.length * rowH} ${barLeft + toW(netMwh)},${topY + steps.length * rowH} ${barLeft + toW(netMwh) / 2},${topY + steps.length * rowH + 14}`}
+        points={`${barLeft},${topY + steps.length * rowH} ${barLeft + toW(netMwh)},${topY + steps.length * rowH} ${barLeft + toW(netMwh) / 2},${topY + steps.length * rowH + 18}`}
         fill={barColor}
       />
-      <text x={barLeft} y={topY + steps.length * rowH + 34} fontSize={13} fontWeight={800} fill={ink}>
+      <text x={barLeft} y={topY + steps.length * rowH + 38} fontSize={14} fontWeight={800} fill={ink}>
         {fmtId(netMwh, 1)} MWh ke jaringan
       </text>
-      <text x={barLeft} y={topY + steps.length * rowH + 47} fontSize={9.5} fill={subInk}>
-        {fmtId(prPct, 1)}% dari energi acuan (Performance Ratio)
+      <text x={barLeft} y={topY + steps.length * rowH + 52} fontSize={9.5} fill={subInk}>
+        {fmtId(prPct, 1)}% dari energi acuan, sama dengan performance ratio
       </text>
     </svg>
   );
@@ -1036,13 +1103,14 @@ export default function ConditionSetTab({
         </div>
       </div>
 
-      {/* Hidden Light Editorial A4 Sheet for Server-Side Chromium Vector PDF Export */}
+      {/* Hidden Clean 2-Page Light Editorial A4 Sheets for Server-Side Chromium Vector PDF Export */}
       <div style={{ position: "fixed", left: "-99999px", top: 0, pointerEvents: "none" }} aria-hidden="true">
+        {/* PAGE 1: Diagram Aliran Energi (full page, never clipped) */}
         <div
           className="a4-page-sheet loss-flow-pdf-sheet"
           style={{
             width: "820px",
-            minHeight: "1159px",
+            height: "1159px",
             background: "#ffffff",
             color: "#18181b",
             padding: "32px 36px",
@@ -1054,13 +1122,13 @@ export default function ConditionSetTab({
           }}
         >
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e4e4e7", paddingBottom: 8, marginBottom: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e4e4e7", paddingBottom: 8, marginBottom: 18 }}>
               <strong style={{ fontSize: 11, letterSpacing: 0.5, color: "#18181b" }}>SONUS STUDIO</strong>
-              <span style={{ fontSize: 9, color: "#71717a" }}>Lampiran Aliran Energi &amp; Audit Asumsi Rugi · {projectName}</span>
+              <span style={{ fontSize: 9, color: "#71717a" }}>Lampiran Aliran Energi · {projectName}</span>
             </div>
 
-            <h1 style={{ fontSize: 21, fontWeight: 800, margin: "0 0 6px", color: "#18181b" }}>Aliran energi</h1>
-            <p style={{ fontSize: 10.5, color: "#52525b", margin: "0 0 14px", lineHeight: 1.45 }}>
+            <h1 style={{ fontSize: 22, fontWeight: 800, margin: "0 0 6px", color: "#18181b" }}>Aliran energi</h1>
+            <p style={{ fontSize: 11, color: "#52525b", margin: "0 0 20px", lineHeight: 1.5 }}>
               Dari energi acuan <strong>{fmtId(refMwh, 1)} MWh</strong> ({fmtId(capacityKwp, 1)} kWp × iradiasi bidang panel),{" "}
               <strong>{fmtId(prFraction * 100, 1)}%</strong> sampai ke jaringan (<strong>{fmtId(netMwh, 1)} MWh/tahun</strong> · {specificYield.toLocaleString("id-ID")} kWh/kWp).
             </p>
@@ -1072,43 +1140,83 @@ export default function ConditionSetTab({
               prPct={prFraction * 100}
               theme="light"
             />
+          </div>
 
-            <div style={{ marginTop: 18 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, color: "#18181b" }}>
-                Tabel Audit Asumsi &amp; Bukti Pendukung
-              </div>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 8.5 }}>
-                <thead>
-                  <tr style={{ borderBottom: "1.5px solid #18181b", textAlign: "left" }}>
-                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Parameter</th>
-                    <th style={{ padding: "5px 4px", textAlign: "right", color: "#18181b" }}>Default</th>
-                    <th style={{ padding: "5px 4px", textAlign: "right", color: "#18181b" }}>Dipakai</th>
-                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Status</th>
-                    <th style={{ padding: "5px 4px", color: "#18181b" }}>Sumber / Bukti</th>
+          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #e4e4e7", paddingTop: 8, fontSize: 8.5, color: "#71717a" }}>
+            <span>Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)} · {projectName}</span>
+            <span>Halaman 1 / 2 · {new Date().toLocaleDateString("id-ID")}</span>
+          </div>
+        </div>
+
+        {/* PAGE 2: Tabel Audit Asumsi & Bukti Pendukung (ALL rows together, clean layout) */}
+        <div
+          className="a4-page-sheet loss-flow-pdf-sheet"
+          style={{
+            width: "820px",
+            height: "1159px",
+            background: "#ffffff",
+            color: "#18181b",
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e4e4e7", paddingBottom: 8, marginBottom: 18 }}>
+              <strong style={{ fontSize: 11, letterSpacing: 0.5, color: "#18181b" }}>SONUS STUDIO</strong>
+              <span style={{ fontSize: 9, color: "#71717a" }}>Audit Asumsi &amp; Bukti Pendukung · {projectName}</span>
+            </div>
+
+            <h2 style={{ fontSize: 19, fontWeight: 800, margin: "0 0 6px", color: "#18181b" }}>
+              Audit Asumsi Rugi &amp; Bukti Pendukung
+            </h2>
+            <p style={{ fontSize: 10, color: "#52525b", margin: "0 0 16px", lineHeight: 1.5 }}>
+              Seluruh nilai default berasal dari simulasi 8.784 jam (NASA POWER), spesifikasi datasheet resmi pabrikan, dan API Open-Meteo (PM2.5/PM10 + curah hujan). Parameter bertanda <strong>Kustom</strong> merupakan override manual dengan catatan bukti terverifikasi.
+            </p>
+
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.2 }}>
+              <thead>
+                <tr style={{ borderBottom: "1.5px solid #18181b", textAlign: "left" }}>
+                  <th style={{ padding: "8px 6px", color: "#18181b", width: "24%" }}>Parameter</th>
+                  <th style={{ padding: "8px 6px", textAlign: "right", color: "#18181b", width: "11%" }}>Default</th>
+                  <th style={{ padding: "8px 6px", textAlign: "right", color: "#18181b", width: "11%" }}>Dipakai</th>
+                  <th style={{ padding: "8px 6px", color: "#18181b", width: "12%" }}>Status</th>
+                  <th style={{ padding: "8px 6px", color: "#18181b", width: "42%" }}>Sumber / Bukti</th>
+                </tr>
+              </thead>
+              <tbody>
+                {flowSteps.map((s) => (
+                  <tr key={s.key} style={{ borderBottom: "1px solid #e4e4e7" }}>
+                    <td style={{ padding: "8px 6px", fontWeight: 600, color: "#18181b" }}>{s.label}</td>
+                    <td style={{ padding: "8px 6px", textAlign: "right", color: "#71717a" }}>{fmtId(s.defaultValue, 2)}%</td>
+                    <td style={{ padding: "8px 6px", textAlign: "right", fontWeight: 700, color: s.isCustom ? "#b45309" : "#18181b" }}>
+                      {fmtId(s.pct, 2)}%
+                    </td>
+                    <td style={{ padding: "8px 6px", fontWeight: 700, color: s.isCustom ? "#b45309" : "#166534" }}>
+                      {s.isCustom ? "Kustom" : "Otomatis"}
+                    </td>
+                    <td style={{ padding: "8px 6px", color: "#52525b" }}>{s.source}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {flowSteps.map((s) => (
-                    <tr key={s.key} style={{ borderBottom: "1px solid #e4e4e7" }}>
-                      <td style={{ padding: "4px", fontWeight: 600, color: "#18181b" }}>{s.label}</td>
-                      <td style={{ padding: "4px", textAlign: "right", color: "#71717a" }}>{fmtId(s.defaultValue, 2)}%</td>
-                      <td style={{ padding: "4px", textAlign: "right", fontWeight: 700, color: s.isCustom ? "#b45309" : "#18181b" }}>
-                        {fmtId(s.pct, 2)}%
-                      </td>
-                      <td style={{ padding: "4px", fontWeight: 700, color: s.isCustom ? "#b45309" : "#166534" }}>
-                        {s.isCustom ? "Kustom" : "Otomatis"}
-                      </td>
-                      <td style={{ padding: "4px", color: "#52525b" }}>{s.source}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                ))}
+              </tbody>
+            </table>
+
+            <div style={{ marginTop: 22, padding: "12px 14px", background: "#f8fafc", border: "1px solid #e4e4e7", borderRadius: 6, fontSize: 9, color: "#52525b", lineHeight: 1.55 }}>
+              <strong style={{ color: "#18181b" }}>Catatan metodologi tanpa file .PAN / .OND:</strong>
+              <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                <li><strong>Tingkat cahaya rendah (0%):</strong> memerlukan kurva I-V model satu dioda (.PAN); dibiarkan 0% sampai file/data uji tersedia.</li>
+                <li><strong>Kualitas modul (0%):</strong> modul Tier-1 modern memiliki toleransi daya positif (0 s.d. +5 W) pada datasheet.</li>
+                <li><strong>Trafo MV (0%):</strong> hanya relevan bila interkoneksi ke jaringan 20 kV menggunakan data P0 dan Pk dari datasheet trafo.</li>
+              </ul>
             </div>
           </div>
 
-          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #e4e4e7", paddingTop: 7, fontSize: 8.5, color: "#71717a" }}>
-            <span>Koordinat: {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}</span>
-            <span>Dicetak via Sonus Studio Chromium Vector PDF · {new Date().toLocaleDateString("id-ID")}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #e4e4e7", paddingTop: 8, fontSize: 8.5, color: "#71717a" }}>
+            <span>Dicetak via Sonus Studio Chromium Vector PDF</span>
+            <span>Halaman 2 / 2 · {new Date().toLocaleDateString("id-ID")}</span>
           </div>
         </div>
       </div>
