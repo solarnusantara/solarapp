@@ -3362,9 +3362,12 @@ export default function PVLayout({
                           style={{
                             maxWidth: 0,
                             overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
+                            whiteSpace: "normal",
+                            wordBreak: "break-word",
+                            lineHeight: 1.25,
                             textAlign: "left",
+                            paddingTop: 6,
+                            paddingBottom: 6,
                           }}
                           title={seg.name}
                         >
