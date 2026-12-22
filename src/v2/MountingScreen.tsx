@@ -3,6 +3,7 @@ import { CheckMark } from "./ElectricalScreens";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { mountingInputs, railRuns, takeoff, velocityPressure, type MountingInputs, type Run } from "./mounting";
+import { surveyOf } from "./survey";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Status, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -77,13 +78,14 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
     { item: "End clamp", value: num(t.endClamps), unit: "pcs", from: "2 ujung tiap jalur rel" },
     { item: "Dudukan atap", value: t.supports === null ? null : num(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(inputs.supportSpacingM, 2)} m dan di kedua ujung` },
   ];
+  const capacity = surveyOf(data.layout).capacityKnM2;
   const loads: Line[] = [
     { item: "Berat modul", value: kg === null ? null : num(kg * design.modules), unit: "kg", from: kg === null ? (sameType ? "Berat tidak ada di datasheet" : "Lebih dari satu tipe modul") : `${num(design.modules)} × ${num(kg, 1)} kg, datasheet` },
     { item: "Beban mati modul", value: kg === null ? null : num((kg * design.modules * G) / 1000 / area, 3), unit: "kN/m²", from: "Berat dibagi luas modul" },
     { item: "Beban mati rel", value: inputs.railKgPerM ? num((inputs.railKgPerM * t.railM * G) / 1000 / area, 3) : null, unit: "kN/m²", from: inputs.railKgPerM ? `${num(inputs.railKgPerM, 2)} kg/m, tanpa clamp` : "Isi berat rel" },
     { item: "Tekanan kecepatan angin", value: wind ? num(wind.q, 3) : null, unit: "kN/m²", from: wind ? `SNI 1727:2020, Kz ${num(wind.kz, 2)}, Kd 0,85` : "Isi angin, tinggi, dan eksposur" },
     { item: "Hisap angin di atap", value: null, unit: "kN/m²", from: "Butuh koefisien zona atap dari ahli struktur" },
-    { item: "Kapasitas atap", value: null, unit: "kN/m²", from: "Dari survey, ahli struktur" },
+    { item: "Kapasitas atap", value: capacity ? num(capacity, 2) : null, unit: "kN/m²", from: capacity ? "Survey" : "Isi di Survey, dari ahli struktur" },
   ];
   const side = (
     <>

@@ -1,0 +1,81 @@
+// Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
+import type { SavedLayout } from "../engine/layoutStore";
+import type { StudioDesign } from "./design";
+import { railRuns } from "./mounting";
+
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Line { x1: number; y1: number; x2: number; y2: number }
+export interface Plan {
+  modules: Array<Rect & { inverter: number }>;
+  blocks: Array<Rect & { name: string; modules: number }>;
+  keepouts: Array<Rect & { label: string }>;
+  rails: Line[];
+  inverters: Array<{ x: number; y: number; label: string; strings: number; modules: number }>;
+  panel: { x: number; y: number } | null;
+  box: Rect;
+}
+
+/** A3 landscape with the drawing area left of a title block, in mm of paper. */
+export const PAPER = { w: 420, h: 297, area: { x: 26, y: 26, w: 290, h: 245 } } as const;
+const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000];
+
+const bounds = (r: Rect[]): Rect => {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const p of r) { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x + p.w); d = Math.max(d, p.y + p.h); }
+  return { x: a, y: b, w: c - a, h: d - b };
+};
+/** Block letters as on a roof plan: A to Z, then AA. */
+export const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
+
+export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null {
+  if (!d.panels.length) return null;
+  const s = d.solution;
+  const modules = d.panels.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, inverter: s?.panelClusterMap.get(p.id) ?? 0 }));
+  const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
+  const blocks = segs.map((x, i) => ({ ...bounds(x.panels as Rect[]), name: letter(i), modules: x.panels.length }));
+  const shown = (x: { visible?: boolean }) => x.visible !== false;
+  const keepouts = [
+    ...(layout?.obstacles ?? []).filter(shown).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, label: o.label || "Penghalang" })),
+    ...((layout?.walkways ?? []) as any[]).filter((w) => shown(w) && [w.x, w.y, w.w, w.h].every(Number.isFinite)).map((w) => ({ x: w.x, y: w.y, w: w.w, h: w.h, label: "Jalur jalan" })),
+  ];
+  const rails = d.ground ? [] : railRuns(d.panels).flatMap((r) => [0.25, 0.75].map((k): Line => {
+    const at = r.at + r.depth * k;
+    return r.along === "x" ? { x1: r.from, y1: at, x2: r.to, y2: at } : { x1: at, y1: r.from, x2: at, y2: r.to };
+  }));
+  // Equipment positions nobody placed are the solver's guess; a drawing must not show them as decided.
+  const placed = !!d.config?.inverterPins?.length;
+  const inverters = placed && s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
+  return { modules, blocks, keepouts, rails, inverters, panel: d.config?.mdpPin && s ? { x: s.mdpPin.x, y: s.mdpPin.y } : null, box: bounds([...modules, ...keepouts]) };
+}
+
+export function fitScale(box: Rect): number {
+  const need = Math.max(box.w / PAPER.area.w, box.h / PAPER.area.h);
+  return SCALES.find((s) => s >= need) ?? Math.ceil(need / 1000) * 1000;
+}
+
+export type SheetId = "layout" | "string" | "mounting";
+/** AutoCAD R12 text, which every CAD program reads. One drawing unit is one millimetre; y points up. */
+export function planDxf(p: Plan, sheet: SheetId): string {
+  const o: Array<string | number> = [];
+  const f = (v: number) => Number(v.toFixed(2));
+  // R12 is an 8-bit format: characters outside ASCII come out as noise.
+  const ascii = (t: string) => t.normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
+  const rect = (r: Rect, layer: string) => {
+    o.push(0, "POLYLINE", 8, layer, 66, 1, 70, 1, 10, 0, 20, 0, 30, 0);
+    for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]) o.push(0, "VERTEX", 8, layer, 10, f(x), 20, f(-y), 30, 0);
+    o.push(0, "SEQEND", 8, layer);
+  };
+  const text = (x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
+  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(sheet === "mounting" ? ["REL"] : []), ...(sheet === "string" ? ["INVERTER"] : [])];
+  o.push(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC");
+  o.push(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length);
+  layers.forEach((l, i) => o.push(0, "LAYER", 2, l, 70, 0, 62, i + 1, 6, "CONTINUOUS"));
+  o.push(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES");
+  for (const m of p.modules) rect(m, "PV_MODUL");
+  for (const b of p.blocks) text(b.x, b.y - 300, 600, `${b.name}, ${b.modules} modul`, "PV_BLOK");
+  for (const k of p.keepouts) { rect(k, "PENGHALANG"); text(k.x, k.y - 150, 300, k.label, "PENGHALANG"); }
+  if (sheet === "mounting") for (const l of p.rails) o.push(0, "LINE", 8, "REL", 10, f(l.x1), 20, f(-l.y1), 30, 0, 11, f(l.x2), 21, f(-l.y2), 31, 0);
+  if (sheet === "string") for (const i of p.inverters) { rect({ x: i.x - 500, y: i.y - 350, w: 1000, h: 700 }, "INVERTER"); text(i.x - 500, i.y - 500, 400, `${i.label}, ${i.strings} string`, "INVERTER"); }
+  o.push(0, "ENDSEC", 0, "EOF");
+  return o.join("\r\n") + "\r\n";
+}

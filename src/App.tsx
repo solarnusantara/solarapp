@@ -574,6 +574,7 @@ export default function App() {
   const v2Body = v2 ? v2Screen({
     active, lang, data: studio, projects, loading, go: openModule,
     openProject: (p) => openProject(p), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
+    onProject: (u) => { setActiveProject(u); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
   }) : null;
 
   return (
