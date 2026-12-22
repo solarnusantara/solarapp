@@ -1,5 +1,6 @@
 mod admin;
 mod auth;
+mod calculator;
 mod catalog;
 mod economics;
 mod sim;
@@ -89,6 +90,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/design/economics/{project_id}",
             get(economics::get_economics).post(economics::upsert_economics),
+        )
+        .route(
+            "/api/design/calculator/{project_id}",
+            get(calculator::get_calculator).post(calculator::upsert_calculator),
         )
         .route("/api/design/sim/hourly", post(sim::run_hourly_sim))
         .layer(CookieManagerLayer::new())

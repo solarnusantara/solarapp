@@ -402,6 +402,64 @@ export async function saveProjectEconomics(
   return null;
 }
 
+export type PowerCalculatorMonth = {
+  month: number;
+  label: string;
+  kwhTotal: number;
+  kwhLwbp: number;
+  opHoursPerDay: number;
+  workDays: number;
+  lwbpHoursPerDay: number;
+};
+
+export type PowerCalculatorData = {
+  customerName: string;
+  address: string;
+  plnId: string;
+  installedKva: number;
+  tariffGroup: string;
+  dataYear: number;
+  months: PowerCalculatorMonth[];
+  updatedBy?: string;
+  updatedAt?: string;
+};
+
+export async function fetchProjectCalculator(projectId: string): Promise<PowerCalculatorData | null> {
+  try {
+    const res = await fetch(`/api/design/calculator/${encodeURIComponent(projectId)}`, {
+      credentials: "same-origin",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok && data?.calculator) return data.calculator as PowerCalculatorData;
+    }
+  } catch (err) {
+    console.warn("Failed to fetch power calculator:", err);
+  }
+  return null;
+}
+
+export async function saveProjectCalculator(
+  projectId: string,
+  payload: PowerCalculatorData
+): Promise<PowerCalculatorData | null> {
+  try {
+    const res = await fetch(`/api/design/calculator/${encodeURIComponent(projectId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok && data?.calculator) return data.calculator as PowerCalculatorData;
+    }
+  } catch (err) {
+    console.warn("Failed to save power calculator:", err);
+  }
+  return null;
+}
+
 export type HourlySimRequest = {
   lat: number;
   lng: number;

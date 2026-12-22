@@ -20,10 +20,11 @@ import ErrorBoundary from "./ErrorBoundary";
 import { EngineBadge, EngineSwitch, StringingPanel, WireSchedulePanel, ProtectionPanel, DrawingsPanel } from "./engine/EngineElectrical";
 import BOQ from "./BOQ";
 import EconomicsDesign from "./EconomicsDesign";
+import PowerCalculator from "./PowerCalculator";
 import ProjectLocationPicker from "./ProjectLocationPicker";
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Box, Cable,
-  Check, ChevronDown, CircleHelp, ClipboardList, CloudSun,
+  Calculator, Check, ChevronDown, CircleHelp, ClipboardList, CloudSun,
   Command, Database, FileText, FolderOpen, Gauge, Globe,
   Grid2X2, Layers3, LayoutDashboard, Menu, Plus, Search,
   Settings2, ShieldCheck, Sun, TrendingUp, X, Zap, Trash2, Maximize2, Minimize2,
@@ -31,7 +32,7 @@ import {
 } from "lucide-react";
 
 type Lang = "id" | "en";
-type ModuleId = "dashboard" | "projects" | "layout" | "layout3d" | "electrical" | "cable" | "protection" | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report" | "components" | "settings" | "admin";
+type ModuleId = "dashboard" | "projects" | "calculator" | "layout" | "layout3d" | "electrical" | "cable" | "protection" | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report" | "components" | "settings" | "admin";
 
 const copy = {
   id: {
@@ -82,6 +83,7 @@ const moduleIcons: Record<ModuleId, any> = {
   cad: FileText,
   boq: ClipboardList,
   economics: TrendingUp,
+  calculator: Calculator,
   survey: ClipboardList,
   tray: Cable,
   breaker: Zap,
@@ -94,7 +96,7 @@ const moduleIcons: Record<ModuleId, any> = {
 
 
 const VALID_MODULES: ModuleId[] = [
-  "dashboard", "projects", "layout", "layout3d", "electrical", "cable",
+  "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin"
 ];
@@ -332,6 +334,7 @@ export default function App() {
     {
       label: lang === "id" ? "01 LOKASI" : "01 LOCATION",
       items: [
+        { id: "calculator" as const, label: lang === "id" ? "Kalkulator Daya" : "Power Calculator" },
         { id: "survey" as const, label: lang === "id" ? "Survey & PLN" : "Survey & PLN" },
       ],
     },
@@ -378,6 +381,7 @@ export default function App() {
   const pageNames: Record<ModuleId, string> = {
     dashboard: t.dashboard, projects: t.projects, layout: t.layout, layout3d: "PV Layout 3D", electrical: t.electrical, cable: "Cable Sizing", protection: lang === "id" ? "Proteksi & Grounding" : "Protection & Grounding",
     structure: t.structure, cad: t.cad, boq: t.boq,
+    calculator: lang === "id" ? "Kalkulator Daya" : "Power Calculator",
     economics: lang === "id" ? "Ekonomi (ROI)" : "Economics (ROI)",
     survey: "Survey Report", tray: "Tray Sizing", breaker: "Breaker Sizing",
     mounting: lang === "id" ? "Desain Mounting" : "Mounting Design",
@@ -956,6 +960,16 @@ export default function App() {
             <><EngineBadge /><BreakerSizing lang={lang} /></>
           ) : active === "mounting" ? (
             <><EngineBadge /><MountingDesign lang={lang} projectId={activeProject?.id ?? null} projectName={activeProject?.name ?? null} /></>
+          ) : active === "calculator" ? (
+            <PowerCalculator
+              lang={lang}
+              project={activeProject}
+              onProjectUpdated={(updated) => {
+                setActiveProject(updated);
+                setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+              }}
+              onNavigateToLayout={() => openModule("layout")}
+            />
           ) : active === "survey" ? (
             <SurveyReport lang={lang} />
           ) : active === "report" ? (
