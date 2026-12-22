@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import type { Project } from "../api";
+import type { ElectricalDesignConfig } from "../electricalEngine";
 import { getEngineState } from "../engine/client";
 import { loadLayout, type SavedLayout } from "../engine/layoutStore";
 import type { EngineResultSummary } from "../engine/types/local";
@@ -21,7 +22,11 @@ export interface StudioData {
   energyStatus: Status;
   conditionSaved: boolean;
   warnings: Warning[];
+  /** Linked engine design, if any; the per-hour engine reports hang off it. */
+  engineDesignId: string | null;
   retry: () => void;
+  /** Changes only the electrical part of the stored layout. Resolves to an error message, or null when saved. */
+  saveElectrical: (patch: Partial<ElectricalDesignConfig>) => Promise<string | null>;
 }
 
 /** Same request, same answer: moving between tabs must not run the simulation again. */
@@ -31,7 +36,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const id = project?.id ?? null;
   const catalogVersion = useCatalogVersion();
   const [layout, setLayout] = useState<{ id: string | null; data: SavedLayout | null; status: Status }>({ id: null, data: null, status: "idle" });
-  const [engine, setEngine] = useState<{ id: string | null; data: EngineResultSummary | null; done: boolean }>({ id: null, data: null, done: false });
+  const [engine, setEngine] = useState<{ id: string | null; data: EngineResultSummary | null; designId: string | null; done: boolean }>({ id: null, data: null, designId: null, done: false });
   const [sim, setSim] = useState<{ key: string | null; data: api.HourlySimResponse | null; status: Status }>({ key: null, data: null, status: "idle" });
   const [condTick, setCondTick] = useState(0);
   const [tick, setTick] = useState(0);
@@ -55,8 +60,8 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     if (!id) return;
     const ac = new AbortController();
     getEngineState(id, ac.signal)
-      .then((s) => !ac.signal.aborted && setEngine({ id, data: s.helio_last_result ?? null, done: true }))
-      .catch(() => !ac.signal.aborted && setEngine((s) => (s.id === id && s.done ? s : { id, data: null, done: true })));
+      .then((s) => !ac.signal.aborted && setEngine({ id, data: s.helio_last_result ?? null, designId: s.helio_design_id ?? null, done: true }))
+      .catch(() => !ac.signal.aborted && setEngine((s) => (s.id === id && s.done ? s : { id, data: null, designId: null, done: true })));
     return () => ac.abort();
   }, [id, active, tick]);
 
@@ -108,5 +113,16 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     [id, settled, design, energy, energyStatus, conditionSaved],
   );
 
-  return { project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
+    if (!id || !design.config) return "Gambar modul di layout lebih dulu.";
+    // Start from the stored copy, so a layout someone else just saved is not written over.
+    const stored = await api.fetchProjectLayout(id);
+    if (!stored) return "Layout tidak bisa dibaca dari server. Perubahan belum disimpan.";
+    const next = { ...stored, electricalConfig: { ...design.config, ...stored.electricalConfig, ...patch } };
+    if (await api.saveProjectLayout(id, next)) return null;
+    setLayout({ id, data: stored, status: "ok" });
+    return "Gagal menyimpan. Coba lagi.";
+  }, [id, design.config]);
+
+  return { engineDesignId: engineReady ? engine.designId : null, saveElectrical, project, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
 }

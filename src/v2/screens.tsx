@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Project } from "../api";
 import EnergyScreen from "./EnergyScreen";
+import { CableScreen, ProtectionScreen, SldScreen, StringScreen } from "./ElectricalScreens";
 import Home from "./Home";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
@@ -25,6 +26,10 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
     case "tools": return <Tools lang={p.lang} />;
     case "energy": return <EnergyScreen data={p.data} go={p.go} />;
+    case "string": return <StringScreen data={p.data} go={p.go} />;
+    case "cable": return <CableScreen data={p.data} go={p.go} />;
+    case "protection": return <ProtectionScreen data={p.data} go={p.go} />;
+    case "sld": return <SldScreen data={p.data} go={p.go} />;
     default: return null;
   }
 }
