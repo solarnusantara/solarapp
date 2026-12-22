@@ -2,6 +2,7 @@ mod admin;
 mod auth;
 mod calculator;
 mod catalog;
+mod conditions;
 mod economics;
 mod sim;
 
@@ -94,6 +95,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/design/calculator/{project_id}",
             get(calculator::get_calculator).post(calculator::upsert_calculator),
+        )
+        .route(
+            "/api/design/conditions/{project_id}",
+            get(conditions::get_conditions).post(conditions::upsert_conditions),
         )
         .route("/api/design/sim/hourly", post(sim::run_hourly_sim))
         .route("/api/design/sim/pvgis", get(sim::pvgis))

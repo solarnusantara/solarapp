@@ -846,7 +846,7 @@ export function Report3DViewport({
             const bayIdx = Math.floor(zNorm / bayH);
             const bayCenterZ = (bayIdx + 0.5) * bayH - halfH;
             const deltaZ = pz - bayCenterZ;
-            dummy.rotation.set(deltaZ < 0 ? roofPitch : -roofPitch, 0, 0);
+            dummy.rotation.set(deltaZ < 0 ? -roofPitch : roofPitch, 0, 0);
           }
         } else {
           dummy.rotation.set(((tilt || 10) * Math.PI) / 180, 0, 0);
@@ -1200,6 +1200,145 @@ export function Report3DViewport({
 
 // ============================================================================
 // MAIN COMPONENT: EngineeringReport
+function GeoMapCanvasImage({
+  bgSrc,
+  rotationDeg,
+  opacity,
+  viewBoxW,
+  viewBoxH,
+  originX,
+  originY,
+  siteW,
+  siteH,
+  scale,
+  centerX,
+  centerY,
+  imgSizePx,
+  walkways,
+  segments,
+}: {
+  bgSrc: string | null;
+  rotationDeg: number;
+  opacity: number;
+  viewBoxW: number;
+  viewBoxH: number;
+  originX: number;
+  originY: number;
+  siteW: number;
+  siteH: number;
+  scale: number;
+  centerX: number;
+  centerY: number;
+  imgSizePx: number;
+  walkways: any[];
+  segments: any[];
+}) {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const render = (img: HTMLImageElement | null) => {
+      if (cancelled) return;
+      const dpr = 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewBoxW * dpr);
+      canvas.height = Math.round(viewBoxH * dpr);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = img ? "#0f1712" : "#f8fafc";
+      ctx.fillRect(0, 0, viewBoxW, viewBoxH);
+
+      if (img) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(originX, originY, siteW * scale, siteH * scale);
+        ctx.clip();
+        ctx.globalAlpha = opacity;
+        ctx.translate(centerX, centerY);
+        ctx.rotate((rotationDeg * Math.PI) / 180);
+        const nw = img.naturalWidth || 1;
+        const nh = img.naturalHeight || 1;
+        const fitScale = Math.min(imgSizePx / nw, imgSizePx / nh);
+        const drawW = nw * fitScale;
+        const drawH = nh * fitScale;
+        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.strokeStyle = "#b8f36b";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(originX, originY, siteW * scale, siteH * scale);
+      ctx.restore();
+
+      walkways.forEach((w: any) => {
+        ctx.fillStyle = "rgba(217, 119, 6, 0.65)";
+        ctx.fillRect(
+          originX + (Number(w.x) || 0) * scale,
+          originY + (Number(w.y) || 0) * scale,
+          Math.max(1, (Number(w.w) || 0) * scale),
+          Math.max(1, (Number(w.h) || 0) * scale)
+        );
+      });
+
+      segments.forEach((seg: any) => {
+        if (seg.visible === false) return;
+        (seg.panels || []).forEach((p: any) => {
+          const px = originX + (Number(p.x) || 0) * scale;
+          const py = originY + (Number(p.y) || 0) * scale;
+          const pw = Math.max(0.8, (Number(p.w) || 0) * scale);
+          const ph = Math.max(0.8, (Number(p.h) || 0) * scale);
+          ctx.fillStyle = "#2563eb";
+          ctx.fillRect(px, py, pw, ph);
+          ctx.strokeStyle = "#1d4ed8";
+          ctx.lineWidth = 0.35;
+          ctx.strokeRect(px, py, pw, ph);
+        });
+      });
+
+      try {
+        setDataUrl(canvas.toDataURL("image/jpeg", 0.95));
+      } catch {
+        setDataUrl(null);
+      }
+    };
+
+    if (bgSrc) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => render(img);
+      img.onerror = () => render(null);
+      img.src = bgSrc;
+    } else {
+      render(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bgSrc, rotationDeg, opacity, viewBoxW, viewBoxH, originX, originY, siteW, siteH, scale, centerX, centerY, imgSizePx, walkways, segments]);
+
+  if (!dataUrl) {
+    return <div style={{ width: "100%", height: "100%", background: "#f8fafc" }} />;
+  }
+  return (
+    <img
+      src={dataUrl}
+      alt="Peta geolokasi dan tapak array"
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "contain",
+        display: "block",
+        background: "#0f1712",
+      }}
+    />
+  );
+}
+
 // ============================================================================
 export default function EngineeringReport({ lang = "id", projectId = null, project = null }: Props) {
   const isId = lang === "id";
@@ -1692,7 +1831,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const tempCoeff = matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35;
 
     // Read loss parameters directly from Condition Set (no hardcoded override)
-    const soilingPct = baseCond.soilingFlatPct ?? 4.5;
+    const soilingPct = baseCond.soilingFlatPct ?? 2.8;
     const shadingPct = baseCond.shadingLossPct ?? 2.0;
     const mismatchPct = baseCond.mismatchLossPct ?? 1.5;
     const lidPct = baseCond.lidLossPct ?? 1.0;
@@ -3087,74 +3226,34 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const originX = (viewBoxW - siteW * scale) / 2;
     const originY = (viewBoxH - siteH * scale) / 2;
 
+    const rotDeg = savedLayout?.site?.rotationDeg || 0;
+    const centerX = savedLayout?.site?.imageCenterMm ? originX + savedLayout.site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
+    const centerY = savedLayout?.site?.imageCenterMm ? originY + savedLayout.site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
+    const spanM = savedLayout?.site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
+    const imgSizePx = spanM * 1000 * scale;
+    const normalizedAngle = ((rotDeg % 360) + 360) % 360;
+    const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+    const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.85;
+    const showSat = Boolean(savedLayout?.backgroundImage && savedLayout?.layers?.satellite !== false);
+
     const mapSvg = (
-      <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", background: "#0f1712" }}>
-        {savedLayout?.backgroundImage && savedLayout?.layers?.satellite !== false && (() => {
-          const rotDeg = savedLayout?.site?.rotationDeg || 0;
-          const normalizedAngle = ((rotDeg % 360) + 360) % 360;
-          const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
-          const imgOpacity = typeof savedLayout?.backgroundOpacity === "number" ? savedLayout.backgroundOpacity : 0.92;
-          return (
-            <img
-              src={savedLayout.backgroundImage}
-              alt="Citra Satelit Lokasi"
-              crossOrigin="anonymous"
-              style={{
-                position: "absolute",
-                inset: 0,
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                transform: `rotate(${svgRotateAngle}deg) scale(1.42)`,
-                transformOrigin: "center center",
-                opacity: imgOpacity,
-                pointerEvents: "none",
-                display: "block",
-              }}
-            />
-          );
-        })()}
-        <svg viewBox={`0 0 ${viewBoxW} ${viewBoxH}`} style={{ position: "relative", zIndex: 1, width: "100%", height: "100%", display: "block" }}>
-          <rect
-            x={originX}
-            y={originY}
-            width={siteW * scale}
-            height={siteH * scale}
-            fill={savedLayout?.backgroundImage ? "none" : "rgba(92, 141, 47, 0.08)"}
-            stroke="#b8f36b"
-            strokeWidth="1.6"
-            strokeDasharray="6 4"
-            rx="3"
-          />
-          {walkways.map((w: any) => (
-            <rect
-              key={w.id}
-              x={originX + w.x * scale}
-              y={originY + w.y * scale}
-              width={Math.max(1, w.w * scale)}
-              height={Math.max(1, w.h * scale)}
-              fill="#d97706"
-              fillOpacity="0.55"
-            />
-          ))}
-          {segments.map((seg: any) =>
-            seg.visible === false
-              ? null
-              : (seg.panels || []).map((p: any) => (
-                  <rect
-                    key={p.id}
-                    x={originX + p.x * scale}
-                    y={originY + p.y * scale}
-                    width={Math.max(0.8, p.w * scale)}
-                    height={Math.max(0.8, p.h * scale)}
-                    fill="#2563eb"
-                    stroke="#1d4ed8"
-                    strokeWidth="0.3"
-                  />
-                ))
-          )}
-        </svg>
-      </div>
+      <GeoMapCanvasImage
+        bgSrc={showSat ? savedLayout.backgroundImage : null}
+        rotationDeg={svgRotateAngle}
+        opacity={imgOpacity}
+        viewBoxW={viewBoxW}
+        viewBoxH={viewBoxH}
+        originX={originX}
+        originY={originY}
+        siteW={siteW}
+        siteH={siteH}
+        scale={scale}
+        centerX={centerX}
+        centerY={centerY}
+        imgSizePx={imgSizePx}
+        walkways={walkways}
+        segments={segments}
+      />
     );
 
     const inv = electricalSolution?.inverter;
