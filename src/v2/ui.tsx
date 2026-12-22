@@ -1,0 +1,121 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+import type { Warning } from "./warnings";
+import type { ModuleId } from "./steps";
+
+/** Two columns of content plus an optional right sidebar; the frame every v2 screen sits in. */
+export function Screen({ children, side, label }: { children: ReactNode; side?: ReactNode; label: string }) {
+  return (
+    <div className="s2-screen">
+      <section className="s2-main" aria-label={label}>{children}</section>
+      {side && <aside className="s2-side" aria-label="Ringkasan">{side}</aside>}
+    </div>
+  );
+}
+
+export const Title = ({ children, sub, end }: { children: ReactNode; sub?: ReactNode; end?: ReactNode }) => (
+  <div className="s2-title"><div><h1>{children}</h1>{sub && <p>{sub}</p>}</div>{end}</div>
+);
+
+export const Metric = ({ label, value, unit }: { label: string; value: ReactNode; unit?: string }) => (
+  <div className="s2-metric"><span>{label}</span><b>{value}</b>{unit && <i>{unit}</i>}</div>
+);
+
+export const Card = ({ label, value, unit, note }: { label: string; value: ReactNode; unit?: string; note?: ReactNode }) => (
+  <div className="s2-card"><span>{label}</span><div><b>{value}</b>{unit && <i>{unit}</i>}</div>{note && <small>{note}</small>}</div>
+);
+
+export const Section = ({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) => (
+  <section className="s2-section"><header><h2>{title}</h2>{end}</header>{children}</section>
+);
+
+export const Row = ({ label, value, tone }: { label: ReactNode; value: ReactNode; tone?: Tone }) => (
+  <div className="s2-row"><span>{label}</span><b className={tone ? `is-${tone}` : undefined}>{value}</b></div>
+);
+
+export type Tone = "ok" | "warn" | "error" | "muted";
+export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`s2-status is-${tone}`}>{children}</span>;
+
+export interface Col<T> { head: string; cell: (r: T, i: number) => ReactNode; right?: boolean; width?: string }
+export function Table<T>({ cols, rows, empty, label, foot, rowKey }: {
+  cols: Col<T>[]; rows: T[]; empty: string; label: string; foot?: ReactNode[]; rowKey: (r: T, i: number) => string;
+}) {
+  return (
+    <div className="s2-table-wrap">
+      <table className="s2-table" aria-label={label}>
+        <colgroup>{cols.map((c) => <col key={c.head} style={{ width: c.width }} />)}</colgroup>
+        <thead><tr>{cols.map((c) => <th key={c.head} scope="col" className={c.right ? "r" : undefined}>{c.head}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => <tr key={rowKey(r, i)}>{cols.map((c) => <td key={c.head} className={c.right ? "r" : undefined}>{c.cell(r, i)}</td>)}</tr>)}
+          {!rows.length && <tr><td colSpan={cols.length} className="s2-empty-cell">{empty}</td></tr>}
+        </tbody>
+        {foot && rows.length > 0 && <tfoot><tr>{foot.map((f, i) => <td key={i} className={cols[i]?.right ? "r" : undefined}>{f}</td>)}</tr></tfoot>}
+      </table>
+    </div>
+  );
+}
+
+export function WarningList({ items, go, title = "Perlu data" }: { items: Warning[]; go: (m: ModuleId) => void; title?: string }) {
+  if (!items.length) return null;
+  return (
+    <Section title={title}>
+      <ul className="s2-warnings">
+        {items.map((w) => (
+          <li key={w.id}>
+            <TriangleAlert size={14} aria-hidden="true" />
+            <div><b>{w.title}</b><p>{w.body}</p>{w.action && <button type="button" className="s2-link" onClick={() => go(w.action!.to)}>{w.action.label}</button>}</div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+export const Empty = ({ title, body, action }: { title: string; body: ReactNode; action?: ReactNode }) => (
+  <div className="s2-empty"><b>{title}</b><p>{body}</p>{action}</div>
+);
+
+/** Bars with only the largest and smallest labelled; the table for screen readers carries every value. */
+export function Bars({ values, labels, format, height = 214, label, tickEvery = 1 }: {
+  values: Array<number | null>; labels: string[]; format: (v: number) => string; height?: number; label: string; tickEvery?: number;
+}) {
+  const known = values.filter((v): v is number => v !== null);
+  const max = Math.max(...known, 0), min = Math.min(...known);
+  const plot = height - 44;
+  return (
+    <figure className="s2-bars" style={{ height }} aria-label={label}>
+      <ol>
+        {values.map((v, i) => {
+          const marked = v !== null && known.length > 1 && (v === max || v === min);
+          return (
+            <li key={labels[i]} title={v === null ? `${labels[i]}: tidak ada data` : `${labels[i]}: ${format(v)}`}>
+              {marked && <em>{format(v)}</em>}
+              <i style={{ height: v === null || max <= 0 ? 0 : Math.max(1, (Math.max(0, v) / max) * plot) }} />
+              <span className={i % tickEvery && i !== values.length - 1 ? "is-hidden" : undefined}>{labels[i]}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </figure>
+  );
+}
+
+/** Button that opens a small menu. Closes on Escape, on a click outside and after a choice. */
+export function Menu({ button, label, children, align = "left" }: { button: ReactNode; label: string; children: ReactNode; align?: "left" | "right" }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); box.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="s2-menu" ref={box}>
+      <button type="button" className="s2-menu-btn" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{button}</button>
+      {open && <div className={`s2-menu-list is-${align}`} onClick={(e) => { if ((e.target as HTMLElement).closest("button,a")) setOpen(false); }}>{children}</div>}
+    </div>
+  );
+}

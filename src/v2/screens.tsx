@@ -1,0 +1,30 @@
+import type { ReactNode } from "react";
+import type { Project } from "../api";
+import EnergyScreen from "./EnergyScreen";
+import Home from "./Home";
+import Tools from "./Tools";
+import type { ModuleId } from "./steps";
+import type { StudioData } from "./useStudioData";
+
+export interface ScreenProps {
+  active: ModuleId;
+  lang: "id" | "en";
+  data: StudioData;
+  projects: Project[];
+  loading: boolean;
+  go: (m: ModuleId) => void;
+  openProject: (p: Project) => void;
+  newProject: () => void;
+  editProject: (p: Project) => void;
+  removeProject: (p: Project) => void;
+}
+
+/** The v2 screen for a route, or null when the existing module should render inside the v2 frame. */
+export function v2Screen(p: ScreenProps): ReactNode {
+  switch (p.active) {
+    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
+    case "tools": return <Tools lang={p.lang} />;
+    case "energy": return <EnergyScreen data={p.data} go={p.go} />;
+    default: return null;
+  }
+}

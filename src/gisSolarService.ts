@@ -147,10 +147,21 @@ export function loadProjectConditionSet(projectId: string): ConditionSetSettings
   return { ...DEFAULT_CONDITION_PRESETS.tropical_flush };
 }
 
+/** Fired after a condition set is saved. */
+export const CONDITION_SET_SAVED_EVENT = "sonus-condition-set-saved";
+
+/** false: loadProjectConditionSet is returning the built-in preset. */
+export function hasSavedConditionSet(projectId: string): boolean {
+  try {
+    return !!(localStorage.getItem(`solarapp_condition_set_${projectId}`) || localStorage.getItem("solarapp_condition_set_default"));
+  } catch { return false; }
+}
+
 export function saveProjectConditionSet(projectId: string, settings: ConditionSetSettings): void {
   try {
     localStorage.setItem(`solarapp_condition_set_${projectId}`, JSON.stringify(settings));
     localStorage.setItem("solarapp_condition_set_default", JSON.stringify(settings));
+    window.dispatchEvent(new Event(CONDITION_SET_SAVED_EVENT));
   } catch {}
 }
 

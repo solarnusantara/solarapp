@@ -31,8 +31,15 @@ import {
   ExternalLink, LogOut, Pencil, MapPin, AlertTriangle, PanelLeftClose, PanelLeftOpen
 } from "lucide-react";
 
+import { readUi, switchUi } from "./v2/flag";
+import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
+import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
+import { useStudioData } from "./v2/useStudioData";
+import { v2Screen } from "./v2/screens";
+import "./v2/v2.css";
+
 type Lang = "id" | "en";
-type ModuleId = "dashboard" | "projects" | "calculator" | "layout" | "layout3d" | "electrical" | "cable" | "protection" | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report" | "components" | "settings" | "admin";
+const UI = readUi();
 
 const copy = {
   id: {
@@ -92,20 +99,29 @@ const moduleIcons: Record<ModuleId, any> = {
   components: Database,
   settings: Settings2,
   admin: ShieldCheck,
+  location: MapPin,
+  string: Cable,
+  sld: FileText,
+  energy: Sun,
+  tools: Calculator,
 };
 
 
 const VALID_MODULES: ModuleId[] = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
-  "mounting", "report", "components", "settings", "admin"
+  "mounting", "report", "components", "settings", "admin",
+  "location", "string", "sld", "energy", "tools"
 ];
 
-function parseUrlRoute(projs: Project[]): {
-  module: ModuleId;
-  project: Project | null;
-  openNewModal: boolean;
-} {
+interface Route { module: ModuleId; project: Project | null; openNewModal: boolean }
+
+function parseUrlRoute(projs: Project[]): Route {
+  const route = readRoute(projs);
+  return { ...route, module: moduleFor(UI, route.module) };
+}
+
+function readRoute(projs: Project[]): Route {
   const path = window.location.pathname.replace(/\/+$/, "");
   if (!path.startsWith("/design")) {
     return { module: "dashboard", project: null, openNewModal: false };
@@ -123,7 +139,7 @@ function parseUrlRoute(projs: Project[]): {
     if (single === "new") return { module: "projects", project: null, openNewModal: true };
     if (single === "settings") return { module: "settings", project: null, openNewModal: false };
     if (single === "dashboard") return { module: "dashboard", project: null, openNewModal: false };
-    if (single === "electrical") return { module: "layout", project: projs[0] || null, openNewModal: false };
+    if (single === "electrical") return { module: "electrical", project: projs[0] || null, openNewModal: false };
 
     const foundProj = projs.find(p => p.id === single);
     if (foundProj) {
@@ -138,7 +154,7 @@ function parseUrlRoute(projs: Project[]): {
   if (parts.length >= 2) {
     const [projId, modId] = parts;
     const foundProj = projs.find(p => p.id === projId) || (projs.length > 0 ? projs[0] : null);
-    const validMod = modId === "electrical" ? "layout" : (VALID_MODULES.includes(modId as ModuleId) ? (modId as ModuleId) : "layout");
+    const validMod = VALID_MODULES.includes(modId as ModuleId) ? (modId as ModuleId) : "layout";
     return { module: validMod, project: foundProj, openNewModal: false };
   }
 
@@ -389,6 +405,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
+    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", tools: "Alat cepat",
   };
 
     function openModule(id: ModuleId) {
@@ -398,8 +415,8 @@ export default function App() {
       navigateTo("projects", null);
     } else if (id === "settings") {
       navigateTo("settings", activeProject);
-    } else if (id === "admin") {
-      navigateTo("admin", null);
+    } else if (id === "admin" || id === "tools") {
+      navigateTo(id, null);
     } else {
       const targetProj = activeProject || (projects.length > 0 ? projects[0] : null);
       navigateTo(id, targetProj);
@@ -540,11 +557,18 @@ export default function App() {
   const statusLabel = (status: Project["status"]) =>
     status === "Planning" ? t.planning : status === "In Progress" ? t.progress : t.completed;
 
+  const v2 = UI === "v2";
+  const studio = useStudioData(v2 ? activeProject : null, active);
+  const v2Body = v2 ? v2Screen({
+    active, lang, data: studio, projects, loading, go: openModule,
+    openProject: (p) => openProject(p), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
+  }) : null;
+
   return (
-    <div className={`solar-studio-app app-shell ${isFullscreen ? "is-fullscreen" : ""}`}>
+    <div className={`solar-studio-app app-shell ${v2 ? "sv2" : ""} ${isFullscreen ? "is-fullscreen" : ""}`}>
       {mobileNav && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
       
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      {!v2 && <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
         <div className="brand">
           <img
             src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
@@ -633,10 +657,15 @@ export default function App() {
             </div>
           </div>
         )}
-      </aside>
+      </aside>}
 
       <main className="main-area">
-        <header className="topbar">
+        {v2 && <>
+          <V2Header active={active} project={activeProject} projects={projects} user={user} isAdmin={isAdmin} data={studio} go={openModule}
+            openProject={(p) => openProject(p, stepOf(active) ? active : "layout")} newProject={openNewProjectModal} editProject={openEditProjectModal} />
+          {activeProject && <V2Tabs active={active} go={openModule} />}
+        </>}
+        {!v2 && <header className="topbar">
           <div className="topbar-left">
             <button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open menu"><Menu size={18} /></button>
             <div className="breadcrumb">
@@ -680,10 +709,10 @@ export default function App() {
               </button>
             </form>
           </div>
-        </header>
+        </header>}
 
-        <div className="page-content">
-          {active === "dashboard" || active === "projects" ? (
+        <div className={`page-content ${v2 && !v2Body ? "is-legacy" : ""}`}>
+          {v2Body ?? (active === "dashboard" || active === "projects" ? (
             <>
               <div className="welcome-row">
                 <div>
@@ -996,6 +1025,10 @@ export default function App() {
                 <Globe size={16} />
                 {lang === "en" ? "English" : "Bahasa Indonesia"}
               </button>
+              <p style={{ marginTop: 20 }}>{lang === "id" ? "Tampilan" : "Interface"}</p>
+              <button className="secondary-button" onClick={() => switchUi(v2 ? "v1" : "v2")}>
+                {v2 ? (lang === "id" ? "Pakai tampilan lama" : "Use the old interface") : (lang === "id" ? "Coba tampilan baru" : "Try the new interface")}
+              </button>
               <p className="muted-value" style={{ marginTop: 20 }}>
                 Status: Terhubung dengan SonusID SuperApp Monolith · Sesi: {user.name} ({user.email})
               </p>
@@ -1007,15 +1040,16 @@ export default function App() {
               lang={lang}
               onBack={() => openModule("dashboard")}
             />
-          )}
+          ))}
         </div>
 
-        <footer className="app-footer">
+        {v2 && activeProject && stepOf(active) && <V2Footer data={studio} go={openModule} />}
+        {!v2 && <footer className="app-footer">
           <span>© 2026 PT Solar Nusantara Indonesia (SonusID) · Studio Desain PLTS EPC</span>
           <span>
             <span className="footer-dot" /> SonusID SuperApp Monolith · v1.0.0
           </span>
-        </footer>
+        </footer>}
       </main>
 
       {modal && (

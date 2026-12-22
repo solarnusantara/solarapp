@@ -309,7 +309,11 @@ export async function fetchProjectLayout(projectId: string): Promise<any | null>
   return null;
 }
 
+/** Fired with { projectId, layout } on every layout save, so other parts of the page can follow the edit. */
+export const LAYOUT_SAVED_EVENT = "sonus-layout-saved";
+
 export async function saveProjectLayout(projectId: string, layoutData: any): Promise<boolean> {
+  window.dispatchEvent(new CustomEvent(LAYOUT_SAVED_EVENT, { detail: { projectId, layout: layoutData } }));
   try {
     const res = await fetch(`/api/design/projects/${projectId}/layout`, {
       method: "POST",
