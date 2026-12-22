@@ -540,36 +540,6 @@ export default function App() {
   const statusLabel = (status: Project["status"]) =>
     status === "Planning" ? t.planning : status === "In Progress" ? t.progress : t.completed;
 
-  if (loading) {
-    return (
-      <div className="studio-loader" role="status" aria-live="polite" aria-label={lang === "id" ? "Memuat Sonus Studio" : "Loading Sonus Studio"}>
-        <div className="studio-loader-inner">
-          <div className="studio-loader-brand">
-            <img
-              src="/static/apps/solar-studio/brand/sonus-studio-logo.svg"
-              alt="Sonus Studio"
-              className="studio-loader-logo"
-            />
-            <span className="studio-loader-title">
-              SONUS <span>STUDIO</span>
-            </span>
-          </div>
-          <div className="studio-loader-array" aria-hidden="true">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <span key={i} className="studio-loader-cell" />
-            ))}
-          </div>
-          <div className="studio-loader-bar" aria-hidden="true">
-            <i />
-          </div>
-          <span className="studio-loader-label">
-            {lang === "id" ? "Menyiapkan ruang kerja..." : "Preparing workspace..."}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={`solar-studio-app app-shell ${isFullscreen ? "is-fullscreen" : ""}`}>
       {mobileNav && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
@@ -852,11 +822,13 @@ export default function App() {
                           <td colSpan={6} className="empty-state" style={{ padding: "36px 16px" }}>
                             <div style={{ display: "grid", gap: 10, justifyItems: "center" }}>
                               <span style={{ color: "var(--muted)" }}>
-                                {search.trim() || projectStatusFilter !== "all"
+                                {loading
+                                  ? (lang === "id" ? "Memuat daftar proyek..." : "Loading projects...")
+                                  : search.trim() || projectStatusFilter !== "all"
                                   ? (lang === "id" ? "Tidak ada proyek yang sesuai dengan filter." : "No projects match the current filter.")
                                   : t.empty}
                               </span>
-                              {search.trim() || projectStatusFilter !== "all" ? (
+                              {!loading && (search.trim() || projectStatusFilter !== "all" ? (
                                 <button type="button" className="secondary-button" onClick={() => { setSearch(""); setProjectStatusFilter("all"); }}>
                                   {lang === "id" ? "Reset Filter" : "Reset Filter"}
                                 </button>
@@ -864,7 +836,7 @@ export default function App() {
                                 <button type="button" className="primary-button" onClick={openNewProjectModal}>
                                   <Plus size={14} aria-hidden="true" /> {t.newProject}
                                 </button>
-                              )}
+                              ))}
                             </div>
                           </td>
                         </tr>
