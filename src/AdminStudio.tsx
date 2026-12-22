@@ -82,6 +82,15 @@ const EXTERNAL_APIS: ApiRegistryItem[] = [
     status: "Aktif",
   },
   {
+    name: "Open-Meteo Air Quality & Rain Archive",
+    endpoint: "https://air-quality-api.open-meteo.com/v1/air-quality + archive-api.open-meteo.com",
+    method: "GET",
+    auth: "Tanpa API key (Publik)",
+    location: "backend/src/soiling.rs",
+    purpose: "Data PM2.5, PM10, dan curah hujan 365 hari untuk estimasi soiling dinamis (model HSU).",
+    status: "Aktif",
+  },
+  {
     name: "OpenStreetMap Nominatim",
     endpoint: "https://nominatim.openstreetmap.org/{search,reverse}",
     method: "GET",
@@ -130,12 +139,12 @@ const INTERNAL_APIS: ApiRegistryItem[] = [
     status: "Aktif",
   },
   {
-    name: "Simulasi Energi 8.784 Jam",
-    endpoint: "/api/design/sim/hourly, /sim/pvgis",
+    name: "Simulasi Energi 8.784 Jam & Soiling",
+    endpoint: "/api/design/sim/hourly, /sim/pvgis, /sim/soiling",
     method: "POST, GET",
     auth: "Cookie Session / Internal",
-    location: "backend/src/sim.rs",
-    purpose: "Perhitungan POA, suhu sel (Ross), IAM (ASHRAE), clipping DC/AC, dan PR IEC 61724.",
+    location: "backend/src/sim.rs, backend/src/soiling.rs",
+    purpose: "Perhitungan POA, suhu sel (Ross), IAM (ASHRAE), PR IEC 61724, dan rekomendasi soiling HSU.",
     status: "Aktif",
   },
   {
@@ -602,7 +611,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
             </div>
 
             <div style={{ background: "#0e1712", border: "1px solid #24382b", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#9fb3a6", lineHeight: 1.5 }}>
-              <strong style={{ color: "#edf5ef" }}>Catatan integrasi berikutnya (opsional):</strong> API Soiling (debu PV) belum terpasang. Untuk estimasi dinamis per koordinat di Indonesia, bisa memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality API</strong> (PM2.5/PM10 gratis + curah hujan NASA POWER) atau <strong style={{ color: "#b8f36b" }}>Solcast API</strong> (berbayar) dengan model HSU (Humboldt State University).
+              <strong style={{ color: "#edf5ef" }}>Catatan model soiling:</strong> Endpoint <code style={{ color: "#b8f36b" }}>/api/design/sim/soiling</code> sudah aktif memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality (PM2.5/PM10)</strong> + curah hujan 365 hari dengan model HSU dan baseline film tropis 1,5%. Engineer tetap dapat melakukan override manual lewat Condition Set (PostgreSQL) jika ada data survey lokal atau kontrak cuci panel.
             </div>
           </div>
         )}

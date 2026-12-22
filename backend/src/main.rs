@@ -5,6 +5,7 @@ mod catalog;
 mod conditions;
 mod economics;
 mod sim;
+mod soiling;
 
 use axum::{
     http::{header, HeaderValue, Method},
@@ -102,6 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/design/sim/hourly", post(sim::run_hourly_sim))
         .route("/api/design/sim/pvgis", get(sim::pvgis))
+        .route("/api/design/sim/soiling", get(soiling::get_soiling))
         .layer(CookieManagerLayer::new())
         .layer(cors)
         .layer(TraceLayer::new_for_http())
