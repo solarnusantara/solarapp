@@ -5,7 +5,8 @@ import type { StudioDesign } from "./design";
 import { peSizeMm2, type InverterRow } from "./electrical";
 import { num } from "./format";
 import { letter } from "./drawings";
-import { mountingInputs, railRuns, takeoff, velocityPressure } from "./mounting";
+import { FOUNDATIONS, groundParts, groundTakeoff, takeoffOf } from "./ground";
+import { mountingInputs, velocityPressure } from "./mounting";
 import { surveyOf } from "./survey";
 
 export interface SheetTable { title: string; head: string[]; widths: number[]; rows: string[][]; notes: string[] }
@@ -42,21 +43,35 @@ export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLa
 }
 
 export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows: InverterRow[]): SheetTable {
-  const t = takeoff(railRuns(d.panels), mountingInputs(layout)), g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
+  const t = takeoffOf(d.ground, d.panels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
   const known = rows.length && rows.every((x) => x.acLengthM !== null) ? rows.reduce((a, x) => a + x.acLengthM!, 0) : null;
   const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
   return {
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
     rows: [
-      ["Bonding rel ke PE", "Tembaga 6 mm²", `${num(t.rails)} titik`, "IEC 62548, satu titik tiap jalur rel"],
-      ["Jumper sambungan rel", "Tembaga 6 mm²", `${num(t.splices)} pcs`, "Satu tiap sambungan rel"],
+      [`Bonding ${rail} ke PE`, "Tembaga 6 mm²", `${num(t.rails)} titik`, `IEC 62548, satu titik tiap jalur ${rail}`],
+      [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices)} pcs`, `Satu tiap sambungan ${rail}`],
       ["PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
       ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
     ],
     notes: [
       `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL 2011), dibuktikan dengan pengukuran di lapangan.`,
       ...(r !== null && r > EARTH_MAX_OHM ? [`Satu batang belum cukup: ${num(r, 1)} Ω. Jumlah dan jarak batang ditentukan ahli grounding.`] : []),
-      "Letak elektroda dan jalur PE dari rel ke panel AC belum ditentukan. Penangkal petir tidak termasuk lembar ini.",
+      `Letak elektroda dan jalur PE dari ${rail} ke panel AC belum ditentukan. Penangkal petir tidak termasuk lembar ini.`,
+    ],
+  };
+}
+
+/** The figures of every ground segment, for the sheet with the side view. */
+export function tableTable(d: StudioDesign, layout: SavedLayout | null): SheetTable {
+  const i = mountingInputs(layout), all = groundParts(layout, d), parts = all.slice(0, MAX_BLOCKS), n = (v: number | null) => (v === null ? "-" : num(v));
+  return {
+    title: "Meja per blok", widths: [0.08, 0.1, 0.12, 0.14, 0.14, 0.14, 0.14, 0.14], head: ["Blok", "Meja", "Kemiringan", "Panjang miring", "Lebar di tanah", "Jarak bebas", "Rangka", "Tiang"],
+    rows: parts.map((p, k) => { const t = groundTakeoff(p.tables, i); return [letter(k), num(t.tables), `${num(p.tilt, 1)}°`, `${num(p.slopeM, 2)} m`, `${num(p.depthM, 2)} m`, p.gapM === null ? "-" : `${num(p.gapM, 2)} m`, n(t.frames), n(t.posts)]; }),
+    notes: [
+      ...(all.length > parts.length ? [`${all.length - parts.length} blok lain tidak dimuat di tabel ini.`] : []),
+      `Jarak antar tiang: ${i.postSpanM ? `${num(i.postSpanM, 2)} m` : "-"}. Fondasi: ${i.foundation ? FOUNDATIONS[i.foundation] : "-"}. Kedalaman dan ukurannya dari uji tanah dan ahli struktur.`,
+      "Letak tiang sepanjang kemiringan, profil rangka dan bentuk fondasi di gambar hanya skema.",
     ],
   };
 }
@@ -67,7 +82,7 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
   const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
   const parts = segs.length ? segs.map((x, i) => ({ name: letter(i), panels: x.panels as StudioDesign["panels"] })) : [{ name: "Semua", panels: d.panels }];
   const blocks = parts.map((p) => {
-    const t = takeoff(railRuns(p.panels), inputs), area = p.panels.reduce((a, m) => a + m.w * m.h, 0) / 1e6;
+    const t = takeoffOf(d.ground, p.panels, inputs), area = p.panels.reduce((a, m) => a + m.w * m.h, 0) / 1e6;
     const modules = kg === null ? null : (kg * p.panels.length * G) / 1000, rail = inputs.railKgPerM ? (inputs.railKgPerM * t.railM * G) / 1000 : null;
     return { name: p.name, n: p.panels.length, area, modules, rail, supports: t.supports };
   });
@@ -83,13 +98,13 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
     return [b.name, num(b.n), `${num(b.area, 1)} m²`, b.modules === null ? "-" : `${num(b.modules, 2)} kN`, b.rail === null ? "-" : `${num(b.rail, 2)} kN`, total === null ? "-" : `${num(total / b.area, 3)} kN/m²`, total === null || !b.supports ? "-" : `${num(total / b.supports, 3)} kN`];
   };
   return {
-    title: "Beban mati per blok", widths: [0.14, 0.1, 0.14, 0.15, 0.13, 0.18, 0.16], head: ["Blok", "Modul", "Luas modul", "Berat modul", "Berat rel", "Beban mati", "Per dudukan"],
+    title: "Beban mati per blok", widths: [0.14, 0.1, 0.14, 0.15, 0.13, 0.18, 0.16], head: ["Blok", "Modul", "Luas modul", "Berat modul", d.ground ? "Berat gording" : "Berat rel", "Beban mati", d.ground ? "Per tiang" : "Per dudukan"],
     rows: [...shown.map(line), ...(blocks.length > 1 ? [line(sum(blocks, "Total"))] : [])],
     notes: [
-      `Kapasitas atap: ${capacity === null ? "-, isi di Survey dari ahli struktur" : `${num(capacity, 2)} kN/m²`}. Tekanan kecepatan angin: ${wind ? `${num(wind.q, 3)} kN/m² (SNI 1727:2020)` : "-, isi angin, tinggi dan eksposur di Struktur"}.`,
+      `${d.ground ? "Daya dukung tanah: -, dari uji sondir atau SPT" : `Kapasitas atap: ${capacity === null ? "-, isi di Survey dari ahli struktur" : `${num(capacity, 2)} kN/m²`}`}. Tekanan kecepatan angin: ${wind ? `${num(wind.q, 3)} kN/m² (SNI 1727:2020)` : "-, isi angin, tinggi dan eksposur di Struktur"}.`,
       ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
-      ...(inputs.railKgPerM ? [] : ["Berat rel belum diisi di Struktur dan mounting, jadi beban mati belum lengkap."]),
-      "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
+      ...(inputs.railKgPerM ? [] : [`Berat ${d.ground ? "gording" : "rel"} belum diisi di Struktur dan mounting, jadi beban mati belum lengkap.`]),
+      d.ground ? "Rangka, tiang, clamp, angin dan beban pekerja belum termasuk. Fondasi diputuskan ahli struktur." : "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
     ],
   };
 }

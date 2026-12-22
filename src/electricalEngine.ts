@@ -665,7 +665,7 @@ export function solveElectricalDesign(
       id: "isc-mppt",
       status: "pass",
       label: "Arus string (Isc)",
-      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A`,
+      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A${moduleSpec.isc > maxIscPerInput ? ", masih dalam toleransi 15 %" : ""}`,
     });
   } else {
     validations.push({
