@@ -5,7 +5,10 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAYOUT_SAVED_EVENT, fetchProjectLayout, postWholeLayout } from "../api";
 import { applyOps, diff, read, same, type Doc, type Op } from "./ops";
 import { Track } from "./motion";
+import { adopt, hold, keep, keyOf } from "./unsent";
 
+/** Browsers refuse a larger body on a request that has to outlive the page. */
+const LAST_CALL_BYTES = 60_000;
 const POLL_MS = 1500, POLL_LIVE_MS = 15000, RETRY_MS = 3000, BATCH = 4000, SEND_MS = 33, KEEPALIVE_MS = 20000;
 
 export interface Peer { cid: string; uid: string; name: string; color: number; at: string | null; sel: string | null; onCanvas: boolean }
@@ -48,7 +51,11 @@ export class LayoutSession {
   private me = { x: null as number | null, y: null as number | null, at: null as string | null, sel: null as string | null };
   private lastSent = 0;
 
-  constructor(private readonly id: string) {}
+  private readonly unsentKey: string;
+  private release = () => {};
+  constructor(private readonly id: string) { this.unsentKey = keyOf(id, this.cid); }
+  /** Every change to the queue goes through here, so the copy in the browser is never behind. */
+  private setPending(ops: Op[]) { this.pending = ops; keep(this.unsentKey, ops); }
   private get url() { return `/api/design/projects/${encodeURIComponent(this.id)}`; }
 
   /** Resolves with the server document ({} when the project has no layout yet) once it can be reached. */
@@ -58,6 +65,16 @@ export class LayoutSession {
         if (this.closed) return resolve(null);
         await this.sync();
         if (!this.doc) return this.after("open", RETRY_MS, attempt);
+        this.release = hold(this.unsentKey);
+        const left = await adopt(this.id, this.unsentKey);
+        if (left.length) {
+          this.doc = applyOps(this.doc, left);
+          this.setPending([...left, ...this.pending]);
+          this.publish();
+          void this.flush();
+        }
+        window.addEventListener("beforeunload", this.warn);
+        window.addEventListener("pagehide", this.lastCall);
         resolve(this.doc);
         this.connect();
         this.poll();
@@ -69,8 +86,19 @@ export class LayoutSession {
   close() {
     this.closed = true;
     this.timers.forEach((t) => window.clearTimeout(t));
+    this.release();
+    window.removeEventListener("beforeunload", this.warn);
+    window.removeEventListener("pagehide", this.lastCall);
     this.ws?.close();
   }
+
+  private warn = (e: BeforeUnloadEvent) => { if (this.pending.length) e.preventDefault(); };
+  /** The page is going away: send what is left once more. The kept copy stays until the server has confirmed it to a tab. */
+  private lastCall = () => {
+    if (!this.pending.length || this.legacy) return;
+    const body = JSON.stringify({ cid: this.cid, ops: this.pending.slice(0, BATCH) });
+    if (body.length < LAST_CALL_BYTES) void fetch(`${this.url}/layout/ops`, { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => undefined);
+  };
 
   /** Changes made by others (or by another screen), already merged with our own unsent edits. */
   onRemote(fn: RemoteFn) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
@@ -93,7 +121,7 @@ export class LayoutSession {
     if (!ops.length) return { ops, done: this.pending.length ? this.flush() : Promise.resolve(true) };
     if (next.savedAt) ops.push({ p: ["savedAt"], v: next.savedAt });
     this.doc = applyOps(this.doc, ops);
-    this.pending.push(...ops);
+    this.setPending([...this.pending, ...ops]);
     this.publish();
     return { ops, done: this.flush() };
   }
@@ -125,9 +153,9 @@ export class LayoutSession {
               method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ cid: this.cid, ops: batch }),
             }).then(readAnswer, () => "retry" as const);
-        if (answer === "ok") { this.pending.splice(0, batch.length); continue; }
+        if (answer === "ok") { this.setPending(this.pending.slice(batch.length)); continue; }
         if (answer === "refused") {
-          this.pending.splice(0, batch.length);
+          this.setPending(this.pending.slice(batch.length));
           this.setState("denied");
           return false;
         }
