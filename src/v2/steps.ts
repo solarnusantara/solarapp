@@ -4,7 +4,7 @@ export type ModuleId =
   | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report"
   | "components" | "settings" | "admin"
   // v2 only
-  | "location" | "string" | "sld" | "energy" | "tools";
+  | "location" | "string" | "sld" | "energy" | "tools" | "calc";
 
 export type StepId = "lokasi" | "layout" | "listrik" | "hasil";
 export interface Tab { id: ModuleId; label: string }
@@ -34,6 +34,7 @@ export const STEPS: readonly Step[] = [
     { id: "boq", label: "BoQ" },
     { id: "cad", label: "Gambar" },
     { id: "report", label: "Laporan" },
+    { id: "calc", label: "Perhitungan" },
   ] },
 ];
 
@@ -53,7 +54,7 @@ export function nextStep(m: ModuleId): Step | null {
 }
 
 const TO_V1: Partial<Record<ModuleId, ModuleId>> = {
-  location: "calculator", string: "layout", sld: "cad", energy: "report", tools: "dashboard", electrical: "layout",
+  location: "calculator", string: "layout", sld: "cad", energy: "report", calc: "report", tools: "dashboard", electrical: "layout",
 };
 const TO_V2: Partial<Record<ModuleId, ModuleId>> = {
   projects: "dashboard", electrical: "string", tray: "tools", breaker: "tools",

@@ -31,7 +31,7 @@ import {
   ExternalLink, LogOut, Pencil, MapPin, AlertTriangle, PanelLeftClose, PanelLeftOpen
 } from "lucide-react";
 
-import { readUi, switchUi } from "./v2/flag";
+import { readUi } from "./v2/flag";
 import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
 import { useStudioData } from "./v2/useStudioData";
@@ -105,6 +105,7 @@ const moduleIcons: Record<ModuleId, any> = {
   string: Cable,
   sld: FileText,
   energy: Sun,
+  calc: Sun,
   tools: Calculator,
 };
 
@@ -113,7 +114,7 @@ const VALID_MODULES: ModuleId[] = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools"
+  "location", "string", "sld", "energy", "tools", "calc"
 ];
 
 interface Route { module: ModuleId; project: Project | null; openNewModal: boolean }
@@ -416,7 +417,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
-    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", tools: "Alat cepat",
+    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat",
   };
 
     function openModule(id: ModuleId) {
@@ -1037,10 +1038,6 @@ export default function App() {
               >
                 <Globe size={16} />
                 {lang === "en" ? "English" : "Bahasa Indonesia"}
-              </button>
-              <p style={{ marginTop: 20 }}>{lang === "id" ? "Tampilan" : "Interface"}</p>
-              <button className="secondary-button" onClick={() => switchUi(v2 ? "v1" : "v2")}>
-                {v2 ? (lang === "id" ? "Pakai tampilan lama" : "Use the old interface") : (lang === "id" ? "Coba tampilan baru" : "Try the new interface")}
               </button>
               <p className="muted-value" style={{ marginTop: 20 }}>
                 {lang === "id" ? "Masuk sebagai" : "Signed in as"} {user.name} ({user.email})

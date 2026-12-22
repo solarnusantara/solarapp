@@ -15,6 +15,7 @@ import {
   saveProjectConditionSet,
 } from "../gisSolarService";
 import { exportReportSheetsToPdf } from "../exportDirectPdf";
+import type { ReportPr } from "./reportYield";
 
 interface ConditionSetTabProps {
   projectId: string;
@@ -22,7 +23,8 @@ interface ConditionSetTabProps {
   coords: { lat: number; lng: number };
   capacityKwp: number;
   currentYield: SolarYieldResult | null;
-  onApplyCondition: (settings: ConditionSetSettings, recalculatedYield: SolarYieldResult) => void;
+  reportPr: ReportPr;
+  onApplyCondition: () => void;
   onSwitchTab: (tab: "epc" | "production" | "calc") => void;
 }
 
@@ -84,7 +86,7 @@ function overridesStorageKey(projectId: string): string {
   return `sonus-loss-overrides:${projectId}`;
 }
 
-function loadOverrides(projectId: string): Partial<Record<LossKey, OverrideRecord>> {
+export function loadOverrides(projectId: string): Partial<Record<LossKey, OverrideRecord>> {
   try {
     const raw = localStorage.getItem(overridesStorageKey(projectId));
     if (!raw) return {};
@@ -340,6 +342,7 @@ export default function ConditionSetTab({
   coords,
   capacityKwp,
   currentYield,
+  reportPr,
   onApplyCondition,
   onSwitchTab,
 }: ConditionSetTabProps) {
@@ -394,7 +397,7 @@ export default function ConditionSetTab({
         key: "shading",
         group: "Cahaya",
         label: "Bayangan dekat",
-        defaultSource: "Simulasi 8.784 jam",
+        defaultSource: "Asumsi kondisi proyek, belum dari simulasi bayangan",
         defaultValue: sim?.shading ?? baseSettings.shadingLossPct ?? 1.8,
         min: 0,
         max: 15,
@@ -471,7 +474,7 @@ export default function ConditionSetTab({
         key: "dcWiring",
         group: "Kabel DC",
         label: "Kabel DC",
-        defaultSource: "Perhitungan kabel DC",
+        defaultSource: "Asumsi kondisi proyek, bukan hasil hitung kabel",
         defaultValue: baseSettings.dcWiringLossPct ?? 1.5,
         min: 0,
         max: 5,
@@ -493,7 +496,7 @@ export default function ConditionSetTab({
         key: "acWiring",
         group: "Sisi AC",
         label: "Kabel AC",
-        defaultSource: "Perhitungan kabel AC",
+        defaultSource: "Asumsi kondisi proyek, bukan hasil hitung kabel",
         defaultValue: baseSettings.acWiringLossPct ?? 1.0,
         min: 0,
         max: 5,
@@ -623,6 +626,7 @@ export default function ConditionSetTab({
   function resetAll() {
     setOverrides({});
     saveOverrides(projectId, {});
+    onApplyCondition();
     setSavedMsg("Semua parameter dikembalikan ke nilai dinamis otomatis.");
     setErrorMsg(null);
   }
@@ -654,36 +658,7 @@ export default function ConditionSetTab({
     saveProjectConditionSet(projectId, nextSettings);
     setBaseSettings(nextSettings);
 
-    if (currentYield) {
-      const tariff =
-        currentYield.annualEnergyMwh > 0
-          ? currentYield.annualSavingsIdr / (currentYield.annualEnergyMwh * 1000)
-          : 1114.74;
-      const annualMwh = Number(netMwh.toFixed(1));
-      const updatedYield: SolarYieldResult = {
-        ...currentYield,
-        pr: Number(prFraction.toFixed(3)),
-        specificYield,
-        annualEnergyMwh: annualMwh,
-        p90EnergyMwh: Number((annualMwh * (1 - 1.282 * 0.056)).toFixed(1)),
-        carbonOffsetTons: Number((annualMwh * 0.87).toFixed(1)),
-        annualSavingsIdr: Math.round(annualMwh * 1000 * tariff),
-        losses: {
-          ...currentYield.losses,
-          iam: Number(getVal("iam").toFixed(2)),
-          soiling: Number(getVal("soiling").toFixed(2)),
-          temperature: Number(getVal("temperature").toFixed(2)),
-          mismatch: Number(getVal("mismatch").toFixed(2)),
-          inverter: Number(getVal("inverter").toFixed(2)),
-          cabling: Number((getVal("dcWiring") + getVal("acWiring")).toFixed(2)),
-          shading: Number(getVal("shading").toFixed(2)),
-          lid: Number(getVal("lid").toFixed(2)),
-          availability: Number(getVal("availability").toFixed(2)),
-          totalLossPct: Number(((1 - prFraction) * 100).toFixed(2)),
-        },
-      };
-      onApplyCondition(nextSettings, updatedYield);
-    }
+    onApplyCondition();
 
     setSavedMsg("Kondisi rugi & bukti audit berhasil disimpan dan diterapkan ke laporan.");
     setTimeout(() => setSavedMsg(null), 4000);
@@ -719,6 +694,11 @@ export default function ConditionSetTab({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      {reportPr.mode !== "auto" && (
+        <div role="status" style={{ padding: "9px 12px", background: "#1f1a0c", border: "1px solid #5a4a14", borderRadius: 6, fontSize: 12, color: "#f5c451" }}>
+          {reportPr.mode === "manual" ? `Laporan memakai PR manual ${fmtId(reportPr.pct ?? 0, 1)}%.` : "PR disembunyikan di laporan."} Halaman ini tetap menampilkan PR hasil simulasi, jadi PDF-nya tidak bisa diunduh selama pilihan itu aktif.
+        </div>
+      )}
       {/* Top Minimal Header */}
       <div
         style={{
@@ -764,7 +744,7 @@ export default function ConditionSetTab({
           <button
             type="button"
             onClick={handleExportPdf}
-            disabled={exportingPdf}
+            disabled={exportingPdf || reportPr.mode !== "auto"}
             style={{
               display: "inline-flex",
               alignItems: "center",

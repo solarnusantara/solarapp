@@ -5,7 +5,7 @@ import { rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type
 import { acVoltage } from "./electrical";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
-import type { ConditionSetSettings } from "../gisSolarService";
+import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
 export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number }> }
@@ -156,7 +156,6 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
 /** The 8,760-hour request, built with the report's rules. null when location or layout is missing. */
 export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings, shade: PlaneShade[] | null = null): HourlySimRequest | null {
   if (!d.coords || !d.dcKwp || !d.solution) return null;
-  const known = c.rackingType === "flush" || c.rackingType === "tilted" || c.rackingType === "ground";
   return {
     lat: d.coords.lat, lng: d.coords.lng,
     capacityKwp: Number(d.dcKwp.toFixed(2)),
@@ -164,7 +163,7 @@ export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings, shade:
     tiltDeg: d.tilt, azimuthDeg: d.azimuth,
     tempCoeffPmaxPctPerC: d.module?.tempCoeffPmax ?? c.cellTempCoeffPctPerC ?? -0.35,
     inverterEffPct: d.solution.inverter.euroEfficiencyPct || c.inverterEfficiencyPct || 98.4,
-    mountingType: known ? c.rackingType : d.ground ? "ground" : d.tilt >= 10 ? "tilted" : "flush",
+    mountingType: mountingTypeOf(c, d.ground, d.tilt),
     albedo: 0.2,
     soilingPct: c.soilingFlatPct ?? 4.5, shadingPct: shade ? 0 : c.shadingLossPct ?? 2.0, mismatchPct: c.mismatchLossPct ?? 1.5,
     lidPct: c.lidLossPct ?? 1.0, dcLossPct: c.dcWiringLossPct ?? 1.5, acLossPct: c.acWiringLossPct ?? 1.0,

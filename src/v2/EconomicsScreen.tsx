@@ -7,6 +7,7 @@ import { assumptionsFrom, economics, economicsCsv, type Assumptions } from "./ec
 import { download } from "./download";
 import { num, rupiah } from "./format";
 import { NumberField } from "./LayoutFrame";
+import { reportMeta } from "./report";
 import { readBoq, readEconomics } from "./stored";
 import type { ModuleId } from "./steps";
 import { Bars, Card, Empty, Row, Screen, Section, Title, WarningList } from "./ui";
@@ -23,7 +24,7 @@ const FIELDS: Array<{ key: keyof Assumptions; label: string; unit: string; digit
 ];
 
 export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
-  const id = data.project?.id ?? null, kwp = data.design.dcKwp, energy = data.energy;
+  const id = data.project?.id ?? null, kwp = data.design.dcKwp, energy = data.forReport, pr = reportMeta(data.layout).pr;
   const [a, setA] = useState<Assumptions | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,6 +67,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
   const capex = a.capexIdr > 0, last = e.years[e.years.length - 1];
   const need: Warning[] = [
     ...(capex ? [] : [{ id: "capex", title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
+    ...(pr.mode === "manual" ? [{ id: "pr", title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
     { id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil." },
     ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
   ];

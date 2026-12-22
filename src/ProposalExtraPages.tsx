@@ -19,7 +19,8 @@ export function EditorialCoverPage(props: {
   moduleLabel: string;
   inverterSummary: string;
   annualMwhP50: number;
-  prPct: number;
+  /** null leaves the PR out. */
+  prPct: number | null;
   specificYield: number;
   docNo: string;
   revNo: string;
@@ -137,7 +138,7 @@ export function EditorialCoverPage(props: {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
+            gridTemplateColumns: `repeat(${props.prPct === null ? 3 : 4}, 1fr)`,
             gap: 12,
             marginTop: "14mm",
             paddingTop: "7mm",
@@ -148,7 +149,7 @@ export function EditorialCoverPage(props: {
             { label: "Kapasitas DC", val: `${fmtIdNum(props.capacityKwp, 2)}`, unit: "kWp" },
             { label: "Energi Thn 1 (P50)", val: `${fmtIdNum(props.annualMwhP50, 1)}`, unit: "MWh" },
             { label: "Specific Yield", val: `${fmtIdNum(props.specificYield, 0)}`, unit: "kWh/kWp" },
-            { label: "Performance Ratio", val: `${fmtIdNum(props.prPct, 1)}`, unit: "%" },
+            ...(props.prPct === null ? [] : [{ label: "Performance Ratio", val: `${fmtIdNum(props.prPct, 1)}`, unit: "%" }]),
           ].map((k) => (
             <div key={k.label}>
               <div style={{ fontSize: 8.5, color: "#97a69c", marginBottom: 4 }}>{k.label}</div>
@@ -204,6 +205,9 @@ export function EditorialDegradationAndSourcesPage(props: {
   moduleLabel: string;
   inverterSummary: string;
   simSource: string;
+  showPr: boolean;
+  /** A transformer loss was entered for this project. */
+  transformerLoss: boolean;
   thermalModelNote?: string;
   docNo: string;
   revNo: string;
@@ -319,7 +323,7 @@ export function EditorialDegradationAndSourcesPage(props: {
               ["Data Iklim & Simulasi", props.simSource || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"],
               ["Modul PV", `${props.moduleLabel} (angka dari katalog)`],
               ["Inverter", `${props.inverterSummary} (angka dari katalog)`],
-              ["Standar Performance Ratio", "IEC 61724: PR = E_AC / (P_DC × POA)"],
+              ...(props.showPr ? [["Standar Performance Ratio", "IEC 61724: PR = E_AC / (P_DC × POA)"]] : []),
               ["Model Termal & IAM", props.thermalModelNote || "Model Ross (koreksi angin) + refleksi optik ASHRAE (b0 = 0,05)"],
             ].map(([k, v]) => (
               <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
@@ -344,7 +348,7 @@ export function EditorialDegradationAndSourcesPage(props: {
         }}
       >
         <strong style={{ color: EDITORIAL_COLORS.amber }}>Disclaimer Proposal Indikatif:</strong>{" "}
-        Dokumen ini merupakan studi pra-desain indikatif dan belum menggantikan Detail Engineering Design (DED). Rugi transformator tegangan menengah, derating termal internal inverter, serta penguatan sisi belakang modul bifacial belum diperhitungkan. Verifikasi lapangan dan persetujuan engineer bersertifikat tetap diperlukan sebelum konstruksi.
+        Dokumen ini merupakan studi pra-desain indikatif dan belum menggantikan Detail Engineering Design (DED). {props.transformerLoss ? "Derating" : "Rugi transformator tegangan menengah, derating"} termal internal inverter serta penguatan sisi belakang modul bifacial belum diperhitungkan. Verifikasi lapangan dan persetujuan engineer bersertifikat tetap diperlukan sebelum konstruksi.
       </div>
     </EditorialPageShell>
   );

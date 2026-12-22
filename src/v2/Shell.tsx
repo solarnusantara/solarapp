@@ -2,7 +2,6 @@ import { Fragment, useState } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
 import { PeerAvatars } from "../collab/Peers";
-import { switchUi } from "./flag";
 import { PROJECT_TYPE, dateTime, num } from "./format";
 import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
@@ -36,7 +35,6 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
   const account = (
     <Menu align="right" label="Akun" button={<span className="s2-avatar">{user.name.slice(0, 1).toUpperCase()}</span>}>
       <div className="s2-menu-note"><b>{user.name}</b>{user.email}</div>
-      <button type="button" onClick={() => switchUi("v1")}>Pakai tampilan lama</button>
       <form method="post" action="/logout"><button type="submit">Keluar</button></form>
     </Menu>
   );

@@ -8,7 +8,11 @@ import { loadLayout, type SavedLayout } from "../engine/layoutStore";
 import type { EngineResultSummary } from "../engine/types/local";
 import { useCatalogVersion } from "../pvDatabase";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
-import { energyFromEngine, energyFromHourly, type Energy } from "./energy";
+import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
+import { reportMeta } from "./report";
+import { loadUsedComponents } from "../catalogSearch";
+import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
+import type { ConditionSetSettings } from "../gisSolarService";
 import { collectWarnings, type Warning } from "./warnings";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { loadWeather, weatherOf } from "./weather";
@@ -22,6 +26,8 @@ export interface StudioData {
   design: StudioDesign;
   engineResult: EngineResultSummary | null;
   energy: Energy | null;
+  /** `energy` with the PR an engineer set for the report. Everything handed to the client uses this one. */
+  forReport: Energy | null;
   energyStatus: Status;
   /** The hourly simulation behind `energy`; null when the linked engine supplied it. */
   sim: api.HourlySimResponse | null;
@@ -79,8 +85,16 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   }, [id, active, tick]);
 
   const current = layout.id === id ? layout.data : null;
+  useEffect(() => loadUsedComponents(current), [current]);
   const design = useMemo(() => deriveDesign(current, project), [current, project, catalogVersion]);
-  const losses = useMemo(() => lossesOf(current, id ? localLosses(id) : null), [current, id]);
+  const [stored, setStored] = useState<{ id: string; data: ConditionSetSettings | null } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    void fetchStoredConditions(id).then((data) => live && setStored({ id, data }));
+    return () => { live = false; };
+  }, [id]);
+  const losses = useMemo(() => lossesOf(current, id ? localLosses(id) ?? (stored?.id === id ? stored.data : null) : null), [current, id, stored]);
   const condition = losses.condition, conditionSaved = losses.own.size === LOSS_FIELDS.length;
 
   const engineReady = engine.id === id && engine.done;
@@ -119,9 +133,14 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   useEffect(() => { setSim({ key: null, data: null, status: "idle" }); }, [id]);
 
   const energy = useMemo(
-    () => engineEnergy ?? (key ? energyFromHourly(sim.data, condition, losses.own, !!shade) : null),
-    [engineEnergy, key, sim.data, losses, shade],
+    () => {
+      if (engineEnergy) return engineEnergy;
+      const hourly = key ? energyFromHourly(sim.data, condition, losses.own, !!shade) : null;
+      return hourly && withOverrides(hourly, sharedOverrides(current));
+    },
+    [engineEnergy, key, sim.data, losses, shade, current],
   );
+  const forReport = useMemo(() => energy && reportEnergy(energy, reportMeta(current).pr), [energy, current]);
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
@@ -136,5 +155,5 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 
-  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, shading, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, energyStatus, conditionSaved, warnings, retry };
+  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, shading, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, forReport, energyStatus, conditionSaved, warnings, retry };
 }

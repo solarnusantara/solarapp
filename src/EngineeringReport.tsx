@@ -34,9 +34,10 @@ import {
   fetchNearestPlnSubstations,
   fetchSolarClimatology,
   loadProjectConditionSet,
+  hasSavedConditionSet,
+  mountingTypeOf,
 } from "./gisSolarService";
-import ConditionSetTab from "./reports/ConditionSetTab";
-import ReportsHost, { type ReportView } from "./reports/ReportsHost";
+import ConditionSetTab, { loadOverrides } from "./reports/ConditionSetTab";
 import ProductionReport from "./reports/ProductionReport";
 import EngineeringCalc from "./reports/EngineeringCalc";
 import "./reports/reports.css";
@@ -45,6 +46,11 @@ import { EditorialPage1, EditorialPage2, EditorialPage3 } from "./EditorialRepor
 import { EditorialCoverPage, EditorialDegradationAndSourcesPage, EditorialLossWaterfallPage, EditorialHeatmapPage } from "./ProposalExtraPages";
 import { exportReportSheetsToPdf } from "./exportDirectPdf";
 import { useReportData } from "./reports/useReportData";
+import ReportPrField from "./reports/ReportPrField";
+import { useLayoutSession } from "./collab/session";
+import { loadUsedComponents } from "./catalogSearch";
+import { cacheShared, fetchStoredConditions, withConditions, withReport } from "./reports/shared";
+import { AUTO_PR, applyLossOverrides, applyReportPr, parseReportPr, reportPrError, simResponseToYield, type ReportPr } from "./reports/reportYield";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
 import type {
@@ -1362,6 +1368,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     let isMounted = true;
     api.fetchProjectLayout(targetId).then((res: any) => {
       if (isMounted && res && ((res.panels && res.panels.length > 0) || (res.segments && res.segments.length > 0))) {
+        loadUsedComponents(res);
         setRemoteLayout(res);
       }
     }).catch(() => {});
@@ -1438,7 +1445,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   const [client, setClient] = useState(defaultClient);
   const [prepared, setPrepared] = useState("Tim Engineering Sonus Studio");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState("Issued for Review (IFC)");
+  const [status, setStatus] = useState("Issued for Review");
   const [coords, setCoords] = useState(initialCoords);
   const [capacityKwp, setCapacityKwp] = useState(activeProj?.capacity || 500);
 
@@ -1511,13 +1518,15 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // Document Metadata Modal & Editable Title Block States
   const [isDocMetaModalOpen, setIsDocMetaModalOpen] = useState(false);
+  const [prDraft, setPrDraft] = useState<ReportPr>(AUTO_PR);
   const [docNo, setDocNo] = useState("SONUS-STUDIO-DED-2026-001");
-  const [revNo, setRevNo] = useState("REV 0 (IFC)");
+  const [revNo, setRevNo] = useState("REV 0");
   const [preparedRole, setPreparedRole] = useState("Lead Electrical & Structural PV Engineer");
   const [clientRole, setClientRole] = useState("Kepala Divisi Energi & Fasilitas");
 
   // Load saved document metadata from localStorage for this project
   useEffect(() => {
+    let saved = AUTO_PR;
     try {
       const pid = targetProjId || "default";
       const raw = localStorage.getItem(`solar-apps-report-meta:${pid}`);
@@ -1531,9 +1540,42 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         if (parsed.clientRole) setClientRole(parsed.clientRole);
         if (parsed.date) setDate(parsed.date);
         if (parsed.status) setStatus(parsed.status);
+        saved = parseReportPr(parsed.pr);
       }
     } catch {}
+    setReportPr(saved);
+    setPrDraft(saved);
   }, [targetProjId]);
+
+  // The project document wins over this browser's copy, so everyone prints the same report.
+  const session = useLayoutSession(project?.id ?? projectId);
+  const [sharedReady, setSharedReady] = useState(0);
+  useEffect(() => {
+    if (!session || !targetProjId) return;
+    let live = true;
+    const read = (doc: any) => {
+      const r = doc?.settings?.report;
+      if (!r) return;
+      const text = (v: unknown, set: (s: string) => void) => { if (typeof v === "string" && v.trim()) set(v); };
+      text(r.no, setDocNo); text(r.rev, setRevNo); text(r.prepared, setPrepared);
+      text(r.sheet?.client, setClient); text(r.sheet?.preparedRole, setPreparedRole); text(r.sheet?.clientRole, setClientRole);
+      text(r.sheet?.date, setDate); text(r.sheet?.status, setStatus);
+      if (r.pr) setReportPr(parseReportPr(r.pr));
+    };
+    void session.open().then(async (doc) => {
+      if (!doc) return;
+      const old = hasSavedConditionSet(targetProjId) ? null : await fetchStoredConditions(targetProjId);
+      if (!live) return;
+      read(doc);
+      if (cacheShared(targetProjId, doc, old)) { setConditionVersion((v) => v + 1); setSharedReady((v) => v + 1); }
+    });
+    const off = session.onRemote(() => {
+      read(session.doc);
+      if (cacheShared(targetProjId, session.doc)) setConditionVersion((v) => v + 1);
+    });
+    return () => { live = false; off(); };
+  }, [session, targetProjId]);
+  const share = async (change: (doc: any) => any) => { if (session?.doc) await session.patch(change); };
   const layoutSettings = savedLayout?.settings ?? {};
   const roof3dConfig = useMemo(() => {
     try {
@@ -1676,7 +1718,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // GIS Solar Irradiance & Yield State
   // Production Report and Engineering Calculation need the per-hour table, sun path and shading data
-  // (ReportsHost loaded them before the tabs moved into this topbar); the EPC 3-page view does not.
+  // the EPC 3-page view does not.
   const reportData = useReportData(activeProj?.id ?? projectId, {
     hourly: activeReportTab !== "epc",
     sun: activeReportTab === "calc",
@@ -1684,11 +1726,18 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     iso: activeReportTab === "calc",
   });
   const reportBusy = [reportData.engine, reportData.hourly, reportData.sun, reportData.shade, reportData.iso].some((x) => x.status === "loading");
-  const [reportView, setReportView] = useState<ReportView | null>(null);
-  const [yieldData, setYieldData] = useState<SolarYieldResult | null>(null);
+  const [simYield, setSimYield] = useState<SolarYieldResult | null>(null);
   const [hourlySim, setHourlySim] = useState<api.HourlySimResponse | null>(null);
   const [includeHourlyAppendix, setIncludeHourlyAppendix] = useState(false);
   const [conditionVersion, setConditionVersion] = useState(0);
+  const [reportPr, setReportPr] = useState<ReportPr>(AUTO_PR);
+  // Losses entered by hand that the simulation has no input for. A linked engine run already carries its own loss tree.
+  const modelYield = useMemo(
+    () => simYield && (engineOut(reportData.result) ? simYield : applyLossOverrides(simYield, loadOverrides(targetProjId))),
+    [simYield, reportData.result, targetProjId, conditionVersion]
+  );
+  // What the report prints.
+  const yieldData = useMemo(() => modelYield && applyReportPr(modelYield, reportPr), [modelYield, reportPr]);
   const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null);
 
   const handleDirectDownloadPdf = async (inModal: boolean) => {
@@ -1768,10 +1817,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
       const helio = engineYield(reportData.result, coords);
       if (helio) {
-        setYieldData(helio);
+        setSimYield(helio);
       } else {
         const clim = await computeLiveYield(coords.lat, coords.lng, actualLayoutKwp);
-        setYieldData(clim);
+        setSimYield(clim);
       }
     } catch (err: any) {
       console.error("GIS Climatology fetch failed:", err);
@@ -1779,62 +1828,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     } finally {
       setLoadingGis(false);
     }
-  }
-
-  // Helper: convert Rust 8,760-hour engine response into SolarYieldResult (Single Source of Truth)
-  function simResponseToYield(
-    sim: api.HourlySimResponse,
-    lat: number,
-    lng: number,
-    tariffIdr: number = 1114.74
-  ): SolarYieldResult {
-    const daysInMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    const monthly = sim.monthly.map((m, idx) => {
-      const days = daysInMonth[idx] || 30;
-      const dailyEnergyKwh = Math.round(m.energyAcKwh / days);
-      return {
-        month: m.month,
-        monthIndex: m.monthIndex,
-        ghi: Number((m.ghiKwhM2 / days).toFixed(2)),
-        temp: m.avgDaytimeTempC,
-        dailyEnergyKwh,
-        monthlyEnergyKwh: Math.round(m.energyAcKwh),
-        savingsIdr: Math.round(m.energyAcKwh * tariffIdr),
-      };
-    });
-    const annualEnergyMwh = Number((sim.energyAcKwh / 1000).toFixed(1));
-    const annualSavingsIdr = Math.round(sim.energyAcKwh * tariffIdr);
-    const carbonOffsetTons = Number(((sim.energyAcKwh / 1000) * 0.87).toFixed(1));
-    const p90EnergyMwh = Number((annualEnergyMwh * (1 - 1.282 * 0.056)).toFixed(1));
-    return {
-      coordinates: { lat, lng },
-      capacityKwp: sim.capacityKwp,
-      annualGhi: Number((sim.ghiKwhM2 / 365).toFixed(2)),
-      annualGhiTotalKwhM2: sim.ghiKwhM2,
-      annualPoaTotalKwhM2: sim.poaKwhM2,
-      annualTemp: sim.avgDaytimeTempC,
-      pr: sim.pr,
-      specificYield: Math.round(sim.specificYield),
-      annualEnergyMwh,
-      p90EnergyMwh,
-      carbonOffsetTons,
-      annualSavingsIdr,
-      monthly,
-      losses: {
-        iam: sim.losses.iamPct,
-        soiling: sim.losses.soilingPct,
-        temperature: sim.losses.temperaturePct,
-        mismatch: sim.losses.mismatchPct,
-        inverter: sim.losses.inverterEffPct,
-        cabling: Number((sim.losses.dcWiringPct + sim.losses.acWiringPct).toFixed(1)),
-        shading: sim.losses.shadingPct,
-        lid: sim.losses.lidPct,
-        availability: sim.losses.availabilityPct,
-        totalLossPct: sim.losses.totalLossPct,
-      },
-      source: sim.source,
-      fetchedAt: new Date().toISOString(),
-    };
   }
 
   async function computeLiveYield(
@@ -1848,9 +1841,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     const invEuroEff = electricalSolution?.inverter?.euroEfficiencyPct || baseCond.inverterEfficiencyPct || 98.4;
     const invAcKw = electricalSolution?.acNameplateKw || kwp;
     const azDeg = Number(primarySegment?.azimuth ?? layoutSettings.azimuth ?? 0);
-    const mountingType = (baseCond.rackingType === "flush" || baseCond.rackingType === "tilted" || baseCond.rackingType === "ground")
-      ? baseCond.rackingType
-      : (isGround ? ("ground" as const) : tilt >= 10 ? ("tilted" as const) : ("flush" as const));
+    const mountingType = mountingTypeOf(baseCond, isGround, tilt);
     const tempCoeff = matchedMod?.tempCoeffPmax ?? baseCond.cellTempCoeffPctPerC ?? -0.35;
 
     // Read loss parameters directly from Condition Set (no hardcoded override)
@@ -1912,11 +1903,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   useEffect(() => {
     const helio = engineYield(reportData.result, coords);
     if (helio) {
-      setYieldData(helio);
+      setSimYield(helio);
     } else if (actualLayoutKwp > 0 && simAcKw > 0) {
       let cancelled = false;
       computeLiveYield(coords.lat, coords.lng, actualLayoutKwp)
-        .then((res) => { if (!cancelled) setYieldData(res); })
+        .then((res) => { if (!cancelled) setSimYield(res); })
         .catch((err) => console.warn("Yield fetch failed:", err));
       return () => { cancelled = true; };
     }
@@ -2058,7 +2049,9 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
 
   // Reusable Kop Gambar / CAD Title Block for Pages 2, 3 & 4
   const isGroundMountReport = layoutSettings.system === "Ground-mounted" || activeProj?.type === "Ground-mounted";
-  const totalReportPages = (isGroundMountReport ? 6 : 5) + (includeHourlyAppendix && hourlySim ? 2 : 0);
+  // The appendix prints the simulated PR and energy, so it only goes with a report that does the same.
+  const showAppendix = includeHourlyAppendix && Boolean(hourlySim) && reportPr.mode === "auto";
+  const totalReportPages = (isGroundMountReport ? 6 : 5) + (showAppendix ? 2 : 0);
   const renderCadTitleBlock = (sheetNo: number, title: string, docNo: string) => (
     <div
       style={{
@@ -3171,9 +3164,10 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     : (activeProj?.system || `Rooftop ${(activeProj as any)?.connection_type || "On-Grid"}`);
 
   const renderEditorialPage1 = () => {
-    const annualKwh = engineOut(reportData.result)?.annual_energy_kwh ?? (yieldData?.annualEnergyMwh ? yieldData.annualEnergyMwh * 1000 : actualLayoutKwp * 1380);
-    const prRatio = engineOut(reportData.result)?.performance_ratio_pct != null
-      ? Number(engineOut(reportData.result)?.performance_ratio_pct)
+    const engine = reportPr.mode === "manual" ? null : engineOut(reportData.result);
+    const annualKwh = engine?.annual_energy_kwh ?? (yieldData?.annualEnergyMwh ? yieldData.annualEnergyMwh * 1000 : actualLayoutKwp * 1380);
+    const prRatio = engine?.performance_ratio_pct != null
+      ? Number(engine.performance_ratio_pct)
       : (yieldData?.pr ?? 0.84) * 100;
     const p90Kwh = yieldData?.p90EnergyMwh ? yieldData.p90EnergyMwh * 1000 : annualKwh * 0.925;
     const specYield = yieldData?.specificYield ?? (actualLayoutKwp > 0 ? annualKwh / actualLayoutKwp : 1380);
@@ -3213,6 +3207,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         annualKwhP90={p90Kwh}
         specificYield={specYield}
         prPct={prRatio}
+        reportPr={reportPr}
+        simPr={modelYield?.pr ?? 0}
         co2TonYr={co2Ton}
         monthly={monthlyArr}
         annualGhiAvg={yieldData?.annualGhi ?? 5.0}
@@ -3226,6 +3222,12 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           inverter: yieldData?.losses?.inverter ?? 1.6,
           cabling: yieldData?.losses?.cabling ?? 2.5,
           shading: yieldData?.losses?.shading ?? 2.0,
+          lid: yieldData?.losses?.lid,
+          availability: yieldData?.losses?.availability,
+          clipping: yieldData?.losses?.clipping,
+          lowLight: yieldData?.losses?.lowLight,
+          moduleQuality: yieldData?.losses?.moduleQuality,
+          transformer: yieldData?.losses?.transformer,
         }}
         docNo={docNo}
         revNo={revNo}
@@ -3439,7 +3441,6 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
   };
 
 
-  // Legacy ReportsHost early return disabled to keep unified 3-Page EPC report
 
   return (
     <div className="module-page" style={{ color: "#e8eef9", display: "grid", gap: 18 }}>
@@ -3515,7 +3516,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           <button
             type="button"
             className="secondary-button"
-            onClick={() => setIsDocMetaModalOpen(true)}
+            onClick={() => { setPrDraft(reportPr); setIsDocMetaModalOpen(true); }}
             aria-label="Edit metadata dan nomor dokumen"
             style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, padding: "8px 12px" }}
           >
@@ -3554,7 +3555,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           ======================================================================= */}
       {activeReportTab === "production" ? (
         <div className="rpt-root" data-report-ready={reportBusy ? "false" : "true"} style={{ background: "#0a110c", borderRadius: 8, padding: 12 }}>
-          <ProductionReport data={reportData} projectId={targetProjId} project={activeProj} yieldData={yieldData} />
+          <ProductionReport data={reportData} projectId={targetProjId} project={activeProj} />
         </div>
       ) : activeReportTab === "conditions" ? (
         <div className="rpt-root" style={{ background: "#0a110c", borderRadius: 8, padding: 12 }}>
@@ -3563,17 +3564,19 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             projectName={activeProj?.name ?? "PLTS"}
             coords={coords}
             capacityKwp={actualLayoutKwp}
-            currentYield={yieldData}
-            onApplyCondition={(_cond, updatedYield) => {
-              setYieldData(updatedYield);
+            currentYield={simYield}
+            reportPr={reportPr}
+            key={`${targetProjId}:${sharedReady}`}
+            onApplyCondition={() => {
               setConditionVersion((v) => v + 1);
+              void share((doc) => withConditions(doc, loadProjectConditionSet(targetProjId), loadOverrides(targetProjId)));
             }}
             onSwitchTab={(tab) => setActiveReportTab(tab)}
           />
         </div>
       ) : activeReportTab === "calc" ? (
         <div className="rpt-root" data-report-ready={reportBusy ? "false" : "true"} style={{ background: "#0a110c", borderRadius: 8, padding: 12 }}>
-          <EngineeringCalc data={reportData} projectId={targetProjId} project={activeProj} yieldData={yieldData} />
+          <EngineeringCalc data={reportData} projectId={targetProjId} project={activeProj} />
         </div>
       ) : (
         <>
@@ -3962,6 +3965,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         <div style={{ display: "flex", justifyContent: "flex-end", width: "100%", maxWidth: 840, marginBottom: -10 }} className="no-print">
           <button
             type="button"
+            disabled={reportPr.mode !== "auto"}
             onClick={() => setIncludeHourlyAppendix(v => !v)}
             style={{
               padding: "6px 12px",
@@ -3996,7 +4000,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             }
             inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
             annualMwhP50={yieldData?.annualEnergyMwh ?? 0}
-            prPct={(yieldData?.pr ?? 0) * 100}
+            prPct={reportPr.mode === "hidden" ? null : (yieldData?.pr ?? 0) * 100}
             specificYield={yieldData?.specificYield ?? 0}
             docNo={docNo}
             revNo={revNo}
@@ -4053,16 +4057,18 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                 : `Modul PV ${moduleWatts} Wp`
             }
             inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+            showPr={reportPr.mode !== "hidden"}
+            transformerLoss={Boolean(yieldData?.losses?.transformer)}
             simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
             thermalModelNote={(() => {
               const c = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-              const rt = c.rackingType || (isGroundMountReport ? "ground" : "flush");
+              const rt = mountingTypeOf(c, isGroundMountReport, tilt);
               const label = rt === "flush"
                 ? "Flush-Mount (k = 0,038 K·m²/W — asumsi termal konservatif)"
                 : rt === "tilted"
                 ? "Tilted / Open-Rack (k = 0,032 K·m²/W)"
                 : "Ground Open-Rack (k = 0,028 K·m²/W)";
-              return `${label}${isGroundMountReport && rt === "flush" ? " [dipilih di Condition Set untuk proyek Ground-Mount]" : ""} + ASHRAE IAM (b0 = 0,05)`;
+              return `${label} + ASHRAE IAM (b0 = 0,05)`;
             })()}
             docNo={docNo}
             revNo={revNo}
@@ -4072,7 +4078,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
           />
         </section>
 
-        {includeHourlyAppendix && hourlySim && (
+        {showAppendix && hourlySim && (
           <>
             <section className="a4-page-sheet" id="report-page-l08">
               <EditorialLossWaterfallPage
@@ -4156,7 +4162,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   ? [{ tab: 4, id: "modal-page-4", label: "5. Mounting" }]
                   : []),
                 { tab: 5, id: "modal-page-sources", label: isGroundMountReport ? "6. 25 Thn & Sumber" : "5. 25 Thn & Sumber" },
-                ...(includeHourlyAppendix && hourlySim
+                ...(showAppendix && hourlySim
                   ? [
                       { tab: 6, id: "modal-page-l08", label: "L08 Loss" },
                       { tab: 7, id: "modal-page-l10", label: "L10 Heatmap" },
@@ -4191,6 +4197,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <button
                 type="button"
+                disabled={reportPr.mode !== "auto"}
                 onClick={() => setIncludeHourlyAppendix(v => !v)}
                 style={{
                   padding: "7px 11px",
@@ -4284,7 +4291,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   }
                   inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
                   annualMwhP50={yieldData?.annualEnergyMwh ?? 0}
-                  prPct={(yieldData?.pr ?? 0) * 100}
+                  prPct={reportPr.mode === "hidden" ? null : (yieldData?.pr ?? 0) * 100}
                   specificYield={yieldData?.specificYield ?? 0}
                   docNo={docNo}
                   revNo={revNo}
@@ -4371,16 +4378,18 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                       : `Modul PV ${moduleWatts} Wp`
                   }
                   inverterSummary={electricalSolution?.inverterSummaryLabel || recommendedInverter.inverter.model}
+                  showPr={reportPr.mode !== "hidden"}
+                  transformerLoss={Boolean(yieldData?.losses?.transformer)}
                   simSource={yieldData?.source || "NASA POWER Hourly API + Model Fisika Terbuka IEC 61724"}
                   thermalModelNote={(() => {
                     const c = loadProjectConditionSet(activeProj?.id ?? projectId ?? "default");
-                    const rt = c.rackingType || (isGroundMountReport ? "ground" : "flush");
+                    const rt = mountingTypeOf(c, isGroundMountReport, tilt);
                     const label = rt === "flush"
                       ? "Flush-Mount (k = 0,038 K·m²/W — asumsi termal konservatif)"
                       : rt === "tilted"
                       ? "Tilted / Open-Rack (k = 0,032 K·m²/W)"
                       : "Ground Open-Rack (k = 0,028 K·m²/W)";
-                    return `${label}${isGroundMountReport && rt === "flush" ? " [dipilih di Condition Set untuk proyek Ground-Mount]" : ""} + ASHRAE IAM (b0 = 0,05)`;
+                    return `${label} + ASHRAE IAM (b0 = 0,05)`;
                   })()}
                   docNo={docNo}
                   revNo={revNo}
@@ -4391,7 +4400,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               </div>
             </div>
 
-            {includeHourlyAppendix && hourlySim && (
+            {showAppendix && hourlySim && (
               <>
                 <div id="modal-page-l08" style={{ width: "100%", maxWidth: 840, display: "flex", flexDirection: "column", alignItems: "center" }}>
                   <div style={{ color: "#b8f36b", fontSize: 11, fontWeight: 700, marginBottom: 8, alignSelf: "flex-start" }}>
@@ -4562,6 +4571,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   style={{ background: "#080e0a", border: "1px solid #233c2a", borderRadius: 4, padding: "7px 10px", color: "#edf5ef", fontSize: 12 }}
                 />
               </label>
+
+              <ReportPrField value={prDraft} simPr={modelYield?.pr ?? null} onChange={setPrDraft} />
             </div>
 
             {/* Modal Footer */}
@@ -4577,12 +4588,15 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
               <button
                 type="button"
                 className="primary-button"
+                disabled={reportPrError(prDraft) !== null}
                 onClick={() => {
                   try {
                     const pid = targetProjId || "default";
-                    const payload = { docNo, revNo, date, status, client, prepared, preparedRole, clientRole };
+                    const payload = { docNo, revNo, date, status, client, prepared, preparedRole, clientRole, pr: prDraft };
                     localStorage.setItem(`solar-apps-report-meta:${pid}`, JSON.stringify(payload));
                   } catch {}
+                  setReportPr(prDraft);
+                  void share((doc) => withReport(doc, { no: docNo, rev: revNo, prepared, pr: prDraft, sheet: { client, preparedRole, clientRole, date, status } }));
                   setIsDocMetaModalOpen(false);
                 }}
                 style={{ fontSize: 11, padding: "6px 16px", background: "#b8f36b", color: "#0c1410", fontWeight: 700 }}

@@ -1,14 +1,15 @@
 // The document data a person fills in for the report. Kept with the project, so a reprint is the same document.
 import type { SavedLayout } from "../engine/layoutStore";
+import { parseReportPr, type ReportPr } from "../reports/reportYield";
 
 export const REPORT_STATUS = ["Draf", "Untuk ditinjau", "Disetujui", "Untuk konstruksi"] as const;
-export interface ReportMeta { no: string; rev: string; status: (typeof REPORT_STATUS)[number]; date: string; prepared: string; checked: string; approved: string; hidden: string[]; co2: number | null; co2Source: string; cover: string }
+export interface ReportMeta { no: string; rev: string; status: (typeof REPORT_STATUS)[number]; date: string; prepared: string; checked: string; approved: string; hidden: string[]; co2: number | null; co2Source: string; cover: string; /** Falls back to the simulated PR while a manual one is incomplete. */ pr: ReportPr }
 
 export function reportMeta(layout: SavedLayout | null): ReportMeta {
   const r = (layout?.settings as any)?.report ?? {};
   const t = (k: string) => (typeof r[k] === "string" ? r[k].trim() : "");
   const co2 = Number(r.co2);
-  return { hidden: Array.isArray(r.hidden) ? r.hidden.filter((x: unknown) => typeof x === "string") : [], co2: r.co2 != null && co2 > 0 ? co2 : null, co2Source: t("co2Source"), cover: t("cover"), no: t("no"), rev: t("rev"), date: t("date"), prepared: t("prepared"), checked: t("checked"), approved: t("approved"), status: REPORT_STATUS.find((s) => s === r.status) ?? "Draf" };
+  return { pr: parseReportPr(r.pr), hidden: Array.isArray(r.hidden) ? r.hidden.filter((x: unknown) => typeof x === "string") : [], co2: r.co2 != null && co2 > 0 ? co2 : null, co2Source: t("co2Source"), cover: t("cover"), no: t("no"), rev: t("rev"), date: t("date"), prepared: t("prepared"), checked: t("checked"), approved: t("approved"), status: REPORT_STATUS.find((s) => s === r.status) ?? "Draf" };
 }
 
 /** What the inverter sees from a string of `n` modules, against its own limits. */

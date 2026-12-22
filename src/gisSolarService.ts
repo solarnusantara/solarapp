@@ -34,6 +34,10 @@ export type SolarLosses = {
   shading: number; // %
   lid?: number; // %
   availability?: number; // %
+  clipping?: number; // %
+  lowLight?: number; // %, only when entered by hand
+  moduleQuality?: number; // %, only when entered by hand
+  transformer?: number; // %, only when entered by hand
   totalLossPct: number;
 };
 
@@ -143,10 +147,16 @@ export const DEFAULT_CONDITION_PRESETS: Record<string, ConditionSetSettings> = {
 
 export function loadProjectConditionSet(projectId: string): ConditionSetSettings {
   try {
-    const raw = localStorage.getItem(`solarapp_condition_set_${projectId}`) || localStorage.getItem("solarapp_condition_set_default");
+    const raw = localStorage.getItem(`solarapp_condition_set_${projectId}`);
     if (raw) return JSON.parse(raw);
   } catch {}
   return { ...DEFAULT_CONDITION_PRESETS.tropical_flush };
+}
+
+/** How air reaches the back of the modules. A ground-mounted array is open, whatever roof preset the project started from. */
+export function mountingTypeOf(c: ConditionSetSettings, ground: boolean, tiltDeg: number): "flush" | "tilted" | "ground" {
+  if (ground) return "ground";
+  return c.rackingType ?? (tiltDeg >= 10 ? "tilted" : "flush");
 }
 
 /** Fired after a condition set is saved. */
@@ -155,14 +165,13 @@ export const CONDITION_SET_SAVED_EVENT = "sonus-condition-set-saved";
 /** false: loadProjectConditionSet is returning the built-in preset. */
 export function hasSavedConditionSet(projectId: string): boolean {
   try {
-    return !!(localStorage.getItem(`solarapp_condition_set_${projectId}`) || localStorage.getItem("solarapp_condition_set_default"));
+    return !!localStorage.getItem(`solarapp_condition_set_${projectId}`);
   } catch { return false; }
 }
 
 export function saveProjectConditionSet(projectId: string, settings: ConditionSetSettings): void {
   try {
     localStorage.setItem(`solarapp_condition_set_${projectId}`, JSON.stringify(settings));
-    localStorage.setItem("solarapp_condition_set_default", JSON.stringify(settings));
     window.dispatchEvent(new Event(CONDITION_SET_SAVED_EVENT));
   } catch {}
 }

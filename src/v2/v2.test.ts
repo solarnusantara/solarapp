@@ -5,7 +5,7 @@ import { DEFAULT_CONDITION_PRESETS } from "../gisSolarService";
 import p90 from "../reports/fixtures/helioPvsystP90.json";
 import { buildSimRequest, deriveDesign } from "./design";
 import { energyFromEngine, energyFromHourly } from "./energy";
-import { resolveUi } from "./flag";
+import { readUi } from "./flag";
 import { num, rupiah, signedPct } from "./format";
 import { moduleFor, nextStep, stepOf } from "./steps";
 import { LOSS_FIELDS } from "./losses";
@@ -30,11 +30,7 @@ const sim: HourlySimResponse = {
 };
 
 describe("interface flag", () => {
-  it("prefers the URL, then the stored choice, then the default", () => {
-    expect(resolveUi("?ui=v2", "v1", "v1")).toBe("v2");
-    expect(resolveUi("", "v2", "v1")).toBe("v2");
-    expect(resolveUi("?ui=zzz", "nope", "v1")).toBe("v1");
-  });
+  it("always opens the one interface", () => expect(readUi()).toBe("v2"));
 });
 
 describe("routes", () => {

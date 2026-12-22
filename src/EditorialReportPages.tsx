@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { unlistedLossPct, type ReportPr } from "./reports/reportYield";
 
 export const EDITORIAL_COLORS = {
   ink: "#18181b",
@@ -194,6 +195,9 @@ export function EditorialPage1(props: {
   annualKwhP90: number;
   specificYield: number;
   prPct: number;
+  reportPr: ReportPr;
+  /** PR before a manual one replaced it, 0..1. */
+  simPr: number;
   co2TonYr: number;
   monthly: Array<{ month: string; kwh: number; dailyKwh: number; ghi: number; tempC: number; savingsIdr: number }>;
   annualGhiAvg: number;
@@ -207,6 +211,12 @@ export function EditorialPage1(props: {
     inverter: number;
     cabling: number;
     shading: number;
+    lid?: number;
+    availability?: number;
+    clipping?: number;
+    lowLight?: number;
+    moduleQuality?: number;
+    transformer?: number;
   };
   docNo: string;
   revNo: string;
@@ -221,6 +231,8 @@ export function EditorialPage1(props: {
   const maxMonth = props.monthly.reduce((a, b) => (b.kwh > a.kwh ? b : a), props.monthly[0] || { month: "Sep", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 27, savingsIdr: 0 });
   const minMonth = props.monthly.reduce((a, b) => (b.kwh < a.kwh ? b : a), props.monthly[0] || { month: "Feb", kwh: 1, dailyKwh: 0, ghi: 0, tempC: 25, savingsIdr: 0 });
 
+  const { mode, basis } = props.reportPr;
+  const unlisted = mode === "manual" ? unlistedLossPct(props.simPr, props.prPct) : 0;
   const iamLoss = props.losses.iam ?? 2.3;
   const lossItems = [
     { label: "Suhu sel", pct: props.losses.temperature, color: "#78716c" },
@@ -230,7 +242,17 @@ export function EditorialPage1(props: {
     { label: "Inverter", pct: props.losses.inverter, color: "#a8a29e" },
     { label: "Mismatch", pct: props.losses.mismatch, color: "#d4d4d8" },
     { label: "Shading", pct: props.losses.shading, color: "#cbd5e1" },
-  ];
+    { label: "LID", pct: props.losses.lid ?? 0, color: "#94a3b8" },
+    { label: "Downtime", pct: props.losses.availability ?? 0, color: "#8b8f96" },
+    // Shown only when there is something to show; the ones above always apply.
+    ...[
+      { label: "Clipping", pct: props.losses.clipping ?? 0, color: "#d6b98c" },
+      { label: "Cahaya rendah", pct: props.losses.lowLight ?? 0, color: "#c4b5a5" },
+      { label: "Kualitas modul", pct: props.losses.moduleQuality ?? 0, color: "#9ca3af" },
+      { label: "Trafo", pct: props.losses.transformer ?? 0, color: "#7c6f64" },
+      { label: "Rugi lain, belum dirinci", pct: unlisted, color: "#57534e" },
+    ].filter((x) => x.pct >= 0.05),
+  ].filter((x) => x.pct > 0);
   const totalLossSum = lossItems.reduce((s, x) => s + x.pct, 0);
   const netWidthPct = Math.max(55, Math.min(92, props.prPct));
   const tailScale = (100 - netWidthPct) / Math.max(1, totalLossSum);
@@ -242,22 +264,22 @@ export function EditorialPage1(props: {
       docNo={props.docNo}
       revNo={props.revNo}
       docDate={props.docDate}
-      pageNumber={1}
+      pageNumber={2}
       totalPages={props.totalPages}
     >
       <EditorialSectionTitle
         num="01"
         title="Ringkasan Eksekutif & Estimasi Produksi"
-        lead={`Estimasi produksi tahun pertama sistem PLTS ${props.systemLabel} ${fmtIdNum(props.capacityKwp, 2)} kWp sebesar ${fmtIdNum(mwhP50, 1)} MWh (P50) dan ${fmtIdNum(mwhP90, 1)} MWh (P90), dengan Performance Ratio indikatif ${fmtIdNum(props.prPct, 1)}%.`}
+        lead={`Estimasi produksi tahun pertama sistem PLTS ${props.systemLabel} ${fmtIdNum(props.capacityKwp, 2)} kWp sebesar ${fmtIdNum(mwhP50, 1)} MWh (P50) dan ${fmtIdNum(mwhP90, 1)} MWh (P90)${mode === "hidden" ? "" : `, dengan Performance Ratio ${mode === "manual" ? "asumsi" : "indikatif"} ${fmtIdNum(props.prPct, 1)}%`}.`}
       />
 
-      {/* 4 Open-Air Top-Rule KPIs */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 12 }}>
+      {/* Open-Air Top-Rule KPIs */}
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${mode === "hidden" ? 3 : 4}, 1fr)`, gap: 12, marginBottom: 12 }}>
         {[
           { label: "Estimasi Energi P50 (Thn 1)", val: fmtIdNum(mwhP50, 1), unit: "MWh" },
           { label: "Estimasi Energi P90 (Thn 1)", val: fmtIdNum(mwhP90, 1), unit: "MWh" },
           { label: "Specific Yield", val: fmtIdNum(props.specificYield, 0), unit: "kWh/kWp" },
-          { label: "Performance Ratio (PR)", val: fmtIdNum(props.prPct, 1), unit: "%" },
+          ...(mode === "hidden" ? [] : [{ label: mode === "manual" ? "Performance Ratio (asumsi)" : "Performance Ratio (PR)", val: fmtIdNum(props.prPct, 1), unit: "%" }]),
         ].map((k) => (
           <div key={k.label} style={{ borderTop: `2px solid ${EDITORIAL_COLORS.borderDark}`, paddingTop: 5 }}>
             <div style={{ fontSize: 8.2, color: EDITORIAL_COLORS.muted, marginBottom: 2 }}>{k.label}</div>
@@ -271,8 +293,8 @@ export function EditorialPage1(props: {
         ))}
       </div>
 
-      {/* Performance Ratio (PR) & Loss Breakdown with Formal Disclaimer */}
-      <div style={{ marginBottom: 12 }}>
+      {/* Performance Ratio (PR) & Loss Breakdown with Formal Disclaimer. The losses add up to the PR, so they go when it does. */}
+      {mode !== "hidden" && <div style={{ marginBottom: 12 }}>
         <div style={{ fontSize: 9.8, fontWeight: 700, color: EDITORIAL_COLORS.ink, marginBottom: 5 }}>
           Dekomposisi Performance Ratio (PR) &amp; Rugi Daya (IEC 61724)
         </div>
@@ -316,9 +338,13 @@ export function EditorialPage1(props: {
         </div>
 
         <div style={{ fontSize: 7.6, color: EDITORIAL_COLORS.muted, marginTop: 4, lineHeight: 1.4 }}>
-          <strong>Disclaimer PR &amp; Sumber Data:</strong> Nilai Performance Ratio ({fmtIdNum(props.prPct, 1)}%) dihitung sesuai standar IEC 61724 menggunakan suhu siang hari tertimbang iklim tropis, refleksi optik IAM (ASHRAE b0 = 0,05), data satelit NASA POWER, serta parameter datasheet resmi pabrikan (tanpa file .pan/.ond). Rugi transformator, derating termal inverter, dan penguatan bifacial sisi belakang belum diperhitungkan.
+          {mode === "manual" ? (
+            <><strong>Dasar PR:</strong> Performance Ratio {fmtIdNum(props.prPct, 1)}% adalah asumsi yang ditetapkan engineer, bukan hasil simulasi. Dasar: {basis}. Energi, P90 dan penghematan dihitung dari PR ini dan iradiasi bidang panel{props.simPr > 0 && unlisted >= 0.05 ? ". Rugi lain adalah cadangan untuk rugi yang belum bisa dihitung dari datasheet" : ""}.</>
+          ) : (
+            <><strong>Disclaimer PR &amp; Sumber Data:</strong> Nilai Performance Ratio ({fmtIdNum(props.prPct, 1)}%) dihitung sesuai standar IEC 61724 menggunakan suhu siang hari tertimbang iklim tropis, refleksi optik IAM (ASHRAE b0 = 0,05), data satelit NASA POWER, serta parameter datasheet resmi pabrikan (tanpa file .pan/.ond). {props.losses.transformer ? "Derating" : "Rugi transformator, derating"} termal inverter dan penguatan bifacial sisi belakang belum diperhitungkan.</>
+          )}
         </div>
-      </div>
+      </div>}
 
       {/* Clean 6-Row System Specifications Table (full width, zero crowding) */}
       <div style={{ marginBottom: 12 }}>
@@ -462,7 +488,7 @@ export function EditorialPage2(props: {
       docNo={props.docNo}
       revNo={props.revNo}
       docDate={props.docDate}
-      pageNumber={2}
+      pageNumber={3}
       totalPages={props.totalPages}
     >
       <EditorialSectionTitle
@@ -634,7 +660,7 @@ export function EditorialPage3(props: {
       docNo={props.docNo}
       revNo={props.revNo}
       docDate={props.docDate}
-      pageNumber={3}
+      pageNumber={4}
       totalPages={props.totalPages}
     >
       <EditorialSectionTitle
