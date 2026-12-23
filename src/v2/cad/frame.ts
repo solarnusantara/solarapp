@@ -1,0 +1,114 @@
+// A3 frame after ISO 5457, title block after ISO 7200, and the strip beside the drawing for legend, detail and notes.
+import type { ReportMeta } from "../report";
+import type { SheetTable } from "../sheets";
+import { LOGO, LOGO_H } from "./logo";
+import { fitText, textW, type Layer, type Pen } from "./pen";
+
+export const A3 = { w: 420, h: 297 } as const;
+/** Inside the 0,7 mm frame: 20 mm to file on the left, 10 mm elsewhere. */
+export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 } as const;
+export const STRIP_X = 304;
+export const TITLE = { x: 230, y: 241, w: 180, h: 46 } as const;
+const OWNER = "PT Tripower Solar Nusantara";
+
+export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string }
+
+export function frame(p: Pen, t: TitleData) {
+  const { x0, y0, x1, y1 } = FRAME;
+  p.box("BINGKAI", x0, y0, x1 - x0, y1 - y0);
+  // Grid reference: fields of 50 mm counted from the axes of the sheet, letters without I and O.
+  p.box("KOP", x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
+  const xs = [x0, 60, 110, 160, 210, 260, 310, 360, x1], ys = [y0, 48.5, 98.5, 148.5, 198.5, 248.5, y1];
+  xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== 210) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
+  ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== 148.5) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEF"[i], { h: 3.2, a: "m" }); } });
+  for (const [a, b] of [[[210, 5], [210, 15]], [[210, 292], [210, 282]], [[15, 148.5], [25, 148.5]], [[415, 148.5], [405, 148.5]]] as const) p.line("BINGKAI", [...a], [...b]);
+  p.text(x1, 296, "A3", { h: 2.5, a: "e" });
+
+  const { x, y, w, h } = TITLE, v = (dx: number, a: number, b: number) => p.line("KOP", [x + dx, y + a], [x + dx, y + b]), hz = (dy: number, a = 0, b: number = w) => p.line("KOP", [x + a, y + dy], [x + b, y + dy]);
+  p.box("KOP", x, y, w, h);
+  const cell = (dx: number, dy: number, cw: number, label: string, value: string, vh = 2.5, bold = false) => {
+    p.text(x + dx + 1.2, y + dy + 2.5, label, { h: 1.4, l: "KOP_TIPIS", w: cw - 2 });
+    p.text(x + dx + 1.2, y + dy + 3.7 + vh, value, { h: vh, b: bold, w: cw - 2.4 });
+  };
+  v(80, 0, h); hz(12, 0, 80); hz(21, 0, 80); hz(28); hz(37, 80, w);
+  const lw = 36, k = lw / 100, lx = x + 1.5, ly = y + (12 - LOGO_H * k) / 2;
+  for (const { ink, rings } of LOGO) p.ents.push({ k: "area", l: "LOGO", fill: ink, rings: rings.map((r) => Array.from({ length: r.length / 2 }, (_, i) => ({ x: lx + r[2 * i] * k, y: ly + r[2 * i + 1] * k }))) });
+  p.text(x + 40, y + 4.4, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
+  p.text(x + 40, y + 8.6, OWNER, { h: 2, b: true, w: 39 });
+  cell(0, 12, 80, "Proyek", t.project, 2.2, true);
+  p.text(x + 1.2, y + 20.2, t.address, { h: 1.5, w: 77 });
+  cell(0, 21, 80, "Klien", t.client, 2.2);
+  cell(0, 28, 80, `Jenis dokumen: ${t.type}`, t.title, 3.5, true);
+  p.text(x + 1.2, y + 44, t.capacity, { h: 1.8, w: 77 });
+  // Who made, checked and approved it. An empty cell is there to be signed.
+  ["Peran", "Nama", "Tanggal", "Paraf"].forEach((s, i) => p.text(x + [81.2, 101.2, 139.2, 159.2][i], y + 4.6, s, { h: 1.8, b: true }));
+  for (const dy of [7, 14, 21]) hz(dy, 80);
+  for (const dx of [100, 138, 158]) v(dx, 0, 28);
+  const { meta: m } = t;
+  ([["Dibuat", m.prepared, m.prepared ? t.date : ""], ["Diperiksa", m.checked, ""], ["Disetujui", m.approved, ""]] as const).forEach(([a, b, c], i) => { p.text(x + 81.2, y + 11.6 + i * 7, a, { h: 1.8 }); p.text(x + 101.2, y + 11.6 + i * 7, b, { h: 1.8, w: 35 }); p.text(x + 139.2, y + 11.6 + i * 7, c, { h: 1.8, w: 17.5 }); });
+  v(118, 28, 37); v(142, 28, 37); v(164, 28, 37); v(130, 37, h); v(146, 37, h); v(164, 37, h);
+  cell(80, 28, 38, "Status", m.status); cell(118, 28, 24, "Tanggal terbit", t.date); cell(142, 28, 22, "Skala", t.scale); cell(164, 28, 16, "Ukuran", "A3");
+  cell(80, 37, 50, "Nomor gambar", t.no, 3.5, true); cell(130, 37, 16, "Revisi", m.rev || "0"); cell(146, 37, 18, "Lembar", `${t.sheet} / ${t.sheets}`, t.sheets > 99 ? 1.9 : 2.5); cell(164, 37, 16, "Bahasa", "id");
+}
+
+/** Lines that part the drawing from its strip and its tables. */
+export function panes(p: Pen, bottom: number) {
+  p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
+  if (bottom < TITLE.y) p.line("KOP", [FRAME.x0, bottom], [STRIP_X - 4, bottom]);
+  p.line("KOP", [FRAME.x0, TITLE.y], [bottom < TITLE.y ? FRAME.x0 : TITLE.x, TITLE.y]);
+}
+
+export const ROW = 4;
+export const tableH = (t: SheetTable) => 7 + (t.rows.length + 1) * ROW + 2;
+export function table(p: Pen, x: number, y: number, w: number, t: Pick<SheetTable, "title" | "head" | "widths" | "rows">, row: number = ROW): number {
+  const cols = t.widths.map((_, i) => x + t.widths.slice(0, i).reduce((a, b) => a + b, 0) * w), top = y + 4.6, end = top + (t.rows.length + 1) * row;
+  p.text(x, y + 2.8, t.title.toUpperCase(), { h: 2.2, b: true });
+  p.box("KOP", x, top, w, end - top);
+  p.line("KOP", [x, top + row], [x + w, top + row]);
+  for (let i = 2; i <= t.rows.length; i++) p.line("KOP_TIPIS", [x, top + i * row], [x + w, top + i * row]);
+  for (const c of cols.slice(1)) p.line("KOP_TIPIS", [c, top], [c, end]);
+  [t.head, ...t.rows].forEach((r, i) => r.forEach((c, j) => p.text(cols[j] + 1, top + i * row + row / 2 + 0.8, c, { h: 1.8, b: !i, w: t.widths[j] * w - 1.6 })));
+  return end;
+}
+
+export const heading = (p: Pen, y: number, t: string): number => { p.text(STRIP_X, y + 2.2, t.toUpperCase(), { h: 2.2, b: true }); return y + 6; };
+export function notes(p: Pen, y: number, title: string, list: string[]): number {
+  if (!list.length) return y;
+  y = heading(p, y, title);
+  list.forEach((n, i) => { p.text(STRIP_X, y + 1.4, `${i + 1}.`); y = p.lines(STRIP_X + 5, y + 1.4, 96, n) - 0.4; });
+  return y + 3;
+}
+
+export type Sign = { l: Layer; as?: "line" | "box" | "dot" | "ring" | "cross" | "tick"; fill?: string; t: string };
+/** One sample per kind of line on this sheet. */
+export function legend(p: Pen, y: number, signs: Sign[]): number {
+  y = heading(p, y, "Keterangan");
+  for (const s of signs) {
+    const c = STRIP_X + 6, m = y + 1;
+    if (s.as === "box" || s.as === "cross") { p.box(s.l, c - 5, m - 1.3, 10, 2.6, s.fill); if (s.as === "cross") p.line(s.l, [c - 5, m - 1.3], [c + 5, m + 1.3]), p.line(s.l, [c - 5, m + 1.3], [c + 5, m - 1.3]); }
+    else if (s.as === "dot") p.box(s.l, c - 0.7, m - 0.7, 1.4, 1.4, "solid");
+    else if (s.as === "ring") p.circle(s.l, c, m, 0.8, "#fff");
+    else if (s.as === "tick") { p.line("REL", [c - 6, m], [c + 6, m]); p.line(s.l, [c, m - 1], [c, m + 1]); }
+    else p.line(s.l, [c - 6, m], [c + 6, m]);
+    y = p.lines(STRIP_X + 15, y + 1.8, 86, s.t) + 0.9;
+  }
+  return y + 2;
+}
+
+export function north(p: Pen, x: number, y: number, deg: number) {
+  const a = (deg * Math.PI) / 180, at = (u: number, w: number): [number, number] => [x + u * Math.cos(a) - w * Math.sin(a), y + u * Math.sin(a) + w * Math.cos(a)];
+  p.circle("KOP", x, y, 6);
+  p.line("KOP", at(0, 6), at(0, -6));
+  p.line("KOP", at(-2.2, 3), at(0, -6), at(2.2, 3));
+  const [tx, ty] = at(0, -8.6);
+  p.text(tx, ty + 1.2, "U", { h: 2.5, a: "m", b: true });
+}
+
+/** Still right when a copy is printed smaller, which "1:250" is not. */
+export function scaleBar(p: Pen, x: number, y: number, scale: number) {
+  const step = [0.5, 1, 2, 5, 10, 20, 50, 100].find((m) => (m * 1000) / scale >= 8) ?? 200, w = (step * 1000) / scale;
+  for (let i = 0; i < 4; i++) { p.box("KOP_TIPIS", x + i * w, y, w, 1.4, i % 2 ? undefined : "solid"); }
+  for (let i = 0; i <= 4; i += 2) p.text(x + i * w, y - 1, String(step * i).replace(".", ","), { a: "m" });
+  p.text(x + 4 * w + textW("00", 1.8), y + 1.4, `m, skala 1:${scale}`);
+}
+export { fitText };

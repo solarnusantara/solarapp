@@ -99,7 +99,7 @@ export function noShadeGapM(lat: number, azimuth: number, riseM: number): number
 export type Layer = "TANAH" | "MODUL" | "RANGKA" | "FONDASI" | "UKURAN";
 export interface Shape { layer: Layer; points: Array<[number, number]> }
 export interface Label { x: number; y: number; text: string; /** Beside the point instead of centred on it: -1 left, 1 right. */ side?: -1 | 1 }
-/** Side view in metres, x to the back and y up from the ground. Shared by the screen, the sheet and the DXF. */
+/** Side view in metres, x to the back and y up from the ground. Shared by the screen and the sheet. */
 export function sectionShapes(s: TableSection): { shapes: Shape[]; labels: Label[]; box: { x0: number; x1: number; y0: number; y1: number } } {
   const shapes: Shape[] = [], labels: Label[] = [], c = Math.cos(s.tilt * RAD), n = Math.sin(s.tilt * RAD), pitch = s.gapM === null ? null : s.depthM + s.gapM;
   const line = (layer: Layer, ...points: Array<[number, number]>) => shapes.push({ layer, points });
@@ -132,17 +132,3 @@ export function sectionShapes(s: TableSection): { shapes: Shape[]; labels: Label
   text(s.depthM / 2, s.clearanceM + s.riseM / 2 + 0.55, `${String(Number(s.tilt.toFixed(1))).replace(".", ",")}°, ${f(s.slopeM)}`);
   return { shapes, labels, box: { x0: -1.3, x1: Math.max(x1, s.depthM + 0.7) + 0.6, y0: down - 0.35, y1: s.rearM + 0.6 } };
 }
-
-/** AutoCAD R12, one unit is one millimetre. */
-export function sectionDxf(s: TableSection): string {
-  const { shapes, labels } = sectionShapes(s), o: Array<string | number> = [], mm = (v: number) => Number((v * 1000).toFixed(1));
-  const layers: Layer[] = ["TANAH", "MODUL", "RANGKA", "FONDASI", "UKURAN"];
-  o.push(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC", 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length);
-  layers.forEach((l, i) => o.push(0, "LAYER", 2, l, 70, 0, 62, i + 1, 6, "CONTINUOUS"));
-  o.push(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES");
-  for (const { layer, points } of shapes) points.slice(1).forEach((p, i) => o.push(0, "LINE", 8, layer, 10, mm(points[i][0]), 20, mm(points[i][1]), 30, 0, 11, mm(p[0]), 21, mm(p[1]), 31, 0));
-  for (const l of labels) o.push(0, "TEXT", 8, "UKURAN", 10, mm(l.x) + (l.side ? (l.side < 0 ? -500 : 80) : -250), 20, mm(l.y), 30, 0, 40, 100, 1, l.text.replace("°", "%%d"));
-  o.push(0, "ENDSEC", 0, "EOF");
-  return o.join("\r\n") + "\r\n";
-}
-

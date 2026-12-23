@@ -2,12 +2,11 @@ import { around, outline } from "../pv/turned";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
-import { downloadPreliminarySldDxf } from "../PreliminarySLD";
 import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import CatalogPicker from "./CatalogPicker";
 import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { num } from "./format";
-import SldDiagram from "./SldDiagram";
+import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -261,7 +260,7 @@ export function ProtectionScreen({ data, go }: Props) {
       <Screen label="Proteksi dan grounding" side={<>
         <Section title="Ambang commissioning">
           <Row label={<>Tahanan isolasi DC<small className="s2-sub">IEC 62446-1</small></>} value="≥ 1,0 MΩ" />
-          <Row label={<>Tahanan elektroda bumi<small className="s2-sub">PUIL 2011</small></>} value="< 5,0 Ω" />
+          <Row label={<>Tahanan elektroda bumi<small className="s2-sub">PUIL</small></>} value="< 5,0 Ω" />
           <Row label={<>Pemutusan anti-islanding<small className="s2-sub">IEC 62116</small></>} value="< 2,0 s" />
         </Section>
         {need > 0 && <p className="s2-note">{need} baris &quot;Perlu data&quot; belum punya sumber. Isinya tidak ditebak.</p>}
@@ -277,10 +276,10 @@ export function ProtectionScreen({ data, go }: Props) {
 }
 
 export function SldScreen({ data, go }: Props) {
-  const { rows } = useInverter(data);
+  const { rows } = useInverter(data), set = useDrawings(data);
   const p = useMemo(() => protection(data.design, rows, 0), [data.design, rows]);
-  const s = data.design.solution;
-  if (!s || !p) return <NoLayout go={go} title="SLD" />;
+  const s = data.design.solution, sheets = set?.sheets.filter((x) => x.id.startsWith("sld")) ?? [];
+  if (!s || !p || !sheets.length) return <NoLayout go={go} title="SLD" />;
   const name = data.project?.name ?? "Proyek";
   return (
     <Screen label="SLD" side={<>
@@ -289,13 +288,16 @@ export function SldScreen({ data, go }: Props) {
         <Row label="MCCB inverter" value={p.mccbA ? `${rows.length} × ${num(p.mccbA)} A` : "-"} /><Row label="Incomer ACDB" value={p.incomerA ? `${num(p.incomerA)} A` : "-"} />
         <Row label="Feeder AC" value={s.acCable.label} /><Row label="PE feeder" value={`${peSizeMm2(s.acCable.sizeMm2)} mm²`} />
       </Section>
-      <Section title="Butuh data"><Row label="LVMDP eksisting" value="-" /><Row label="Meter PLN" value="-" /><Row label="Trafo" value="-" /></Section>
+      <CableSize data={data} />
+      <Section title="Data yang belum ada">{sheets[0].missing.map((m) => <p key={m} className="s2-note">{m}.</p>)}</Section>
       <Section title="Ekspor">
-        <button type="button" className="s2-btn is-wide" onClick={() => downloadPreliminarySldDxf(s, name)}><Download size={14} aria-hidden="true" />DXF</button>
-        <p className="s2-note">Gambar awal. Lengkapi garis putus-putus sebelum dipakai untuk SLO.</p>
+        {sheets.map((x) => <button key={x.id} type="button" className="s2-btn is-wide" onClick={() => saveDxf(x, name)}><Download size={14} aria-hidden="true" />{x.no}, DXF</button>)}
+        <button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Semua gambar dan PDF</button>
+        <p className="s2-note">Lengkapi garis putus-putus sebelum dipakai untuk SLO.</p>
       </Section>
     </>}>
-      <SldDiagram name={name} rows={rows} solution={s} protection={p} />
+      <style>{PAPER_CSS}</style>
+      {sheets.map((x) => <div key={x.id} className="s2-paper" style={{ marginBottom: 16 }}><SheetSvg sheet={x} /></div>)}
     </Screen>
   );
 }

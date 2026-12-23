@@ -34,12 +34,12 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const ac = rows.some((r) => r.acLengthM === null) ? null : rows.reduce((n, r) => n + r.acLengthM!, 0), need = "Letakkan panel AC di Layout";
     add("sync-ac-cable", "Cable", `Kabel AC ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`, "0,6/1 kV, inverter ke panel AC", "m", ac, ac === null ? need : `${num(rows.length)} jalur inverter`);
     add("sync-pe", "Grounding", `Kabel PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²`, "Mengikuti kabel AC", "m", ac, ac === null ? need : "Sepanjang kabel AC");
-    const breakers = new Map<number, number>();
+    const breakers = new Map<number, number>(), incomers = new Map<number, number>(), seen = new Set<number>();
     let p0 = null as ReturnType<typeof protection>;
-    rows.forEach((_, i) => { const p = protection(d, rows, i); p0 ??= p; if (p?.mccbA) breakers.set(p.mccbA, (breakers.get(p.mccbA) ?? 0) + 1); });
+    rows.forEach((_, i) => { const p = protection(d, rows, i); p0 ??= p; if (p?.mccbA) breakers.set(p.mccbA, (breakers.get(p.mccbA) ?? 0) + 1); if (p?.incomerA && !seen.has(rows[i].panel)) { seen.add(rows[i].panel); incomers.set(p.incomerA, (incomers.get(p.incomerA) ?? 0) + 1); } });
     for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
-    if (p0?.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(p0.incomerA)} A`, "Icu perlu data", "unit", 1, "Listrik, Proteksi");
-    if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", 1, "Listrik, Proteksi");
+    for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
+    if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
   }
   {
     const m = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, m), g = d.ground ? groundTakeoff(partsTables(layout, d), m) : null;

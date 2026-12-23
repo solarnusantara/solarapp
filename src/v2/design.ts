@@ -56,7 +56,7 @@ function samePlane(a: Pick<Plane, "tilt" | "azimuth">, b: Pick<Plane, "tilt" | "
 
 /** What a project uses until somebody picks an inverter. The layout editor and the Listrik screens must agree on it. */
 const BASE_CONFIG = {
-  secondaryInverterId: null, secondaryInverterCount: 0, stringCableId: "6-Cu", acCableId: "185-Cu", manualModulesPerString: null,
+  secondaryInverterId: null, secondaryInverterCount: 0, stringCableId: "6-Cu", acCableId: "", manualModulesPerString: null,
   tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
 } satisfies ElectricalDesignConfig;
 

@@ -1,6 +1,8 @@
 // electricalEngine.ts — Auto-Sizing Inverter, Temperature-Corrected Stringing,
 // K-Means Spatial Placement, and IEC 60228 / SNI PUIL Conductor Sizing Engine.
 
+import { groupUnits, median, type AcPanel } from "./pv/acPanels";
+import { freeSpots } from "./pv/freeSpot";
 import {
   AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, inverterDesignGaps, isDesignableInverter, isDesignableModule,
   type DesignableInverter, type DesignableModule, type InverterSpec, type PVModuleSpec,
@@ -135,12 +137,16 @@ export interface ElectricalSolution {
   stringVmpHotV: number;
   // Spatial layout & routing
   inverterPins: EquipmentPin[];
+  /** Where the plant meets the site: the only AC panel, or the connection point of several. */
   mdpPin: EquipmentPin;
+  acPanels: AcPanel[];
   stringGroups: StringGroup[];
   panelClusterMap: Map<number, number>; // panel.id -> inverterIndex
   // Conductor & voltage drop
   stringCable: IecCableOption;
   acCable: IecCableOption;
+  /** What its breaker and the voltage drop ask for; differs from `acCable` when another size is stored. */
+  acCableAuto: IecCableOption;
   dcVoltageDropPct: number;
   /** null until the AC panel is placed in the layout. */
   acVoltageDropPct: number | null;
@@ -277,8 +283,12 @@ export function calcAcVoltageDropPct(
   return Number(((vDrop / vNom) * 100).toFixed(2));
 }
 
+/** Standard rated currents, IEC 60898 / IEC 60947-2. */
+export const BREAKERS_A = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6300];
+
+/** The smallest cable that its breaker protects and that keeps the drop within 2%. */
 export function recommendAcCable(currentA: number, lengthM: number, isThreePhase: boolean): IecCableOption {
-  const minAmp = currentA * 1.25;
+  const minAmp = BREAKERS_A.find((a) => a >= currentA * 1.25 - 1e-9) ?? currentA * 1.25;
   for (const c of IEC_AC_CABLES) {
     if (c.material !== "Cu") continue;
     if (c.ampacityA < minAmp) continue;
@@ -552,9 +562,24 @@ export function solveElectricalDesign(
   const totalStringCableM = Number((Math.max(1, totalStrings) * avgStringLengthM * 2).toFixed(1)); // + and - conductors
 
   const isThreePhase = !inverter.acVoltage.includes("1-Ph");
+  const maxUnitRatedKw = Math.max(inverter.ratedPowerKw, secondaryInverter?.ratedPowerKw ?? 0);
+  const acCurrentPerInverter = Number(
+    (
+      (maxUnitRatedKw * 1000) /
+      (isThreePhase ? Math.sqrt(3) * 400 * 0.98 : 230 * 0.98)
+    ).toFixed(1)
+  );
+
+  // One AC panel stands where it was put. A plant too large for one gets several, each beside its own inverters.
+  const groups = groupUnits(inverterPins, inverterPins.map((_, i) => (i < inverterCount ? inverter : secondaryInverter ?? inverter).maxAcCurrentA || acCurrentPerInverter));
+  const spot = groups.length > 1 ? freeSpots(panels) : null;
+  const acPanels: AcPanel[] = groups.map((units) => ({
+    ...(spot ? spot(median(units.map((i) => inverterPins[i].x)), median(units.map((i) => inverterPins[i].y)), 2500, 1500) : { x: mdpPin.x, y: mdpPin.y }),
+    units, amps: units.reduce((a, i) => a + ((i < inverterCount ? inverter : secondaryInverter ?? inverter).maxAcCurrentA || acCurrentPerInverter), 0),
+  }));
   let totalAcDistM = 0;
-  for (const pin of inverterPins) {
-    const distM = (Math.abs(pin.x - mdpPin.x) + Math.abs(pin.y - mdpPin.y)) / 1000 + 5; // +5m vertical drop to MDP
+  for (const q of acPanels) for (const i of q.units) {
+    const pin = inverterPins[i], distM = (Math.abs(pin.x - q.x) + Math.abs(pin.y - q.y)) / 1000 + 5; // +5m vertical drop to MDP
     totalAcDistM += Math.max(5, distM);
   }
   const avgAcLengthM = Number((totalAcDistM / inverterPins.length).toFixed(1));
@@ -564,17 +589,10 @@ export function solveElectricalDesign(
     IEC_DC_CABLES.find((c) => c.id === config.stringCableId) ||
     recommendDcCable(moduleSpec.imp, avgStringLengthM, stringVmpNomV);
 
-  const maxUnitRatedKw = Math.max(inverter.ratedPowerKw, secondaryInverter?.ratedPowerKw ?? 0);
-  const acCurrentPerInverter = Number(
-    (
-      (maxUnitRatedKw * 1000) /
-      (isThreePhase ? Math.sqrt(3) * 400 * 0.98 : 230 * 0.98)
-    ).toFixed(1)
-  );
-
-  const acCable =
-    IEC_AC_CABLES.find((c) => c.id === config.acCableId) ||
-    recommendAcCable(acCurrentPerInverter, avgAcLengthM, isThreePhase);
+  const acMaxA = Math.max(inverter.maxAcCurrentA || acCurrentPerInverter, secondaryInverter?.maxAcCurrentA || 0);
+  // A length measured from a guessed panel position must not decide the size.
+  const acCableAuto = recommendAcCable(acMaxA, config.mdpPin ? avgAcLengthM : 0, isThreePhase);
+  const acCable = IEC_AC_CABLES.find((c) => c.id === config.acCableId) || acCableAuto;
 
   const dcVoltageDropPct = calcDcVoltageDropPct(avgStringLengthM, moduleSpec.imp, stringVmpNomV, stringCable);
   // Until somebody places the AC panel its position is a guess, and so is every number that follows from it.
@@ -663,12 +681,12 @@ export function solveElectricalDesign(
 
   // 4. Current per MPPT check
   const maxIscPerInput = inverter.maxDcCurrentA / Math.max(1, inverter.totalDcInputs);
-  if (moduleSpec.isc <= maxIscPerInput * 1.15) {
+  if (moduleSpec.isc <= maxIscPerInput) {
     validations.push({
       id: "isc-mppt",
       status: "pass",
       label: "Arus string (Isc)",
-      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A${moduleSpec.isc > maxIscPerInput ? ", masih dalam toleransi 15 %" : ""}`,
+      detail: `${n(moduleSpec.isc, 2)} A per string, input inverter ${n(maxIscPerInput, 1)} A`,
     });
   } else {
     validations.push({
@@ -728,6 +746,13 @@ export function solveElectricalDesign(
     });
   }
 
+  // 7. The feeder must carry whatever its breaker lets through.
+  const breakerA = BREAKERS_A.find((a) => a >= acMaxA * 1.25 - 1e-9);
+  if (breakerA && acCable.ampacityA < breakerA) validations.push({
+    id: "ac-cable", status: "warn", label: "Kabel AC lebih lemah dari MCCB",
+    detail: `${acCable.label} mampu ${n(acCable.ampacityA)} A, MCCB ${n(breakerA)} A. ${acCableAuto.ampacityA >= breakerA ? `Pakai ${n(acCableAuto.sizeMm2)} mm².` : "Butuh kabel paralel."}`,
+  });
+
   const overallStatus = validations.some((v) => v.status === "fail")
     ? "fail"
     : validations.some((v) => v.status === "warn")
@@ -760,10 +785,12 @@ export function solveElectricalDesign(
     stringVmpHotV,
     inverterPins,
     mdpPin,
+    acPanels,
     stringGroups,
     panelClusterMap: assignments,
     stringCable,
     acCable,
+    acCableAuto,
     dcVoltageDropPct,
     acVoltageDropPct,
     wireSchedule,

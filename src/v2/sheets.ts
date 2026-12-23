@@ -35,10 +35,10 @@ export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLa
   const s = d.solution!, survey = surveyOf(layout);
   return {
     title: "Kabel AC", widths: [0.24, 0.3, 0.14, 0.16, 0.16], head: ["Ruas", "Kabel", "Panjang", "Arus", "Drop tegangan"],
-    rows: rows.map((r) => [`${r.label} ke panel AC`, `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2), peSizeMm2(s.acCable.sizeMm2) % 1 ? 1 : 0)} mm²`, r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)}%`]),
+    rows: rows.map((r) => [`${r.label} ke ${s.acPanels.length > 1 ? `ACDB-${r.panel + 1}` : "panel AC"}`, `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2), peSizeMm2(s.acCable.sizeMm2) % 1 ? 1 : 0)} mm²`, r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)}%`]),
     notes: [
       "Jalur digambar mengikuti sumbu atap dari inverter ke panel AC. Panjang termasuk cadangan 5 m, belum termasuk turun ke lantai bawah.",
-      `Jalur menurut survey: ${survey.route || "-"}. Lokasi LVMDP: ${survey.lvmdp || "-"}.`,
+      ...(survey.route ? [`Jalur menurut survey: ${survey.route}.`] : []), ...(survey.lvmdp ? [`Lokasi LVMDP: ${survey.lvmdp}.`] : []),
     ],
   };
 }
@@ -56,7 +56,7 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
       ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
     ],
     notes: [
-      `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL 2011), dibuktikan dengan pengukuran di lapangan.`,
+      `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL), dibuktikan dengan pengukuran di lapangan.`,
       ...(r !== null && r > EARTH_MAX_OHM ? [`Satu batang belum cukup: ${num(r, 1)} Ω. Jumlah dan jarak batang ditentukan ahli grounding.`] : []),
       `Letak elektroda dan jalur PE dari ${rail} ke panel AC belum ditentukan. Penangkal petir tidak termasuk lembar ini.`,
     ],
@@ -102,7 +102,7 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
     title: "Beban mati per blok", widths: [0.14, 0.1, 0.14, 0.15, 0.13, 0.18, 0.16], head: ["Blok", "Modul", "Luas modul", "Berat modul", d.ground ? "Berat gording" : "Berat rel", "Beban mati", d.ground ? "Per tiang" : "Per dudukan"],
     rows: [...shown.map(line), ...(blocks.length > 1 ? [line(sum(blocks, "Total"))] : [])],
     notes: [
-      `${d.ground ? "Daya dukung tanah: -, dari uji sondir atau SPT" : `Kapasitas atap: ${capacity === null ? "-, isi di Survey dari ahli struktur" : `${num(capacity, 2)} kN/m²`}`}. Tekanan kecepatan angin: ${wind ? `${num(wind.q, 3)} kN/m² (SNI 1727:2020)` : "-, isi angin, tinggi dan eksposur di Struktur"}.`,
+      `${d.ground ? "Daya dukung tanah belum ada, dari uji sondir atau SPT" : (capacity === null ? "Kapasitas atap belum ada, isi di Survey dari ahli struktur" : `Kapasitas atap ${num(capacity, 2)} kN/m²`)}. ${wind ? `Tekanan kecepatan angin ${num(wind.q, 3)} kN/m² (SNI 1727:2020)` : "Tekanan angin belum ada, isi angin, tinggi dan eksposur di Struktur"}.`,
       ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
       ...(inputs.railKgPerM ? [] : [`Berat ${d.ground ? "gording" : "rel"} belum diisi di Struktur dan mounting, jadi beban mati belum lengkap.`]),
       d.ground ? "Rangka, tiang, clamp, angin dan beban pekerja belum termasuk. Fondasi diputuskan ahli struktur." : "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",

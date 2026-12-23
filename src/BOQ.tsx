@@ -263,7 +263,7 @@ export default function BOQ({
         secondaryInverterId: ld.electricalConfig?.secondaryInverterId ?? null,
         secondaryInverterCount: Number(ld.electricalConfig?.secondaryInverterCount) || 0,
         stringCableId: ld.electricalConfig?.stringCableId || "6-Cu",
-        acCableId: ld.electricalConfig?.acCableId || "185-Cu",
+        acCableId: ld.electricalConfig?.acCableId || "",
         manualModulesPerString: ld.electricalConfig?.manualModulesPerString ?? ld.electricalConfig?.modulesPerString ?? null,
         tMinC: Number(ld.electricalConfig?.tMinC) || 20,
         tMaxCellC: Number(ld.electricalConfig?.tMaxCellC) || 65,
