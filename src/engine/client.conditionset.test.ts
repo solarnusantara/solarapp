@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { putConditionSet } from "./client";
+import { putConditionSet, saveEngineResult } from "./client";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -16,5 +16,18 @@ describe("putConditionSet", () => {
     expect(String(f.mock.calls[1][0])).toBe("/api/design/engine/condition-sets/cs");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(String(init.body))).toEqual({ name: "Default", version: 3, params: { schema_version: 1 } });
+  });
+});
+
+describe("saveEngineResult", () => {
+  it("tries again while the server restarts, not when it refuses", async () => {
+    const f = vi.fn().mockResolvedValueOnce(json(503, {})).mockRejectedValueOnce(new TypeError("network")).mockResolvedValueOnce(json(200, { ok: true }));
+    vi.stubGlobal("fetch", f);
+    await saveEngineResult("p", {} as never, "1", [0, 0]);
+    expect(f).toHaveBeenCalledTimes(3);
+    const no = vi.fn().mockResolvedValue(json(403, {}));
+    vi.stubGlobal("fetch", no);
+    await expect(saveEngineResult("p", {} as never, "1", [0, 0])).rejects.toThrow();
+    expect(no).toHaveBeenCalledTimes(1);
   });
 });

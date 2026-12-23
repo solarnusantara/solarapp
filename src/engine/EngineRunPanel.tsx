@@ -28,7 +28,7 @@ function NumIn({ label, value, onChange, hint }: { label: string; value: number 
 
 const Fold = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Ubah input</summary>{children}</details> : <>{children}</>);
 
-export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true, tucked = false }: {
+export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true, tucked = false, onDone }: {
   projectId: string | null;
   projectName: string;
   layout: SavedLayout;
@@ -37,6 +37,8 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
   section?: "all" | "electrical" | "assumptions";
   /** The Advanced workspace renders its own WeatherPanel; hide the duplicate in the assumptions section. */
   showWeather?: boolean;
+  /** A run finished and its result is stored. */
+  onDone?: () => void;
   /** Everything needed is already known: the fields stay reachable but folded away. */
   tucked?: boolean;
 }) {
@@ -159,7 +161,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       </Fold>
 
       <div style={{ ...card, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button className="primary-button" disabled={busy || !projectId} onClick={() => void eng.run()}>{busy ? "Menghitung…" : "Hitung (SolarApp Engine)"}</button>
+        <button className="primary-button" disabled={busy || !projectId} onClick={() => void eng.run().then((ok) => { if (ok) onDone?.(); })}>{busy ? "Menghitung…" : "Hitung (SolarApp Engine)"}</button>
         {section !== "assumptions" && <button className="secondary-button" disabled={busy || !projectId} onClick={() => void eng.buildCircuit()}>Buat sirkuit (SolarApp)</button>}
         {busy && <button className="secondary-button" onClick={eng.cancel}>Batal</button>}
         {eng.step && <span style={{ fontSize: 12 }}>{eng.step}</span>}
