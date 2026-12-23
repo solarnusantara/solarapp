@@ -3,6 +3,7 @@ import * as api from "./api";
 import type { Project, SonusUser } from "./api";
 import PVLayout from "./PVLayout";
 import PVLayout3D from "./PVLayout3D";
+import { siteCoords } from "./v2/design";
 import StringCalculator from "./StringCalculator";
 import InverterConfiguration from "./InverterConfiguration";
 import CableSizing from "./CableSizing";
@@ -499,6 +500,7 @@ export default function App() {
     if (activeProject?.id === project.id) setActiveProject(null);
   }
 
+  const place = useMemo(() => siteCoords(null, activeProject), [activeProject?.lat, activeProject?.lng]);
   async function handleSaveProject() {
     const name = projectName.trim();
     const capacity = Number(projectCapacity) || 100;
@@ -930,6 +932,7 @@ export default function App() {
               projectId={activeProject?.id ?? null}
               projectName={activeProject?.name ?? null}
               projectType={activeProject ? (activeProject.type === "Ground-mounted" ? "Ground-mounted" : "Rooftop") : null}
+              place={place}
               onNavigateToReport={() => navigateTo("report", activeProject)}
             />
           ) : active === "layout3d" ? (
@@ -939,6 +942,7 @@ export default function App() {
               userId={user.id}
               projectId={activeProject?.id ?? null}
               projectName={activeProject?.name ?? null}
+              place={place}
             />
           ) : active === "electrical" ? (
             <>
@@ -987,7 +991,7 @@ export default function App() {
           ) : active === "boq" ? (
             <BOQ lang={lang} userId={user.id} projectId={activeProject?.id ?? null} projectName={activeProject?.name ?? null} />
           ) : active === "economics" ? (
-            <EconomicsDesign lang={lang} projectId={activeProject?.id ?? null} projectName={activeProject?.name ?? null} projectCapacityKwp={activeProject?.capacity ?? 0} />
+            <EconomicsDesign lang={lang} projectId={activeProject?.id ?? null} projectName={activeProject?.name ?? null} projectCapacityKwp={activeProject?.capacity ?? 0} place={place} />
           ) : active === "tray" ? (
             <><EngineBadge /><TraySizing lang={lang} /></>
           ) : active === "breaker" ? (

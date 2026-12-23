@@ -68,24 +68,53 @@ export function fitScale(box: Rect, area: { w: number; h: number } = PAPER.area)
 }
 
 export type SheetId = "layout" | "string" | "mounting" | "cable" | "earth" | "load" | "section";
-/** AutoCAD R12 text, which every CAD program reads. One drawing unit is one millimetre; y points up. */
-export function planDxf(p: Plan, sheet: SheetId): string {
-  const o: Array<string | number> = [];
-  const withRails = sheet === "mounting" || sheet === "earth", withUnits = sheet === "string" || sheet === "cable";
-  const f = (v: number) => Number(v.toFixed(2));
-  // R12 is an 8-bit format: characters outside ASCII come out as noise.
-  const ascii = (t: string) => t.normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
-  const rect = (r: Rect, layer: string) => {
-    o.push(0, "POLYLINE", 8, layer, 66, 1, 70, 1, 10, 0, 20, 0, 30, 0);
-    for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]) o.push(0, "VERTEX", 8, layer, 10, f(x), 20, f(-y), 30, 0);
-    o.push(0, "SEQEND", 8, layer);
-  };
-  const text = (x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
-  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(withRails ? ["REL"] : []), ...(sheet === "mounting" && p.posts.length ? ["TIANG"] : []), ...(withUnits ? ["INVERTER"] : []), ...(sheet === "cable" ? ["KABEL_AC"] : []), ...(sheet === "earth" ? ["BONDING"] : [])];
-  o.push(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC");
-  o.push(0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length);
+const f = (v: number) => Number(v.toFixed(2));
+// R12 is an 8-bit format: characters outside ASCII come out as noise.
+const ascii = (t: string) => t.normalize("NFKD").replace(/[^\x20-\x7e]/g, "");
+type Dxf = Array<string | number>;
+const addShape = (o: Dxf, pts: Array<{ x: number; y: number }>, layer: string) => {
+  o.push(0, "POLYLINE", 8, layer, 66, 1, 70, 1, 10, 0, 20, 0, 30, 0);
+  for (const p of pts) o.push(0, "VERTEX", 8, layer, 10, f(p.x), 20, f(-p.y), 30, 0);
+  o.push(0, "SEQEND", 8, layer);
+};
+const addRect = (o: Dxf, r: Rect, layer: string) => addShape(o, [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }], layer);
+const addText = (o: Dxf, x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
+const openDxf = (layers: string[]): Dxf => {
+  const o: Dxf = [0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC", 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length];
   layers.forEach((l, i) => o.push(0, "LAYER", 2, l, 70, 0, 62, i + 1, 6, "CONTINUOUS"));
   o.push(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES");
+  return o;
+};
+const closeDxf = (o: Dxf): string => { o.push(0, "ENDSEC", 0, "EOF"); return o.join("\r\n") + "\r\n"; };
+
+export interface LayoutParts {
+  modules: Rect[];
+  areas: Array<{ name: string; pts: Array<{ x: number; y: number }>; modules: number }>;
+  site: Array<{ x: number; y: number }> | null;
+  obstacles: Array<Rect & { label?: string; heightM?: number; visible?: boolean }>;
+  walkways: Array<Rect & { label?: string; visible?: boolean }>;
+}
+/** The whole roof plan as drawn: 1:1 in millimetres, north side up as on screen. */
+export function layoutDxf(p: LayoutParts): string {
+  const o = openDxf(["BATAS_AREA", "SEGMEN", "PV_MODUL", "PENGHALANG", "JALUR_JALAN", "CATATAN"]);
+  if (p.site && p.site.length > 2) addShape(o, p.site, "BATAS_AREA");
+  for (const a of p.areas) { addShape(o, a.pts, "SEGMEN"); addText(o, Math.min(...a.pts.map((q) => q.x)), Math.min(...a.pts.map((q) => q.y)) - 300, 600, `${a.name}, ${a.modules} modul`, "SEGMEN"); }
+  for (const m of p.modules) addRect(o, m, "PV_MODUL");
+  const shown = (x: { visible?: boolean }) => x.visible !== false;
+  for (const k of p.obstacles.filter(shown)) { addRect(o, k, "PENGHALANG"); addText(o, k.x, k.y - 150, 300, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, "PENGHALANG"); }
+  for (const w of p.walkways.filter(shown)) { addRect(o, w, "JALUR_JALAN"); addText(o, w.x, w.y - 150, 300, w.label || "Jalur jalan", "JALUR_JALAN"); }
+  const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
+  // R12 has no unit setting, so the drawing says it itself.
+  if (all.length) { const b = bounds(all); addText(o, b.x, b.y + b.h + 1500, 600, "Satuan: 1 unit = 1 mm. Skala 1:1.", "CATATAN"); }
+  return closeDxf(o);
+}
+
+/** AutoCAD R12 text, which every CAD program reads. One drawing unit is one millimetre; y points up. */
+export function planDxf(p: Plan, sheet: SheetId): string {
+  const withRails = sheet === "mounting" || sheet === "earth", withUnits = sheet === "string" || sheet === "cable";
+  const layers = ["PV_MODUL", "PV_BLOK", "PENGHALANG", ...(withRails ? ["REL"] : []), ...(sheet === "mounting" && p.posts.length ? ["TIANG"] : []), ...(withUnits ? ["INVERTER"] : []), ...(sheet === "cable" ? ["KABEL_AC"] : []), ...(sheet === "earth" ? ["BONDING"] : [])];
+  const o = openDxf(layers);
+  const rect = (r: Rect, layer: string) => addRect(o, r, layer), text = (x: number, y: number, h: number, t: string, layer: string) => addText(o, x, y, h, t, layer);
   for (const m of p.modules) rect(m, "PV_MODUL");
   for (const b of p.blocks) text(b.x, b.y - 300, 600, `${b.name}, ${b.modules} modul`, "PV_BLOK");
   for (const k of p.keepouts) { rect(k, "PENGHALANG"); text(k.x, k.y - 150, 300, k.label, "PENGHALANG"); }
@@ -96,6 +125,5 @@ export function planDxf(p: Plan, sheet: SheetId): string {
   if (sheet === "cable") for (const c of p.cables) c.points.slice(1).forEach((q, i) => line({ x1: c.points[i].x, y1: c.points[i].y, x2: q.x, y2: q.y }, "KABEL_AC"));
   if (sheet === "cable" && p.panel) { rect({ x: p.panel.x - 500, y: p.panel.y - 350, w: 1000, h: 700 }, "INVERTER"); text(p.panel.x - 500, p.panel.y - 500, 400, "Panel AC", "INVERTER"); }
   if (withUnits) for (const i of p.inverters) { rect({ x: i.x - 500, y: i.y - 350, w: 1000, h: 700 }, "INVERTER"); text(i.x - 500, i.y - 500, 400, `${i.label}, ${i.strings} string`, "INVERTER"); }
-  o.push(0, "ENDSEC", 0, "EOF");
-  return o.join("\r\n") + "\r\n";
+  return closeDxf(o);
 }

@@ -1,4 +1,6 @@
 import { getProjectDefaultLayout } from "./defaultProjectsData";
+import { parseDxf } from "./v2/dxf";
+import { siteCoords } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
 import { readUi } from "./v2/flag";
@@ -28,7 +30,7 @@ import {
 
 type Panel = { id: number; x: number; y: number; w: number; h: number };
 type Obstacle = { id: number; x: number; y: number; w: number; h: number; label?: string; heightM?: number };
-type Site = { coordinates: { lat: number; lng: number }; address?: string; polygonCorners?: Array<{ x: number; y: number }> };
+type Site = { coordinates?: { lat: number; lng: number }; address?: string; polygonCorners?: Array<{ x: number; y: number }> };
 type DemGrid = { rows: number; cols: number; elevations: number[]; min: number; max: number; source: string; fetchedAt: string };
 type SavedLayout = {
   projectId?: string | null;
@@ -95,12 +97,15 @@ export default function PVLayout3D({
   lang = "en",
   userId = "anonymous",
   projectId = null,
-  projectName = null
+  projectName = null,
+  place = null
 }: {
   lang?: "en" | "id";
   userId?: string;
   projectId?: string | null;
   projectName?: string | null;
+  /** Where the project is, for a layout that has no point of its own. */
+  place?: { lat: number; lng: number } | null;
 }) {
   const session = useLayoutSession(projectId);
   const scopedStorageKey = `${STORAGE_KEY}:project:${projectId ?? "unassigned"}`;
@@ -156,7 +161,7 @@ export default function PVLayout3D({
   const [keep, setKeep] = useState({ busy: false, note: "" });
   const drawSunRef = useRef<((date: Date) => void) | null>(null);
   const viewRef = useRef<{ key: string; position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
-  const [siteAt, setSiteAt] = useState({ lat: -6.36, lng: 107.17 });
+  const [siteAt, setSiteAt] = useState<{ lat: number; lng: number } | null>(null);
   const [obstacleCount, setObstacleCount] = useState(0);
 
   const roofState = { surfaceMode, ridgeAxis, roofFitMode, customRoofW, customRoofH, wallHeight, roofPitchDeg };
@@ -311,7 +316,8 @@ export default function PVLayout3D({
       const defaultData = getProjectDefaultLayout(projectId);
       if (defaultData?.site) site = defaultData.site;
     }
-    if (!site?.coordinates || !Number.isFinite(site.coordinates.lat) || !Number.isFinite(site.coordinates.lng)) {
+    const point = siteCoords({ site } as any, place as any);
+    if (!point) {
       setDemStatus(id ? "Koordinat lokasi belum tersimpan. Terapkan lokasi dari Google Maps di PV Layout 2D terlebih dahulu." : "Project coordinates are missing. Apply a Google Maps location in PV Layout 2D first.");
       return;
     }
@@ -319,11 +325,11 @@ export default function PVLayout3D({
     setDemStatus(id ? "Mengambil elevasi DEM…" : "Fetching DEM elevations…");
     try {
       const rows = 9, cols = 9;
-      const latSpan = 0.0015, lngSpan = 0.0015 / Math.max(0.2, Math.cos((site.coordinates.lat * Math.PI) / 180));
+      const latSpan = 0.0015, lngSpan = 0.0015 / Math.max(0.2, Math.cos((point.lat * Math.PI) / 180));
       const latitudes: number[] = [], longitudes: number[] = [];
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        latitudes.push(site.coordinates.lat + (0.5 - r / (rows - 1)) * latSpan);
-        longitudes.push(site.coordinates.lng + (c / (cols - 1) - 0.5) * lngSpan);
+        latitudes.push(point.lat + (0.5 - r / (rows - 1)) * latSpan);
+        longitudes.push(point.lng + (c / (cols - 1) - 0.5) * lngSpan);
       }
       const url = `https://api.open-meteo.com/v1/elevation?latitude=${latitudes.join(",")}&longitude=${longitudes.join(",")}`;
       const response = await fetch(url);
@@ -468,12 +474,11 @@ export default function PVLayout3D({
     const bayCount = mode === "roof-multi-2" ? 2 : mode === "roof-multi-4" ? 4 : mode === "roof-multi-3" ? 3 : 1;
 
     const site = saved.site;
-    const rawLat = (site as any)?.lat;
-    const rawLng = (site as any)?.lng;
-    const lat = site?.coordinates?.lat ?? (Number.isFinite(Number(rawLat)) ? Number(rawLat) : -6.36);
-    const lng = site?.coordinates?.lng ?? (Number.isFinite(Number(rawLng)) ? Number(rawLng) : 107.17);
+    const point = siteCoords(saved as any, place as any);
+    // Without a location the model is still lit, from the middle of Indonesia, and the sun chart asks for a location.
+    const { lat, lng } = point ?? { lat: -2.5, lng: 118 };
 
-    setSiteAt((at) => (at.lat === lat && at.lng === lng ? at : { lat, lng }));
+    setSiteAt((at) => (at?.lat === point?.lat && at?.lng === point?.lng ? at : point));
     setObstacleCount(obstacles.length);
 
     const rawWatts = Number(visibleSegments[0]?.moduleWatts) || Number(settings.panelWatts) || Number(settings.watts) || 580;
@@ -1257,6 +1262,7 @@ export default function PVLayout3D({
   }, [
     sceneKey,
     notice,
+    place,
     surfaceMode,
     surfaceSlope,
     scopedStorageKey,
@@ -1285,36 +1291,21 @@ export default function PVLayout3D({
 
   const readDxf = async (file: File) => {
     try {
-      const text = await file.text();
-      const lines = text.split(/\r?\n/);
-      const xs: number[] = [];
-      const ys: number[] = [];
-      for (let idx = 0; idx < lines.length - 1; idx++) {
-        const code = lines[idx].trim();
-        const val = parseFloat(lines[idx + 1].trim());
-        if (!Number.isFinite(val)) continue;
-        if (code === "10" || code === "11") xs.push(val);
-        if (code === "20" || code === "21") ys.push(val);
-      }
-      if (xs.length >= 2 && ys.length >= 2) {
-        let dx = Math.max(...xs) - Math.min(...xs);
-        let dy = Math.max(...ys) - Math.min(...ys);
-        if (dx > 500 || dy > 500) { dx = dx / 1000; dy = dy / 1000; }
-        const wM = Math.max(5, Math.round(dx));
-        const hM = Math.max(5, Math.round(dy));
-        setCustomRoofW(wM);
-        setCustomRoofH(hM);
-        setRoofFitMode("custom");
-        setDxfImportMsg(`${file.name} terbaca: dimensi bangunan ${wM}m × ${hM}m diterapkan ke 3D.`);
-      } else {
-        setDxfImportMsg(`Tidak ditemukan entitas geometri X/Y yang valid pada ${file.name}.`);
-      }
-    } catch {
-      setDxfImportMsg("Gagal membaca file .DXF.");
+      const { box, mmPerUnit } = parseDxf(await file.text());
+      // Without a unit in the file, a building over 500 units wide is taken to be drawn in millimetres.
+      const toM = (mmPerUnit ?? (Math.max(box.w, box.h) > 500 ? 1 : 1000)) / 1000;
+      const wM = Math.round(box.w * toM * 10) / 10, hM = Math.round(box.h * toM * 10) / 10;
+      setCustomRoofW(wM);
+      setCustomRoofH(hM);
+      setRoofFitMode("custom");
+      const size = `${wM.toLocaleString("id-ID")} × ${hM.toLocaleString("id-ID")} m`;
+      setDxfImportMsg(mmPerUnit ? `${file.name}: ukuran ${size} dipakai.` : `${file.name} tidak menyebut satuan. Ukuran dibaca sebagai ${size}, periksa dulu.`);
+    } catch (e) {
+      setDxfImportMsg((e as Error).message);
     }
   };
 
-  const curves = useMemo(() => readUi() !== "v2" ? [] : ([["21 Jun", 5, "#f2b544"], ["21 Mar", 2, "#9aa6a0"], ["21 Des", 11, "#5eb1ff"]] as const).map(([label, month, color]) => ({
+  const curves = useMemo(() => readUi() !== "v2" || !siteAt ? [] : ([["21 Jun", 5, "#f2b544"], ["21 Mar", 2, "#9aa6a0"], ["21 Des", 11, "#5eb1ff"]] as const).map(([label, month, color]) => ({
     label, color,
     points: Array.from({ length: 53 }, (_, i) => solarPosition(new Date(Number(simDate.slice(0, 4)), month, 21, 5, i * 15), siteAt.lat, siteAt.lng)).filter((p) => p.elevation >= 0) as SunPos[],
   })), [simDate.slice(0, 4), siteAt]);

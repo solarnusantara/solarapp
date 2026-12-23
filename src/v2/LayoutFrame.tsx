@@ -228,7 +228,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
   return (
     <section className="s2-cad" aria-label="Atap dan modul">
       <nav className="s2-rail" aria-label="Alat gambar">
-        <input ref={pickFile} type="file" accept="image/*,application/pdf,.pdf" hidden aria-label="Buka draft" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) p.onDraft(f); }} />
+        <input ref={pickFile} type="file" accept="image/*,application/pdf,.pdf,.dxf" hidden aria-label="Buka draft" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) p.onDraft(f); }} />
         {rail.map((t, i) => t ? <button type="button" key={t.label} title={t.key ? `${t.label} (${t.key})` : undefined} aria-pressed={t.on} onClick={t.go}>{t.icon}<span>{t.label}</span></button> : <hr key={i} />)}
       </nav>
       <aside className="s2-objects" aria-label="Objek">
