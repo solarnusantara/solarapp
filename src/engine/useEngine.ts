@@ -2,6 +2,7 @@
 // Never throws to the UI: every failure lands in `error` (standalone dev => "Engine Helio tidak
 // tersedia"). Pure data movement; all numbers come from helio.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { designKey } from "./designKey";
 import * as C from "./client";
 import { buildSimulationInput, nearestRegion } from "./inputBuilder";
 import { layoutToScene, type AdapterWarning } from "./sceneAdapter";
@@ -134,7 +135,7 @@ export function useEngine(args: {
     }
     setStep("Menyinkronkan geometri (scene)");
     await C.saveSceneWithRetry(link.helio_design_id, adapter.scene, signal);
-    return { link, input: built.input, adapter, inputs, sites, regionId: regionId as string };
+    return { link, input: built.input, adapter, inputs, sites, regionId: regionId as string, key: designKey(layout) };
   }, [projectId, projectName, getLayout, state, refresh]);
 
   const buildCircuit = useCallback(async () => {
@@ -239,6 +240,7 @@ export function useEngine(args: {
         warnings: all,
         weather_used: plan.used,
         circuit_auto: circuitRes,
+        design_key: p.key,
         components: { module: await sku(p.inputs.module_sku_id), inverter: await sku(p.inputs.inverter_sku_id) },
       };
       setStep("Menyimpan hasil");

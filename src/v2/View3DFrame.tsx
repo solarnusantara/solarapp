@@ -13,6 +13,8 @@ interface Props {
   curves: Array<{ label: string; color: string; points: SunPos[] }>;
   surface: string; surfaces: Array<[string, string]>; ridge: "NS" | "WE"; fit: string;
   size: { w: number; h: number; wall: number; pitch: number };
+  /** The roof takes its slope from the segments. */
+  pitchFollows: boolean; onPitchFollow: () => void;
   saved: string | null; dem: { busy: boolean; note: string } | null;
   /** Keeps pictures of the model for the report; undefined when there is no project to keep them in. */
   onKeep?: (kind: "view" | "shade") => void; keep: { busy: boolean; note: string };
@@ -74,8 +76,9 @@ export default function View3DFrame(p: Props) {
               <NumberField label="Panjang" unit="m" min={10} max={500} value={p.size.w} onCommit={(w) => p.onSize({ w })} />
               <NumberField label="Lebar" unit="m" min={10} max={500} value={p.size.h} onCommit={(h) => p.onSize({ h })} />
               <NumberField label="Dinding" unit="m" digits={1} min={2} max={30} value={p.size.wall} onCommit={(wall) => p.onSize({ wall })} />
-              <NumberField label="Miring" unit="°" digits={1} min={1} max={45} value={p.size.pitch} onCommit={(pitch) => p.onSize({ pitch })} />
+              <NumberField label="Miring" unit="°" digits={1} min={1} max={60} value={p.size.pitch} onCommit={(pitch) => p.onSize({ pitch })} />
             </div>
+            {p.pitchFollows ? <p className="s2-note">Kemiringan mengikuti segmen di Layout.</p> : <button type="button" className="s2-link" onClick={p.onPitchFollow}>Ikuti kemiringan segmen</button>}
             <label className="s2-btn is-wide">Ukuran dari DXF<input type="file" accept=".dxf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onDxf(f); e.target.value = ""; }} /></label>
             {p.dxfNote && <p className="s2-note" role="status">{p.dxfNote}</p>}
           </>

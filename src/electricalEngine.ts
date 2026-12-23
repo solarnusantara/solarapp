@@ -103,8 +103,9 @@ export interface WireScheduleRow {
   avgLengthM: number;
   totalLengthM: number;
   currentA: number;
-  voltageDropPct: number;
-  status: "pass" | "warn" | "fail";
+  /** null while the AC panel has no place, so the length is unknown. */
+  voltageDropPct: number | null;
+  status: "pass" | "warn" | "fail" | "need";
 }
 
 export interface ElectricalSolution {
@@ -141,7 +142,8 @@ export interface ElectricalSolution {
   stringCable: IecCableOption;
   acCable: IecCableOption;
   dcVoltageDropPct: number;
-  acVoltageDropPct: number;
+  /** null until the AC panel is placed in the layout. */
+  acVoltageDropPct: number | null;
   wireSchedule: WireScheduleRow[];
   validations: ValidationItem[];
   overallStatus: "pass" | "warn" | "fail";
@@ -575,7 +577,8 @@ export function solveElectricalDesign(
     recommendAcCable(acCurrentPerInverter, avgAcLengthM, isThreePhase);
 
   const dcVoltageDropPct = calcDcVoltageDropPct(avgStringLengthM, moduleSpec.imp, stringVmpNomV, stringCable);
-  const acVoltageDropPct = calcAcVoltageDropPct(avgAcLengthM, acCurrentPerInverter, isThreePhase, acCable);
+  // Until somebody places the AC panel its position is a guess, and so is every number that follows from it.
+  const acVoltageDropPct = config.mdpPin ? calcAcVoltageDropPct(avgAcLengthM, acCurrentPerInverter, isThreePhase, acCable) : null;
 
   const wireSchedule: WireScheduleRow[] = [
     {
@@ -596,7 +599,7 @@ export function solveElectricalDesign(
       totalLengthM: totalAcCableM,
       currentA: acCurrentPerInverter,
       voltageDropPct: acVoltageDropPct,
-      status: acVoltageDropPct <= 2.0 ? "pass" : acVoltageDropPct <= 3.0 ? "warn" : "fail",
+      status: acVoltageDropPct === null ? "need" : acVoltageDropPct <= 2.0 ? "pass" : acVoltageDropPct <= 3.0 ? "warn" : "fail",
     },
   ];
 
@@ -708,19 +711,20 @@ export function solveElectricalDesign(
   }
 
   // 6. Voltage Drop check
-  if (dcVoltageDropPct <= 1.5 && acVoltageDropPct <= 2.0) {
+  const dropText = `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, ${acVoltageDropPct === null ? "AC menunggu posisi panel AC di layout" : `AC ${n(acVoltageDropPct, 2)} % dari batas 2 %`}`;
+  if (dcVoltageDropPct <= 1.5 && (acVoltageDropPct ?? 0) <= 2.0) {
     validations.push({
       id: "vdrop",
       status: "pass",
-      label: "Drop tegangan kabel",
-      detail: `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, AC ${n(acVoltageDropPct, 2)} % dari batas 2 %`,
+      label: acVoltageDropPct === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel",
+      detail: dropText,
     });
   } else {
     validations.push({
       id: "vdrop",
       status: "warn",
       label: "Drop tegangan di atas batas",
-      detail: `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, AC ${n(acVoltageDropPct, 2)} % dari batas 2 %. Perbesar kabel.`,
+      detail: `${dropText}. Perbesar kabel.`,
     });
   }
 

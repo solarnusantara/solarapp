@@ -335,10 +335,10 @@ export const ElectricalWiringPanel: React.FC<ElectricalWiringPanelProps> = ({
             style={{
               fontSize: 10,
               fontWeight: 800,
-              color: solution.acVoltageDropPct <= 2.0 ? "#b8f36b" : "#fbbf24",
+              color: (solution.acVoltageDropPct ?? 99) <= 2.0 ? "#b8f36b" : "#fbbf24",
             }}
           >
-            Vd {solution.acVoltageDropPct}%
+            {solution.acVoltageDropPct === null ? "posisi MDP belum diatur" : `Vd ${solution.acVoltageDropPct}%`}
           </span>
         </div>
         <select

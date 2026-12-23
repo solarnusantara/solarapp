@@ -313,7 +313,7 @@ async fn fetch_nasa_power_hourly(lat: f64, lng: f64, year: i32) -> ApiResult<Vec
             month,
             day_of_year: current_doy,
             hour,
-            solar_hour: hour as f64 + 0.5,
+            solar_hour: nasa_solar_hour(hour, lng, current_doy),
             ghi,
             dni,
             dhi,
@@ -333,6 +333,12 @@ async fn fetch_nasa_power_hourly(lat: f64, lng: f64, year: i32) -> ApiResult<Vec
         guard.insert(key, hours.clone());
     }
     Ok(hours)
+}
+
+/// Solar time in the middle of a NASA POWER "LST" hour. Those hours are clock time of the whole-hour zone nearest to
+/// the point, not solar time: read as solar time, west-facing roofs lose and east-facing roofs gain about 5%.
+fn nasa_solar_hour(hour: u32, lng: f64, doy: u32) -> f64 {
+    hour as f64 + 0.5 + lng / 15.0 - (lng / 15.0).round() + equation_of_time_h(doy)
 }
 
 /// Equation of time in hours (Spencer 1971).
@@ -847,6 +853,15 @@ mod tests {
         assert!((h[12].solar_hour - (12.5 + 0.361 - 0.05)).abs() < 0.01, "{}", h[12].solar_hour);
         // Early November the sun runs 16.4 minutes ahead of the clock.
         assert!((equation_of_time_h(307) * 60.0 - 16.4).abs() < 0.3);
+    }
+
+    #[test]
+    fn nasa_clock_hours_become_solar_time() {
+        // Jogja, 110.37 E, keeps UTC+7 (105 E): the sun is 21.5 minutes ahead of the clock, 16.4 more in early November.
+        assert!((nasa_solar_hour(12, 110.37, 307) - (12.5 + 0.358 + 0.273)).abs() < 0.01);
+        // On the meridian of its zone only the equation of time is left; west of Greenwich the zone rounds the same way.
+        assert!((nasa_solar_hour(12, 105.0, 105) - 12.5).abs() < 0.01);
+        assert!((nasa_solar_hour(12, -70.0, 105) - (12.5 + 1.0 / 3.0)).abs() < 0.01);
     }
 
     #[test]

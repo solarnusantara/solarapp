@@ -105,8 +105,9 @@ export function deckFacts({ project, design: d, energy: e, report, deck, tariffI
 }
 
 export interface Gap { id: string; text: string; /** Where it is filled in; null: on the proposal screen itself. */ to: ModuleId | null }
-export function deckGaps(i: { facts: DeckFacts; deck: DeckMeta; report: ReportMeta; value: ReturnType<typeof projectValue>; section: boolean; ground: boolean; sitePicture: boolean; starter?: boolean }): Gap[] {
+export function deckGaps(i: { facts: DeckFacts; deck: DeckMeta; report: ReportMeta; value: ReturnType<typeof projectValue>; section: boolean; ground: boolean; sitePicture: boolean; starter?: boolean; unsafe?: Array<{ label: string; detail: string }> }): Gap[] {
   const out: Gap[] = [], add = (when: boolean, id: string, text: string, to: ModuleId | null = null) => { if (when) out.push({ id, text, to }); };
+  i.unsafe?.forEach((u, k) => add(true, `unsafe-${k}`, `${u.label}. ${u.detail}`, "string"));
   add(!!i.starter, "starter", "Layout masih kotak perkiraan, belum mengikuti atap atau lahan klien.", "layout");
   add(!i.value, "value", "Nilai proyek belum ada, jadi harga ditulis tanda -.");
   add(!i.report.no, "no", "Nomor dokumen belum diisi.");

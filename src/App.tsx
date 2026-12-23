@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./api";
 import type { Project, SonusUser } from "./api";
 import PVLayout from "./PVLayout";
@@ -34,6 +34,8 @@ import {
 
 import { readUi } from "./v2/flag";
 import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
+import { Empty } from "./v2/ui";
+import { ClashBanner } from "./collab/Peers";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
 import { useStudioData } from "./v2/useStudioData";
 import { v2Screen } from "./v2/screens";
@@ -119,11 +121,12 @@ const VALID_MODULES: ModuleId[] = [
   "location", "string", "sld", "energy", "tools", "calc", "proposal"
 ];
 
-interface Route { module: ModuleId; project: Project | null; openNewModal: boolean }
+interface Route { module: ModuleId; project: Project | null; openNewModal: boolean; /** The address names a project that is not in the list. */ missing?: string }
 
 function parseUrlRoute(projs: Project[]): Route {
-  const route = readRoute(projs);
-  return { ...route, module: moduleFor(UI, route.module) };
+  const route = readRoute(projs), module = moduleFor(UI, route.module);
+  // A project screen without a project shows nothing, and picking one for the person opens the wrong drawing.
+  return !route.project && !route.missing && stepOf(module) ? { ...route, module: "dashboard" } : { ...route, module };
 }
 
 function readRoute(projs: Project[]): Route {
@@ -144,7 +147,7 @@ function readRoute(projs: Project[]): Route {
     if (single === "new") return { module: "projects", project: null, openNewModal: true };
     if (single === "settings") return { module: "settings", project: null, openNewModal: false };
     if (single === "dashboard") return { module: "dashboard", project: null, openNewModal: false };
-    if (single === "electrical") return { module: "electrical", project: projs[0] || null, openNewModal: false };
+    if (single === "electrical") return { module: "electrical", project: null, openNewModal: false };
 
     const foundProj = projs.find(p => p.id === single);
     if (foundProj) {
@@ -152,15 +155,16 @@ function readRoute(projs: Project[]): Route {
     }
 
     if (VALID_MODULES.includes(single as ModuleId)) {
-      return { module: single as ModuleId, project: projs[0] || null, openNewModal: false };
+      return { module: single as ModuleId, project: null, openNewModal: false };
     }
+    return { module: "dashboard", project: null, openNewModal: false, missing: single };
   }
 
   if (parts.length >= 2) {
     const [projId, modId] = parts;
-    const foundProj = projs.find(p => p.id === projId) || (projs.length > 0 ? projs[0] : null);
+    const foundProj = projs.find(p => p.id === projId) ?? null;
     const validMod = VALID_MODULES.includes(modId as ModuleId) ? (modId as ModuleId) : "layout";
-    return { module: validMod, project: foundProj, openNewModal: false };
+    return foundProj ? { module: validMod, project: foundProj, openNewModal: false } : { module: "dashboard", project: null, openNewModal: false, missing: projId };
   }
 
   return { module: "dashboard", project: null, openNewModal: false };
@@ -183,6 +187,11 @@ export default function App() {
   const [user, setUser] = useState<SonusUser>(() => api.getCurrentUser());
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** State is a render behind a fast second click; this is not. */
+  const sending = useRef(false);
   const [loading, setLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -236,6 +245,7 @@ export default function App() {
     if (project !== undefined) {
       setActiveProject(project);
     }
+    setMissing(null);
     setModal(isNew);
     setMobileNav(false);
 
@@ -285,8 +295,9 @@ export default function App() {
         setActive(parsed.module);
         setActiveProject(parsed.project);
         setModal(parsed.openNewModal);
+        setMissing(parsed.missing ?? null);
         const correctUrl = buildUrlPath(parsed.module, parsed.project, parsed.openNewModal);
-        if (window.location.pathname !== correctUrl && window.location.pathname.startsWith("/design")) {
+        if (!parsed.missing && window.location.pathname !== correctUrl && window.location.pathname.startsWith("/design")) {
           window.history.replaceState(null, "", correctUrl);
         }
       }
@@ -301,6 +312,7 @@ export default function App() {
       animate(() => {
         setActive(parsed.module);
         setActiveProject(parsed.project);
+        setMissing(parsed.missing ?? null);
         setModal(parsed.openNewModal);
       });
     }
@@ -432,8 +444,7 @@ export default function App() {
     } else if (id === "admin" || id === "tools") {
       navigateTo(id, null);
     } else {
-      const targetProj = activeProject || (projects.length > 0 ? projects[0] : null);
-      navigateTo(id, targetProj);
+      navigateTo(!activeProject && stepOf(id) ? "dashboard" : id, activeProject);
     }
   }
 
@@ -442,6 +453,7 @@ export default function App() {
   }
 
   function openNewProjectModal() {
+    setSaveError(null);
     setEditingProject(null);
     setProjectName("");
     setProjectClient("");
@@ -457,6 +469,7 @@ export default function App() {
   }
 
   function openEditProjectModal(project: Project) {
+    setSaveError(null);
     setEditingProject(project);
     setProjectName(project.name);
     setProjectClient(project.client_name || "");
@@ -496,16 +509,26 @@ export default function App() {
       : `Delete project "${project.name}"? This cannot be undone.`;
 
     if (!window.confirm(message)) return;
-    await api.deleteProject(project.id);
+    try { await api.deleteProject(project.id); } catch (e) { window.alert(`Proyek "${project.name}" belum terhapus. ${(e as Error).message}`); return; }
     setProjects(prev => prev.filter(p => p.id !== project.id));
     if (activeProject?.id === project.id) setActiveProject(null);
   }
 
   const place = useMemo(() => siteCoords(null, activeProject), [activeProject?.lat, activeProject?.lng]);
   async function handleSaveProject() {
+    if (sending.current) return;
+    sending.current = true;
+    setSaving(true); setSaveError(null);
+    try { await storeProject(); } catch (e) { setSaveError((e as Error).message); }
+    sending.current = false;
+    setSaving(false);
+  }
+
+  async function storeProject() {
     const name = projectName.trim();
     const capacity = Number(projectCapacity) || 100;
-    if (!name || !Number.isFinite(capacity) || capacity <= 0) return;
+    if (!name) throw new Error("Nama proyek masih kosong.");
+    if (capacity <= 0) throw new Error("Kapasitas harus lebih dari 0 kWp.");
 
     if (editingProject) {
       const updated = await api.updateProject(editingProject.id, {
@@ -680,6 +703,7 @@ export default function App() {
         {v2 && <>
           <V2Header active={active} project={activeProject} projects={projects} user={user} isAdmin={isAdmin} data={studio} go={openModule}
             openProject={(p) => openProject(p, stepOf(active) ? active : "layout")} newProject={openNewProjectModal} editProject={openEditProjectModal} />
+          <ClashBanner session={studio.session} />
           {activeProject && <V2Tabs active={active} go={openModule} data={studio} user={user} />}
         </>}
         {!v2 && <header className="topbar">
@@ -729,7 +753,10 @@ export default function App() {
         </header>}
 
         <div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
-          {v2Body ?? (active === "dashboard" || active === "projects" ? (
+          {missing ? (
+            <Empty title="Proyek tidak ditemukan" body="Proyek di alamat ini sudah dihapus, alamatnya salah, atau akun Anda tidak punya akses."
+              action={<button type="button" className="s2-btn is-primary" onClick={() => openModule("dashboard")}>Lihat semua proyek</button>} />
+          ) : v2Body ?? (active === "dashboard" || active === "projects" ? (
             <>
               <div className="welcome-row">
                 <div>
@@ -1195,11 +1222,12 @@ export default function App() {
               lang={lang}
             />
 
+            {saveError && <p role="alert" style={{ color: "#ff8f8f", fontSize: 13, margin: "10px 0 0" }}>{saveError}</p>}
             <div className="modal-actions">
               <button type="button" className="secondary-button" onClick={closeModal}>{t.cancel}</button>
-              <button className="primary-button" type="submit">
+              <button className="primary-button" type="submit" disabled={saving}>
                 {editingProject ? <Check size={16} /> : <Plus size={16} />}
-                {editingProject ? (lang === "id" ? "Simpan Perubahan" : "Save Changes") : t.create}
+                {saving ? "Menyimpan" : editingProject ? (lang === "id" ? "Simpan Perubahan" : "Save Changes") : t.create}
               </button>
             </div>
           </form>

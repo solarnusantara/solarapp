@@ -3,6 +3,7 @@
 // takes over and nothing drawn is lost.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAYOUT_SAVED_EVENT, fetchProjectLayout, postWholeLayout } from "../api";
+import { bare, settle, withWas, type Clash } from "./clash";
 import { applyOps, diff, read, same, type Doc, type Op } from "./ops";
 import { Track } from "./motion";
 import { adopt, hold, keep, keyOf } from "./unsent";
@@ -38,6 +39,10 @@ export class LayoutSession {
   private epoch = "";
   private seq = 0;
   private pending: Op[] = [];
+  /** Our unsent edits were held up, so others may have changed the same things without us seeing it. */
+  private late = false;
+  /** Objects somebody else changed while our edits waited. Theirs is shown until the person decides. */
+  clash: Clash | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private syncQueued = false;
   private opened: Promise<Doc | null> | null = null;
@@ -68,8 +73,10 @@ export class LayoutSession {
         this.release = hold(this.unsentKey);
         const left = await adopt(this.id, this.unsentKey);
         if (left.length) {
-          this.doc = applyOps(this.doc, left);
-          this.setPending([...left, ...this.pending]);
+          const r = settle(applyOps(this.doc, left), this.doc, left);
+          this.doc = r.doc;
+          this.setPending([...r.left, ...this.pending]);
+          this.addClash(r.clash);
           this.publish();
           void this.flush();
         }
@@ -96,7 +103,7 @@ export class LayoutSession {
   /** The page is going away: send what is left once more. The kept copy stays until the server has confirmed it to a tab. */
   private lastCall = () => {
     if (!this.pending.length || this.legacy) return;
-    const body = JSON.stringify({ cid: this.cid, ops: this.pending.slice(0, BATCH) });
+    const body = JSON.stringify({ cid: this.cid, ops: bare(this.pending.slice(0, BATCH)) });
     if (body.length < LAST_CALL_BYTES) void fetch(`${this.url}/layout/ops`, { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => undefined);
   };
 
@@ -120,8 +127,9 @@ export class LayoutSession {
     const ops = diff(base, next);
     if (!ops.length) return { ops, done: this.pending.length ? this.flush() : Promise.resolve(true) };
     if (next.savedAt) ops.push({ p: ["savedAt"], v: next.savedAt });
+    const kept = withWas(this.doc, ops);
     this.doc = applyOps(this.doc, ops);
-    this.setPending([...this.pending, ...ops]);
+    this.setPending([...this.pending, ...kept]);
     this.publish();
     return { ops, done: this.flush() };
   }
@@ -135,6 +143,20 @@ export class LayoutSession {
     return done;
   }
 
+  private addClash(c: Clash | null) {
+    if (!c) return;
+    const names = new Set([...(this.clash?.names ?? []), ...c.names]);
+    this.clash = { names: [...names], mine: [...(this.clash?.mine ?? []), ...c.mine] };
+    this.tell();
+  }
+  /** Ends the question about edits that waited too long: put ours back, or leave what the other person made. */
+  resolveClash(useMine: boolean) {
+    const c = this.clash;
+    this.clash = null;
+    this.tell();
+    if (c && useMine) void this.patch((doc) => applyOps(doc, c.mine));
+  }
+
   /** Requests run one at a time, so an older answer can never arrive after a newer one. */
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = this.queue.then(job, job);
@@ -144,6 +166,11 @@ export class LayoutSession {
 
   private flush(): Promise<boolean> {
     return this.enqueue(async () => {
+      // After an interruption, look first at what others did, and only then send.
+      if (this.late && !this.legacy && this.pending.length && !(await this.pull())) {
+        this.after("flush", RETRY_MS, () => void this.flush());
+        return false;
+      }
       while (this.pending.length) {
         this.setState("saving");
         const batch = this.pending.slice(0, BATCH);
@@ -151,7 +178,7 @@ export class LayoutSession {
           ? ((await postWholeLayout(this.id, this.doc)) ? "ok" : "retry")
           : await fetch(`${this.url}/layout/ops`, {
               method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ cid: this.cid, ops: batch }),
+              body: JSON.stringify({ cid: this.cid, ops: bare(batch) }),
             }).then(readAnswer, () => "retry" as const);
         if (answer === "ok") { this.setPending(this.pending.slice(batch.length)); continue; }
         if (answer === "refused") {
@@ -159,10 +186,12 @@ export class LayoutSession {
           this.setState("denied");
           return false;
         }
+        this.late = true;
         this.setState(answer === "signedout" ? "signedout" : "offline");
         this.after("flush", RETRY_MS, () => void this.flush());
         return false;
       }
+      this.late = false;
       if (this.state !== "denied") this.setState("saved");
       return this.state === "saved";
     });
@@ -173,29 +202,48 @@ export class LayoutSession {
     this.syncQueued = true;
     return this.enqueue(async () => {
       this.syncQueued = false;
-      if (this.legacy) return;
-      const q = new URLSearchParams({ cid: this.cid, since: String(this.seq), ...(this.epoch ? { epoch: this.epoch } : {}) });
-      const res = await fetch(`${this.url}/layout/sync?${q}`, { credentials: "same-origin" }).catch(() => null);
-      if (!res) return;
-      const body = await res.json().catch(() => null);
-      if (res.status === 404 && body?.code !== "not_found") {
-        // This server has no shared editing: keep the old behaviour, one document per save.
-        this.legacy = true;
-        this.doc ??= (await fetchProjectLayout(this.id)) ?? {};
-        return;
-      }
-      if (!res.ok || !body?.epoch) return;
-      const first = !this.doc;
-      this.receive(body);
-      this.epoch = body.epoch;
-      this.seq = body.seq;
-      if (first) this.publish();
+      await this.pull();
     });
+  }
+
+  /** Fetches what others did. Only from inside the queue. False when the server could not be asked. */
+  private async pull(): Promise<boolean> {
+    if (this.legacy) return true;
+    // After an interruption, ask for the whole document, to compare it with the one we knew.
+    const whole = this.late && this.pending.length > 0;
+    const q = new URLSearchParams({ cid: this.cid, since: String(this.seq), ...(this.epoch && !whole ? { epoch: this.epoch } : {}) });
+    const res = await fetch(`${this.url}/layout/sync?${q}`, { credentials: "same-origin" }).catch(() => null);
+    if (!res) return false;
+    if (res.redirected && this.pending.length) this.setState("signedout");
+    const body = await res.json().catch(() => null);
+    if (res.status === 404 && body?.code !== "not_found") {
+      // This server has no shared editing: keep the old behaviour, one document per save.
+      this.legacy = true;
+      this.doc ??= (await fetchProjectLayout(this.id)) ?? {};
+      return true;
+    }
+    if (!res.ok || !body?.epoch) return false;
+    const first = !this.doc;
+    this.receive(body);
+    this.epoch = body.epoch;
+    this.seq = body.seq;
+    if (first) this.publish();
+    return true;
   }
 
   private receive(body: { doc?: Doc | null; ops?: Op[] }) {
     const before = this.doc;
     if (!before) { this.doc = applyOps(body.doc ?? {}, this.pending); return; }
+    if (this.late && this.pending.length && "doc" in body) {
+      const r = settle(before, body.doc ?? {}, this.pending), ops = diff(before, r.doc);
+      this.setPending(r.left);
+      this.addClash(r.clash);
+      if (!ops.length) return;
+      this.doc = r.doc;
+      this.publish();
+      this.listeners.forEach((f) => f(ops));
+      return;
+    }
     // Our unsent edits go on top: they reach the server last, so they will win there too.
     const after = applyOps(applyOps("doc" in body ? body.doc ?? {} : before, body.ops ?? []), this.pending);
     const ops = "doc" in body
@@ -302,4 +350,5 @@ export function useLayoutSession(projectId: string | null): LayoutSession | null
 const none = () => () => undefined;
 const NO_PEERS: Peer[] = [];
 export const usePeers = (s: LayoutSession | null): Peer[] => useSyncExternalStore(s?.watch ?? none, () => s?.peers ?? NO_PEERS);
+export const useClash = (s: LayoutSession | null): Clash | null => useSyncExternalStore(s?.watch ?? none, () => s?.clash ?? null);
 export const useSaveState = (s: LayoutSession | null): SaveState => useSyncExternalStore(s?.watch ?? none, () => s?.state ?? "saved");

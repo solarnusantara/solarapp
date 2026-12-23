@@ -87,6 +87,8 @@ export interface EngineResultSummary {
   circuit_auto: CircuitAutoResult | null;
   /** Component SKUs resolved at run time, so reports need no extra fetches. */
   components: { module: ComponentSku | null; inverter: ComponentSku | null };
+  /** `designKey` of the layout this was computed for. Missing in results from before this field. */
+  design_key?: string;
 }
 
 export type EngineOutputSlim = Omit<

@@ -20,6 +20,7 @@ import { readDraft } from "./v2/draftImage";
 import { layoutDxf } from "./v2/drawings";
 import { moduleShade, shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
+import { planScale } from "./pv/slope";
 import { apart, around, asLine, covers, faces, lineOf, overlap, placed, spin } from "./pv/turned";
 import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
@@ -112,6 +113,8 @@ export interface FieldSegment {
   rotation?: number;
   /** Power limit: filling stops here. */
   maxKwp?: number;
+  /** Set when the modules are drawn as they look from above on a slope: how far the canvas is turned from north up. */
+  slopeNorth?: number;
   panels: Panel[];
   visible: boolean;
 }
@@ -348,6 +351,8 @@ export function generatePanelsForSegment(
   const isLandscape = seg.orientation === "landscape";
   const modW = isLandscape ? Math.max(seg.moduleWidth, seg.moduleHeight) : Math.min(seg.moduleWidth, seg.moduleHeight);
   const modH = isLandscape ? Math.min(seg.moduleWidth, seg.moduleHeight) : Math.max(seg.moduleWidth, seg.moduleHeight);
+  // Seen from above, a module on a slope takes less room than its own length.
+  const seen = planScale(seg), planW = Math.round(modW * seen.x * 10) / 10, planH = Math.round(modH * seen.y * 10) / 10;
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const pt of setbackPoly) {
@@ -357,8 +362,8 @@ export function generatePanelsForSegment(
     if (pt.y > maxY) maxY = pt.y;
   }
 
-  const stepX = modW + seg.gap;
-  const stepY = modH + seg.gap;
+  const stepX = (modW + seg.gap) * seen.x;
+  const stepY = (modH + seg.gap) * seen.y;
   const result: Panel[] = [];
   let idCounter = Date.now() + Math.floor(Math.random() * 50000);
 
@@ -371,9 +376,9 @@ export function generatePanelsForSegment(
   const extra = seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, perTable = Math.max(1, Math.round(seg.tableRows || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   const eps = rot ? 2 : FIT_EPS_MM;
-  for (let y = minY, row = 1; y <= maxY - modH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
-    for (let x = minX; x <= maxX - modW + eps; x += stepX) {
-      const level: Panel = { id: ++idCounter, x, y, w: modW, h: modH, segmentId: seg.id };
+  for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
+    for (let x = minX; x <= maxX - planW + eps; x += stepX) {
+      const level: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(level, setbackPoly, eps)) continue;
       const candidate = placed(level, rot);
       if (!collidesWithObsOrWalk(candidate)) result.push(candidate);
@@ -434,6 +439,9 @@ interface HistoryEntry {
 }
 
 const DRAG_SAVE_MS = 500;
+/** What may be stored of an electrical setup whose inverter is only suggested: the settings people made themselves. */
+const madeSettings = (c: ElectricalDesignConfig, own: ReadonlySet<string>): Partial<ElectricalDesignConfig> =>
+  Object.fromEntries(Object.entries(c).filter(([k]) => own.has(k) && !/^(inverterId|inverterCount|moduleId|secondaryInverter)/.test(k)));
 
 export default function PVLayout({
   lang,
@@ -553,6 +561,8 @@ export default function PVLayout({
       setOverlays(data.overlays.map(normalizeOverlay).filter((o: Overlay | null): o is Overlay => !!o));
     }
     if (data.layers) setLayers(prev => ({ ...prev, ...data.layers }));
+    inverterChosen.current = !!data.electricalConfig?.inverterId;
+    ownElectrical.current = new Set(Object.keys(data.electricalConfig ?? {}));
     if (data.electricalConfig && typeof data.electricalConfig === "object") {
       setElectricalConfig(prev => ({ ...prev, ...data.electricalConfig }));
     }
@@ -621,7 +631,14 @@ export default function PVLayout({
       })));
     }
     if (has("settings")) setSettings((prev: any) => part("settings", prev));
-    if (has("electricalConfig")) setElectricalConfig((prev) => part("electricalConfig", prev));
+    if (has("electricalConfig")) {
+      for (const o of ops) if (o.p[0] === "electricalConfig") {
+        const now: Record<string, unknown> = o.p.length === 1 ? (o.v as any) ?? {} : { [o.p[1]]: o.v };
+        for (const k of Object.keys(now)) ownElectrical.current.add(k);
+        if ("inverterId" in now || o.p.length === 1) inverterChosen.current = !!now.inverterId;
+      }
+      setElectricalConfig((prev) => part("electricalConfig", prev));
+    }
     if (has("engine_inputs")) {
       engineInputsRef.current = part("engine_inputs", engineInputsRef.current);
       setEngineInputsState(engineInputsRef.current);
@@ -814,6 +831,15 @@ export default function PVLayout({
     };
   });
   const suggestedConfig = useRef(electricalConfig);
+  /** Whether a person picked the inverter. Comparing with the last suggestion is not enough: a save from an older render would then store the suggestion before it as a choice. */
+  const inverterChosen = useRef(!!saved?.electricalConfig?.inverterId);
+  /** Settings somebody made, such as a cable or a dragged pin. The rest is suggested. */
+  const ownElectrical = useRef(new Set<string>(Object.keys(saved?.electricalConfig ?? {})));
+  const changeElectrical = (patch: Partial<ElectricalDesignConfig>) => {
+    for (const k of Object.keys(patch)) ownElectrical.current.add(k);
+    if (patch.inverterId || patch.inverterCount || patch.secondaryInverterId) inverterChosen.current = true;
+    setElectricalConfig((prev) => ({ ...prev, ...patch }));
+  };
   const [draggingElecPin, setDraggingElecPin] = useState<{ kind: "inverter" | "mdp"; index?: number } | null>(null);
   const elecPinDragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number } | null>(null);
   const [activeLeftTab, setActiveLeftTab] = useState<"segment" | "module">("segment");
@@ -961,8 +987,8 @@ export default function PVLayout({
       backgroundOpacity: nextBgOpacity,
       overlays: nextOverlays,
       layers,
-      // The starting suggestion is not a choice: storing it would show it to everyone as the chosen inverter.
-      electricalConfig: electricalConfig === suggestedConfig.current && !saved?.electricalConfig ? undefined : electricalConfig,
+      // The suggestion is not a choice: storing it would show it to everyone as the chosen inverter, and freeze it while the roof still changes.
+      electricalConfig: inverterChosen.current ? electricalConfig : madeSettings(electricalConfig, ownElectrical.current),
       savedAt: nowStr,
       engine_inputs: engineInputsRef.current,
     };
@@ -1110,17 +1136,23 @@ export default function PVLayout({
     if (why) { setNotice(why); return; }
     store(refit(segments.map((s) => (s.id === seg.id ? { ...s, polygon: p } : s))));
   };
+  /** On a roof, modules are drawn as they look from above. Ground tables keep their real size; their drawings count on it. */
+  const seenFromAbove = (s: FieldSegment): FieldSegment => ({ ...s, slopeNorth: settings.system === "Ground-mounted" ? undefined : site?.rotationDeg || 0 });
+  const middleOf = (p: Pt[]): Pt => ({ x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length });
   /** A drawn outline becomes a segment full of modules, with the settings of the segment worked on last. */
   const addArea = (polygon: Pt[]) => {
     const base = activeSegment ?? segments[0], rest = starter ? [] : segments;
-    const seg: FieldSegment = { ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true };
+    const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
     seg.panels = fill(seg, rest, { obstacles, walkways }, generatePanelsForSegment);
+    const alone = rest.length ? generatePanelsForSegment(seg, obstacles, walkways).length : seg.panels.length;
+    const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
+    if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
     store(renumber([...rest, seg]));
     setActiveSegmentId(seg.id);
     setSelectedKeepout(null);
     setActiveStep(2);
     setToolMode("select");
-    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.` : `${seg.name} terlalu sempit untuk modul ini.`);
+    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
   };
   const north = site?.rotationDeg || 0;
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
@@ -1617,10 +1649,11 @@ export default function PVLayout({
   };
 
   const handleGenerateSegmentPanels = (segId: string) => {
-    const target = segments.find(s => s.id === segId);
-    if (!target) return;
+    const found = segments.find(s => s.id === segId);
+    if (!found) return;
+    const target = v2 ? seenFromAbove(found) : found;
     const generated = v2 ? fill(target, segments, { obstacles, walkways }, generatePanelsForSegment) : generatePanelsForSegment(target, obstacles, walkways);
-    const filled = segments.map(s => s.id === segId ? { ...s, panels: generated } : s), next = v2 ? renumber(filled) : filled;
+    const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = v2 ? renumber(filled) : filled;
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
@@ -1632,7 +1665,14 @@ export default function PVLayout({
     const visible = list.filter((s) => s.visible !== false);
     // Ids are made per segment from the clock; numbering them together keeps them apart.
     let id = Math.max(Date.now(), ...list.flatMap((s) => s.panels.map((p) => p.id)));
-    const next = list.map((s) => (visible.includes(s) ? { ...s, panels: generatePanelsForSegment(s, obstacles, walkways).slice(0, roomFor(s)).map((p) => ({ ...p, id: ++id })) } : s));
+    // One after the other, so two outlines that overlap never put two modules in the same place.
+    const done: FieldSegment[] = [];
+    const next = list.map((s) => {
+      if (!visible.includes(s)) return s;
+      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, { obstacles, walkways }, generatePanelsForSegment).map((p) => ({ ...p, id: ++id })) };
+      done.push(full);
+      return full;
+    });
     setSegments(next);
     setSelectedIds(new Set());
     pushHistory(next, obstacles, walkways);
@@ -1815,14 +1855,14 @@ export default function PVLayout({
   // Until somebody picks an inverter, v2 follows the suggestion the Listrik screens show for this many modules.
   const layoutKwp = useMemo(() => segments.reduce((n, g) => n + (g.visible ? g.panels.length * (g.moduleWatts || 0) : 0), 0) / 1000, [segments]);
   useEffect(() => {
-    if (readUi() !== "v2" || !layoutKwp || saved?.electricalConfig || electricalConfig !== suggestedConfig.current) return;
+    if (readUi() !== "v2" || !layoutKwp || inverterChosen.current) return;
     const seg = segments[0];
     suggestedConfig.current = suggestedElectrical({
       panels: allPanels, watts: seg.moduleWatts || 580, widthMm: seg.moduleWidth || 2278, heightMm: seg.moduleHeight || 1134,
-      areaW: settings.areaWidth || 220000, areaH: settings.areaHeight || 120000, moduleId: seg.moduleId ?? null, dcKwp: layoutKwp,
+      areaW: settings.areaWidth || 220000, areaH: settings.areaHeight || 120000, moduleId: seg.moduleId ?? null, dcKwp: layoutKwp, perString: electricalConfig.manualModulesPerString,
     }).config;
-    setElectricalConfig(suggestedConfig.current);
-  }, [layoutKwp, allPanels]);
+    setElectricalConfig((prev) => ({ ...suggestedConfig.current, ...madeSettings(prev, ownElectrical.current) }));
+  }, [layoutKwp, allPanels, !electricalConfig.inverterId, electricalConfig.manualModulesPerString]);
 
   const electricalSolution = useMemo(() => {
     const seg = activeSegment || segments[0];
@@ -1840,6 +1880,7 @@ export default function PVLayout({
   const handleAutoRecommendInverter = () => {
     const dcKwp = (allPanels.length * (activeSegment?.moduleWatts || 580)) / 1000 || 10;
     const rec = recommendInverter(dcKwp);
+    inverterChosen.current = true;
     setElectricalConfig(prev => ({
       ...prev,
       inverterId: rec.inverter.id,
@@ -2033,12 +2074,10 @@ export default function PVLayout({
                 const nx = Math.round(elecPinDragStartRef.current.initialX + dx);
                 const ny = Math.round(elecPinDragStartRef.current.initialY + dy);
                 if (draggingElecPin.kind === "mdp") {
-                  setElectricalConfig(prev => ({
-                    ...prev,
-                    mdpPin: { id: "mdp-main", label: "MDP / PLN", x: nx, y: ny, userDragged: true },
-                  }));
+                  changeElectrical({ mdpPin: { id: "mdp-main", label: "MDP / PLN", x: nx, y: ny, userDragged: true } });
                 } else if (typeof draggingElecPin.index === "number") {
                   const pinIdx = draggingElecPin.index;
+                  ownElectrical.current.add("inverterPins");
                   setElectricalConfig(prev => {
                     const pins = electricalSolution.inverterPins.map((p, i) =>
                       i === pinIdx ? { ...p, x: nx, y: ny, userDragged: true } : p
@@ -2688,7 +2727,7 @@ export default function PVLayout({
             <ElectricalWiringPanel
               config={electricalConfig}
               solution={electricalSolution}
-              onChange={(patch) => setElectricalConfig(prev => ({ ...prev, ...patch }))}
+              onChange={changeElectrical}
               onAutoRecommend={handleAutoRecommendInverter}
               onResetPins={() => {
                 setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));

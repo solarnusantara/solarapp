@@ -4,7 +4,7 @@
 
 export type Doc = Record<string, any>;
 /** `p` is the path, e.g. ["segments", "seg-a", "tilt"]. `d` deletes. */
-export interface Op { p: string[]; v?: unknown; d?: true }
+export interface Op { p: string[]; v?: unknown; d?: true; /** The value before this edit, [] when there was none. Stays in this browser. */ was?: unknown[] }
 
 const LISTS = new Set(["segments", "obstacles", "walkways", "overlays"]);
 /** Written as one value: their parts only make sense together. */
@@ -27,7 +27,7 @@ export function same(a: any, b: any): boolean {
   return true;
 }
 
-function byId(list: unknown): Map<string, any> | null {
+export function byId(list: unknown): Map<string, any> | null {
   if (!Array.isArray(list)) return null;
   const m = new Map<string, any>();
   for (const x of list) {

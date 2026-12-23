@@ -6,6 +6,7 @@ import { acVoltage } from "./electrical";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
+import { onRoof } from "../pv/slope";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
 export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }> }
@@ -32,7 +33,10 @@ export interface StudioDesign {
   solution: ElectricalSolution | null;
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
+  /** As drawn on the map, seen from above. */
   panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number }>;
+  /** The same modules at their real size on the roof, for areas, rails and clamps. */
+  roofPanels: StudioDesign["panels"];
   /** false: the inverter is the automatic recommendation, nobody picked it. */
   inverterChosen: boolean;
   /** false: no inverter in the catalogue passes every string check for this layout, so the suggestion is only the closest. */
@@ -56,8 +60,8 @@ const BASE_CONFIG = {
   tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
 } satisfies ElectricalDesignConfig;
 
-export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number }): { config: ElectricalDesignConfig; fits: boolean } {
-  const of = (r: { inverter: { id: string }; count: number }): ElectricalDesignConfig => ({ ...BASE_CONFIG, inverterId: r.inverter.id, inverterCount: r.count, moduleId: a.moduleId });
+export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number; perString?: number | null }): { config: ElectricalDesignConfig; fits: boolean } {
+  const of = (r: { inverter: { id: string }; count: number }): ElectricalDesignConfig => ({ ...BASE_CONFIG, inverterId: r.inverter.id, inverterCount: r.count, moduleId: a.moduleId, manualModulesPerString: a.perString ?? null });
   // Low voltage PLN is 400 V; an 800 V inverter needs a transformer nobody asked for.
   const all = rankInverters(a.dcKwp, false, 2), low = all.filter((r) => (acVoltage(r.inverter.acVoltage) ?? 400) <= 415);
   const ranked = low.length ? low : all;
@@ -93,9 +97,10 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
 
   const segPanels = segs.flatMap((x) => (Array.isArray(x.panels) ? x.panels : []));
   const raw: any[] = segPanels.length ? segPanels : layout?.panels ?? [];
-  const panels = raw.map((p, i) => ({
+  const clean = (list: any[]) => list.map((p, i) => ({
     id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined,
   }));
+  const panels = clean(raw), roofPanels = segs.some((x) => (x as any).slopeNorth !== undefined) ? segs.flatMap((x) => onRoof(clean(x.panels ?? []), x as any)) : panels;
 
   const segments: SegmentInfo[] = segs.map((x) => ({
     id: x.id, name: x.name, modules: x.panels?.length ?? 0,
@@ -123,13 +128,13 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   let suggestionFits = true;
   if (panels.length && dcKwp) {
     const areaW = fin(s.areaWidth) || 220000, areaH = fin(s.areaHeight) || 120000;
-    const suggestion = cfg?.inverterId ? null : suggestedElectrical({ panels, watts: moduleWatts, widthMm: moduleWidthMm, heightMm: moduleHeightMm, areaW, areaH, moduleId, dcKwp });
+    const suggestion = cfg?.inverterId ? null : suggestedElectrical({ panels, watts: moduleWatts, widthMm: moduleWidthMm, heightMm: moduleHeightMm, areaW, areaH, moduleId, dcKwp, perString: cfg?.manualModulesPerString ?? cfg?.modulesPerString ?? null });
     const rec = suggestion?.config ?? BASE_CONFIG;
     suggestionFits = suggestion?.fits ?? true;
     config = {
       ...rec,
       inverterId: cfg?.inverterId || rec.inverterId,
-      inverterCount: fin(cfg?.inverterCount) || rec.inverterCount,
+      inverterCount: (cfg?.inverterId && fin(cfg.inverterCount)) || rec.inverterCount,
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
       secondaryInverterCount: fin(cfg?.secondaryInverterCount) || 0,
       moduleId,
@@ -149,7 +154,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, config, panels, inverterChosen: !!cfg?.inverterId, suggestionFits,
+    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits,
   };
 }
 

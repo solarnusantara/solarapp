@@ -224,76 +224,49 @@ export async function saveLocalProjects(projects: Project[]) {
   } catch {}
 }
 
+/** Why a project request was not stored, or null when it was. An expired sign-in answers with the login page, a 200. */
+async function projectError(send: () => Promise<Response>, use: (r: Response) => Promise<boolean>): Promise<string | null> {
+  const r = await send().catch(() => null);
+  if (!r) return "Tidak ada koneksi. Belum tersimpan, coba lagi.";
+  if (r.redirected || r.status === 401) return "Sesi masuk sudah habis. Muat ulang halaman untuk masuk lagi.";
+  if (r.status === 403) return "Akun ini tidak boleh mengubah proyek.";
+  if (await use(r).catch(() => false)) return null;
+  return "Server menolak permintaan ini. Belum tersimpan, coba lagi.";
+}
+
+/** Resolves only with a project the server has stored; otherwise throws with the reason. */
 export async function createProject(newProject: Omit<Project, "id" | "updated">): Promise<Project> {
-  const project: Project = {
-    ...newProject,
-    id: "proj-" + Date.now(),
-    updated: new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }),
-  };
-
-  try {
-    const res = await fetch("/api/design/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify(project),
-    });
-    if (res.ok) {
-      const saved = await res.json();
-      if (saved && saved.id) {
-        const mapped = mapRemoteProject(saved);
-        const existing = await fetchProjects();
-        await saveLocalProjects([mapped, ...existing.filter((p) => p.id !== mapped.id)]);
-        return mapped;
-      }
-    }
-  } catch (err) {
-    console.warn("Failed to persist project remotely:", err);
-  }
-
+  let made: Project | null = null;
+  const error = await projectError(
+    () => fetch("/api/design/projects", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(newProject) }),
+    async (r) => { const saved = r.ok ? await r.json() : null; made = saved?.id ? mapRemoteProject(saved) : null; return !!made; },
+  );
+  if (error || !made) throw new Error(error ?? "");
+  const mapped: Project = made;
   const existing = await fetchProjects();
-  const updated = [project, ...existing];
-  await saveLocalProjects(updated);
-  return project;
+  await saveLocalProjects([mapped, ...existing.filter((p) => p.id !== mapped.id)]);
+  return mapped;
 }
 
-export async function updateProject(id: string, patch: Partial<Project>): Promise<Project | null> {
-  try {
-    const res = await fetch(`/api/design/projects/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const saved = await res.json();
-      if (saved && saved.id) {
-        const mapped = mapRemoteProject(saved);
-        const existing = await fetchProjects();
-        await saveLocalProjects(existing.map((p) => (p.id === id ? mapped : p)));
-        return mapped;
-      }
-    }
-  } catch (err) {
-    console.warn("Failed to update project remotely:", err);
-  }
-  return null;
+/** Throws with the reason when the change was not stored. */
+export async function updateProject(id: string, patch: Partial<Project>): Promise<Project> {
+  let made: Project | null = null;
+  const error = await projectError(
+    () => fetch(`/api/design/projects/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(patch) }),
+    async (r) => { const saved = r.ok ? await r.json() : null; made = saved?.id ? mapRemoteProject(saved) : null; return !!made; },
+  );
+  if (error || !made) throw new Error(error ?? "");
+  const mapped: Project = made;
+  const existing = await fetchProjects();
+  await saveLocalProjects(existing.map((p) => (p.id === id ? mapped : p)));
+  return mapped;
 }
 
-export async function deleteProject(id: string): Promise<boolean> {
-  try {
-    await fetch(`/api/design/projects/${id}`, {
-      method: "DELETE",
-      credentials: "same-origin",
-    });
-  } catch (err) {
-    console.warn("Failed to delete project remotely:", err);
-  }
-
-  const existing = await fetchProjects();
-  const updated = existing.filter((p) => p.id !== id);
-  await saveLocalProjects(updated);
-  return true;
+/** Throws with the reason when the project is still there. One that is already gone counts as deleted. */
+export async function deleteProject(id: string): Promise<void> {
+  const error = await projectError(() => fetch(`/api/design/projects/${id}`, { method: "DELETE", credentials: "same-origin" }), async (r) => r.ok || r.status === 404);
+  if (error) throw new Error(error);
+  await saveLocalProjects((await fetchProjects()).filter((p) => p.id !== id));
 }
 
 export async function fetchProjectLayout(projectId: string): Promise<any | null> {

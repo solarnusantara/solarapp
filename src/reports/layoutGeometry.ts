@@ -1,5 +1,6 @@
 // Geometry helpers that read the saved PV layout (mm canvas space, Y down) for the reports.
 // Mirrors how PVLayout.tsx draws the satellite crop and how EngineeringReport feeds Report3DViewport.
+import { onRoof } from "../pv/slope";
 import { around } from "../pv/turned";
 import type { SavedLayout } from "../engine/layoutStore";
 import { isNum } from "./format";
@@ -124,7 +125,8 @@ export function moduleAreaStats(l: SavedLayout | null | undefined, nameplateW: n
   if (!l) return { areaM2: null, effPct: null };
   const panels = allPanels(l);
   if (!panels.length) return { areaM2: null, effPct: null };
-  const areaM2 = panels.reduce((a, p) => a + (p.w * p.h) / 1e6, 0);
+  const segs = (l.segments ?? []).filter((s) => s.visible !== false && s.panels?.length);
+  const areaM2 = (segs.length ? segs.flatMap((s) => onRoof(s.panels as Array<{ x: number; y: number; w: number; h: number; rot?: number }>, s as any)) : panels).reduce((a, p) => a + (p.w * p.h) / 1e6, 0);
   const per = areaM2 / panels.length;
   const effPct = isNum(nameplateW) && nameplateW > 0 && per > 0 ? (nameplateW / (per * 1000)) * 100 : null;
   return { areaM2, effPct };

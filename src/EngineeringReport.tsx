@@ -2838,7 +2838,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingBottom: 2, borderBottom: "1px solid #f1f5f9" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Kabel AC (IEC)</span>
-              <strong style={{ color: "#0f172a" }}>{electricalSolution.acCable.label} · Vd {electricalSolution.acVoltageDropPct}%</strong>
+              <strong style={{ color: "#0f172a" }}>{electricalSolution.acCable.label} · {electricalSolution.acVoltageDropPct === null ? "Vd menunggu posisi panel AC" : `Vd ${electricalSolution.acVoltageDropPct}%`}</strong>
             </div>
             <div style={{ fontWeight: 700, color: hasSavedElectricalConfig ? "#047857" : "#b45309", paddingTop: 2 }}>
               {hasSavedElectricalConfig ? "Konfigurasi Terkunci (Tab Electrical)" : "Estimasi Otomatis (belum dikunci di tab Electrical)"}
@@ -3326,7 +3326,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         actualCurrentPerMpptA={actualIscPerMppt}
         dcAcRatio={electricalSolution?.dcAcRatio || 1.0}
         dcDropPct={electricalSolution?.dcVoltageDropPct ?? 1.1}
-        acDropPct={electricalSolution?.acVoltageDropPct ?? 0.6}
+        acDropPct={electricalSolution?.acVoltageDropPct ?? null}
         dcCableMm2={electricalSolution?.stringCable?.sizeMm2 || 6}
         acCableMm2={electricalSolution?.acCable?.sizeMm2 || 185}
         docNo={docNo}

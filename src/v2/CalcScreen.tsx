@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Printer } from "lucide-react";
 import EngineRunPanel from "../engine/EngineRunPanel";
+import { engineNote } from "../engine/designKey";
 import { moduleCountMismatch } from "../engine/moduleCount";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "../engine/types/local";
 import EngineeringCalc from "../reports/EngineeringCalc";
@@ -42,7 +43,7 @@ export default function CalcScreen({ data: d }: { data: StudioData }) {
   useEffect(() => flush, [flush]);
 
   const open = (v: View) => { if (view === "run" && v !== "run") data.reload(); setView(v); };
-  const stale = moduleCountMismatch(design.modules, data.result);
+  const note = engineNote(data.result, layout), stale = note ? { message: `${note.title}. ${note.body}` } : moduleCountMismatch(design.modules, data.result);
   const print = () => {
     const before = document.title;
     document.title = `Sonus Studio - ${project?.name ?? "Proyek"} - ${calc ? "Perhitungan teknik" : "Laporan produksi"}`;

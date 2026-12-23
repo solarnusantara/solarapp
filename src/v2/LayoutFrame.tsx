@@ -1,3 +1,4 @@
+import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, SlidersHorizontal, Square, Trash2, Undo2, Grid3x3 } from "lucide-react";
 import { peerColor } from "../collab/Peers";
@@ -13,7 +14,7 @@ import { Menu, Row, Section } from "./ui";
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
-  tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number;
+  tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number; slopeNorth?: number;
 }
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place";
@@ -21,28 +22,45 @@ export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "wal
 export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
-export function NumberField({ label, value, unit, digits = 0, min, max, onCommit, onClear }: {
+/** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
+export function readNumber(text: string, digits = 0, money = false): number {
+  let s = text.trim().toLowerCase().replace(/^rp\.?\s*/, ""), k = 1;
+  if (money) { const m = /\s*(ribu|rb|juta|jt|miliar|milyar|m)$/.exec(s); if (m) { s = s.slice(0, m.index); k = /^r/.test(m[1]) ? 1e3 : /^j/.test(m[1]) ? 1e6 : 1e9; } }
+  s = s.replace(/\s/g, "");
+  if (!s) return NaN;
+  // One group of three after a point is a thousand where only whole numbers fit, and a decimal elsewhere.
+  if (/^-?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(s) || /^-?\d{1,3}(\.\d{3})+,\d+$/.test(s) || (digits === 0 && k === 1 && /^-?\d{1,3}\.\d{3}$/.test(s))) s = s.replace(/\./g, "");
+  return Number(s.replace(",", ".")) * k;
+}
+
+export function NumberField({ label, value, unit, digits = 0, min, max, hint, onCommit, onClear }: {
   label: string; value: number; unit?: string; digits?: number; min?: number; max?: number; onCommit: (v: number) => void;
+  /** Said when the number is refused, instead of the limits. */
+  hint?: string;
   /** Given for optional values: emptying the field clears it. */
   onClear?: () => void;
 }) {
-  const shown = Number.isFinite(value) ? String(Number(value.toFixed(digits))).replace(".", ",") : "";
+  const rupiah = !!unit?.startsWith("Rp");
+  const write = (x: number) => (rupiah && !digits ? Math.round(x).toLocaleString("id-ID") : String(Number(x.toFixed(digits))).replace(".", ","));
+  const shown = Number.isFinite(value) ? write(value) : "";
   const [text, setText] = useState(shown);
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(shown); }, [shown, editing]);
-  const v = Number(text.replace(",", "."));
+  /** Left with a number that cannot be used: it stays in view with the reason, instead of jumping back without a word. */
+  const [refused, setRefused] = useState(false);
+  useEffect(() => { if (!editing && !refused) setText(shown); }, [shown, editing, refused]);
+  const v = readNumber(text, digits, rupiah);
   const empty = text.trim() === "";
-  const bad = (empty && !onClear) || !Number.isFinite(v) || (!empty && ((min !== undefined && v < min) || (max !== undefined && v > max)));
-  const commit = () => { setEditing(false); if (bad) setText(shown); else if (text !== shown) { if (empty) onClear!(); else onCommit(v); } };
+  const bad = (empty && !onClear) || (!empty && !Number.isFinite(v)) || (!empty && ((min !== undefined && v < min) || (max !== undefined && v > max)));
+  const commit = () => { setEditing(false); setRefused(bad && !empty); if (bad) { if (empty) setText(shown); } else if (text !== shown) { if (empty) onClear!(); else { setText(write(v)); onCommit(v); } } };
   return (
     <label className="s2-field">{label}
       <span className="s2-unit-input">
-        <input className="s2-input" inputMode="decimal" value={text} aria-invalid={editing && bad}
-          onFocus={(e) => { setEditing(true); e.target.select(); }} onChange={(e) => setText(e.target.value)} onBlur={commit}
-          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setText(shown); setEditing(false); } }} />
+        <input className="s2-input" inputMode="decimal" value={text} aria-invalid={(editing || refused) && bad}
+          onFocus={(e) => { setEditing(true); e.target.select(); }} onChange={(e) => { setEditing(true); setText(e.target.value); }} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setText(shown); setEditing(false); setRefused(false); } }} />
         {unit && <i>{unit}</i>}
       </span>
-      {editing && bad && (min !== undefined || max !== undefined) && <small className="is-error">{min !== undefined && max !== undefined ? `Isi ${min} sampai ${max}` : min !== undefined ? `Minimal ${min}` : `Maksimal ${max}`}</small>}
+      {(editing || refused) && bad && !empty && <small className="is-error">{refused && "Belum disimpan. "}{!Number.isFinite(v) ? "Bukan angka." : hint ? hint : min !== undefined && max !== undefined ? `Isi ${min} sampai ${max}` : min !== undefined ? `Minimal ${min}` : `Maksimal ${max}`}</small>}
     </label>
   );
 }
@@ -104,7 +122,10 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   const chosen = !!picked;
   const manual = seg.moduleId === MANUAL_MODULE;
   const first = seg.panels[0] as { w: number; h: number } | undefined;
-  const oldSize = !!first && Math.abs(Math.max(first.w, first.h) - Math.max(seg.moduleWidth, seg.moduleHeight)) + Math.abs(Math.min(first.w, first.h) - Math.min(seg.moduleWidth, seg.moduleHeight)) > 2;
+  const long = Math.max(seg.moduleWidth, seg.moduleHeight), short = Math.min(seg.moduleWidth, seg.moduleHeight), seen = planScale(seg), flat = seg.orientation === "landscape";
+  // On a slope a drawn module is shorter than its datasheet says.
+  const off = (w: number, h: number) => (first ? Math.abs(first.w - w * seen.x) + Math.abs(first.h - h * seen.y) : 0), oldSize = !!first && Math.min(off(long, short), off(short, long)) > 2;
+  const slope = planScale({ ...seg, slopeNorth: north }), tooWide = !ground && !!first && seg.slopeNorth === undefined && Math.min(slope.x, slope.y) < 0.98;
   const rows = Math.max(1, seg.tableRows ?? 1), slopeM = (rows * (seg.orientation === "landscape" ? Math.min(seg.moduleWidth, seg.moduleHeight) : Math.max(seg.moduleWidth, seg.moduleHeight)) + (rows - 1) * seg.gap) / 1000;
   const sunGap = lat === null || !seg.tilt ? null : noShadeGapM(lat, seg.azimuth, slopeM * Math.sin((seg.tilt * Math.PI) / 180)) - slopeM * (1 - Math.cos((seg.tilt * Math.PI) / 180));
   const guess = chosen || manual ? null : guessModule(seg.moduleWatts, seg.moduleWidth, seg.moduleHeight);
@@ -131,6 +152,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {!chosen && !manual && <p className="s2-note is-warn">Tipe belum dipilih.{guess && <> Hitungan sementara memakai {guess.manufacturer} {guess.model}, karena daya dan ukurannya sama. <button type="button" className="s2-link" onClick={() => onModule(guess.id)}>Pakai tipe ini</button></>}</p>}
         {!manual && <p className="s2-note">{num(seg.moduleWatts)} W, {num(seg.moduleWidth)} × {num(seg.moduleHeight)} mm</p>}
         {oldSize && <p className="s2-note is-warn">Modul di gambar masih ukuran lama. Tekan Isi ulang modul.</p>}
+        {!oldSize && tooWide && <p className="s2-note is-warn">Modul digambar seolah atapnya datar. Dilihat dari atas, atap {num(seg.tilt)}° memuat lebih banyak baris. Tekan Isi ulang modul.</p>}
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("module")}>Pakai modul ini di semua segmen</button>}
       </Section>
       <Section title="Susunan">

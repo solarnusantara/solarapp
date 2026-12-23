@@ -1,3 +1,4 @@
+import { planScale } from "./pv/slope";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
 import { siteCoords } from "./v2/design";
@@ -131,7 +132,10 @@ export default function PVLayout3D({
   const [customRoofW, setCustomRoofW] = useState<number>(0);
   const [customRoofH, setCustomRoofH] = useState<number>(0);
   const [wallHeight, setWallHeight] = useState<number>(5.0);
-  const [roofPitchDeg, setRoofPitchDeg] = useState<number>(10);
+  // 0: follows the slope of the segments.
+  const [roofPitchDeg, setRoofPitchDeg] = useState<number>(0);
+  /** Steepness the drawn segments give, used until somebody types one here. */
+  const [segmentPitch, setSegmentPitch] = useState(10);
   const [activeBuildingDim, setActiveBuildingDim] = useState<{ w: number; h: number }>({ w: 65, h: 35 });
 
   // 3-Option CAD / 3D Creation Mode
@@ -451,13 +455,18 @@ export default function PVLayout3D({
     const halfW = buildingW / 2;
     const halfH = buildingH / 2;
     const baseRoofY = wallHeight;
-    const pitchDeg = roofPitchDeg || Number(settings.tilt) || 10;
-    const roofPitch = Math.max(1, Math.min(45, pitchDeg)) * (Math.PI / 180);
 
     let mode = surfaceMode;
     const visibleSegments: any[] = Array.isArray(savedAny?.segments)
       ? savedAny.segments.filter((s: any) => s && s.visible !== false && Array.isArray(s.polygon) && s.polygon.length >= 3)
       : [];
+    // The slope most modules lie on; one roof here has one slope.
+    const withModules = visibleSegments.filter((s) => s.panels?.length && Number(s.tilt) > 0), byTilt = new Map<number, number>();
+    for (const s of withModules) byTilt.set(Number(s.tilt), (byTilt.get(Number(s.tilt)) ?? 0) + s.panels.length);
+    const drawnPitch = [...byTilt].sort((a, b) => b[1] - a[1])[0]?.[0] || Number(visibleSegments[0]?.tilt) || Number(settings.tilt) || 10;
+    setSegmentPitch(drawnPitch);
+    const slopeOf = (deg: number) => Math.max(1, Math.min(60, deg)) * (Math.PI / 180), roofPitch = slopeOf(roofPitchDeg || drawnPitch);
+    const scaleOf = new Map(visibleSegments.map((s) => [String(s.id), planScale(s)]));
     if (mode === "auto") {
       if (system === "Ground-mounted") {
         mode = "terrain";
@@ -654,7 +663,7 @@ export default function PVLayout3D({
     };
 
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
-    type WingBox = { cx: number; cz: number; w: number; h: number; isNS: boolean; ridgeRise: number };
+    type WingBox = { cx: number; cz: number; w: number; h: number; isNS: boolean; ridgeRise: number; pitch: number };
     const wingBoxes: WingBox[] = [];
     if (mode === "roof-segments" && visibleSegments.length > 0) {
       for (const seg of visibleSegments) {
@@ -670,8 +679,8 @@ export default function PVLayout3D({
         const cz = roofFitMode === "full-site" ? midY / 1000 - areaH / 2 : (midY - panelCenterMmY) / 1000;
         const isNS = hM >= wM;
         const halfSpan = (isNS ? wM : hM) / 2;
-        const ridgeRise = halfSpan * Math.tan(roofPitch);
-        wingBoxes.push({ cx, cz, w: wM, h: hM, isNS, ridgeRise });
+        const pitch = roofPitchDeg ? roofPitch : slopeOf(Number(seg.tilt) || drawnPitch), ridgeRise = halfSpan * Math.tan(pitch);
+        wingBoxes.push({ cx, cz, w: wM, h: hM, isNS, ridgeRise, pitch });
       }
     }
 
@@ -691,7 +700,7 @@ export default function PVLayout3D({
         const wb = findWingAt(x, z);
         if (!wb) return baseRoofY;
         const delta = wb.isNS ? Math.abs(x - wb.cx) : Math.abs(z - wb.cz);
-        return Math.max(baseRoofY, baseRoofY + wb.ridgeRise - delta * Math.tan(roofPitch));
+        return Math.max(baseRoofY, baseRoofY + wb.ridgeRise - delta * Math.tan(wb.pitch));
       };
     } else if (mode === "roof-flat") {
       roofHeight = () => baseRoofY;
@@ -771,7 +780,7 @@ export default function PVLayout3D({
         for (let i = 0; i < pos.count; i++) {
           const lx = pos.getX(i), lz = pos.getZ(i);
           const delta = wb.isNS ? Math.abs(lx) : Math.abs(lz);
-          pos.setY(i, Math.max(0, wb.ridgeRise - delta * Math.tan(roofPitch)) + 0.03);
+          pos.setY(i, Math.max(0, wb.ridgeRise - delta * Math.tan(wb.pitch)) + 0.03);
         }
         pos.needsUpdate = true;
         wingGeom.computeVertexNormals();
@@ -999,15 +1008,17 @@ export default function PVLayout3D({
     };
 
     panels.forEach((p, i) => {
-      const w = Math.max(0.1, (Number(p.w) || moduleW) / 1000);
-      const h = Math.max(0.1, (Number(p.h) || moduleH) / 1000);
+      // Drawn as seen from above; the model tilts it, so it needs its real size.
+      const seen = scaleOf.get(String((p as any).segmentId)) ?? { x: 1, y: 1 };
+      const w = Math.max(0.1, (Number(p.w) || moduleW) / seen.x / 1000);
+      const h = Math.max(0.1, (Number(p.h) || moduleH) / seen.y / 1000);
 
       // Centered position relative to building rooftop
       let x = 0;
       let z = 0;
       if (roofFitMode === "full-site") {
-        x = (Number(p.x) || 0) / 1000 - areaW / 2 + w / 2;
-        z = (Number(p.y) || 0) / 1000 - areaH / 2 + h / 2;
+        x = ((Number(p.x) || 0) + (Number(p.w) || moduleW) / 2) / 1000 - areaW / 2;
+        z = ((Number(p.y) || 0) + (Number(p.h) || moduleH) / 2) / 1000 - areaH / 2;
       } else {
         // Centered directly on the building according to the panels' collective bounding box
         x = ((Number(p.x) || 0) + (Number(p.w) || moduleW) / 2 - panelCenterMmX) / 1000;
@@ -1022,9 +1033,9 @@ export default function PVLayout3D({
         const wb = findWingAt(x, z);
         if (wb) {
           if (wb.isNS) {
-            euler.z = x < wb.cx ? roofPitch : -roofPitch;
+            euler.z = x < wb.cx ? wb.pitch : -wb.pitch;
           } else {
-            euler.x = z < wb.cz ? -roofPitch : roofPitch;
+            euler.x = z < wb.cz ? -wb.pitch : wb.pitch;
           }
         }
       } else if (mode === "terrain") {
@@ -1357,7 +1368,7 @@ export default function PVLayout3D({
         zone={zone} onKeep={projectId && !glFailed ? (k) => void keepPictures(k) : undefined} keep={keep}
         surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
         surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
-        size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg }}
+        size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg || segmentPitch }} pitchFollows={!roofPitchDeg} onPitchFollow={() => setRoofPitchDeg(0)}
         saved={lastSavedTime} dem={surfaceMode === "terrain" ? { busy: demLoading, note: demStatus } : null}
         onDate={setSimDate} onHour={setSimHour} onPlay={() => setIsPlaying((v) => !v)} onView={look}
         onZoom={(f) => (f < 1 ? handleZoomIn() : handleZoomOut())}
@@ -1812,7 +1823,7 @@ export default function PVLayout3D({
               type="number"
               min="1"
               max="45"
-              value={roofPitchDeg}
+              value={roofPitchDeg || segmentPitch}
               onChange={e => setRoofPitchDeg(Math.max(1, Math.min(45, Number(e.target.value) || 10)))}
               style={{
                 width: 50,
@@ -2084,7 +2095,7 @@ export default function PVLayout3D({
           <span style={{ color: "#475569" }}>|</span>
           <div>
             <span style={{ color: "#94a3b8" }}>Pitch: </span>
-            <strong style={{ color: "#f59e0b" }}>{roofPitchDeg}°</strong>
+            <strong style={{ color: "#f59e0b" }}>{roofPitchDeg || segmentPitch}°</strong>
           </div>
           {lastSavedTime && (
             <>
