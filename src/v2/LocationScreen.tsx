@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import type { Project } from "../api";
+import { whileSaving } from "../collab/busy";
 import ProjectLocationPicker from "../ProjectLocationPicker";
 import { MONTHS, isNum, num } from "./format";
 import { slotLabel, type Photo } from "./photos";
@@ -11,6 +12,7 @@ import WeatherPicker from "./WeatherPicker";
 import { weatherOf } from "./weather";
 import type { StudioData } from "./useStudioData";
 
+const AUTOSAVE_MS = 800;
 type Place = { address: string; city: string; lat: number | null; lng: number | null };
 
 export default function LocationScreen({ data, onProject, edit }: { data: StudioData; onProject: (p: Project) => void; edit: (p: Project) => void }) {
@@ -19,17 +21,20 @@ export default function LocationScreen({ data, onProject, edit }: { data: Studio
   const [draft, setDraft] = useState<Place | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  useEffect(() => { setDraft(null); setNote(null); }, [project?.id]);
+  const [before, setBefore] = useState<Place | null>(null);
+  /** A change that is about to be stored. Leaving the screen stores it right away. */
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(() => { setDraft(null); setNote(null); setBefore(null); return () => waiting.current?.(); }, [project?.id]);
   const roof = useMemo(() => roofOnMap(data.layout), [data.layout?.segments, data.layout?.site, data.layout?.settings, data.layout?.backgroundImage]);
   const photos = surveyOf(data.layout).photos;
   const pins = useMemo(() => (photos ?? []).filter((p): p is Photo & { lat: number; lng: number } => isNum(p.lat) && isNum(p.lng)).map((p) => ({ id: p.id, lat: p.lat, lng: p.lng, title: `Foto: ${slotLabel(p.slot)}` })), [photos]);
-  if (!project) return null;
-  const value = draft ?? saved;
-  // Nothing is stored until it is confirmed: one stray click on the map must not move the project.
-  const save = async () => {
-    if (!draft) return;
+  const moved = !!draft && (draft.lat !== saved.lat || draft.lng !== saved.lng);
+  // A drawn roof stays where it is, so moving the point away from it is asked first. Everything else is stored by itself.
+  const ask = moved && (d.modules > 0 || roof.shapes.length > 0);
+  const store = async (draft: Place) => {
+    if (!project) return;
     setBusy(true);
-    const updated = await api.updateProject(project.id, { address: draft.address, city: draft.city, lat: draft.lat, lng: draft.lng } as Partial<Project>);
+    const updated = await api.updateProject(project.id, { address: draft.address, city: draft.city, ...(draft.lat !== null && draft.lng !== null ? { lat: draft.lat, lng: draft.lng } : {}) } as Partial<Project>);
     let ok = !!updated;
     // A drawn layout carries its own site point, which wins over the project's.
     if (updated && draft.lat !== null && draft.lng !== null && (session?.doc as any)?.site) {
@@ -38,29 +43,43 @@ export default function LocationScreen({ data, onProject, edit }: { data: Studio
     }
     if (updated) onProject(updated);
     setBusy(false);
-    if (ok) setDraft(null);
-    setNote(ok ? { text: "Lokasi tersimpan. Energi dihitung ulang." } : { text: "Lokasi belum tersimpan. Periksa koneksi atau izin, lalu coba lagi.", bad: true });
+    // Typing may have gone on while this was being stored.
+    if (ok) { setDraft((now) => (now === draft ? null : now)); if (moved && saved.lat !== null) setBefore(saved); }
+    setNote(ok ? { text: moved ? "Lokasi tersimpan. Energi dihitung ulang." : "Alamat tersimpan." } : { text: "Lokasi belum tersimpan. Periksa koneksi atau izin, lalu coba lagi.", bad: true });
+    return ok;
   };
+  const save = (p: Place) => whileSaving(() => store(p));
+  useEffect(() => {
+    waiting.current = null;
+    if (!draft || ask || busy || note?.bad) return;
+    const run = () => { waiting.current = null; void save(draft); };
+    waiting.current = run;
+    const t = window.setTimeout(run, AUTOSAVE_MS);
+    return () => window.clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, ask, busy, note?.bad]);
+  if (!project) return null;
+  const value = draft ?? saved;
   const chosen = weatherOf(data.layout);
   const monthly = chosen ? chosen.monthly : sim ? MONTHS.map((_, i) => sim.monthly.find((m) => m.monthIndex === i + 1)?.ghiKwhM2 ?? null) : null;
   return (
     <div className="s2-place">
       <aside className="s2-side is-left" aria-label="Lokasi">
         <Section title="Lokasi">
-          <label className="s2-field"><span>Alamat</span><textarea rows={3} value={value.address} onChange={(e) => setDraft({ ...value, address: e.target.value })} /></label>
+          <label className="s2-field"><span>Alamat</span><textarea rows={3} value={value.address} onChange={(e) => { setNote(null); setDraft({ ...value, address: e.target.value }); }} /></label>
           <div><Row label="Lintang" value={num(value.lat, 5)} /><Row label="Bujur" value={num(value.lng, 5)} />
             {d.modules > 0 && <Row label="Luas modul" value={`${num((d.modules * d.moduleWidthMm * d.moduleHeightMm) / 1e6)} m²`} />}
             {roof.areaM2 > 0 && <Row label="Luas segmen" value={`${num(roof.areaM2)} m²`} />}
             {isNum(data.layout?.site?.rotationDeg) && <Row label="Rotasi bangunan" value={`${num(data.layout!.site!.rotationDeg)}°`} />}</div>
         </Section>
-        {draft && (
+        {draft && (ask || note?.bad) && (
           <div className="s2-confirm s2-swap-in">
-            <p>{d.modules > 0 ? "Titik ini dipakai untuk cuaca dan matahari. Modul di layout tidak ikut pindah." : "Titik ini dipakai untuk cuaca, matahari dan citra satelit."}</p>
-            <button type="button" className="s2-btn is-primary is-wide" disabled={busy || value.lat === null} onClick={() => void save()}>{busy ? "Menyimpan..." : "Simpan lokasi"}</button>
+            {ask && <p>Titik ini dipakai untuk cuaca dan matahari. Atap dan modul di layout tidak ikut pindah.</p>}
+            <button type="button" className="s2-btn is-primary is-wide" disabled={busy || value.lat === null} onClick={() => void save(draft)}>{busy ? "Menyimpan..." : note?.bad ? "Coba lagi" : "Pindahkan titik"}</button>
             <button type="button" className="s2-btn is-wide" disabled={busy} onClick={() => { setDraft(null); setNote(null); }}>Batal</button>
           </div>
         )}
-        {note && <p className={`s2-note ${note.bad ? "is-error" : ""}`} role="status">{note.text}</p>}
+        {note && <p className={`s2-note ${note.bad ? "is-error" : ""}`} role="status">{note.text}{before && !note.bad && !draft && <> <button type="button" className="s2-link" onClick={() => { setDraft(before); setBefore(null); setNote(null); }}>Urungkan</button></>}</p>}
         <Section title="Proyek">
           <div><Row label="Jenis sistem" value={d.ground ? "Tanah" : "Atap"} /><Row label="Sambungan" value={project.connection_type || "-"} /></div>
           <button type="button" className="s2-btn is-wide" onClick={() => edit(project)}>Ubah data proyek</button>
