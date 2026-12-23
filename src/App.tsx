@@ -578,7 +578,7 @@ export default function App() {
   const v2Body = v2 ? v2Screen({
     active, lang, data: studio, user, canEditCatalog, projects, loading, go: openModule,
     openProject: (p) => openProject(p), startProject: (p) => { setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]); openProject(p, "proposal"); }, newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
-    onProject: (u) => { setActiveProject(u); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
+    onProject: (u) => { setActiveProject((now) => (now?.id === u.id ? u : now)); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
   }) : null;
 
   return (

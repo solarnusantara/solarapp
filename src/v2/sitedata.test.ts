@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gpsOf } from "./photos";
-import { roofOnMap } from "./roofMap";
+import { pictureAt, roofOnMap } from "./roofMap";
 import { loadTable, rodOhm } from "./sheets";
 import { deriveDesign } from "./design";
 import { distanceKm, parseWeather, summary } from "./weather";
@@ -54,6 +54,15 @@ it("puts the roof back where the satellite crop took it from", () => {
   // A pin moved afterwards does not drag the roof along.
   const moved = { ...layout, backgroundImage: "https://maps.googleapis.com/maps/api/staticmap?center=-6.96,110.33&zoom=19", site: { ...layout.site, coordinates: { lat: -7, lng: 111 } } };
   expect(roofOnMap(moved).shapes[0].path[0].lat).toBeCloseTo(p.lat, 9);
+});
+
+it("starts an empty drawing on the picture of the project's location", () => {
+  const at = { lat: -7.7524, lng: 110.3612 }, pic = pictureAt(at, "k"), mid = (pic.spanM * 1000) / 2;
+  expect(pic.spanM).toBeCloseTo(189.35, 1);
+  // What is drawn in the middle of the picture lies on the location.
+  const layout: any = { backgroundImage: pic.src, site: { imageCenterMm: { x: mid, y: mid } }, settings: {}, segments: [{ id: "a", polygon: [{ x: mid, y: mid }, { x: mid + 1000, y: mid }, { x: mid, y: mid + 1000 }] }] };
+  const p = roofOnMap(layout).shapes[0].path[0];
+  expect([p.lat, p.lng]).toEqual([at.lat, at.lng]);
 });
 
 it("measures distance between two points", () => expect(distanceKm({ lat: 0, lng: 110 }, { lat: 0, lng: 111 })).toBeCloseTo(111.2, 1));

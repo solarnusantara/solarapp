@@ -24,3 +24,12 @@ export function roofOnMap(layout: SavedLayout | null): { shapes: MapShape[]; are
   }));
   return { shapes, areaM2 };
 }
+
+const START_ZOOM = 19; // about 190 m across in Indonesia: a building and its surroundings
+/** The satellite picture around a point, for a drawing that has none yet. North is up and the point is in the middle. */
+export function pictureAt(at: { lat: number; lng: number }, key: string): { src: string; spanM: number } {
+  return {
+    src: `https://maps.googleapis.com/maps/api/staticmap?center=${at.lat},${at.lng}&zoom=${START_ZOOM}&size=640x640&scale=2&maptype=satellite&key=${key}`,
+    spanM: (640 * 156543.03392 * Math.cos((at.lat * Math.PI) / 180)) / 2 ** START_ZOOM,
+  };
+}

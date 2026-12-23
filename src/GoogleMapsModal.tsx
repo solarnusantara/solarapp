@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   Search,
@@ -33,6 +34,8 @@ export interface BoxSegmentData {
 interface GoogleMapsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Nothing is drawn yet, so closing keeps the crop. Otherwise it could shift the picture under a drawn roof. */
+  autoApply?: boolean;
   onApply: (data: {
     widthMm: number;
     heightMm: number;
@@ -134,6 +137,7 @@ export function satelliteUrl(at: { lat: number; lng: number }, widthM: number, h
 export default function GoogleMapsModal({
   isOpen,
   onClose,
+  autoApply = false,
   onApply,
   initialWidthMm = 74000,
   initialHeightMm = 28000,
@@ -393,6 +397,7 @@ export default function GoogleMapsModal({
 
     let initLat = initialCenter?.lat ?? centerCoords.lat;
     let initLng = initialCenter?.lng ?? centerCoords.lng;
+    setCenterCoords({ lat: initLat, lng: initLng });
 
     if (initialBoxes && initialBoxes.length > 0 && initialBoxes[0].center) {
       initLat = initialBoxes[0].center.lat;
@@ -1163,11 +1168,15 @@ export default function GoogleMapsModal({
     }
   }
 
+  const changed = historyIndex > 0 || cropPaddingM !== (initialCropPaddingM ?? 5);
+  const close = () => { if (autoApply && changed && !applying) void handleApply(); else onClose(); };
+
   if (!isOpen) return null;
 
   const totalAreaM2 = boxes.reduce((sum, b) => sum + Math.round(b.widthM * b.heightM), 0);
 
-  return (
+  // Outside the page, whose own layer sits below the app header: inside it the header covered these buttons.
+  return createPortal(
     <div className="modal-backdrop" style={{ zIndex: 100000, padding: 16 }}>
       <div
         className="modal-card"
@@ -1217,14 +1226,16 @@ export default function GoogleMapsModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="icon-button"
-            style={{ width: 32, height: 32, padding: 0 }}
-            title="Tutup"
-          >
-            <X size={18} />
-          </button>
+          {/* In the header, which never scrolls or gets cut off on a short window. */}
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
+            {autoApply && changed && <button type="button" className="secondary-button" onClick={onClose}>Batal</button>}
+            <button type="button" className="primary-button" onClick={() => void handleApply()} disabled={applying || loading}>
+              <Check size={14} /> {applying ? "Memproses..." : autoApply ? "Selesai" : "Terapkan"}
+            </button>
+            <button type="button" onClick={close} className="icon-button" style={{ width: 32, height: 32, padding: 0 }} title={autoApply && changed ? "Simpan dan tutup" : "Tutup"}>
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Single Compact Toolbar: Search, Area Crop Size, Rotation, Margin, Undo/Redo */}
@@ -1369,7 +1380,7 @@ export default function GoogleMapsModal({
         </div>
 
         {/* Google Maps Container */}
-        <div style={{ flex: 1, position: "relative", minHeight: 400 }}>
+        <div style={{ flex: 1, position: "relative", minHeight: 0 }}>
           <div ref={mapRef} style={{ width: "100%", height: "100%" }} />
 
           {loading && (
@@ -1468,26 +1479,6 @@ export default function GoogleMapsModal({
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button
-                type="button"
-                className="primary-button"
-                style={{ fontSize: 12, padding: "9px 18px", fontWeight: 800, background: "var(--green, #b8f36b)", color: "#0a150d" }}
-                onClick={handleApply}
-                disabled={applying}
-              >
-                {applying ? (
-                  <>
-                    <RefreshCw size={14} className="animate-spin" /> Memproses...
-                  </>
-                ) : (
-                  <>
-                    <Check size={14} /> Terapkan Lokasi &amp; Crop Satelit
-                  </>
-                )}
-              </button>
-            </div>
           </div>
         </div>
 
@@ -1512,6 +1503,7 @@ export default function GoogleMapsModal({
           </span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

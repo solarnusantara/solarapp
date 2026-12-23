@@ -1,5 +1,5 @@
 import { around, outline } from "../pv/turned";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
 import { downloadPreliminarySldDxf } from "../PreliminarySLD";
@@ -92,26 +92,39 @@ function InverterForm({ data }: { data: StudioData }) {
   const [form, setForm] = useState(start);
   const [state, setState] = useState<{ busy: boolean; error: string | null; done: boolean }>({ busy: false, error: null, done: false });
   const key = JSON.stringify(start);
-  useEffect(() => { setForm(JSON.parse(key)); }, [key]);
+  const shown = useRef({ base: start, sent: start });
+  // A stored answer replaces the fields it is about, not one that is being typed in.
+  useEffect(() => {
+    const { base, sent } = shown.current, next: typeof start = JSON.parse(key);
+    setForm((now) => Object.fromEntries((Object.keys(next) as Array<keyof typeof start>).map((k) => [k, now[k] === base[k] || now[k] === sent[k] ? next[k] : now[k]])) as typeof start);
+    shown.current = { base: next, sent: next };
+  }, [key]);
   const picked = AUTHENTIC_INVERTERS.find((i) => i.id === form.inverterId);
-  const count = Number(form.count), per = form.perString === "" ? null : Number(form.perString);
-  const valid = Number.isInteger(count) && count >= 1 && count <= 500 && (per === null || (Number.isInteger(per) && per >= 1 && per <= 60));
-  const changed = JSON.stringify(form) !== key || !data.design.inverterChosen;
-  const save = async () => {
+  const read = (f: typeof start) => {
+    const count = Number(f.count), per = f.perString === "" ? null : Number(f.perString);
+    return { count, per, valid: Number.isInteger(count) && count >= 1 && count <= 500 && (per === null || (Number.isInteger(per) && per >= 1 && per <= 60)) };
+  };
+  const { valid } = read(form);
+  const save = async (form: typeof start) => {
+    const { count, per, valid } = read(form);
+    if (!valid) return;
+    shown.current.sent = form;
     setState({ busy: true, error: null, done: false });
     const error = await data.saveElectrical({ inverterId: form.inverterId, inverterCount: count, manualModulesPerString: per });
+    if (error) shown.current.sent = shown.current.base;
     setState({ busy: false, error, done: !error });
   };
+  const saveIfChanged = () => { if (JSON.stringify(form) !== JSON.stringify(shown.current.sent)) void save(form); };
   return (
     <Section title="Pilihan inverter">
-      <form className="s2-form" onSubmit={(e) => { e.preventDefault(); if (valid) save(); }}>
+      <form className="s2-form" onSubmit={(e) => { e.preventDefault(); saveIfChanged(); }}>
         <div className="s2-field"><span>Tipe</span>
-          <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => setForm({ ...form, inverterId })} /></div>
+          <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
         <div className="s2-form-2">
-          <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} /></label>
-          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} /></label>
+          <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} /></label>
+          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} /></label>
         </div>
-        <button type="submit" className="s2-btn is-wide" disabled={!valid || !changed || state.busy}>{state.busy ? "Menyimpan" : data.design.inverterChosen ? "Simpan" : "Pakai pilihan ini"}</button>
+        {!data.design.inverterChosen && <button type="button" className="s2-btn is-wide" disabled={!valid || state.busy} onClick={() => void save(form)}>{state.busy ? "Menyimpan" : "Pakai saran ini"}</button>}
         <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Sekarang memakai saran otomatis.")}</p>
       </form>
     </Section>
