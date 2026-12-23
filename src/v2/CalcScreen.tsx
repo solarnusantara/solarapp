@@ -91,7 +91,7 @@ export default function CalcScreen({ data: d, go }: { data: StudioData; go: (m: 
               {auto.missing.length > 0 && <div className="s2-next" role="status"><span>Masih perlu: {auto.missing.map((m) => m.text).join(". ")}.</span>
                 {[...new Set(auto.missing.map((m) => m.to))].map((to) => to && <button key={to} type="button" className="s2-btn" onClick={() => go(to)}>{{ calculator: "Isi data pelanggan", economics: "Isi capex", string: "Ganti inverter", layout: "Ganti modul" }[to]}</button>)}</div>}
               {auto.fields.length > 0 && <details className="s2-auto"><summary>{num(auto.fields.length)} input terisi otomatis dari proyek</summary>{auto.fields.map((f) => <Row key={f.label} label={`${f.label} · ${f.from}`} value={f.value} />)}</details>}
-              <EngineRunPanel tucked={parts.done && !auto.missing.length} projectId={project.id} projectName={project.name} layout={layout} inputs={inputs} onInputs={(n) => setDraft(ownInputs(n, auto.values))} section="all" /></Section>
+              <EngineRunPanel onDone={d.retry} tucked={parts.done && !auto.missing.length} projectId={project.id} projectName={project.name} layout={layout} inputs={inputs} onInputs={(n) => setDraft(ownInputs(n, auto.values))} section="all" /></Section>
       ) : data.engine.status === "loading" ? <Empty title="Memuat hasil" body="Mengambil hasil perhitungan terakhir." />
         : !data.result ? (data.engine.status === "empty"
           ? <Empty title="Belum dihitung" body="Laporan ini hanya memuat hasil perhitungan proyek ini. Pilih modul dan inverter, lalu jalankan." action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung</button>} />

@@ -200,8 +200,17 @@ export const linkProject = (projectId: string, body: LinkRequest) =>
   engineJson<EngineLink>(`/api/design/projects/${enc(projectId)}/engine/link`, { method: "POST", json: body });
 export const getEngineState = (projectId: string, signal?: AbortSignal) =>
   engineJson<EngineStateResponse>(`/api/design/projects/${enc(projectId)}/engine`, { signal });
-export const saveEngineResult = (projectId: string, result: EngineResultSummary, engine_version: string) =>
-  engineJson<unknown>(`/api/design/projects/${enc(projectId)}/engine/result`, { method: "POST", json: { result, engine_version } });
+/** Tries for about 20 s: an update of the server restarts it, and half a minute of calculating should not be lost to that. */
+export async function saveEngineResult(projectId: string, result: EngineResultSummary, engine_version: string, waits = [2000, 5000, 12000]): Promise<void> {
+  for (let i = 0; ; i++) {
+    try { await engineJson<unknown>(`/api/design/projects/${enc(projectId)}/engine/result`, { method: "POST", json: { result, engine_version } }); return; }
+    catch (e) {
+      const passing = !(e instanceof EngineError) || e.status === 0 || e.status >= 500 || isUnavailable(e);
+      if (!passing || i >= waits.length) throw e;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
 
 // ---------------- report meta + assets ----------------
 export const getReportMeta = (projectId: string, signal?: AbortSignal) =>
