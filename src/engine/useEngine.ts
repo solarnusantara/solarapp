@@ -70,6 +70,22 @@ export function circuitRequest(inputs: Partial<EngineInputs>): CircuitAutoReques
   };
 }
 
+/** Weather at the project point: PVGIS first, then NASA POWER. No choice means helio's reference site stands. */
+export async function projectWeather(point: Parameters<typeof C.createPvgisWeather>[0], regionId: string, signal: AbortSignal, onNasa: () => void): Promise<{ choice: WeatherChoice | null; warnings: string[] }> {
+  const reasons: string[] = [];
+  for (const [name, create] of [["PVGIS", C.createPvgisWeather], ["NASA POWER", C.createNasaPowerWeather]] as const) {
+    if (reasons.length) onNasa();
+    try {
+      const choice = choiceFromDataset((await create(point, signal)).dataset);
+      return { choice, warnings: reasons.map((r) => `[WEATHER_FALLBACK] ${r}; simulasi memakai ${name} di titik proyek.`) };
+    } catch (e) {
+      if (e instanceof C.EngineError && e.code === "aborted") throw e;
+      reasons.push(`Cuaca ${name} gagal (${C.verbatimError(e)})`);
+    }
+  }
+  return { choice: null, warnings: [`[WEATHER_FALLBACK] ${reasons.join("; ")}; simulasi memakai site referensi ${regionId}, bukan titik proyek.`] };
+}
+
 export function useEngine(args: {
   projectId: string | null;
   projectName: string;
@@ -122,7 +138,7 @@ export function useEngine(args: {
       ? nearestRegion(adapter.latitude, adapter.longitude, sites) : null;
     const inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
     const built = buildSimulationInput({ projectName, adapter, inputs, regionId });
-    if (!built.input) { setErrors(built.errors); setStatus("error"); setError(null); return null; }
+    if (!built.input) { setErrors(built.errors); setStatus("error"); setStep(""); setError(null); return null; }
     setErrors([]);
 
     setStep("Menghubungkan ke SolarApp Engine Studio");
@@ -146,7 +162,7 @@ export function useEngine(args: {
       const req = circuitRequest(p.inputs);
       if (!req || "error" in req) {
         setErrors([req ? req.error : "Pilih modul dan inverter (beserta karakterisasinya) dulu."]);
-        setStatus("error"); return false;
+        setStatus("error"); setStep(""); return false;
       }
       setStep("Membuat sirkuit (SolarApp Engine)");
       const res = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
@@ -162,6 +178,10 @@ export function useEngine(args: {
     try {
       const p = await prepare(ac.signal);
       if (!p) return false;
+      const req = circuitRequest(p.inputs);
+      if (req && "error" in req) {
+        setErrors([req.error]); setStatus("error"); setStep(""); return false;
+      }
       const all = [...p.adapter.warnings.map(fmtAdapter)];
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
@@ -171,15 +191,11 @@ export function useEngine(args: {
       let auto: WeatherChoice | null = null;
       if (!weatherRefOf(choice)) {
         setStep("Mengambil cuaca PVGIS");
-        try {
-          const site = p.sites.find((s) => s.id === p.regionId);
-          if (site) {
-            const w = await C.createPvgisWeather({ lat: p.input.latitude, lon: p.input.longitude, utc_offset_h: site.utc_offset_h, name: projectName }, ac.signal);
-            auto = choiceFromDataset(w.dataset);
-          }
-        } catch (e) {
-          if (e instanceof C.EngineError && e.code === "aborted") throw e;
-          all.push(`[WEATHER_FALLBACK] Cuaca PVGIS gagal (${C.verbatimError(e)}); simulasi memakai site referensi ${p.regionId}.`);
+        const site = p.sites.find((s) => s.id === p.regionId);
+        if (site) {
+          const got = await projectWeather({ lat: p.input.latitude, lon: p.input.longitude, utc_offset_h: site.utc_offset_h, name: projectName }, p.regionId, ac.signal, () => setStep("PVGIS tidak tersedia, mengambil cuaca NASA POWER"));
+          auto = got.choice;
+          all.push(...got.warnings);
         }
       }
       const plan = planWeather(choice, auto);
@@ -196,10 +212,6 @@ export function useEngine(args: {
       }
 
       let circuitRes: CircuitAutoResult | null = null;
-      const req = circuitRequest(p.inputs);
-      if (req && "error" in req) {
-        setErrors([req.error]); setStatus("error"); return false;
-      }
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
         circuitRes = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);

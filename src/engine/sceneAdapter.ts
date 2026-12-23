@@ -12,6 +12,7 @@
 import type { FieldSegment as HelioSegment, Keepout, ModuleInstance, Scene } from "./types";
 import type { SavedLayout } from "./layoutStore";
 import { isRacking } from "./racking";
+import { groundTables, runsOf } from "../v2/ground";
 
 const M_PER_DEG_LAT = 111319.49; // identical to GoogleMapsModal.tsx
 
@@ -41,6 +42,9 @@ export interface Frame {
   angleDeg: number;
   rotationEdited: boolean;
 }
+
+/** Tables face across their own rows; a stated azimuth further off than this contradicts the drawing. */
+const AZIMUTH_SLACK_DEG = 15;
 
 export const normAzimuth = (a: number) => ((a % 360) + 360) % 360;
 
@@ -130,6 +134,16 @@ function assignRowCol(panels: Array<{ cx: number; cy: number; h: number }>): Arr
   return out;
 }
 
+/** Free-standing tables: modules mounted together form one tilted plane, which helio takes as one row. */
+function onTables(panels: Array<{ x: number; y: number; w: number; h: number }>, tiltDeg: number, facesUp: boolean): Array<{ row: number; col: number; z: number }> {
+  const tables = groundTables(runsOf(true, panels)), count = tables.map(() => 0), rise = Math.tan((tiltDeg * Math.PI) / 180) / 1000;
+  return panels.map((p) => {
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    const row = tables.findIndex((t) => cx >= t.from && cx <= t.to && cy >= t.top && cy <= t.bottom), t = tables[row];
+    return { row, col: count[row]++, z: (facesUp ? cy - t.top : t.bottom - cy) * rise };
+  });
+}
+
 export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
   const warnings: AdapterWarning[] = [];
   const blocking: AdapterWarning[] = [];
@@ -196,9 +210,18 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
 
   for (const [segId, panels] of perSeg) {
     const seg = segById.get(segId)!;
-    const rc = assignRowCol(panels.map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h })));
     const az = normAzimuth(Number(seg.azimuth) || 0);
     const tilt = Number(seg.tilt) || 0;
+    // How far the segment faces away from the top of the canvas, clockwise.
+    const turn = normAzimuth(az + frame.angleDeg), offAxis = Math.min(turn % 90, 90 - (turn % 90));
+    const fixedTilt = layout.engine_inputs?.racking === "fixed_tilt" && tilt > 0;
+    if (fixedTilt && offAxis > AZIMUTH_SLACK_DEG) {
+      const up = Math.round(normAzimuth(-frame.angleDeg));
+      (frame.approximate ? warnings : blocking).push({ code: "AZIMUTH_NOT_ACROSS_ROWS", message: `Azimut segmen "${seg.name}" ${az}°, padahal barisnya digambar menghadap ${up}° atau ${(up + 180) % 360}°. Betulkan azimutnya di Layout, karena bayangan antar meja dihitung dari arah ini.` });
+    }
+    const across = Math.abs(Math.cos((turn * Math.PI) / 180));
+    const rc = fixedTilt && across > Math.SQRT1_2 ? onTables(panels, tilt, turn < 90 || turn > 270)
+      : assignRowCol(panels.map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h }))).map((x) => ({ ...x, z: 0 }));
     if (panels.length > 0) wattSet.add(Number(seg.moduleWatts));
     if (panels.length > dominant.n) dominant = { n: panels.length, tilt, az };
     panels.forEach((p, i) => {
@@ -206,7 +229,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
       modules.push({
         id: `${segId}-m${p.id}`,
         field_segment_id: segId,
-        center_enu: [e, n, 0], // racking height is not in the layout: not invented
+        center_enu: [e, n, rc[i].z], // height above the low edge of its own table; ground clearance is not in the layout
         tilt_deg: tilt,
         azimuth_deg: az,
         orientation: p.h >= p.w ? "portrait" : "landscape",

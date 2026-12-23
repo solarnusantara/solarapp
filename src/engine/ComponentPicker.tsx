@@ -10,6 +10,15 @@ import type { ComponentKind, ComponentSku } from "./types/local";
 
 export interface PickerValue { sku: ComponentSku | null; characterizationId: string }
 
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The library entry for a model the project already names; none when no model, or more than one, matches exactly. */
+export function sameModel(list: ComponentSku[], model: string): ComponentSku | null {
+  const hits = list.filter((s) => plain(s.model) === plain(model));
+  return hits.length === 1 ? hits[0] : null;
+}
+export const withDefault = (sku: ComponentSku | null): PickerValue =>
+  ({ sku, characterizationId: (sku?.characterizations.find((c) => c.is_default) ?? sku?.characterizations[0])?.id ?? "" });
+
 const box: React.CSSProperties = { border: "1px solid #364b38", borderRadius: 8, padding: 10, marginTop: 8 };
 const inp: React.CSSProperties = { padding: "5px 8px", borderRadius: 6, border: "1px solid #364b38", background: "#0d1410", color: "inherit", width: "100%" };
 const lab: React.CSSProperties = { display: "grid", gap: 2, fontSize: 12 };
@@ -47,12 +56,10 @@ export default function ComponentPicker({ kind, value, onChange }: {
       {err && <div style={{ color: "#f87171", fontSize: 12, marginTop: 4, whiteSpace: "pre-wrap" }}>{err}</div>}
       <select style={{ ...inp, marginTop: 6 }} value={sel?.id ?? ""}
         onChange={(e) => {
-          const s = skus.find((x) => x.id === e.target.value) ?? null;
-          const def = s?.characterizations.find((c) => c.is_default) ?? s?.characterizations[0];
-          onChange({ sku: s, characterizationId: def?.id ?? "" });
+          onChange(withDefault(skus.find((x) => x.id === e.target.value) ?? null));
         }}>
         <option value="">{skus.length ? "— pilih —" : "Library kosong: unggah file atau isi datasheet"}</option>
-        {skus.map((s) => (
+        {(sel && !skus.some((s) => s.id === sel.id) ? [sel, ...skus] : skus).map((s) => (
           <option key={s.id} value={s.id}>{s.manufacturer} {s.model} ({s.nameplate_w} {kind === "module" ? "Wp" : "W"})</option>
         ))}
       </select>

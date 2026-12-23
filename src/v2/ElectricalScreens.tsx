@@ -87,7 +87,7 @@ function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: numb
 
 function InverterForm({ data }: { data: StudioData }) {
   const cfg = data.design.config!, s = data.design.solution!;
-  const start = { inverterId: s.inverter.id, count: String(s.inverterCount), perString: cfg.manualModulesPerString ? String(cfg.manualModulesPerString) : "" };
+  const start = { inverterId: s.inverter.id, count: String(s.inverterCount), perString: cfg.manualModulesPerString ? String(cfg.manualModulesPerString) : "", second: s.secondaryInverter ? s.secondaryInverterCount : 0 };
   const [form, setForm] = useState(start);
   const [state, setState] = useState<{ busy: boolean; error: string | null; done: boolean }>({ busy: false, error: null, done: false });
   const key = JSON.stringify(start);
@@ -98,7 +98,7 @@ function InverterForm({ data }: { data: StudioData }) {
   const changed = JSON.stringify(form) !== key || !data.design.inverterChosen;
   const save = async () => {
     setState({ busy: true, error: null, done: false });
-    const error = await data.saveElectrical({ inverterId: form.inverterId, inverterCount: count, manualModulesPerString: per });
+    const error = await data.saveElectrical({ inverterId: form.inverterId, inverterCount: count, manualModulesPerString: per, ...(form.second ? {} : { secondaryInverterId: null, secondaryInverterCount: 0 }) });
     setState({ busy: false, error, done: !error });
   };
   return (
@@ -106,12 +106,13 @@ function InverterForm({ data }: { data: StudioData }) {
       <form className="s2-form" onSubmit={(e) => { e.preventDefault(); if (valid) save(); }}>
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => setForm({ ...form, inverterId })} /></div>
+        {s.secondaryInverter && form.second > 0 && <p className="s2-note">Ditambah {num(form.second)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" onClick={() => setForm({ ...form, second: 0 })}>Lepas inverter kedua</button></p>}
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} /></label>
           <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} /></label>
         </div>
         <button type="submit" className="s2-btn is-wide" disabled={!valid || !changed || state.busy}>{state.busy ? "Menyimpan" : data.design.inverterChosen ? "Simpan" : "Pakai pilihan ini"}</button>
-        <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Sekarang memakai saran otomatis.")}</p>
+        <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (form.inverterId !== start.inverterId || form.second !== start.second ? "Belum tersimpan. Tekan Simpan." : state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Sekarang memakai saran otomatis.")}</p>
       </form>
     </Section>
   );

@@ -1,9 +1,9 @@
 // Panel rendered in PVLayout steps 4/5: economic inputs, equipment picker, Asumsi form and the
 // "Hitung (SolarApp Engine)" button with status/warnings. State lives in the parent (PVLayout owns persistence).
 import { useCallback, useEffect, useRef, useState } from "react";
-import ComponentPicker, { type PickerValue } from "./ComponentPicker";
+import ComponentPicker, { sameModel, withDefault, type PickerValue } from "./ComponentPicker";
 import ConditionForm from "./ConditionForm";
-import { UNAVAILABLE_MESSAGE } from "./client";
+import { getSku, searchComponents, UNAVAILABLE_MESSAGE } from "./client";
 import { useEngine } from "./useEngine";
 import WeatherPanel from "./WeatherPanel";
 import { layoutToScene } from "./sceneAdapter";
@@ -25,7 +25,7 @@ function NumIn({ label, value, onChange, hint }: { label: string; value: number 
   );
 }
 
-export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true }: {
+export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true, moduleModel, inverterModel }: {
   projectId: string | null;
   projectName: string;
   layout: SavedLayout;
@@ -34,24 +34,37 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
   section?: "all" | "electrical" | "assumptions";
   /** The Advanced workspace renders its own WeatherPanel; hide the duplicate in the assumptions section. */
   showWeather?: boolean;
+  /** Models already chosen in the project; the pickers start from these when nothing is saved. */
+  moduleModel?: string;
+  inverterModel?: string;
 }) {
-  const ref = useRef<SavedLayout>(layout);
-  ref.current = { ...layout, engine_inputs: inputs };
-  const getLayout = useCallback(() => ref.current, []);
-  const eng = useEngine({ projectId, projectName, getLayout });
-  const patch = (p: Partial<EngineInputs>) => onInputs({ ...inputs, ...p });
   const [modPick, setModPick] = useState<PickerValue>({ sku: null, characterizationId: inputs.module_characterization_id ?? "" });
   const [invPick, setInvPick] = useState<PickerValue>({ sku: null, characterizationId: inputs.inverter_characterization_id ?? "" });
+  // What the pickers show is what runs. It is stored with the next edit, not by opening the page.
+  const shown: EngineInputs = {
+    ...inputs,
+    ...(modPick.sku ? { module_sku_id: modPick.sku.id, module_characterization_id: modPick.characterizationId || undefined } : {}),
+    ...(invPick.sku ? { inverter_sku_id: invPick.sku.id, inverter_characterization_id: invPick.characterizationId || undefined } : {}),
+  };
+  const ref = useRef<SavedLayout>(layout);
+  ref.current = { ...layout, engine_inputs: shown };
+  const getLayout = useCallback(() => ref.current, []);
+  const eng = useEngine({ projectId, projectName, getLayout });
+  const patch = (p: Partial<EngineInputs>) => onInputs({ ...shown, ...p });
   useEffect(() => {
-    if (!modPick.sku) return;
-    patch({ module_sku_id: modPick.sku?.id, module_characterization_id: modPick.characterizationId || undefined });
+    let live = true;
+    const start = async (kind: "module" | "inverter", skuId: string | undefined, charId: string | undefined, model: string | undefined, set: typeof setModPick) => {
+      try {
+        const value = skuId ? { sku: await getSku(skuId), characterizationId: charId ?? "" }
+          : model ? withDefault(sameModel(await searchComponents({ q: model, kind, limit: 50 }), model)) : null;
+        if (live && value?.sku) set((now) => (now.sku ? now : value));
+      } catch { /* the picker below reports an unreachable library */ }
+    };
+    void start("module", inputs.module_sku_id, inputs.module_characterization_id, moduleModel, setModPick);
+    void start("inverter", inputs.inverter_sku_id, inputs.inverter_characterization_id, inverterModel, setInvPick);
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modPick]);
-  useEffect(() => {
-    if (!invPick.sku) return;
-    patch({ inverter_sku_id: invPick.sku?.id, inverter_characterization_id: invPick.characterizationId || undefined });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invPick]);
+  }, [projectId, moduleModel, inverterModel]);
 
   const ad = layoutToScene(layout);
   const busy = eng.status === "running" || eng.status === "linking";
@@ -106,8 +119,8 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       {section !== "assumptions" && (
         <div style={card}><b>Peralatan (Library SolarApp)</b>
           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginTop: 6 }}>
-            <div><div style={{ fontSize: 12, marginBottom: 4 }}>Modul PV</div><ComponentPicker kind="module" value={modPick} onChange={setModPick} /></div>
-            <div><div style={{ fontSize: 12, marginBottom: 4 }}>Inverter</div><ComponentPicker kind="inverter" value={invPick} onChange={setInvPick} /></div>
+            <div><div style={{ fontSize: 12, marginBottom: 4 }}>Modul PV</div><ComponentPicker kind="module" value={modPick} onChange={(v) => { setModPick(v); patch({ module_sku_id: v.sku?.id, module_characterization_id: v.characterizationId || undefined }); }} /></div>
+            <div><div style={{ fontSize: 12, marginBottom: 4 }}>Inverter</div><ComponentPicker kind="inverter" value={invPick} onChange={(v) => { setInvPick(v); patch({ inverter_sku_id: v.sku?.id, inverter_characterization_id: v.characterizationId || undefined }); }} /></div>
           </div>
           <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", marginTop: 8 }}>
             <NumIn label="Jumlah inverter" value={inputs.inverter_count} onChange={(v) => patch({ inverter_count: v })} hint="Isi salah satu: jumlah inverter ATAU target DC/AC" />

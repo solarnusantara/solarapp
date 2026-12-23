@@ -2617,6 +2617,8 @@ export default function PVLayout({
               inputs={engineInputs}
               onInputs={setEngineInputs}
               section="electrical"
+              moduleModel={AUTHENTIC_PV_MODULES.find((m) => m.id === segments.find((s) => s.moduleId)?.moduleId)?.model}
+              inverterModel={saved?.electricalConfig?.inverterId || electricalConfig !== suggestedConfig.current ? electricalSolution.inverter.model : undefined}
             />
   );
   const advancedPane = (
