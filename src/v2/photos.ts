@@ -40,16 +40,23 @@ const LONG_SIDE_PX = 1920;
 /** Reads the position, shrinks the picture (which also drops its other metadata) and stores it on the server. */
 export async function storePhoto(project: string, slot: PhotoSlot, file: File): Promise<Photo> {
   const at = gpsOf(await file.slice(0, 256 * 1024).arrayBuffer());
+  return { id: await storePicture(project, file), slot, name: file.name.slice(0, 120), ...at };
+}
+/** Returns the id of the stored file. */
+export async function storePicture(project: string, file: File): Promise<string> {
   const img = await createImageBitmap(file).catch(() => null);
   if (!img) throw new Error(`${file.name} tidak bisa dibaca. Pakai JPG atau PNG.`);
   const k = Math.min(1, LONG_SIDE_PX / Math.max(img.width, img.height));
   const c = document.createElement("canvas");
   c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const g = c.getContext("2d")!;
+  // JPEG has no transparency; without this a logo with a clear background turns black.
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
   img.close();
   const small = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.82));
   if (!small) throw new Error(`${file.name} tidak bisa dibaca.`);
   const id = `photo-${crypto.randomUUID()}`;
   await putFile(project, id, small);
-  return { id, slot, name: file.name.slice(0, 120), ...at };
+  return id;
 }

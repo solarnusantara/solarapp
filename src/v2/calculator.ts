@@ -1,6 +1,7 @@
-// Capacity estimate from twelve months of electricity bills.
+// Twelve months of electricity bills; the capacity that follows from them is in sizing.ts.
 import type { PowerCalculatorData, PowerCalculatorMonth, Project } from "../api";
 import { MONTHS } from "./format";
+import type { Sizing } from "./sizing";
 
 const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 export const emptyMonths = (): PowerCalculatorMonth[] =>
@@ -28,23 +29,13 @@ export function parseNumber(raw: string): number {
 export const pastedValues = (text: string): number[] =>
   text.split(/[\t\n;]+/).map((t) => t.trim()).filter(Boolean).slice(0, 12).map((t) => Math.max(0, parseNumber(t)));
 
-export interface MonthResult extends PowerCalculatorMonth { fromTotal: number | null; fromLwbp: number | null }
-/** Average power in the hours of use, taken as the capacity: kWh / (hours per day × days). */
-export function sizeFromBills(d: PowerCalculatorData) {
-  const per = (kwh: number, hours: number, days: number) => (kwh > 0 && hours * days > 0 ? kwh / (hours * days) : null);
-  const rows: MonthResult[] = d.months.map((m) => ({ ...m, fromTotal: per(m.kwhTotal, m.opHoursPerDay, m.workDays), fromLwbp: per(m.kwhLwbp, m.lwbpHoursPerDay, m.workDays) }));
-  const mean = (k: "fromTotal" | "fromLwbp") => { const v = rows.map((r) => r[k]).filter((x): x is number => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const fromTotal = mean("fromTotal"), fromLwbp = mean("fromLwbp"), kwp = fromLwbp ?? fromTotal;
-  return {
-    rows, fromTotal, fromLwbp, kwp, basis: fromLwbp !== null ? "LWBP" : fromTotal !== null ? "kWh total" : null,
-    filled: rows.filter((r) => r.kwhTotal > 0 || r.kwhLwbp > 0).length,
-    kwhTotal: rows.reduce((a, r) => a + r.kwhTotal, 0), kwhLwbp: rows.reduce((a, r) => a + r.kwhLwbp, 0),
-    overSupply: !!kwp && d.installedKva > 0 && kwp > d.installedKva,
-  };
+/** Months with a bill, and their sums. */
+export function billsOf(d: PowerCalculatorData) {
+  return { filled: d.months.filter((m) => m.kwhTotal > 0 || m.kwhLwbp > 0).length, kwhTotal: d.months.reduce((a, m) => a + m.kwhTotal, 0), kwhLwbp: d.months.reduce((a, m) => a + m.kwhLwbp, 0) };
 }
 
-export function calculatorCsv(d: PowerCalculatorData): string {
-  const n = (v: number | null) => (v === null ? "" : String(Math.round(v * 100) / 100).replace(".", ","));
-  const head = ["Bulan", "kWh total", "kWh LWBP", "Jam pakai per hari", "Hari kerja", "Jam LWBP per hari", "kWp dari total", "kWp dari LWBP"];
-  return "\uFEFF" + [head, ...sizeFromBills(d).rows.map((r) => [r.label, n(r.kwhTotal), n(r.kwhLwbp), n(r.opHoursPerDay), n(r.workDays), n(r.lwbpHoursPerDay), n(r.fromTotal), n(r.fromLwbp)])].map((r) => r.join(";")).join("\r\n");
+export function calculatorCsv(d: PowerCalculatorData, sized: Sizing): string {
+  const n = (v: number | undefined) => (v === undefined ? "" : String(Math.round(v * 100) / 100).replace(".", ","));
+  const head = ["Bulan", "kWh total", "kWh LWBP", "Jam pakai per hari", "Hari kerja", "Jam LWBP per hari", "kWh per hari", "Beban rata-rata kW", "kWh siang per hari"];
+  return "\uFEFF" + [head, ...d.months.map((m, i) => { const r = sized.months[i]; return [m.label, n(m.kwhTotal), n(m.kwhLwbp), n(m.opHoursPerDay), n(m.workDays), n(m.lwbpHoursPerDay), n(r?.perDay), n(r?.loadKw), n(r?.daytime)]; })].map((r) => r.join(";")).join("\r\n");
 }

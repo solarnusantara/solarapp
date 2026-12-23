@@ -3,7 +3,8 @@ import type { Project } from "../api";
 import type { SavedLayout } from "../engine/layoutStore";
 import { modulesIn } from "../pv/pick";
 import { stepInfo, withApproval } from "./approval";
-import { calculatorCsv, calculatorOf, parseNumber, pastedValues, sizeFromBills } from "./calculator";
+import { billsOf, calculatorCsv, calculatorOf, parseNumber, pastedValues } from "./calculator";
+import { SIZING_DEFAULTS, sizeSystems } from "./sizing";
 import { buildSimRequest, deriveDesign, guessModule } from "./design";
 import { localDate, localName } from "./format";
 import { mountingInputs, railRuns, takeoff } from "./mounting";
@@ -113,12 +114,15 @@ describe("calculator", () => {
   });
   it("prefers the off-peak bill and never divides by zero", () => {
     const d = calculatorOf(null, project);
-    expect(sizeFromBills(d)).toMatchObject({ kwp: null, basis: null, filled: 0 });
+    expect(sizeSystems(d, SIZING_DEFAULTS)).toMatchObject({ systems: null, basis: null });
+    expect(billsOf(d).filled).toBe(0);
     d.months[0] = { ...d.months[0], kwhTotal: 37200, kwhLwbp: 29450 };
     d.months[1] = { ...d.months[1], kwhTotal: 100, workDays: 0 };
-    const r = sizeFromBills(d);
-    expect([r.rows[0].fromTotal, r.fromLwbp, r.basis, r.rows[1].fromTotal]).toEqual([100, 50, "LWBP", null]);
-    expect(calculatorCsv(d).split("\r\n")).toHaveLength(13);
+    const r = sizeSystems(d, SIZING_DEFAULTS);
+    // 29.450 kWh in 31 days of 12 hours; the month without working days is left out.
+    expect([r.months[0]!.perDay, r.basis, r.months[1]]).toEqual([1200, "LWBP", null]);
+    expect(r.months[0]!.loadKw).toBeCloseTo(950 / 12);
+    expect(calculatorCsv(d, r).split("\r\n")).toHaveLength(13);
   });
 });
 

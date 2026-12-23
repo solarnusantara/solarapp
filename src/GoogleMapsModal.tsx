@@ -124,6 +124,13 @@ export interface RoofBox {
   poly?: any; // google.maps.Polygon
 }
 
+/** Satellite picture that covers an area, and how many metres it spans. */
+export function satelliteUrl(at: { lat: number; lng: number }, widthM: number, heightM: number): { url: string; spanM: number } {
+  const perPx = 156543.03392 * Math.cos((at.lat * Math.PI) / 180), key = (globalThis as any).GOOGLE_MAPS_API_KEY || DEFAULT_API_KEY;
+  const zoom = Math.min(20, Math.max(14, Math.floor(Math.log2((640 * perPx) / (Math.max(40, Math.hypot(widthM, heightM)) * 1.35)))));
+  return { url: `https://maps.googleapis.com/maps/api/staticmap?center=${at.lat},${at.lng}&zoom=${zoom}&size=640x640&scale=2&maptype=satellite&key=${key}`, spanM: Math.round((640 * perPx) / 2 ** zoom) };
+}
+
 export default function GoogleMapsModal({
   isOpen,
   onClose,

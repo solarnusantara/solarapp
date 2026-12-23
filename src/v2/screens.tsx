@@ -4,6 +4,7 @@ import BoqScreen from "./BoqScreen";
 import CalcScreen from "./CalcScreen";
 import CalculatorScreen from "./CalculatorScreen";
 import CatalogScreen from "./CatalogScreen";
+import DeckScreen from "./DeckScreen";
 import DrawingsScreen from "./DrawingsScreen";
 import EconomicsScreen from "./EconomicsScreen";
 import EnergyScreen from "./EnergyScreen";
@@ -29,6 +30,7 @@ export interface ScreenProps {
   loading: boolean;
   go: (m: ModuleId) => void;
   openProject: (p: Project) => void;
+  startProject: (p: Project) => void;
   newProject: () => void;
   editProject: (p: Project) => void;
   removeProject: (p: Project) => void;
@@ -39,17 +41,18 @@ export interface ScreenProps {
 /** The v2 screen for a route, or null when the existing module should render inside the v2 frame. */
 export function v2Screen(p: ScreenProps): ReactNode {
   switch (p.active) {
-    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
+    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} start={p.startProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
     case "tools": return <Tools data={p.data} />;
     case "components": return <CatalogScreen data={p.data} canEdit={p.canEditCatalog} go={p.go} />;
     case "settings": return <SettingsScreen user={p.user} />;
-    case "calculator": return <CalculatorScreen data={p.data} onProject={p.onProject} />;
+    case "calculator": return <CalculatorScreen data={p.data} onProject={p.onProject} go={p.go} />;
     case "structure": return <LoadScreen data={p.data} go={p.go} />;
     case "energy": return <EnergyScreen data={p.data} go={p.go} />;
     case "location": return <LocationScreen data={p.data} onProject={p.onProject} edit={p.editProject} />;
     case "survey": return <SurveyScreen data={p.data} go={p.go} />;
     case "cad": return <DrawingsScreen data={p.data} go={p.go} />;
     case "report": return <ReportScreen data={p.data} go={p.go} />;
+    case "proposal": return <DeckScreen data={p.data} projects={p.projects} go={p.go} />;
     case "calc": return <CalcScreen key={p.data.project?.id} data={p.data} />;
     case "economics": return <EconomicsScreen data={p.data} go={p.go} />;
     case "boq": return <BoqScreen data={p.data} go={p.go} />;

@@ -72,7 +72,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
             {account}
             {next
               ? <button type="button" className="s2-btn is-primary" onClick={() => go(next.tabs[0].id)}>Lanjut ke {next.label}<ArrowRight size={14} aria-hidden="true" /></button>
-              : active !== "report" && <button type="button" className="s2-btn is-primary" onClick={() => go("report")}>Buat laporan<FileText size={14} aria-hidden="true" /></button>}
+              : active !== "proposal" && <button type="button" className="s2-btn is-primary" onClick={() => go("proposal")}>Buat proposal<FileText size={14} aria-hidden="true" /></button>}
           </div>
         </>
       ) : (
