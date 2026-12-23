@@ -809,6 +809,8 @@ export default function PVLayout({
         tMaxCellC: saved.electricalConfig.tMaxCellC ?? 65,
         inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
         mdpPin: saved.electricalConfig.mdpPin ?? null,
+        cableAirC: saved.electricalConfig.cableAirC ?? null,
+        acLaying: saved.electricalConfig.acLaying ?? null,
       };
     }
     const initPanels = Array.isArray(saved?.segments)

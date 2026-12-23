@@ -3,7 +3,7 @@ import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { fitScale, planOf, type Plan } from "../drawings";
-import { inverterRows, peSizeMm2, protection } from "../electrical";
+import { layingText, inverterRows, peSizeMm2, protection } from "../electrical";
 import { num } from "../format";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
@@ -184,10 +184,10 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
         const p = new Pen(), first = !page && !k;
         drawSld(p, { rows: mine, prot, solution: s, strings, page, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
         panes(p, TITLE.y);
-        table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acCable.ampacityA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`]]) });
+        table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acIzA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`]]) });
         let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"));
         if (first && !many) y = arrayData(p, y);
-        y = notes(p, y, "Catatan", [`Huruf kode: W kabel, Q pemutus dan pemisah, F proteksi. Angka terakhir nomor inverter.`, `Kemampuan kabel ${num(s.acCable.ampacityA)} A, faktor koreksi masih 1,00.`, ...feeder, ...(s.acCable.id !== s.acCableAuto.id ? [`Kabel AC tersimpan ${num(s.acCable.sizeMm2)} mm². Hasil hitungan untuk MCCB dan drop tegangan: ${num(s.acCableAuto.sizeMm2)} mm².`] : []), ...(strings.spare.length && first ? [`${strings.spare.length} modul belum tersambung ke string.`] : [])]);
+        y = notes(p, y, "Catatan", [`Huruf kode: W kabel, Q pemutus dan pemisah, F proteksi. Angka terakhir nomor inverter.`, `Kemampuan kabel AC ${num(s.acIzA)} A. ${layingText(s)}.`, ...feeder, ...(s.acCable.id !== s.acCableAuto.id ? [`Kabel AC tersimpan ${num(s.acCable.sizeMm2)} mm². Hasil hitungan untuk MCCB dan drop tegangan: ${num(s.acCableAuto.sizeMm2)} mm².`] : []), ...(strings.spare.length && first ? [`${strings.spare.length} modul belum tersambung ke string.`] : [])]);
         if (first && !many) notes(p, y, "Data yang belum ada", missing);
         drafts.push({ id: `sld${many ? `-p${k + 1}` : ""}${page ? `-${page + 1}` : ""}`, no: page ? `${base}-${page + 1}` : base, title: many ? `Diagram satu garis ACDB-${k + 1}` : "Diagram satu garis", type: SCHEME, scale: null, missing: first && !many ? missing : [], pen: p });
       }
@@ -210,7 +210,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const p = new Pen();
     const y = table(p, 24, 14, 382, calculations(s, rows, prot), 6);
     p.lines(24, y + 5, 200, `ρ pada 70 °C: tembaga 0,0217, aluminium 0,0355 Ω·mm²/m. Modul ${s.moduleSpec.model}, inverter ${s.inverter.model}. Baris drop tegangan dan arus memakai inverter dengan nilai terbesar.`);
-    drafts.push({ id: "calc", no: "EL-004", title: "Hitungan listrik", type: "Hitungan", scale: null, missing: ["Faktor koreksi kabel, dari cara pasang dan suhu", "Arus hubung singkat di titik sambung, dari PLN atau data trafo"], pen: p });
+    drafts.push({ id: "calc", no: "EL-004", title: "Hitungan listrik", type: "Hitungan", scale: null, missing: ["Arus hubung singkat di titik sambung, dari PLN atau data trafo"], pen: p });
     // Rows wide enough to write in by hand.
     const tests = stringTests(s, strings), room = 34;
     for (let i = 0, page = 1; i < tests.rows.length; i += room, page++) { const q = new Pen(); table(q, 24, 14, 382, { ...tests, rows: tests.rows.slice(i, i + room) }, 6); drafts.push({ id: `test-${page}`, no: `TS-001${page > 1 ? `-${page}` : ""}`, title: "Formulir uji string", type: "Formulir uji", scale: null, missing: [], pen: q }); }

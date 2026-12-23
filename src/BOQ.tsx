@@ -270,6 +270,8 @@ export default function BOQ({
         tMaxCellC: Number(ld.electricalConfig?.tMaxCellC) || 65,
         inverterPins: Array.isArray(ld.electricalConfig?.inverterPins) ? ld.electricalConfig.inverterPins : [],
         mdpPin: ld.electricalConfig?.mdpPin ?? null,
+        cableAirC: ld.electricalConfig?.cableAirC ?? null,
+        acLaying: ld.electricalConfig?.acLaying ?? null,
       };
       const elec = solveElectricalDesign(panels, moduleWatts, modW, modH, Number(settings.areaWidth) || 50000, Number(settings.areaHeight) || 40000, elecCfg, keepoutsOf(ld));
 
