@@ -96,7 +96,7 @@ function drawings(c: DeckContext) {
     <>
       {panel("plan", `Denah Tata Letak 2D (${num(c.modules)} Modul, ${num(c.dcKwp, 2)} kWp)`, [703, 150, w, 530],
         <svg className="dw plan" viewBox={`0 0 ${planW} ${planH}`} role="img" aria-label="Denah tata letak modul">
-          <PlanDrawing plan={c.plan} sheet="layout" scale={fit(c.plan.box, area)} area={area} />
+          <PlanDrawing plan={c.plan} scale={fit(c.plan.view, area)} area={area} north={turn} />
           <g transform={`translate(${planW - 10} 9)`}><path d="M0 4L-2 5L0 -5L2 5Z" fill="#111" transform={`rotate(${turn})`} /><text className="c" x={7 * Math.sin((turn * Math.PI) / 180)} y={1 - 7 * Math.cos((turn * Math.PI) / 180)}>N</text></g>
         </svg>)}
       {c.section && panel("section", `Potongan Samping (Tilt ${num(c.section.tilt, c.section.tilt % 1 ? 1 : 0)}°)`, [1069, 150, 352, both ? 258 : 530],

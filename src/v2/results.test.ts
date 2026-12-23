@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boqCsv, boqTotals, mergeBoq, toStored, type BoqItem } from "./boq";
-import { fitScale, letter, planDxf, type Plan } from "./drawings";
+import { fitScale, letter } from "./drawings";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics } from "./economics";
 
 const flat = { ...DEFAULT_ASSUMPTIONS, tariffIdr: 1000, escalationPct: 0, omPct: 0, degradationPct: 0, discountRatePct: 10, lifetimeYears: 10 };
@@ -52,18 +52,11 @@ describe("bill of quantities", () => {
 });
 
 describe("drawings", () => {
-  const plan: Plan = { modules: [{ x: 0, y: 0, w: 1134, h: 2382, inverter: 0 }], blocks: [{ x: 0, y: 0, w: 1134, h: 2382, name: "A", modules: 1 }], keepouts: [], rails: [{ x1: 0, y1: 595.5, x2: 1134, y2: 595.5 }], inverters: [], panel: null, cables: [], bonds: [], posts: [], view: { x: 0, y: 0, w: 1, h: 1 }, box: { x: 0, y: 0, w: 60_650, h: 86_350 } };
+  const box = { x: 0, y: 0, w: 60_650, h: 86_350 };
   it("picks the smallest standard scale that fits the sheet", () => {
-    expect(fitScale(plan.box)).toBe(400); // 86,35 m on 245 mm needs 1:352
-    expect(fitScale({ x: 0, y: 0, w: 290 * 200, h: 10 })).toBe(200);
-  });
-  it("writes true millimetres with y upwards", () => {
-    const pairs = planDxf(plan, "mounting").trimEnd().split("\r\n");
-    expect(pairs.length % 2).toBe(0);
-    const text = pairs.join("|");
-    expect(text).toContain("VERTEX|8|PV_MODUL|10|1134|20|-2382|");
-    expect(text).toContain("LINE|8|REL|10|0|20|-595.5|30|0|11|1134|21|-595.5|");
-    expect(planDxf(plan, "layout")).not.toContain("REL");
+    const area = { w: 290, h: 245 };
+    expect(fitScale(box, area)).toBe(400); // 86,35 m on 245 mm needs 1:352
+    expect(fitScale({ x: 0, y: 0, w: 290 * 200, h: 10 }, area)).toBe(200);
   });
   it("letters blocks past Z", () => expect([0, 25, 26, 27, 52].map(letter)).toEqual(["A", "Z", "AA", "AB", "BA"]));
 });

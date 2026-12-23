@@ -1,13 +1,12 @@
 // Per-inverter tables derived from the solved design. A value that needs data nobody entered is null,
 // and its row says which data is missing.
-import { calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption } from "../electricalEngine";
+import { BREAKERS_A, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption } from "../electricalEngine";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
 
+export { BREAKERS_A };
 export type Check = "ok" | "warn" | "error" | "need";
 
-/** Standard rated currents, IEC 60898 / IEC 60947-2. */
-export const BREAKERS_A = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6300];
 /** Common gPV string fuse ratings, IEC 60269-6. */
 export const PV_FUSES_A = [10, 12, 15, 16, 20, 25, 30, 32];
 const CONDUCTORS_MM2 = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240];
@@ -21,8 +20,8 @@ export const acVoltage = (label: string | undefined): number | null => { const m
 export interface MpptRow { mppt: number; strings: number; modules: number; impA: number; check: Check }
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
-  mppt: MpptRow[]; dcLengthM: number; dcDropPct: number; dcCheck: Check;
-  vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number | null; acDropPct: number | null; acCheck: Check;
+  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; dcLengthM: number; dcDropPct: number; dcCheck: Check;
+  vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
 export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => (i < s.inverterCount ? s.inverter : s.secondaryInverter ?? s.inverter);
@@ -30,7 +29,7 @@ export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => 
 export function inverterRows(d: StudioDesign): InverterRow[] {
   const s = d.solution;
   if (!s) return [];
-  const mdp = d.config?.mdpPin ? s.mdpPin : null; // the default position is a guess, so its length is not a result
+  const panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const)));
   const dist = s.stringGroups.map(() => ({ sum: 0, n: 0 }));
   for (const p of d.panels) {
     const i = s.panelClusterMap.get(p.id) ?? 0, pin = s.inverterPins[i];
@@ -39,7 +38,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     dist[i].n += 1;
   }
   return s.stringGroups.map((g, i) => {
-    const inv = unitAt(s, i), pin = s.inverterPins[i];
+    const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = s.acPanels[panel];
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const wired = Math.min(g.totalModules, g.stringCount * g.modulesPerString);
     // One string is shorter when the modules do not divide evenly; it sits on the last MPPT in use.
@@ -53,14 +52,14 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const threePhase = !inv.acVoltage.includes("1-Ph"), vac = acVoltage(inv.acVoltage) ?? (threePhase ? 400 : 230);
     const ibFromDatasheet = !!inv.maxAcCurrentA;
     const ibA = inv.maxAcCurrentA || (inv.ratedPowerKw * 1000) / ((threePhase ? Math.sqrt(3) : 1) * vac * POWER_FACTOR);
-    const acLengthM = mdp ? Math.max(5, (Math.abs(pin.x - mdp.x) + Math.abs(pin.y - mdp.y)) / 1000 + 5) : null;
-    const acDropPct = acLengthM === null ? null : acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
+    const acLengthM = Math.max(5, (Math.abs(pin.x - mdp.x) + Math.abs(pin.y - mdp.y)) / 1000 + 5);
+    const acDropPct = acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
-      dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
+      panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
       dcLengthM, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
-      acCheck: ibA * 1.25 > s.acCable.ampacityA ? "error" : acDropPct === null ? "need" : acDropPct <= 2 ? "ok" : "warn",
+      acCheck: ibA * 1.25 > s.acCable.ampacityA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };
   });
 }
@@ -88,7 +87,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const fuse = maxFuse === null ? null : nextUp(PV_FUSES_A, 1.5 * isc);
   const fuseFits = fuse !== null && maxFuse !== null && fuse <= Math.min(maxFuse, 2.4 * isc);
 
-  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), total = rows.reduce((a, x) => a + x.ibA, 0), incomerA = nextUp(BREAKERS_A, 1.25 * total);
+  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), mates = rows.filter((x) => x.panel === r.panel), total = mates.reduce((a, x) => a + x.ibA, 0), incomerA = nextUp(BREAKERS_A, 1.25 * total);
   const u0 = r.threePhase ? r.vac / Math.sqrt(3) : r.vac;
   const spdUc = nextUp([275, 320, 385, 440, 480, 600], 1.1 * u0);
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
@@ -107,13 +106,13 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
       { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acCable.ampacityA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acCable.ampacityA ? "warn" : "error",
         source: mccbA && mccbA <= s.acCable.ampacityA ? "Faktor koreksi masih 1,00" : "KHA kurang dari MCCB" },
       { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: null, unit: "kA", digits: 0, picked: null, check: "need", source: "Data trafo atau PLN" },
-      { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${rows.length} inverter` },
+      { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${mates.length} inverter` },
       { item: "SPD AC tipe II", rule: "Uc ≥ 1,1 × U0", value: 1.1 * u0, unit: "V", digits: 0, picked: spdUc ? `${spdUc} V` : null, check: spdUc ? "ok" : "error", source: `U0 ${Math.round(u0)} V` },
     ],
     earth: [
       { item: "Konduktor PE feeder", rule: s.acCable.sizeMm2 > 35 ? "S > 35 mm²: S/2" : s.acCable.sizeMm2 > 16 ? "16 < S ≤ 35 mm²: 16 mm²" : "S ≤ 16 mm²: S", value: s.acCable.sizeMm2 > 35 ? s.acCable.sizeMm2 / 2 : Math.min(16, s.acCable.sizeMm2), unit: "mm²", digits: 1, picked: `${peSizeMm2(s.acCable.sizeMm2)} mm²`, check: "ok", source: "IEC 60364-5-54" },
       { item: "Bonding rangka", rule: "Tembaga minimum", value: 6, unit: "mm²", digits: 0, picked: "6 mm²", check: "ok", source: "IEC 62548" },
-      { item: "Elektroda bumi", rule: "R < 5 Ω", value: null, unit: "Ω", digits: 1, picked: null, check: "need", source: "PUIL 2011, diukur saat commissioning" },
+      { item: "Elektroda bumi", rule: "R < 5 Ω", value: null, unit: "Ω", digits: 1, picked: null, check: "need", source: "PUIL, diukur saat commissioning" },
     ],
   };
 }

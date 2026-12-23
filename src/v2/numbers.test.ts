@@ -124,11 +124,11 @@ describe("electrical numbers", () => {
     expect(big.solution!.acNameplateKw).toBeGreaterThan(small.solution!.acNameplateKw * 5);
     expect(deriveDesign(layout(900, { inverterId: "", inverterCount: 0 }), null).solution!.acNameplateKw).toBe(deriveDesign(layout(900), null).solution!.acNameplateKw);
   });
-  it("has no AC voltage drop until the AC panel is placed", () => {
+  it("says when the AC voltage drop is measured from a proposed place", () => {
     const open = deriveDesign(layout(200), null).solution!, set = deriveDesign(layout(200, { mdpPin: { id: "mdp-main", label: "MDP", x: 0, y: 0 } }), null).solution!;
-    expect(open.acVoltageDropPct).toBeNull(); expect(set.acVoltageDropPct).toBeGreaterThan(0);
-    expect(open.validations.find((v) => v.id === "vdrop")).toMatchObject({ status: "pass", detail: expect.stringMatching(/menunggu posisi panel AC/) });
-    expect(open.wireSchedule.some((w) => w.voltageDropPct === null && w.status === "need")).toBe(true);
+    expect(open.placed).toBe(false); expect(open.acVoltageDropPct).toBeGreaterThan(0); expect(set.acVoltageDropPct).toBeGreaterThan(0);
+    expect(open.validations.find((v) => v.id === "vdrop")).toMatchObject({ status: "pass", detail: expect.stringMatching(/posisi otomatis/) });
+    expect(deriveDesign(layout(200, { mdpPin: { id: "m", label: "MDP", x: 0, y: 0 }, inverterPins: open.inverterPins.map((p) => ({ ...p, userDragged: true })) }), null).solution!.validations.find((v) => v.id === "vdrop")!.detail).not.toMatch(/otomatis/);
   });
   it("the MPPT table adds up to the modules on the roof", () => {
     for (const n of [7, 15, 31, 200, 333]) {

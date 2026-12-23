@@ -120,7 +120,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
   const dayShort = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
   const inv = pagesOf(rows, 12, 34);
-  const area = { x: 4, y: 6, w: 158, h: 150 }, scale = fitScale(plan.box, area);
+  const area = { x: 4, y: 6, w: 158, h: 150 }, scale = fitScale(plan.view, area);
   const segs = pagesOf(d.segments.filter((x) => x.modules), 0, 40).slice(1);
   const planes = d.planes.map((p) => `${num(p.tilt, 1)}° ke ${num(p.azimuth, 0)}°, ${num(p.modules)} modul`);
 
@@ -178,7 +178,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> });
   pages.push({ key: "plan", title: "Tata letak", body: <>
     <h1>Tata letak</h1><p className="sub">{num(d.modules)} modul, {num(plan.box.w / 1000, 1)} × {num(plan.box.h / 1000, 1)} m, skala 1:{num(scale)} di A4</p>
-    <svg className="dw" viewBox="0 0 178 172" style={{ marginTop: "6mm", height: "172mm" }} role="img" aria-label="Tata letak modul"><PlanDrawing plan={plan} sheet="layout" scale={scale} area={area} />
+    <svg className="dw" viewBox="0 0 178 172" style={{ marginTop: "6mm", height: "172mm" }} role="img" aria-label="Tata letak modul"><PlanDrawing plan={plan} scale={scale} area={area} north={layout?.site?.rotationDeg ?? 0} />
       <g transform={`translate(172 12) rotate(${layout?.site?.rotationDeg ?? 0})`}><path className="f" d="M0 7V-7M-2.5 -3L0 -7L2.5 -3" /><text className="c b" y={-8.5}>U</text></g></svg>
     <h2>Arah modul</h2><Pairs rows={planes.map((p, i) => [`Arah ${i + 1}, kemiringan dan azimut`, p])} />
   </> });

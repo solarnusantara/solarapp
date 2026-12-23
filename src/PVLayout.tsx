@@ -1,12 +1,12 @@
 import { ModuleLayer } from "./pv/ModuleLayer";
 import { modulesIn } from "./pv/pick";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
-import { suggestedElectrical, siteCoords } from "./v2/design";
+import { keepoutsOf, suggestedElectrical, siteCoords } from "./v2/design";
 import { pictureAt } from "./v2/roofMap";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
@@ -138,6 +138,8 @@ export interface LayerState {
   roofBuilding: boolean;
   satellite: boolean;
   segmentLabels?: boolean;
+  /** Inverters, AC panels and the cables between them. */
+  equipment?: boolean;
 }
 
 export type Site = {
@@ -801,7 +803,7 @@ export default function PVLayout({
         secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
         secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
         stringCableId: saved.electricalConfig.stringCableId || "4-Cu",
-        acCableId: saved.electricalConfig.acCableId || "10-Cu",
+        acCableId: saved.electricalConfig.acCableId || "",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
         tMinC: saved.electricalConfig.tMinC ?? 15,
         tMaxCellC: saved.electricalConfig.tMaxCellC ?? 65,
@@ -822,7 +824,7 @@ export default function PVLayout({
       secondaryInverterId: null,
       secondaryInverterCount: 0,
       stringCableId: "4-Cu",
-      acCableId: "10-Cu",
+      acCableId: "",
       manualModulesPerString: null,
       tMinC: 15,
       tMaxCellC: 65,
@@ -868,6 +870,7 @@ export default function PVLayout({
     walkway: true,
     roofBuilding: true,
     satellite: true,
+    equipment: true,
   });
 
   // Selection & drag state
@@ -1851,6 +1854,8 @@ export default function PVLayout({
     return r ? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }] : null;
   };
 
+  // Equipment keeps clear of obstacles; while one is dragged the places may lag a frame behind.
+  const heldObstacles = useDeferredValue(obstacles), heldWalkways = useDeferredValue(walkways), keepouts = useMemo(() => keepoutsOf({ obstacles: heldObstacles, walkways: heldWalkways }), [heldObstacles, heldWalkways]);
   // Electrical Auto-Sizing, Stringing, Spatial Clustering & IEC Conductor Solution
   // Until somebody picks an inverter, v2 follows the suggestion the Listrik screens show for this many modules.
   const layoutKwp = useMemo(() => segments.reduce((n, g) => n + (g.visible ? g.panels.length * (g.moduleWatts || 0) : 0), 0) / 1000, [segments]);
@@ -1859,10 +1864,10 @@ export default function PVLayout({
     const seg = segments[0];
     suggestedConfig.current = suggestedElectrical({
       panels: allPanels, watts: seg.moduleWatts || 580, widthMm: seg.moduleWidth || 2278, heightMm: seg.moduleHeight || 1134,
-      areaW: settings.areaWidth || 220000, areaH: settings.areaHeight || 120000, moduleId: seg.moduleId ?? null, dcKwp: layoutKwp, perString: electricalConfig.manualModulesPerString,
+      areaW: settings.areaWidth || 220000, areaH: settings.areaHeight || 120000, moduleId: seg.moduleId ?? null, dcKwp: layoutKwp, perString: electricalConfig.manualModulesPerString, keepouts,
     }).config;
     setElectricalConfig((prev) => ({ ...suggestedConfig.current, ...madeSettings(prev, ownElectrical.current) }));
-  }, [layoutKwp, allPanels, !electricalConfig.inverterId, electricalConfig.manualModulesPerString]);
+  }, [layoutKwp, allPanels, keepouts, !electricalConfig.inverterId, electricalConfig.manualModulesPerString]);
 
   const electricalSolution = useMemo(() => {
     const seg = activeSegment || segments[0];
@@ -1873,9 +1878,18 @@ export default function PVLayout({
       seg?.moduleHeight || 1134,
       settings.areaWidth || 65000,
       settings.areaHeight || 34000,
-      { ...electricalConfig, moduleId: seg?.moduleId || (settings as any).moduleId || electricalConfig.moduleId }
+      { ...electricalConfig, moduleId: seg?.moduleId || (settings as any).moduleId || electricalConfig.moduleId },
+      keepouts
     );
-  }, [allPanels, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
+  }, [allPanels, keepouts, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
+
+  /** Largest label scale, in mm, at which no two pieces of equipment overlap. A label is about 46 by 21. */
+  const pinRoom = useMemo(() => {
+    const s = electricalSolution, at = [...s.inverterPins, ...(s.acPanels.length > 1 ? s.acPanels : []), s.mdpPin];
+    let room = Infinity;
+    at.forEach((a, i) => { for (let k = i + 1; k < at.length; k++) room = Math.min(room, Math.max(Math.abs(a.x - at[k].x) / 46, Math.abs(a.y - at[k].y) / 21)); });
+    return room;
+  }, [electricalSolution]);
 
   const handleAutoRecommendInverter = () => {
     const dcKwp = (allPanels.length * (activeSegment?.moduleWatts || 580)) / 1000 || 10;
@@ -1950,6 +1964,8 @@ export default function PVLayout({
     return () => o.disconnect();
   }, []);
   const px = 1 / (zoom * fit);
+  /** Equipment labels keep their size on screen, down to half where they would cover each other. */
+  const pin = Math.min(px, Math.max(px / 2, pinRoom * scale));
   const coarse = useMemo(() => window.matchMedia?.("(pointer:coarse)").matches ?? false, []);
   const unitsPerPx = () => 1 / (svgRef.current?.getScreenCTM()?.a || 1);
   const mmPerPx = () => unitsPerPx() / (scale * zoom);
@@ -2516,10 +2532,10 @@ export default function PVLayout({
                     />
                   ))}
                 {/* 8. Electrical Wiring Overlay: DC/AC Routing + Draggable Inverter (AC/DC) & MDP Pins */}
-                {activeStep === 4 && (
-                  <g className="electrical-wiring-layer">
+                {(activeStep === 4 || (v2 && layers.equipment !== false && allPanels.length > 0)) && (
+                  <g className="electrical-wiring-layer" pointerEvents={toolMode === "select" ? undefined : "none"}>
                     {/* DC String Routing Lines (panel cluster -> inverter) */}
-                    {allPanels.map((p) => {
+                    {activeStep === 4 && allPanels.map((p) => {
                       const cIdx = electricalSolution.panelClusterMap.get(p.id) ?? 0;
                       const invPin = electricalSolution.inverterPins[cIdx];
                       if (!invPin) return null;
@@ -2541,11 +2557,11 @@ export default function PVLayout({
                     })}
 
                     {/* AC Feeder Lines (each inverter -> MDP / PLN) */}
-                    {electricalSolution.inverterPins.map((invPin) => {
+                    {electricalSolution.acPanels.flatMap((q) => q.units.map((u) => ({ q, invPin: electricalSolution.inverterPins[u] }))).map(({ q, invPin }) => {
                       const ix = originX + invPin.x * scale;
                       const iy = originY + invPin.y * scale;
-                      const mx = originX + electricalSolution.mdpPin.x * scale;
-                      const my = originY + electricalSolution.mdpPin.y * scale;
+                      const mx = originX + q.x * scale;
+                      const my = originY + q.y * scale;
                       return (
                         <polyline
                           key={`ac-wire-${invPin.id}`}
@@ -2558,8 +2574,15 @@ export default function PVLayout({
                       );
                     })}
 
+                    {electricalSolution.acPanels.length > 1 && electricalSolution.acPanels.map((q, k) => (
+                      <g key={`acdb-${k}`} pointerEvents="none" transform={`translate(${originX + q.x * scale}, ${originY + q.y * scale}) scale(${pin})`}>
+                        <rect x={-24} y={-9} width={48} height={18} rx={3} fill="#0284c7" stroke="#ffffff" />
+                        <text y={3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill="#ffffff">ACDB-{k + 1}</text>
+                      </g>
+                    ))}
+
                     {/* Combiner Boxes (if needed) */}
-                    {electricalSolution.stringGroups
+                    {activeStep === 4 && electricalSolution.stringGroups
                       .filter((g) => g.useCombiner && g.combinerPos)
                       .map((g) => {
                         const cx = originX + g.combinerPos!.x * scale;
@@ -2584,31 +2607,28 @@ export default function PVLayout({
                       })}
 
                     {/* Draggable Inverter (AC/DC) Pins */}
-                    {electricalSolution.inverterPins.map((pin, idx) => {
-                      const cx = originX + pin.x * scale;
-                      const cy = originY + pin.y * scale;
+                    {electricalSolution.inverterPins.map((unit, idx) => {
+                      const cx = originX + unit.x * scale;
+                      const cy = originY + unit.y * scale;
                       return (
                         <g
-                          key={pin.id}
+                          key={unit.id}
                           style={{ cursor: "grab" }}
+                          transform={`translate(${cx}, ${cy}) scale(${pin})`}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                             setDraggingElecPin({ kind: "inverter", index: idx });
                             elecPinDragStartRef.current = {
                               mouseX: e.clientX,
                               mouseY: e.clientY,
-                              initialX: pin.x,
-                              initialY: pin.y,
+                              initialX: unit.x,
+                              initialY: unit.y,
                             };
                           }}
                         >
-                          <circle cx={cx} cy={cy} r="13" fill="#0d9488" stroke="#ffffff" strokeWidth="1" />
-                          <text x={cx} y={cy - 1} textAnchor="middle" fontSize="6.5" fontWeight="900" fill="#ffffff">
-                            AC/DC
-                          </text>
-                          <text x={cx} y={cy + 7} textAnchor="middle" fontSize="6" fontWeight="800" fill="#d1fae5">
-                            {pin.label}
-                          </text>
+                          <title>{unit.userDragged ? unit.label : `${unit.label}, ditempatkan otomatis. Geser untuk mengubah.`}</title>
+                          <rect x={-20} y={-9} width={40} height={18} rx={3} fill="#0d9488" stroke="#ffffff" />
+                          <text y={3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill="#ffffff">{unit.label}</text>
                         </g>
                       );
                     })}
@@ -2620,6 +2640,7 @@ export default function PVLayout({
                       return (
                         <g
                           style={{ cursor: "grab" }}
+                          transform={`translate(${mx}, ${my}) scale(${pin})`}
                           onPointerDown={(e) => {
                             e.stopPropagation();
                             setDraggingElecPin({ kind: "mdp" });
@@ -2632,8 +2653,8 @@ export default function PVLayout({
                           }}
                         >
                           <rect
-                            x={mx - 24}
-                            y={my - 11}
+                            x={-24}
+                            y={-11}
                             width="48"
                             height="22"
                             rx="4"
@@ -2641,8 +2662,8 @@ export default function PVLayout({
                             stroke="#ffffff"
                             strokeWidth="1"
                           />
-                          <text x={mx} y={my + 3} textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#ffffff">
-                            MDP/PLN
+                          <text y={3.5} textAnchor="middle" fontSize="9" fontWeight="700" fill="#ffffff">
+                            {electricalSolution.acPanels.length > 1 ? "PLN" : "ACDB"}
                           </text>
                         </g>
                       );
@@ -2731,7 +2752,7 @@ export default function PVLayout({
               onAutoRecommend={handleAutoRecommendInverter}
               onResetPins={() => {
                 setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
-                setNotice(isId ? "Posisi pin Inverter & MDP di-reset ke centroid K-Means otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
+                setNotice(isId ? "Posisi inverter dan panel AC kembali otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
               }}
             />
   );

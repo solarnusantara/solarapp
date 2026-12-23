@@ -216,13 +216,6 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-form{display:flex;flex-direction:column;gap:10px;margin:0}
 .s2-form-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .s2-form select{min-width:0;width:100%}
-.s2-sld{display:block;width:100%;max-width:1000px;margin:0 auto;font-family:"DM Sans",sans-serif}
-.s2-sld text{fill:var(--text);font-size:12px}
-.s2-sld .c{text-anchor:middle}.s2-sld .e{text-anchor:end}.s2-sld .b{font-weight:600}.s2-sld .d{fill:var(--text-2)}.s2-sld .s{font-size:10px}
-.s2-sld path,.s2-sld rect,.s2-sld circle{fill:none;stroke:var(--text);stroke-width:1.2}
-.s2-sld .sld-box{fill:var(--panel)}
-.s2-sld .sld-bus{stroke-width:4}
-.s2-sld .sld-need *{stroke:var(--text-2);stroke-dasharray:5 4}
 @media(max-width:1180px){.s2-with-left{flex-direction:column}.s2-left{flex:none;border-right:0;border-bottom:1px solid var(--border)}.s2-list{flex-direction:row}.s2-list button{flex:0 0 200px}}
 .s2-sub{display:block;padding-bottom:4px;color:var(--muted);font-size:12px}
 

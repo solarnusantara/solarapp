@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment, type FieldSegment } from "../PVLayout";
 import { deriveDesign } from "./design";
 import { designLines } from "./boq";
-import { planDxf, planOf } from "./drawings";
-import { groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionDxf, sectionOf, takeoffOf } from "./ground";
+import { planOf } from "./drawings";
+import { drawingSet } from "./cad/set";
+import { groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
 import { DEFAULT_MOUNTING, type MountingInputs } from "./mounting";
 import { mountingRows } from "./mountingRows";
 import { reportMeta, stringChecks } from "./report";
@@ -53,13 +54,14 @@ describe("tables on the ground", () => {
     // Free ground is the drawn 1,5 m plus what the tilt saves.
     expect(v.gapM).toBeCloseTo(1.5 + 4.784 * (1 - Math.cos(Math.PI / 18)), 3);
     expect(sectionOf(part, DEFAULT_MOUNTING)).toBeNull();
-    expect(sectionDxf(v).split("\r\n").filter((x) => /NaN|undefined/.test(x))).toEqual([]);
   });
   it("feeds the drawings, the quantities and the BoQ with the same posts", () => {
     const plan = planOf(d, layout)!;
     expect(d.ground).toBe(true);
     expect(plan.posts).toHaveLength(48);
-    expect(planDxf(plan, "mounting")).toContain("TIANG");
+    const set = drawingSet({ design: d, layout, project: null })!, sheet = set.sheets.find((x) => x.no === "PV-003")!;
+    expect(sheet.ents.filter((e) => e.k === "circle" && e.l === "TIANG")).toHaveLength(48 + 1); // and one in the legend
+    expect(set.sheets.map((x) => x.no)).toContain("PV-004");
     expect(mountingRows(d, layout).quantities.find((r) => r.item === "Tiang")!.value).toBe("48");
     expect(designLines(d, layout).find((l) => l.id === "sync-mt-post")!.quantity).toBe(48);
     expect(designLines(d, layout).some((l) => l.id === "sync-mt-support")).toBe(false);

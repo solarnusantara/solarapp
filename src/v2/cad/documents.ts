@@ -1,0 +1,82 @@
+// The written sheets: design basis, documents the utility asks for, calculations, and the form for tests on site.
+import type { ElectricalSolution } from "../../electricalEngine";
+import type { StudioDesign } from "../design";
+import { peSizeMm2, type InverterRow, type Protection } from "../electrical";
+import { num } from "../format";
+import type { SheetTable } from "../sheets";
+import type { StringPlan } from "./strings";
+
+type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
+/** Permen ESDM 2/2024 annex III, B.6: from which class on a document is asked for. Classes: <10, 10-100, 100-500, 500-3000, >3000 kWp. */
+const ASKED: Array<{ from: number; what: string; here: (a: { energy: boolean }) => [string, string] }> = [
+  { from: 1, what: "Pembumian, proteksi arus lebih, surja, tegangan lebih dan kurang", here: () => ["Sebagian", "EL-001, EL-003, EL-004. Setelan tegangan dari datasheet inverter"] },
+  { from: 0, what: "Datasheet proteksi inverter dan anti-islanding", here: () => ["Belum", "Lampirkan datasheet dan sertifikat inverter"] },
+  { from: 2, what: "Proteksi frekuensi lebih dan kurang", here: () => ["Belum", "Setelan dari datasheet inverter dan syarat PLN"] },
+  { from: 1, what: "Proyeksi produksi kWh", here: ({ energy }) => (energy ? ["Ada", "Laporan, bagian Energi"] : ["Belum", "Jalankan simulasi energi"]) },
+  { from: 2, what: "Proyeksi beban harian", here: () => ["Belum", "Profil beban pelanggan, dari meter atau PLN"] },
+  { from: 2, what: "Analisis hubung singkat", here: () => ["Belum", "Butuh arus hubung singkat PLN dan data trafo"] },
+  { from: 2, what: "Kajian aliran daya (loadflow)", here: () => ["Belum", "Butuh data jaringan PLN"] },
+  { from: 2, what: "Dampak harmonisa", here: () => ["Belum", "Butuh spektrum arus inverter dan data jaringan"] },
+  { from: 3, what: "Kajian stabilitas", here: () => ["Belum", "Butuh model jaringan PLN"] },
+  { from: 4, what: "Basis data prakiraan cuaca", here: () => ["Belum", "Layanan prakiraan cuaca"] },
+];
+const neg = (v: number, k: number) => (v < 0 ? `(−${num(-v, k)})` : num(v, k));
+export const capacityClass = (kwp: number): number => (kwp < 10 ? 0 : kwp <= 100 ? 1 : kwp <= 500 ? 2 : kwp <= 3000 ? 3 : 4);
+const CLASS = ["di bawah 10", "10 sampai 100", "100 sampai 500", "500 sampai 3.000", "di atas 3.000"];
+export function utilityDocuments(kwp: number, energy: boolean): T {
+  const k = capacityClass(kwp);
+  return { title: `Dokumen permohonan ke PLN, kelas ${CLASS[k]} kWp`, widths: [0.4, 0.12, 0.48], head: ["Dokumen", "Keadaan", "Letak, atau yang dibutuhkan"], rows: ASKED.filter((x) => k >= x.from).map((x) => [x.what, ...x.here({ energy })]) };
+}
+
+export const STANDARDS: T = {
+  title: "Standar acuan", widths: [0.34, 0.66], head: ["Standar", "Dipakai untuk"], rows: [
+    ["SNI 0225:2020 (PUIL)", "Penghantar, proteksi, sakelar dan pembumian"],
+    ["IEC 62548-1:2023", "Rancangan array: kabel DC, proteksi, sakelar, pembumian"],
+    ["IEC 60364-7-712:2017", "Instalasi listrik sistem surya"],
+    ["IEC 60364-5-54", "Ukuran konduktor pelindung"],
+    ["IEC 62446-1:2016 + A1:2018", "Isi dokumen, uji dan pemeriksaan"],
+    ["SNI IEC 61215", "Kualifikasi modul surya"],
+    ["SNI 1727:2020", "Beban minimum pada bangunan"],
+    ["ISO 5457, ISO 7200, ISO 128", "Lembar, kop dan garis gambar"]],
+};
+
+export function designBasis(d: StudioDesign, s: ElectricalSolution): T {
+  return { title: "Dasar desain", widths: [0.46, 0.54], head: ["Hal", "Nilai"], rows: [
+    ["Suhu terendah untuk Voc", `${num(s.tMinC)} °C`], ["Suhu sel tertinggi untuk Vmp", `${num(s.tMaxCellC)} °C`],
+    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Faktor koreksi kabel", "1,00, belum dikoreksi untuk suhu dan kelompok"],
+    ["Tegangan AC", s.inverter.acVoltage], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
+}
+
+/** Every electrical result with its rule and the numbers that went in, so a reviewer can redo it by hand. */
+export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: Protection[]): T {
+  const m = s.moduleSpec, n = s.chosenModulesPerString, inv = s.inverter, v = (x: number | null, k: number, u: string) => (x === null ? "belum ada" : `${num(x, k)} ${u}`);
+  const worst = <K extends "ibA" | "dcDropPct" | "acDropPct">(k: K) => rows.reduce((a, r) => ((r[k] ?? -1) > (a[k] ?? -1) ? r : a), rows[0]);
+  const ib = worst("ibA"), dc = worst("dcDropPct"), ac = worst("acDropPct"), p = prot[ib.index], ok = (b: boolean | null) => (b === null ? "Data kurang" : b ? "Lolos" : "Tidak lolos"), input = inv.maxDcCurrentA / Math.max(1, inv.totalDcInputs), pe = peSizeMm2(s.acCable.sizeMm2), dcV = s.stringVmpNomV, k = ac.threePhase ? "√3" : "2";
+  const fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
+  return { title: "Hitungan listrik, keadaan terberat", widths: [0.17, 0.23, 0.29, 0.1, 0.13, 0.08], head: ["Hal", "Rumus", "Angka masuk", "Hasil", "Batas", "Hasil cek"], rows: [
+    ["Voc string, dingin", "n × Voc × (1 + βVoc × (Tmin − 25))", `${n} × ${num(m.voc, 2)} V × (1 + ${neg(m.tempCoeffVoc, 3)} % × ${neg(s.tMinC - 25, 0)})`, v(s.stringVocColdV, 1, "V"), `≤ ${num(inv.maxDcVoltageV)} V`, ok(s.stringVocColdV <= inv.maxDcVoltageV)],
+    ["Vmp string, panas", "n × Vmp × (1 + γPmax × (Tsel − 25))", `${n} × ${num(m.vmp, 2)} V × (1 + ${neg(m.tempCoeffPmax, 3)} % × ${neg(s.tMaxCellC - 25, 0)})`, v(s.stringVmpHotV, 1, "V"), `≥ ${num(inv.mpptVoltageRangeV[0])} V`, ok(s.stringVmpHotV >= inv.mpptVoltageRangeV[0])],
+    ["Arus string", "Isc modul", `${num(m.isc, 2)} A, STC`, v(m.isc, 2, "A"), `≤ ${num(input, 1)} A per input`, m.isc <= input ? "Lolos" : "Perlu dicek"],
+    ["Arus balik string", "(Np − 1) × 1,25 × Isc", `Np ${num(Math.max(...rows[p === prot[0] ? 0 : ib.index].mppt.map((q) => q.strings)))}, Isc ${num(m.isc, 2)} A`, v(fuse.value, 1, "A"), m.maxSeriesFuse ? `≤ ${num(m.maxSeriesFuse)} A, atau fuse` : "fuse maks modul belum ada", fuse.check === "need" ? "Data kurang" : fuse.picked === "Tidak perlu" ? "Lolos" : fuse.picked ? "Pakai fuse" : "Tidak lolos"],
+    ["KHA kabel string", "Iz ≥ 1,25 × Imp", `1,25 × ${num(m.imp, 2)} A`, v(1.25 * m.imp, 1, "A"), `≤ ${num(s.stringCable.ampacityA)} A`, ok(1.25 * m.imp <= s.stringCable.ampacityA)],
+    [`Drop tegangan DC, ${dc.label}`, "2 × L × I × ρ / S / V", `L ${num(dc.dcLengthM, 1)} m, I ${num(m.imp, 2)} A, S ${num(s.stringCable.sizeMm2)} mm², V ${num(dcV, 0)} V`, v(dc.dcDropPct, 2, "%"), "≤ 1,5 %", ok(dc.dcDropPct <= 1.5)],
+    ["Arus AC inverter", ib.ibFromDatasheet ? "Datasheet" : "P / (√3 × V × cos φ)", ib.ibFromDatasheet ? ib.inverter.model : `${num(ib.inverter.ratedPowerKw, 1)} kW, ${num(ib.vac)} V, cos φ 0,98`, v(ib.ibA, 1, "A"), "", ""],
+    ["MCCB inverter", "In ≥ 1,25 × Ib", `1,25 × ${num(ib.ibA, 1)} A = ${num(1.25 * ib.ibA, 1)} A`, v(p.mccbA, 0, "A"), "deret IEC 60947", ok(p.mccbA !== null)],
+    ["KHA kabel AC", "Iz ≥ In", `${s.acCable.label}, faktor koreksi 1,00`, v(s.acCable.ampacityA, 0, "A"), `≥ ${v(p.mccbA, 0, "A")}`, ok(p.mccbA !== null && s.acCable.ampacityA >= p.mccbA)],
+    [`Drop tegangan AC, ${ac.label}`, `${k} × L × I × ρ / S / V`, `L ${v(ac.acLengthM, 1, "m")}, I ${num(ac.ibA, 1)} A, S ${num(s.acCable.sizeMm2)} mm², V ${num(ac.vac)} V`, v(ac.acDropPct, 2, "%"), "≤ 2 %", ok(ac.acDropPct === null ? null : ac.acDropPct <= 2)],
+    ["Konduktor PE", "S ≤ 16: S; sampai 35: 16; di atasnya S / 2", `S ${num(s.acCable.sizeMm2)} mm²`, v(pe, pe % 1 ? 1 : 0, "mm²"), "IEC 60364-5-54", "Lolos"],
+    [sums.length > 1 ? `Incomer ACDB-${full + 1}, terberat` : "Incomer ACDB", "In ≥ 1,25 × ΣIb", `1,25 × ${num(total, 1)} A = ${num(1.25 * total, 1)} A`, v(pf.incomerA, 0, "A"), "deret IEC 60947", ok(pf.incomerA !== null)],
+    ["SPD AC", "Uc ≥ 1,1 × U0", `U0 ${num(ib.threePhase ? ib.vac / Math.sqrt(3) : ib.vac, 0)} V`, v(prot[0].spdUc, 0, "V"), "", ok(prot[0].spdUc !== null)],
+    ["Kapasitas putus", "Icu ≥ arus hubung singkat", "Belum ada data PLN atau trafo", "belum ada", "", "Data kurang"]] };
+}
+
+/** What each string should show, and room to write what it does show. */
+export function stringTests(s: ElectricalSolution, plan: StringPlan): T {
+  const m = s.moduleSpec;
+  return { title: "Uji string DC", widths: [0.07, 0.07, 0.07, 0.07, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09], head: ["String", "Inverter", "MPPT", "Modul", "Voc STC (V)", "Isc STC (A)", "Voc ukur (V)", "Isc ukur (A)", "Iradiasi (W/m²)", "Suhu modul (°C)", "Isolasi (MΩ)", "Polaritas"],
+    rows: plan.strings.map((x) => [x.name, `INV-${x.inverter + 1}`, String(x.mppt), String(x.at.length), num(x.at.length * m.voc, 1), num(m.isc, 2), "", "", "", "", "", ""]) };
+}
+export const SYSTEM_TESTS: T = { title: "Uji sistem", widths: [0.36, 0.3, 0.18, 0.16], head: ["Pemeriksaan", "Acuan", "Hasil", "Tanggal, paraf"], rows: [
+  ["Fungsi sakelar dan proteksi arus lebih", "Permen ESDM 2/2024, Lampiran V", "", ""], ["Anti-islanding dan sinkron dengan jaringan", "Permen ESDM 2/2024, Lampiran V", "", ""],
+  ["Tahanan pembumian", "Permen ESDM 2/2024, Lampiran V", "", ""], ["Tahanan isolasi sistem", "Permen ESDM 2/2024, Lampiran V", "", ""],
+  ["Kontinuitas PE dan bonding rangka", "IEC 62446-1", "", ""], ["Kesesuaian dengan gambar dan pemeriksaan visual", "IEC 62446-1", "", ""]] };
