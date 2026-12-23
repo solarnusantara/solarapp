@@ -1,3 +1,4 @@
+import { levelled, type TurnedBox } from "../pv/turned";
 import type { SavedLayout } from "../engine/layoutStore";
 
 /** What a person has to supply; anything left empty holds back only the lines that need it. */
@@ -21,9 +22,9 @@ export function mountingInputs(layout: SavedLayout | null): MountingInputs {
   return { ...DEFAULT_MOUNTING, ...((layout?.settings as any)?.mounting ?? {}) };
 }
 
-export interface Box { x: number; y: number; w: number; h: number }
-/** Modules clamped to the same pair of rails. */
-export interface Run { along: "x" | "y"; from: number; to: number; at: number; depth: number; panels: Box[] }
+export type Box = TurnedBox;
+/** Modules clamped to the same pair of rails. Positions are on a canvas turned back by `rot`, so rows are level. */
+export interface Run { rot?: number; along: "x" | "y"; from: number; to: number; at: number; depth: number; panels: Box[] }
 
 /** Modules further apart than this do not share a mid clamp; it is a walkway, an obstacle or another array. */
 const MAX_CLAMP_GAP_MM = 60;
@@ -32,21 +33,23 @@ const RAILS = 2;
 /** Rails cross the long side of the module, unless `fixed` gives their direction. */
 export function railRuns(panels: Box[], fixed?: "x" | "y"): Run[] {
   const lines = new Map<string, Box[]>();
-  for (const p of panels) {
-    const along = fixed ?? (p.w <= p.h ? "x" : "y");
-    const key = `${along}${Math.round(along === "x" ? p.y : p.x)}:${Math.round(along === "x" ? p.h : p.w)}`;
-    const line = lines.get(key);
+  for (const drawn of panels) {
+    const p = levelled(drawn), along = fixed ?? (p.w <= p.h ? "x" : "y");
+    const key = `${along}${Math.round(along === "x" ? p.y : p.x)}:${Math.round(along === "x" ? p.h : p.w)}:${drawn.rot ?? 0}`;
+    // Turning leaves a hair of rounding, which may put one row on both sides of a whole millimetre.
+    const near = (d: number) => key.replace(/-?\d+/, (v) => String(Number(v) + d));
+    const line = lines.get(key) ?? (drawn.rot ? lines.get(near(1)) ?? lines.get(near(-1)) : undefined);
     if (line) line.push(p); else lines.set(key, [p]);
   }
   const runs: Run[] = [];
   for (const [key, line] of lines) {
-    const along = key[0] as "x" | "y";
+    const along = key[0] as "x" | "y", rot = Number(key.split(":")[2]) || undefined;
     const start = (p: Box) => (along === "x" ? p.x : p.y), end = (p: Box) => (along === "x" ? p.x + p.w : p.y + p.h);
     line.sort((a, b) => start(a) - start(b));
     let run: Run | null = null;
     for (const p of line) {
       if (run && start(p) - run.to <= MAX_CLAMP_GAP_MM) { run.panels.push(p); run.to = end(p); continue; }
-      run = { along, from: start(p), to: end(p), at: along === "x" ? p.y : p.x, depth: along === "x" ? p.h : p.w, panels: [p] };
+      run = { rot, along, from: start(p), to: end(p), at: along === "x" ? p.y : p.x, depth: along === "x" ? p.h : p.w, panels: [p] };
       runs.push(run);
     }
   }

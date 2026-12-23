@@ -134,7 +134,7 @@ export function PlanDrawing({ plan, sheet, scale, area }: { plan: Plan; sheet: S
   const left = X(b.x), top = Y(b.y), right = X(b.x + b.w), bottom = Y(b.y + b.h), under = Y(v.y + v.h) + (units ? 3 : 0), beside = X(v.x + v.w) + (units ? 9 : 0);
   return (
     <g>
-      {plan.modules.map((m, i) => <rect key={i} className="m" x={X(m.x)} y={Y(m.y)} width={L(m.w)} height={L(m.h)} style={sheet === "string" ? { fill: TINTS[m.inverter % TINTS.length] } : undefined} />)}
+      {plan.modules.map((m, i) => <rect key={i} className="m" x={X(m.x)} y={Y(m.y)} width={L(m.w)} height={L(m.h)} transform={m.rot ? `rotate(${m.rot} ${X(m.x + m.w / 2)} ${Y(m.y + m.h / 2)})` : undefined} style={sheet === "string" ? { fill: TINTS[m.inverter % TINTS.length] } : undefined} />)}
       {rails && plan.rails.map((l, i) => <line key={i} className="r" x1={X(l.x1)} y1={Y(l.y1)} x2={X(l.x2)} y2={Y(l.y2)} />)}
       {sheet === "mounting" && plan.posts.map((p, i) => <circle key={i} cx={X(p.x)} cy={Y(p.y)} r={0.6} style={{ fill: "#b45309" }} />)}
       {sheet === "earth" && plan.bonds.map((p, i) => <circle key={i} className="g" cx={X(p.x)} cy={Y(p.y)} r={0.7} />)}

@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
+import { corners, covers } from "./turned";
 
-interface Panel { id: number; x: number; y: number; w: number; h: number }
+interface Panel { id: number; x: number; y: number; w: number; h: number; rot?: number }
 interface Props {
   panels: Panel[]; selected: ReadonlySet<number>;
   scale: number; originX: number; originY: number;
@@ -24,7 +25,7 @@ export const ModuleLayer = memo(function ModuleLayer({ panels, selected, scale, 
       onClick={(e) => {
         const at = locate(e.clientX, e.clientY);
         // The last one drawn lies on top.
-        const hit = at && panels.filter((p) => at.x >= p.x && at.x <= p.x + p.w && at.y >= p.y && at.y <= p.y + p.h).pop();
+        const hit = at && panels.filter((p) => covers(p, at)).pop();
         if (!hit) return;
         e.stopPropagation();
         onPick(hit.id, e.shiftKey);
@@ -41,6 +42,12 @@ const n = (v: number) => Math.round(v * 100) / 100;
 function shapes(panels: Panel[], scale: number, ox: number, oy: number) {
   let frame = "", bars = "";
   for (const p of panels) {
+    if (p.rot) {
+      const c = corners(p).map((q) => ({ x: ox + q.x * scale, y: oy + q.y * scale })), mid = (i: number) => `${n((c[i].x + c[(i + 1) % 4].x) / 2)} ${n((c[i].y + c[(i + 1) % 4].y) / 2)}`;
+      frame += `M${c.map((q) => `${n(q.x)} ${n(q.y)}`).join("L")}z`;
+      if (p.w * scale > 16 && p.h * scale > 10) bars += `M${mid(0)}L${mid(2)}M${mid(1)}L${mid(3)}`;
+      continue;
+    }
     const x = ox + p.x * scale, y = oy + p.y * scale, w = Math.max(1, p.w * scale), h = Math.max(1, p.h * scale);
     frame += `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}z`;
     if (w > 16 && h > 10) bars += `M${n(x + w / 2)} ${n(y + 1)}V${n(y + h - 1)}M${n(x + 1)} ${n(y + h / 2)}H${n(x + w - 1)}`;

@@ -9,6 +9,7 @@ import { mountingInputs, type Box, type MountingInputs, type Run } from "./mount
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import type { ModuleId } from "./steps";
+import { around, outline, placed, spin } from "../pv/turned";
 import { Card, Empty, Screen, Section, Status, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
@@ -17,16 +18,15 @@ const NO_POSTS: Array<{ x: number; y: number }> = [];
 /** Plan of one segment. A single path per kind keeps a large segment cheap to draw. */
 function Plan({ runs, name, posts, rail }: { runs: Run[]; name: string; posts: Array<{ x: number; y: number }>; rail: string }) {
   const { modules, rails, clamps, box, unit } = useMemo(() => {
-    let modules = "", rails = "", clamps = "", x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let modules = "", rails = "", clamps = "";
+    const b = around(runs.flatMap((r) => r.panels.map((p) => placed(p, r.rot ?? 0)))), x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
     for (const r of runs) {
-      for (const p of r.panels) {
-        modules += `M${p.x} ${p.y}h${p.w}v${p.h}h${-p.w}z`;
-        x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h);
-      }
+      const line = (ax: number, ay: number, bx: number, by: number) => { const p = spin({ x: ax, y: ay }, r.rot ?? 0), q = spin({ x: bx, y: by }, r.rot ?? 0); return `M${p.x} ${p.y}L${q.x} ${q.y}`; };
+      for (const p of r.panels) modules += outline(placed(p, r.rot ?? 0));
       for (const f of [0.25, 0.75]) {
         const c = r.at + r.depth * f, over = 150;
-        rails += r.along === "x" ? `M${r.from - over} ${c}H${r.to + over}` : `M${c} ${r.from - over}V${r.to + over}`;
-        for (const p of r.panels.slice(1)) clamps += r.along === "x" ? `M${p.x - 90} ${c}h160` : `M${c} ${p.y - 90}v160`;
+        rails += r.along === "x" ? line(r.from - over, c, r.to + over, c) : line(c, r.from - over, c, r.to + over);
+        for (const p of r.panels.slice(1)) clamps += r.along === "x" ? line(p.x - 90, c, p.x + 70, c) : line(c, p.y - 90, c, p.y + 70);
       }
     }
     const pad = Math.max(x1 - x0, y1 - y0) * 0.03;

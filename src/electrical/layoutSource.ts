@@ -157,6 +157,8 @@ function normalizePanels(
     const panel: LayoutPanel = { id, x, y, w, h };
     const segmentId = toText(item.segmentId);
     if (segmentId) panel.segmentId = segmentId;
+    const rot = toFiniteNumber(item.rot);
+    if (rot) panel.rot = rot;
     panels.push(panel);
   });
 
@@ -496,7 +498,7 @@ export function computeLayoutFingerprint(
 
   const panelsPart = [...snapshot.panels]
     .sort((a, b) => a.id - b.id)
-    .map(p => [p.id, p.segmentId ?? "", p.x, p.y, p.w, p.h].join("|"))
+    .map(p => [p.id, p.segmentId ?? "", p.x, p.y, p.w, p.h, ...(p.rot ? [p.rot] : [])].join("|"))
     .join(";");
 
   const sitePart = snapshot.site

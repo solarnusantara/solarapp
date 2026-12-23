@@ -8,7 +8,7 @@ import type { SavedLayout } from "../engine/layoutStore";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
-export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number }> }
+export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }> }
 export interface SegmentInfo { id: string; name: string; modules: number; dcKwp: number; tilt: number | null; azimuth: number | null }
 
 export interface StudioDesign {
@@ -32,7 +32,7 @@ export interface StudioDesign {
   solution: ElectricalSolution | null;
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
-  panels: Array<{ id: number; x: number; y: number; w: number; h: number }>;
+  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number }>;
   /** false: the inverter is the automatic recommendation, nobody picked it. */
   inverterChosen: boolean;
   /** false: no inverter in the catalogue passes every string check for this layout, so the suggestion is only the closest. */
@@ -94,7 +94,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const segPanels = segs.flatMap((x) => (Array.isArray(x.panels) ? x.panels : []));
   const raw: any[] = segPanels.length ? segPanels : layout?.panels ?? [];
   const panels = raw.map((p, i) => ({
-    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm,
+    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined,
   }));
 
   const segments: SegmentInfo[] = segs.map((x) => ({
@@ -109,7 +109,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   for (const x of segments) {
     if (!x.modules) continue;
     const hit = planes.find((p) => samePlane(p, x));
-    const at = (segs.find((s) => s.id === x.id)?.panels ?? []).map((p: any) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm }));
+    const at = (segs.find((s) => s.id === x.id)?.panels ?? []).map((p: any) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined }));
     if (hit) { hit.modules += x.modules; hit.kwp += x.dcKwp; hit.panels.push(...at); }
     else planes.push({ tilt: x.tilt, azimuth: x.azimuth, modules: x.modules, kwp: x.dcKwp, panels: at });
   }
