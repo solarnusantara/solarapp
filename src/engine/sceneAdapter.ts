@@ -12,6 +12,7 @@
 import type { FieldSegment as HelioSegment, Keepout, ModuleInstance, Scene } from "./types";
 import type { SavedLayout } from "./layoutStore";
 import { isRacking } from "./racking";
+import { levelled } from "../pv/turned";
 
 const M_PER_DEG_LAT = 111319.49; // identical to GoogleMapsModal.tsx
 
@@ -176,7 +177,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
   const segById = new Map(segments.map((s) => [s.id, s]));
 
   // Panels: the segment's own list first (carries segmentId), fallback point-in-polygon.
-  const perSeg = new Map<string, Array<{ id: number; x: number; y: number; w: number; h: number }>>();
+  const perSeg = new Map<string, Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number }>>();
   for (const seg of segments) {
     if (!segIds.has(seg.id)) continue;
     for (const p of seg.panels ?? []) {
@@ -196,7 +197,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
 
   for (const [segId, panels] of perSeg) {
     const seg = segById.get(segId)!;
-    const rc = assignRowCol(panels.map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h })));
+    const rc = assignRowCol(panels.map(levelled).map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h })));
     const az = normAzimuth(Number(seg.azimuth) || 0);
     const tilt = Number(seg.tilt) || 0;
     if (panels.length > 0) wattSet.add(Number(seg.moduleWatts));

@@ -3,8 +3,10 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { surveyOf } from "./survey";
+import { spin } from "../pv/turned";
 
 interface Rect { x: number; y: number; w: number; h: number }
+interface Module extends Rect { rot?: number }
 export interface Obstacle extends Rect { /** Above the plane of the modules, in metres. */ heightM: number }
 export interface PlaneShade { /** Part of the modules without direct sun, by month and hour of solar time. */ beam: number[][]; /** Part of the sky the obstacles hide. */ diffuse: number }
 export type Shading = { state: "none" } | { state: "need"; missing: string[] } | { state: "ok"; planes: PlaneShade[] };
@@ -13,6 +15,7 @@ const RAD = Math.PI / 180;
 /** The average day of each month (Klein 1977). */
 const DAYS = [17, 47, 75, 105, 135, 162, 198, 228, 258, 288, 318, 344];
 const SAMPLE = 800;
+const BITS = Array.from({ length: 16 }, (_, i) => (i & 1) + ((i >> 1) & 1) + ((i >> 2) & 1) + (i >> 3));
 const isTree = (label: unknown) => /pohon|tree/i.test(String(label ?? ""));
 
 /** Height and azimuth of the sun, clockwise from north. The same formulas as the simulation on the server. */
@@ -36,12 +39,49 @@ function hits(px: number, py: number, dx: number, dy: number, o: Rect): boolean 
   return true;
 }
 
-export function planeShade(panels: Rect[], obstacles: Obstacle[], lat: number, northDeg: number): PlaneShade {
+/** Four points spread over a module. */
+function samplesOf(p: Module): Array<[number, number]> {
+  return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => { const d = spin({ x: (i * p.w) / 4, y: (j * p.h) / 4 }, p.rot ?? 0); return [p.x + p.w / 2 + d.x, p.y + p.h / 2 + d.y]; });
+}
+
+/** Part of a year's direct sun on a flat surface that obstacles keep from each module, 0 to 1, under a clear sky. */
+export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number): Float64Array {
+  const lost = new Float64Array(panels.length), high = obstacles.filter((o) => o.heightM > 0);
+  if (!high.length) return lost;
+  // Four points per module, modules in order of height on the drawing, so a shadow looks only at the rows it reaches.
+  const n = panels.length, order = panels.map((_, i) => i).sort((a, b) => panels[a].y + panels[a].h / 2 - panels[b].y - panels[b].h / 2);
+  const X = new Float64Array(4 * n), Y = new Float64Array(4 * n), mid = new Float64Array(n), shaded = new Uint8Array(n);
+  let reach = 0;
+  order.forEach((p, i) => { mid[i] = panels[p].y + panels[p].h / 2; samplesOf(panels[p]).forEach(([x, y], k) => { X[4 * i + k] = x; Y[4 * i + k] = y; reach = Math.max(reach, Math.abs(y - mid[i])); }); });
+  let all = 0;
+  for (const day of DAYS) for (let h = 0; h < 24; h++) {
+    const s = sunAt(lat, day, h + 0.5);
+    if (s.cosZenith <= 0.05) continue;
+    // Direct sun through clear air (Meinel 1976), on a level surface.
+    const light = 0.7 ** (1 / s.cosZenith) ** 0.678 * s.cosZenith, tan = s.cosZenith / Math.sqrt(1 - Math.min(0.999999, s.cosZenith ** 2)), a = (s.azimuth + northDeg) * RAD;
+    all += light;
+    for (const o of high) {
+      const len = (o.heightM * 1000) / tan, dx = len * Math.sin(a), dy = -len * Math.cos(a);
+      // Only modules within the shadow's own box can be touched by it.
+      const x0 = Math.min(o.x, o.x - dx), x1 = Math.max(o.x + o.w, o.x + o.w - dx), y0 = Math.min(o.y, o.y - dy), y1 = Math.max(o.y + o.h, o.y + o.h - dy);
+      let lo = 0;
+      for (let hi = n; lo < hi;) { const m = (lo + hi) >> 1; if (mid[m] < y0 - reach) lo = m + 1; else hi = m; }
+      for (let i = lo; i < n && mid[i] <= y1 + reach; i++) {
+        if (shaded[i] === 15) continue;
+        for (let k = 0, j = 4 * i; k < 4; k++, j++) if (X[j] >= x0 && X[j] <= x1 && Y[j] >= y0 && Y[j] <= y1 && hits(X[j], Y[j], dx, dy, o)) shaded[i] |= 1 << k;
+      }
+    }
+    for (let i = 0; i < n; i++) if (shaded[i]) { lost[order[i]] += light * (BITS[shaded[i]] / 4); shaded[i] = 0; }
+  }
+  return lost.map((v) => v / all);
+}
+
+export function planeShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number): PlaneShade {
   // A share of many modules does not need every module.
   const step = Math.max(1, panels.length / SAMPLE), points: Array<[number, number]> = [];
   for (let i = 0; i < panels.length; i += step) {
     const p = panels[Math.floor(i)];
-    for (const [a, b] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) points.push([p.x + p.w * a, p.y + p.h * b]);
+    points.push(...samplesOf(p));
   }
   const high = obstacles.filter((o) => o.heightM > 0);
   const hidden = (azimuth: number, tanElevation: number): number => {
@@ -65,21 +105,26 @@ export function planeShade(panels: Rect[], obstacles: Obstacle[], lat: number, n
   return { beam, diffuse: round(sum / all) };
 }
 
+/** What casts shade, or what is still unknown about it. */
+export function shadeSources(layout: SavedLayout | null, ground: boolean): { missing: string[]; obstacles: Obstacle[] } {
+  const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [], roofM = ground ? 0 : surveyOf(layout).heightM;
+  const missing = drawn.filter((o) => typeof o.heightM !== "number" || !Number.isFinite(o.heightM)).map((o) => String(o.label || "Penghalang"));
+  // A tree stands on the ground, so what reaches above the modules depends on the height of the roof.
+  if (roofM === undefined && drawn.some((o) => isTree(o.label))) missing.push("Tinggi atap di Survey");
+  return { missing, obstacles: missing.length ? [] : drawn.map((o) => ({ x: +o.x, y: +o.y, w: +o.w, h: +o.h, heightM: Math.max(0, o.heightM - (isTree(o.label) ? roofM ?? 0 : 0)) })) };
+}
+
 let last: { key: string; value: Shading } | null = null;
 
 export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading {
   const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [];
   if (!drawn.length || !d.coords || !d.planes.length) return { state: "none" };
-  const roofM = d.ground ? 0 : surveyOf(layout).heightM;
-  const missing = drawn.filter((o) => typeof o.heightM !== "number" || !Number.isFinite(o.heightM)).map((o) => String(o.label || "Penghalang"));
-  // A tree stands on the ground, so what reaches above the modules depends on the height of the roof.
-  if (roofM === undefined && drawn.some((o) => isTree(o.label))) missing.push("Tinggi atap di Survey");
+  const { missing, obstacles } = shadeSources(layout, d.ground);
   if (missing.length) return { state: "need", missing };
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
-  const obstacles: Obstacle[] = drawn.map((o) => ({ x: +o.x, y: +o.y, w: +o.w, h: +o.h, heightM: Math.max(0, o.heightM - (isTree(o.label) ? roofM ?? 0 : 0)) }));
   // Every save makes a new document; the answer only changes with what goes into it.
   let sig = 0;
-  for (const p of d.planes) for (const m of p.panels) sig = (sig * 31 + m.x * 7 + m.y * 13 + m.w + m.h) % 2147483647;
+  for (const p of d.planes) for (const m of p.panels) sig = (sig * 31 + m.x * 7 + m.y * 13 + m.w + m.h + (m.rot ?? 0)) % 2147483647;
   const key = JSON.stringify([obstacles, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
   if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north)) } };
   return last.value;

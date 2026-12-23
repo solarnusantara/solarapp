@@ -14,9 +14,12 @@ import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
-import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
+import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
 import { readDraft } from "./v2/draftImage";
 import { layoutDxf } from "./v2/drawings";
+import { moduleShade, shadeSources } from "./v2/shading";
+import { searchDraft, type Hit } from "./v2/similar";
+import { apart, around, asLine, covers, faces, lineOf, overlap, placed, spin } from "./pv/turned";
 import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
   Download,
@@ -82,7 +85,8 @@ import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "./engine/types/local";
 import { AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
 
 type Lang = "en" | "id";
-export type Panel = { id: number; x: number; y: number; w: number; h: number; segmentId?: string };
+/** `rot` turns the module clockwise around its own centre; x, y, w and h are those before turning. */
+export type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number; segmentId?: string };
 export type SystemType = "Rooftop" | "Ground-mounted";
 export type Obstacle = { id: number; x: number; y: number; w: number; h: number; label: string; heightM?: number; visible?: boolean };
 
@@ -103,6 +107,10 @@ export interface FieldSegment {
   /** Rows that stand on one table, and the free distance to the next table in mm. Unset: rows only have `gap` between them. */
   tableRows?: number;
   rowSpacing?: number;
+  /** Rows turned clockwise from level on the canvas, -90 to 90 degrees. */
+  rotation?: number;
+  /** Power limit: filling stops here. */
+  maxKwp?: number;
   panels: Panel[];
   visible: boolean;
 }
@@ -294,12 +302,11 @@ const FIT_EPS_MM = 0.5;
 
 function isPanelInsidePolygon(
   p: Pick<Panel, "x" | "y" | "w" | "h">,
-  poly: Array<{ x: number; y: number }>
+  poly: Array<{ x: number; y: number }>, e = FIT_EPS_MM,
 ): boolean {
   // A module that fits the inset polygon exactly has its corners ON the edge, where even-odd
   // ray casting is unreliable (float noise decides). Test the rectangle shrunk by FIT_EPS_MM so an
   // exact fit counts as inside; 0.5 mm is far below any real clearance.
-  const e = FIT_EPS_MM;
   const corners = [
     { x: p.x + e, y: p.y + e },
     { x: p.x + p.w - e, y: p.y + e },
@@ -333,7 +340,9 @@ export function generatePanelsForSegment(
     { x: 20000, y: 10000 },
     { x: 0, y: 10000 },
   ];
-  const setbackPoly = computeInsetPolygon(boundary, seg.setback);
+  const rot = seg.rotation || 0;
+  // Rows are laid level on a canvas that is turned back, then turned into place.
+  const setbackPoly = computeInsetPolygon(rot ? boundary.map((p) => spin(p, -rot)) : boundary, seg.setback);
 
   const isLandscape = seg.orientation === "landscape";
   const modW = isLandscape ? Math.max(seg.moduleWidth, seg.moduleHeight) : Math.min(seg.moduleWidth, seg.moduleHeight);
@@ -353,22 +362,20 @@ export function generatePanelsForSegment(
   let idCounter = Date.now() + Math.floor(Math.random() * 50000);
 
   const collidesWithObsOrWalk = (p: { x: number; y: number; w: number; h: number }) => {
-    for (const obs of obstacles) {
-      if (p.x < obs.x + obs.w && p.x + p.w > obs.x && p.y < obs.y + obs.h && p.y + p.h > obs.y) return true;
-    }
-    for (const w of walkways) {
-      if (p.x < w.x + w.w && p.x + p.w > w.x && p.y < w.y + w.h && p.y + p.h > w.y) return true;
-    }
+    for (const obs of obstacles) if (overlap(p, obs)) return true;
+    for (const w of walkways) if (overlap(p, w)) return true;
     return false;
   };
 
   const extra = seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, perTable = Math.max(1, Math.round(seg.tableRows || 1));
-  for (let y = minY, row = 1; y <= maxY - modH + FIT_EPS_MM; y += stepY + (row % perTable ? 0 : extra), row++) {
-    for (let x = minX; x <= maxX - modW + FIT_EPS_MM; x += stepX) {
-      const candidate: Panel = { id: ++idCounter, x, y, w: modW, h: modH, segmentId: seg.id };
-      if (isPanelInsidePolygon(candidate, setbackPoly) && !collidesWithObsOrWalk(candidate)) {
-        result.push(candidate);
-      }
+  // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
+  const eps = rot ? 2 : FIT_EPS_MM;
+  for (let y = minY, row = 1; y <= maxY - modH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
+    for (let x = minX; x <= maxX - modW + eps; x += stepX) {
+      const level: Panel = { id: ++idCounter, x, y, w: modW, h: modH, segmentId: seg.id };
+      if (!isPanelInsidePolygon(level, setbackPoly, eps)) continue;
+      const candidate = placed(level, rot);
+      if (!collidesWithObsOrWalk(candidate)) result.push(candidate);
     }
   }
   return result;
@@ -1105,7 +1112,7 @@ export default function PVLayout({
   /** A drawn outline becomes a segment full of modules, with the settings of the segment worked on last. */
   const addArea = (polygon: Pt[]) => {
     const base = activeSegment ?? segments[0], rest = starter ? [] : segments;
-    const seg: FieldSegment = { ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, panels: [], visible: true };
+    const seg: FieldSegment = { ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true };
     seg.panels = fill(seg, rest, { obstacles, walkways }, generatePanelsForSegment);
     store(renumber([...rest, seg]));
     setActiveSegmentId(seg.id);
@@ -1113,6 +1120,31 @@ export default function PVLayout({
     setActiveStep(2);
     setToolMode("select");
     setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.` : `${seg.name} terlalu sempit untuk modul ini.`);
+  };
+  const north = site?.rotationDeg || 0;
+  /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
+  const alignTo = (seg: FieldSegment, edge: number) => {
+    const rotation = lineOf(seg.polygon[edge], seg.polygon[(edge + 1) % seg.polygon.length]), [a, b] = faces(rotation, north);
+    const azimuth = Number((apart(a, seg.azimuth) <= apart(b, seg.azimuth) ? a : b).toFixed(1)) % 360;
+    const next = refit(segments.map((s) => (s.id === seg.id ? { ...s, rotation: rotation || undefined, azimuth } : s))), now = next.find((s) => s.id === seg.id)!;
+    store(next);
+    // A segment edited by hand keeps its modules, and refit has said so.
+    if (!now.panels.length || (now.panels[0].rot ?? 0) === rotation) setNotice(`Baris sejajar tepi, menghadap ${azimuth.toLocaleString("id-ID")}°. ${now.panels.length ? `${now.panels.length.toLocaleString("id-ID")} modul.` : "Isi segmen dengan modul untuk melihatnya."}`);
+  };
+  const shade = useMemo(() => {
+    if (!v2 || !activeSegment?.panels.length || !obstacles.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
+    const { missing, obstacles: high } = shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted");
+    return { missing, lost: missing.length ? [] : moduleShade(activeSegment.panels, high, site.coordinates.lat, north) };
+  }, [v2, activeSegment?.panels, obstacles, settings, site?.coordinates?.lat, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
+  const trimShade = (percent: number) => {
+    if (!activeSegment || !shade || !site?.coordinates) return;
+    const k = { obstacles, walkways }, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generatePanelsForSegment) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generatePanelsForSegment) : null;
+    const from = whole ?? activeSegment.panels;
+    const lost = whole ? moduleShade(whole, shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted").obstacles, site.coordinates.lat, north) : shade.lost;
+    const panels = from.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)), gone = activeSegment.panels.length - panels.length;
+    store(renumber(segments.map((s) => (s.id === activeSegment.id ? { ...s, panels } : s))));
+    setNotice(gone ? `${gone.toLocaleString("id-ID")} modul dihapus karena bayangan.` : "Modul yang terbayang dipindah ke tempat yang lebih terang.");
   };
   const copyPicked = () => {
     const k = selectedKeepout && keepoutViews.find((v) => sameKeepout(v, selectedKeepout));
@@ -1253,11 +1285,11 @@ export default function PVLayout({
     const keep = [...keepoutViews].reverse().find((v) => v.visible && inBox(v));
     if (keep) { target.keepout = { kind: keep.kind, id: keep.id }; setSelectedKeepout(target.keepout); setActiveStep(3); }
     else if (!starter) {
-      const shown = segments.filter((s) => s.visible), byModule = [...shown].reverse().find((s) => s.panels.some(inBox));
+      const shown = segments.filter((s) => s.visible), byModule = [...shown].reverse().find((s) => s.panels.some((p) => covers(p, at)));
       const seg = byModule ?? [...shown].reverse().find((s) => isPointInPolygon(at.x, at.y, s.polygon)) ?? shown.find((s) => nearestEdge(s.polygon, at).off <= tol);
       if (seg) {
         target.segment = seg.id;
-        target.module = seg.panels.find(inBox)?.id;
+        target.module = seg.panels.find((p) => covers(p, at))?.id;
         const corner = seg.polygon.findIndex((p) => Math.hypot(p.x - at.x, p.y - at.y) <= tol), edge = nearestEdge(seg.polygon, at);
         if (corner >= 0) target.corner = corner; else if (edge.off <= tol) target.edge = edge;
         setActiveSegmentId(seg.id); setSelectedKeepout(null); setActiveStep(2);
@@ -1272,6 +1304,7 @@ export default function PVLayout({
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
+      if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
@@ -1280,6 +1313,31 @@ export default function PVLayout({
     if (!t.keepout && !seg) items.push(["Gambar area", () => pickTool("polygon"), "P"], ["Gambar kotak", () => pickTool("rectangle"), "R"], ["Penghalang", () => pickTool("keepout"), "K"], ["Pas ke layar", () => { setZoom(1); setPan({ x: 0, y: 0 }); }, "F"]);
     if (clip.current && !t.keepout) items.push(null, ["Tempel", () => pickTool("place"), "Ctrl+V"]);
     return items;
+  };
+
+  // Obstacles that look alike on the draft
+  const [alike, setAlike] = useState<{ id: number; least: number; hits: Hit[] } | null>(null);
+  const alikeShown = alike && selectedKeepout?.kind === "obstacle" && selectedKeepout.id === alike.id ? alike.hits.filter((h) => h.score >= alike.least && !obstacles.some((o) => overlap(o, h))) : [];
+  useEffect(() => setAlike(null), [selectedKeepout?.id]);
+  const findAlike = async () => {
+    const like = obstacles.find((o) => o.id === selectedKeepout?.id);
+    if (!like || !draft) return;
+    setNotice("Mencari di draft.");
+    try {
+      const hits = await searchDraft(draft, like), inside = (x: number, y: number) => segments.some((s) => s.visible && isPointInPolygon(x, y, s.polygon));
+      // On a roof the search stays on the roofs.
+      const near = !starter && inside(like.x + like.w / 2, like.y + like.h / 2) ? hits.filter((h) => inside(h.x + h.w / 2, h.y + h.h / 2)) : hits;
+      setAlike(near.length ? { id: like.id, least: 0.7, hits: near } : null);
+      setNotice(near.length ? "" : "Tidak ada yang mirip di draft.");
+    } catch (e) { setNotice((e as Error).message); }
+  };
+  const addAlike = () => {
+    const like = obstacles.find((o) => o.id === alike?.id);
+    if (!like) return;
+    const t = Date.now(), kind = like.label.replace(/\s+\d+$/, "");
+    const next = [...obstacles, ...alikeShown.map((h, i) => ({ id: t + i, x: h.x, y: h.y, w: h.w, h: h.h, label: `${kind} ${obstacles.length + 1 + i}`, heightM: like.heightM }))];
+    setAlike(null); setObstacles(next); settleKeepouts(next, walkways);
+    setNotice(`${alikeShown.length.toLocaleString("id-ID")} penghalang ditambahkan.`);
   };
 
   const applyOverlays = (next: Overlay[]) => {
@@ -1557,7 +1615,7 @@ export default function PVLayout({
     const visible = list.filter((s) => s.visible !== false);
     // Ids are made per segment from the clock; numbering them together keeps them apart.
     let id = Math.max(Date.now(), ...list.flatMap((s) => s.panels.map((p) => p.id)));
-    const next = list.map((s) => (visible.includes(s) ? { ...s, panels: generatePanelsForSegment(s, obstacles, walkways).map((p) => ({ ...p, id: ++id })) } : s));
+    const next = list.map((s) => (visible.includes(s) ? { ...s, panels: generatePanelsForSegment(s, obstacles, walkways).slice(0, roomFor(s)).map((p) => ({ ...p, id: ++id })) } : s));
     setSegments(next);
     setSelectedIds(new Set());
     pushHistory(next, obstacles, walkways);
@@ -1795,10 +1853,10 @@ export default function PVLayout({
 
   // Export CSV BoQ
   const handleExportCsv = () => {
-    let csv = "Segment,Modul ID,X (mm),Y (mm),Lebar (mm),Panjang (mm),Watt (Wp)\n";
+    let csv = "Segment,Modul ID,X (mm),Y (mm),Lebar (mm),Panjang (mm),Putar (derajat),Watt (Wp)\n";
     segments.forEach(seg => {
       seg.panels.forEach(p => {
-        csv += `"${seg.name}",${p.id},${p.x},${p.y},${p.w},${p.h},${seg.moduleWatts}\n`;
+        csv += `"${seg.name}",${p.id},${p.x},${p.y},${p.w},${p.h},${p.rot ?? 0},${seg.moduleWatts}\n`;
       });
     });
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -2551,6 +2609,8 @@ export default function PVLayout({
                     host={wrapRef.current} targets={cornersOf(null)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
+                {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
+                  onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setAlike((a) => a && { ...a, hits: a.hits.filter((x) => x !== h) }); }} />)}
                 <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
               </g>
 
@@ -2576,8 +2636,22 @@ export default function PVLayout({
   );
   const keepoutItem = keepoutViews.find((v) => sameKeepout(v, selectedKeepout)) ?? null;
   const keepoutPane = readUi() === "v2" ? (
+            <>
             <KeepoutInspector key={keepoutItem?.key} item={keepoutItem} onRemove={() => keepoutItem && deleteKeepout(keepoutItem)}
               onChange={(patch) => { if (keepoutItem) { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); } }} />
+            {keepoutItem?.kind === "obstacle" && <Section title="Penghalang serupa">
+              {!draft ? <p className="s2-note">Buka foto drone, PDF, atau DXF sebagai draft untuk mencari penghalang yang mirip.</p>
+              : !alike ? <button type="button" className="s2-btn is-wide" onClick={() => void findAlike()}>Cari yang serupa di draft</button>
+              : <>
+                <label className="s2-field">Kemiripan minimal {Math.round(alike.least * 100)}%
+                  <input type="range" min="0.5" max="0.95" step="0.05" value={alike.least} onChange={(e) => setAlike({ ...alike, least: Number(e.target.value) })} />
+                </label>
+                <button type="button" className="s2-btn is-wide" disabled={!alikeShown.length} onClick={addAlike}>Tambah {alikeShown.length.toLocaleString("id-ID")} penghalang</button>
+                <p className="s2-note">Klik kotak putus-putus di gambar untuk melewatinya. Ukuran dan tingginya disalin dari penghalang ini, jadi periksa lagi.</p>
+                <button type="button" className="s2-link" onClick={() => setAlike(null)}>Batal</button>
+              </>}
+            </Section>}
+            </>
   ) : (
             <KeepoutsPanel
               walkways={walkways}
@@ -2709,6 +2783,9 @@ export default function PVLayout({
               others={segments.length - 1}
               lat={site?.coordinates?.lat ?? null}
               ground={settings.system === "Ground-mounted"}
+              north={north}
+              shade={shade}
+              onShadeTrim={trimShade}
               onFillAll={() => fillSegments(segments)}
               onCopy={copyToAll}
               onFitMap={site ? fitSegmentToMap : undefined}

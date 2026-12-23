@@ -71,6 +71,8 @@ export interface LayoutPanel {
   w: number;
   /** mm */
   h: number;
+  /** Degrees clockwise around its own centre; x, y, w and h are those before turning. */
+  rot?: number;
   /** Present only after the PV Layout segment model ships. */
   segmentId?: string;
 }

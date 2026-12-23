@@ -2,6 +2,7 @@
 // Everything is in millimetres on the canvas, y down.
 import type { FieldSegment, Obstacle, Panel, Walkway } from "../PVLayout";
 import type { Overlay } from "../pv/overlayModel";
+import { overlap, type TurnedBox } from "../pv/turned";
 
 export interface Pt { x: number; y: number }
 export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
@@ -103,19 +104,21 @@ export const starterPolygon = (w: number, h: number): Pt[] => rectOf({ x: 2000, 
 // Modules follow their segment ------------------------------------------------------------------
 export interface Keepouts { obstacles: Obstacle[]; walkways: Walkway[] }
 type Generate = (s: FieldSegment, obstacles: Obstacle[], walkways: Walkway[]) => Panel[];
-const hits = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w - 1 && a.x + a.w > b.x + 1 && a.y < b.y + b.h - 1 && a.y + a.h > b.y + 1;
+const hits = (a: TurnedBox, b: TurnedBox) => overlap(a, b, 1);
 const boxOf = (p: Pt[]) => { const x = Math.min(...p.map((q) => q.x)), y = Math.min(...p.map((q) => q.y)); return { x, y, w: Math.max(...p.map((q) => q.x)) - x, h: Math.max(...p.map((q) => q.y)) - y }; };
 
-/** Fills a segment, leaving out places where another segment already has modules. */
+/** How many modules the power limit of a segment allows. */
+export const roomFor = (seg: Pick<FieldSegment, "maxKwp" | "moduleWatts">): number => (seg.maxKwp && seg.moduleWatts > 0 ? Math.floor((seg.maxKwp * 1000) / seg.moduleWatts + 1e-9) : Infinity);
+/** Fills a segment, leaving out places where another segment already has modules, up to its power limit. */
 export function fill(seg: FieldSegment, others: FieldSegment[], k: Keepouts, generate: Generate): Panel[] {
   const box = boxOf(seg.polygon), taken = others.filter((o) => o.id !== seg.id && o.visible !== false).flatMap((o) => o.panels.filter((p) => hits(p, box)));
   const made = generate(seg, k.obstacles, k.walkways);
-  return taken.length ? made.filter((p) => !taken.some((t) => hits(p, t))) : made;
+  return (taken.length ? made.filter((p) => !taken.some((t) => hits(p, t))) : made).slice(0, roomFor(seg));
 }
 /** Whether the modules are still exactly what the filler would lay. */
 export const isUntouched = (seg: FieldSegment, others: FieldSegment[], k: Keepouts, generate: Generate) => sameModules(seg.panels, fill(seg, others, k, generate));
-const SHAPE = ["orientation", "gap", "setback", "moduleWidth", "moduleHeight", "tableRows", "rowSpacing"] as const;
-const sameModules = (a: Panel[], b: Panel[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 1 && Math.abs(p.y - b[i].y) < 1 && Math.abs(p.w - b[i].w) < 1 && Math.abs(p.h - b[i].h) < 1);
+const SHAPE = ["orientation", "gap", "setback", "moduleWidth", "moduleHeight", "tableRows", "rowSpacing", "rotation"] as const;
+const sameModules = (a: Panel[], b: Panel[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 1 && Math.abs(p.y - b[i].y) < 1 && Math.abs(p.w - b[i].w) < 1 && Math.abs(p.h - b[i].h) < 1 && (p.rot ?? 0) === (b[i].rot ?? 0));
 
 /**
  * The modules of a segment after it or a keepout changed. A segment as the filler left it is filled again.
@@ -126,7 +129,7 @@ export function follow(before: FieldSegment, after: FieldSegment, others: FieldS
   if (!before.panels.length) return { segment: after, kept: false };
   const d = { x: after.polygon[0].x - before.polygon[0].x, y: after.polygon[0].y - before.polygon[0].y };
   const moved = after.polygon.length === before.polygon.length && after.polygon.every((p, i) => p.x - before.polygon[i].x === d.x && p.y - before.polygon[i].y === d.y);
-  const sameShape = moved && SHAPE.every((key) => (before[key] ?? null) === (after[key] ?? null)), still = sameShape && !d.x && !d.y;
+  const sameShape = moved && SHAPE.every((key) => (before[key] ?? null) === (after[key] ?? null)) && roomFor(before) === roomFor(after), still = sameShape && !d.x && !d.y;
   const sameKeep = was.obstacles === now.obstacles && was.walkways === now.walkways;
   if (still && sameKeep) return { segment: after, kept: false };
   if (isUntouched(before, others, was, generate)) return { segment: { ...after, panels: fill(after, others, now, generate) }, kept: false };

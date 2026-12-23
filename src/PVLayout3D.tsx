@@ -28,7 +28,7 @@ import {
   Cloud
 } from "lucide-react";
 
-type Panel = { id: number; x: number; y: number; w: number; h: number };
+type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number };
 type Obstacle = { id: number; x: number; y: number; w: number; h: number; label?: string; heightM?: number };
 type Site = { coordinates?: { lat: number; lng: number }; address?: string; polygonCorners?: Array<{ x: number; y: number }> };
 type DemGrid = { rows: number; cols: number; elevations: number[]; min: number; max: number; source: string; fetchedAt: string };
@@ -966,7 +966,7 @@ export default function PVLayout3D({
     }
 
     const groupM = new THREE.Matrix4(), partM = new THREE.Matrix4(), outM = new THREE.Matrix4();
-    const euler = new THREE.Euler(), quat = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    const euler = new THREE.Euler(), quat = new THREE.Quaternion(), yaw = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
     const pos = new THREE.Vector3(), scl = new THREE.Vector3();
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
     const upVec = new THREE.Vector3(0, 1, 0);
@@ -1017,6 +1017,7 @@ export default function PVLayout3D({
       const base = surfaceY(x, z) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35);
 
       euler.set(0, 0, 0);
+      const inRoof = mode === "roof-segments" || mode === "terrain" || mode === "roof-single" || (mode !== "roof-flat" && (mode === "roof-gable" || isMultiBay));
       if (mode === "roof-segments") {
         const wb = findWingAt(x, z);
         if (wb) {
@@ -1060,7 +1061,12 @@ export default function PVLayout3D({
         euler.x = -tilt * (Math.PI / 180);
       }
 
-      groupM.compose(pos.set(x, base, z), quat.setFromEuler(euler), one);
+      // A turned module on a sloping roof lies in the roof; one with a frame of its own turns together with that frame.
+      const turned = -(Number(p.rot) || 0) * (Math.PI / 180);
+      quat.setFromEuler(euler);
+      yaw.setFromAxisAngle(upVec, turned);
+      if (inRoof) quat.multiply(yaw); else quat.premultiply(yaw);
+      groupM.compose(pos.set(x, base, z), quat, one);
       put(panelIM, i, 0, 0, 0, w, 0.055, h);
       put(railIM, i * 2, 0, -0.045, -h * 0.32, isGroundMount ? w * 1.03 : w * 0.96, 0.04, 0.05);
       put(railIM, i * 2 + 1, 0, -0.045, h * 0.32, isGroundMount ? w * 1.03 : w * 0.96, 0.04, 0.05);
@@ -1070,18 +1076,18 @@ export default function PVLayout3D({
         if (i % 2 === 0) {
           const groundLvl = surfaceY(x, z);
           const tiltRad = Math.abs(euler.x) || tilt * (Math.PI / 180);
-          const zFront = z + h * 0.3;
-          const zRear = z - h * 0.3;
+          const zFront = z + h * 0.3 * Math.cos(turned), xFront = x + h * 0.3 * Math.sin(turned);
+          const zRear = z - h * 0.3 * Math.cos(turned), xRear = x - h * 0.3 * Math.sin(turned);
           const yFrontTop = Math.max(groundLvl + 0.3, base - Math.sin(tiltRad) * (h * 0.3) - 0.06);
           const yRearTop = Math.max(groundLvl + 0.4, base + Math.sin(tiltRad) * (h * 0.3) - 0.06);
           const hFront = Math.max(0.2, yFrontTop - groundLvl);
           const hRear = Math.max(0.2, yRearTop - groundLvl);
           // Front & Rear vertical HDG posts
-          putWorldBox(legIM, i * 2, x, groundLvl + hFront / 2, zFront, 0.075, hFront, 0.075);
-          putWorldBox(legIM, i * 2 + 1, x, groundLvl + hRear / 2, zRear, 0.075, hRear, 0.075);
+          putWorldBox(legIM, i * 2, xFront, groundLvl + hFront / 2, zFront, 0.075, hFront, 0.075);
+          putWorldBox(legIM, i * 2 + 1, xRear, groundLvl + hRear / 2, zRear, 0.075, hRear, 0.075);
           // Diagonal A-Frame bracing strut
-          p1Vec.set(x, groundLvl + 0.18, zFront);
-          p2Vec.set(x, yRearTop - 0.08, zRear);
+          p1Vec.set(xFront, groundLvl + 0.18, zFront);
+          p2Vec.set(xRear, yRearTop - 0.08, zRear);
           putWorldBeam(braceIM, i, p1Vec, p2Vec, 0.045);
           // Concrete strip/pad footing resting on ground
           putWorldBox(footingIM, i, x, groundLvl + 0.11, z, 0.36, 0.22, h * 0.78);

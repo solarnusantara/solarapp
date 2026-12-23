@@ -1,3 +1,4 @@
+import { around, outline } from "../pv/turned";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
@@ -61,11 +62,11 @@ function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: numb
   const s = data.design.solution!, panels = data.design.panels;
   const { paths, box } = useMemo(() => {
     const paths = s.stringGroups.map(() => "");
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const all = around(panels);
+    let x0 = all.x, y0 = all.y, x1 = all.x + all.w, y1 = all.y + all.h;
     for (const p of panels) {
       const i = s.panelClusterMap.get(p.id) ?? 0;
-      if (paths[i] !== undefined) paths[i] += `M${p.x} ${p.y}h${p.w}v${p.h}h${-p.w}z`;
-      x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h);
+      if (paths[i] !== undefined) paths[i] += outline(p);
     }
     for (const p of s.inverterPins) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
     const pad = Math.max(x1 - x0, y1 - y0) * 0.04;

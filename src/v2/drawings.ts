@@ -1,10 +1,11 @@
 // Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
+import { around, corners, spin, type TurnedBox } from "../pv/turned";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
 import { mountingInputs } from "./mounting";
 
-export interface Rect { x: number; y: number; w: number; h: number }
+export type Rect = TurnedBox;
 export interface Line { x1: number; y1: number; x2: number; y2: number }
 export interface Plan {
   modules: Array<Rect & { inverter: number }>;
@@ -28,20 +29,15 @@ export interface Plan {
 export const PAPER = { w: 420, h: 297, area: { x: 26, y: 26, w: 290, h: 245 } } as const;
 const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000];
 
-const bounds = (r: Rect[]): Rect => {
-  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-  for (const p of r) { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x + p.w); d = Math.max(d, p.y + p.h); }
-  return { x: a, y: b, w: c - a, h: d - b };
-};
 /** Block letters as on a roof plan: A to Z, then AA. */
 export const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
 
 export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null {
   if (!d.panels.length) return null;
   const s = d.solution;
-  const modules = d.panels.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, inverter: s?.panelClusterMap.get(p.id) ?? 0 }));
+  const modules = d.panels.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, inverter: s?.panelClusterMap.get(p.id) ?? 0 }));
   const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
-  const blocks = segs.map((x, i) => ({ ...bounds(x.panels as Rect[]), name: letter(i), modules: x.panels.length }));
+  const blocks = segs.map((x, i) => ({ ...around(x.panels as Rect[]), name: letter(i), modules: x.panels.length }));
   const shown = (x: { visible?: boolean }) => x.visible !== false;
   const keepouts = [
     ...(layout?.obstacles ?? []).filter(shown).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, label: o.label || "Penghalang" })),
@@ -50,8 +46,8 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const runs = runsOf(d.ground, d.panels);
   const posts = d.ground ? (segs.length ? segs.map((x) => x.panels as Rect[]) : [d.panels]).flatMap((x) => postPoints(groundTables(runsOf(true, x)), mountingInputs(layout))) : [];
   const rails = runs.flatMap((r) => [0.25, 0.75].map((k): Line => {
-    const at = r.at + r.depth * k;
-    return r.along === "x" ? { x1: r.from, y1: at, x2: r.to, y2: at } : { x1: at, y1: r.from, x2: at, y2: r.to };
+    const at = r.at + r.depth * k, along = (v: number) => spin(r.along === "x" ? { x: v, y: at } : { x: at, y: v }, r.rot ?? 0), a = along(r.from), b = along(r.to);
+    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
   }));
   // Equipment positions nobody placed are the solver's guess; a drawing must not show them as decided.
   const placed = !!d.config?.inverterPins?.length;
@@ -59,7 +55,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const panel = d.config?.mdpPin && s ? { x: s.mdpPin.x, y: s.mdpPin.y } : null;
   const cables = panel ? inverters.map((i) => ({ label: i.label, points: [{ x: i.x, y: i.y }, { x: panel.x, y: i.y }, panel] })) : [];
   const spots = [...inverters, ...(panel ? [panel] : [])].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
-  return { modules, blocks, keepouts, rails, inverters, panel, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: bounds([...modules, ...keepouts]), view: bounds([...modules, ...keepouts, ...spots]) };
+  return { modules, blocks, keepouts, rails, inverters, panel, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around([...modules, ...keepouts]), view: around([...modules, ...keepouts, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number } = PAPER.area): number {
@@ -77,7 +73,7 @@ const addShape = (o: Dxf, pts: Array<{ x: number; y: number }>, layer: string) =
   for (const p of pts) o.push(0, "VERTEX", 8, layer, 10, f(p.x), 20, f(-p.y), 30, 0);
   o.push(0, "SEQEND", 8, layer);
 };
-const addRect = (o: Dxf, r: Rect, layer: string) => addShape(o, [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }], layer);
+const addRect = (o: Dxf, r: Rect, layer: string) => addShape(o, corners(r), layer);
 const addText = (o: Dxf, x: number, y: number, h: number, t: string, layer: string) => o.push(0, "TEXT", 8, layer, 10, f(x), 20, f(-y), 30, 0, 40, h, 1, ascii(t));
 const openDxf = (layers: string[]): Dxf => {
   const o: Dxf = [0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1009", 0, "ENDSEC", 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, layers.length];
@@ -105,7 +101,7 @@ export function layoutDxf(p: LayoutParts): string {
   for (const w of p.walkways.filter(shown)) { addRect(o, w, "JALUR_JALAN"); addText(o, w.x, w.y - 150, 300, w.label || "Jalur jalan", "JALUR_JALAN"); }
   const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
   // R12 has no unit setting, so the drawing says it itself.
-  if (all.length) { const b = bounds(all); addText(o, b.x, b.y + b.h + 1500, 600, "Satuan: 1 unit = 1 mm. Skala 1:1.", "CATATAN"); }
+  if (all.length) { const b = around(all); addText(o, b.x, b.y + b.h + 1500, 600, "Satuan: 1 unit = 1 mm. Skala 1:1.", "CATATAN"); }
   return closeDxf(o);
 }
 
