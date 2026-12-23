@@ -17,7 +17,8 @@ export interface IecCableOption {
   sizeMm2: number;
   material: CableMaterial;
   label: string;
-  ampacityA: number; // IEC 60364-5-52 ref (Method E/C, 30°C ambient, XLPE/PV1-F)
+  /** In air: AC cables at 30 °C (IEC 60364-5-52), PV cables at 60 °C already (EN 50618). */
+  ampacityA: number;
 }
 
 // Resistivity at ~70°C operating conductor temperature (Ohm·mm²/m)
@@ -79,6 +80,23 @@ export interface ElectricalDesignConfig {
   tMaxCellC: number; // Hottest cell temp (°C) for Vmp_min check
   inverterPins: EquipmentPin[];
   mdpPin?: EquipmentPin | null;
+  /** Hottest air around the AC cables, and how they lie on the tray. Absent: the design rule. */
+  cableAirC?: number | null;
+  acLaying?: AcLaying | null;
+}
+
+/** "apart": at least two diameters of air between neighbours, where the standard asks for no reduction. */
+export type AcLaying = "apart" | "touching";
+/** The air temperature low-voltage switchgear is rated for (IEC 61439-1), used until somebody gives the site's own. */
+export const CABLE_AIR_C = 40;
+/** IEC 60364-5-52 table B.52.17: one layer of touching multi-core cables on a perforated tray. From nine on it stays the same. */
+const TOUCHING = [1, 0.88, 0.82, 0.77, 0.75, 0.73, 0.73, 0.72, 0.72];
+export interface AcFactors { airC: number; laying: AcLaying; circuits: number; group: number; temp: number; total: number }
+/** What is left of the table current of a cable where it lies. The temperature part is the rule behind table B.52.14. */
+export function acFactors(c: IecCableOption, config: Pick<ElectricalDesignConfig, "cableAirC" | "acLaying">, circuits: number): AcFactors {
+  const airC = Number(config.cableAirC) || CABLE_AIR_C, laying = config.acLaying ?? "apart", hot = c.label.startsWith("NYY") ? 70 : 90;
+  const temp = Math.sqrt(Math.max(0, hot - airC) / (hot - 30)), group = laying === "touching" ? TOUCHING[Math.min(Math.max(1, circuits), 9) - 1] : 1;
+  return { airC, laying, circuits, group, temp, total: temp * group };
 }
 
 export interface ValidationItem {
@@ -151,6 +169,9 @@ export interface ElectricalSolution {
   acCable: IecCableOption;
   /** What its breaker and the voltage drop ask for; differs from `acCable` when another size is stored. */
   acCableAuto: IecCableOption;
+  /** What `acCable` carries where it lies, and why. */
+  acIzA: number;
+  acFactors: AcFactors;
   dcVoltageDropPct: number;
   /** null until the AC panel is placed in the layout. */
   acVoltageDropPct: number | null;
@@ -291,11 +312,11 @@ export function calcAcVoltageDropPct(
 export const BREAKERS_A = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6300];
 
 /** The smallest cable that its breaker protects and that keeps the drop within 2%. */
-export function recommendAcCable(currentA: number, lengthM: number, isThreePhase: boolean): IecCableOption {
+export function recommendAcCable(currentA: number, lengthM: number, isThreePhase: boolean, factor: (c: IecCableOption) => number = () => 1): IecCableOption {
   const minAmp = BREAKERS_A.find((a) => a >= currentA * 1.25 - 1e-9) ?? currentA * 1.25;
   for (const c of IEC_AC_CABLES) {
     if (c.material !== "Cu") continue;
-    if (c.ampacityA < minAmp) continue;
+    if (c.ampacityA * factor(c) < minAmp) continue;
     const vd = calcAcVoltageDropPct(lengthM, currentA, isThreePhase, c);
     if (vd <= 2.0) return c;
   }
@@ -598,8 +619,11 @@ export function solveElectricalDesign(
     recommendDcCable(moduleSpec.imp, avgStringLengthM, stringVmpNomV);
 
   const acMaxA = Math.max(inverter.maxAcCurrentA || acCurrentPerInverter, secondaryInverter?.maxAcCurrentA || 0);
-  const acCableAuto = recommendAcCable(acMaxA, totalModules ? longestAcM : 0, isThreePhase);
+  // The feeders of one AC panel share its tray.
+  const feeders = Math.max(1, ...acPanels.map((q) => q.units.length)), factorsOf = (c: IecCableOption) => acFactors(c, config, feeders);
+  const acCableAuto = recommendAcCable(acMaxA, totalModules ? longestAcM : 0, isThreePhase, (c) => factorsOf(c).total);
   const acCable = IEC_AC_CABLES.find((c) => c.id === config.acCableId) || acCableAuto;
+  const cableFactors = factorsOf(acCable), acIzA = acCable.ampacityA * cableFactors.total, autoIzA = acCableAuto.ampacityA * factorsOf(acCableAuto).total;
 
   const dcVoltageDropPct = calcDcVoltageDropPct(avgStringLengthM, moduleSpec.imp, stringVmpNomV, stringCable);
   // The longest feeder decides: an average would pass while the farthest inverter does not.
@@ -756,9 +780,9 @@ export function solveElectricalDesign(
 
   // 7. The feeder must carry whatever its breaker lets through.
   const breakerA = BREAKERS_A.find((a) => a >= acMaxA * 1.25 - 1e-9);
-  if (breakerA && acCable.ampacityA < breakerA) validations.push({
+  if (breakerA && acIzA < breakerA) validations.push({
     id: "ac-cable", status: "warn", label: "Kabel AC lebih lemah dari MCCB",
-    detail: `${acCable.label} mampu ${n(acCable.ampacityA)} A, MCCB ${n(breakerA)} A. ${acCableAuto.ampacityA >= breakerA ? `Pakai ${n(acCableAuto.sizeMm2)} mm².` : "Butuh kabel paralel."}`,
+    detail: `${acCable.label} mampu ${n(acIzA)} A pada udara ${n(cableFactors.airC)} °C${cableFactors.group < 1 ? ", rapat di tray" : ""}, MCCB ${n(breakerA)} A. ${autoIzA >= breakerA ? `Pakai ${n(acCableAuto.sizeMm2)} mm².` : cableFactors.group < 1 ? "Beri jarak antar kabel, atau pakai kabel paralel." : "Butuh kabel paralel."}`,
   });
 
   const overallStatus = validations.some((v) => v.status === "fail")
@@ -800,6 +824,8 @@ export function solveElectricalDesign(
     stringCable,
     acCable,
     acCableAuto,
+    acIzA,
+    acFactors: cableFactors,
     dcVoltageDropPct,
     acVoltageDropPct,
     wireSchedule,

@@ -2,6 +2,7 @@ import { around, outline } from "../pv/turned";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
+import { CABLE_AIR_C } from "../electricalEngine";
 import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import CatalogPicker from "./CatalogPicker";
 import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
@@ -191,6 +192,21 @@ function download(name: string, text: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
+/** Two facts about the site decide what a cable carries. Both start from the design rule and can be given back to it. */
+function Laying({ data }: { data: StudioData }) {
+  const s = data.design.solution!, c = data.design.config!, f = s.acFactors, [error, setError] = useState<string | null>(null);
+  const save = (p: Parameters<StudioData["saveElectrical"]>[0]) => void data.saveElectrical(p).then(setError);
+  return (
+    <Section title="Pemasangan kabel AC">
+      <label className="s2-field"><span>Jarak di tray</span><select className="s2-input" value={f.laying} onChange={(e) => save({ acLaying: e.target.value === "touching" ? "touching" : null })}><option value="apart">Berjarak 2 × diameter</option><option value="touching">Rapat</option></select></label>
+      <label className="s2-field"><span>Suhu udara tertinggi</span><select className="s2-input" value={f.airC} onChange={(e) => save({ cableAirC: Number(e.target.value) === CABLE_AIR_C ? null : Number(e.target.value) })}>{[...new Set([30, 35, 40, 45, 50, 55, f.airC])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} °C{t === CABLE_AIR_C ? ", bawaan" : ""}</option>)}</select></label>
+      <Row label="Faktor suhu" value={num(f.temp, 2)} /><Row label={`Faktor kelompok, ${num(f.circuits)} kabel`} value={num(f.group, 2)} />
+      <p className="s2-note">{s.acCable.label} dari {num(s.acCable.ampacityA)} A menjadi {num(s.acIzA)} A. IEC 60364-5-52, Tabel B.52.14 dan B.52.17. {c.cableAirC ? "" : "Suhu 40 °C adalah batas udara panel di IEC 61439. "}Kabel string sudah dinilai pada udara 60 °C.</p>
+      {error && <p className="s2-note is-warn" role="alert">{error}</p>}
+    </Section>
+  );
+}
+
 export function CableScreen({ data, go }: Props) {
   const { rows } = useInverter(data);
   const s = data.design.solution;
@@ -207,9 +223,9 @@ export function CableScreen({ data, go }: Props) {
         <Row label="Panjang DC" value="Siku, ditambah 4 m" />
       </Section>
       <Section title="Total DC"><Row label={s.stringCable.label} value={`${num(dcTotal)} m`} /><p className="s2-note">Kutub plus dan minus, belum termasuk sisa potong.</p></Section>
+      <Laying data={data} />
       <Section title="Belum dihitung">
-        <Row label="Koreksi suhu atap" value="Perlu data" tone="warn" /><Row label="Pengelompokan di tray" value="Perlu data" tone="warn" /><Row label="Isi tray" value="Perlu data" tone="warn" />
-        <p className="s2-note">KHA memakai faktor koreksi 1,00. Untuk tray, pakai Alat cepat.</p>
+        <Row label="Isi tray" value="Perlu data" tone="warn" />
         <button type="button" className="s2-link" onClick={() => go("tools")}>Buka Alat cepat</button>
       </Section>
     </>}>
@@ -226,7 +242,7 @@ export function CableScreen({ data, go }: Props) {
       <Section title="Feeder AC">
         <Table label="Feeder AC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
           { head: "Ruas", cell: (r) => `${r.label} ke ACDB` }, { head: "Ib", right: true, cell: (r) => `${num(r.ibA, 1)} A` }, { head: "1,25 × Ib", right: true, cell: (r) => `${num(r.ibA * 1.25, 1)} A` },
-          { head: "Kabel", cell: () => s.acCable.label }, { head: "KHA", right: true, cell: () => `${num(s.acCable.ampacityA)} A` },
+          { head: "Kabel", cell: () => s.acCable.label }, { head: "KHA", right: true, cell: () => `${num(s.acIzA)} A` },
           { head: "Panjang", right: true, cell: (r) => `${num(r.acLengthM, 1)} m` }, { head: "Drop", right: true, cell: (r) => `${num(r.acDropPct, 2)} %` },
           { head: "Status", cell: (r) => <CheckMark v={r.acCheck} /> },
         ]} />

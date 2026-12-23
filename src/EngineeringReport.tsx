@@ -1622,6 +1622,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       tMaxCellC: Number.isFinite(Number(savedElecConfig?.tMaxCellC)) ? Number(savedElecConfig?.tMaxCellC) : 65,
       inverterPins: Array.isArray(savedElecConfig?.inverterPins) ? (savedElecConfig?.inverterPins ?? []) : [],
       mdpPin: savedElecConfig?.mdpPin ?? null,
+      cableAirC: savedElecConfig?.cableAirC ?? null,
+      acLaying: savedElecConfig?.acLaying ?? null,
     };
     return computeElectricalSolution(
       electricalPanels,

@@ -1,7 +1,7 @@
 // The written sheets: design basis, documents the utility asks for, calculations, and the form for tests on site.
 import type { ElectricalSolution } from "../../electricalEngine";
 import type { StudioDesign } from "../design";
-import { peSizeMm2, type InverterRow, type Protection } from "../electrical";
+import { layingText, peSizeMm2, type InverterRow, type Protection } from "../electrical";
 import { num } from "../format";
 import type { SheetTable } from "../sheets";
 import type { StringPlan } from "./strings";
@@ -43,7 +43,7 @@ export const STANDARDS: T = {
 export function designBasis(d: StudioDesign, s: ElectricalSolution): T {
   return { title: "Dasar desain", widths: [0.46, 0.54], head: ["Hal", "Nilai"], rows: [
     ["Suhu terendah untuk Voc", `${num(s.tMinC)} °C`], ["Suhu sel tertinggi untuk Vmp", `${num(s.tMaxCellC)} °C`],
-    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Faktor koreksi kabel", "1,00, belum dikoreksi untuk suhu dan kelompok"],
+    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Koreksi kabel AC", layingText(s)],
     ["Tegangan AC", s.inverter.acVoltage], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
 }
 
@@ -62,7 +62,7 @@ export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: P
     [`Drop tegangan DC, ${dc.label}`, "2 × L × I × ρ / S / V", `L ${num(dc.dcLengthM, 1)} m, I ${num(m.imp, 2)} A, S ${num(s.stringCable.sizeMm2)} mm², V ${num(dcV, 0)} V`, v(dc.dcDropPct, 2, "%"), "≤ 1,5 %", ok(dc.dcDropPct <= 1.5)],
     ["Arus AC inverter", ib.ibFromDatasheet ? "Datasheet" : "P / (√3 × V × cos φ)", ib.ibFromDatasheet ? ib.inverter.model : `${num(ib.inverter.ratedPowerKw, 1)} kW, ${num(ib.vac)} V, cos φ 0,98`, v(ib.ibA, 1, "A"), "", ""],
     ["MCCB inverter", "In ≥ 1,25 × Ib", `1,25 × ${num(ib.ibA, 1)} A = ${num(1.25 * ib.ibA, 1)} A`, v(p.mccbA, 0, "A"), "deret IEC 60947", ok(p.mccbA !== null)],
-    ["KHA kabel AC", "Iz ≥ In", `${s.acCable.label}, faktor koreksi 1,00`, v(s.acCable.ampacityA, 0, "A"), `≥ ${v(p.mccbA, 0, "A")}`, ok(p.mccbA !== null && s.acCable.ampacityA >= p.mccbA)],
+    ["KHA kabel AC", "Iz = KHA × ksuhu × kkelompok ≥ In", `${num(s.acCable.ampacityA)} A × ${num(s.acFactors.temp, 2)} × ${num(s.acFactors.group, 2)}`, v(s.acIzA, 0, "A"), `≥ ${v(p.mccbA, 0, "A")}`, ok(p.mccbA !== null && s.acIzA >= p.mccbA)],
     [`Drop tegangan AC, ${ac.label}`, `${k} × L × I × ρ / S / V`, `L ${v(ac.acLengthM, 1, "m")}, I ${num(ac.ibA, 1)} A, S ${num(s.acCable.sizeMm2)} mm², V ${num(ac.vac)} V`, v(ac.acDropPct, 2, "%"), "≤ 2 %", ok(ac.acDropPct === null ? null : ac.acDropPct <= 2)],
     ["Konduktor PE", "S ≤ 16: S; sampai 35: 16; di atasnya S / 2", `S ${num(s.acCable.sizeMm2)} mm²`, v(pe, pe % 1 ? 1 : 0, "mm²"), "IEC 60364-5-54", "Lolos"],
     [sums.length > 1 ? `Incomer ACDB-${full + 1}, terberat` : "Incomer ACDB", "In ≥ 1,25 × ΣIb", `1,25 × ${num(total, 1)} A = ${num(1.25 * total, 1)} A`, v(pf.incomerA, 0, "A"), "deret IEC 60947", ok(pf.incomerA !== null)],

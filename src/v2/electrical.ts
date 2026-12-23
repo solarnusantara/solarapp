@@ -59,7 +59,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
       dcLengthM, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
-      acCheck: ibA * 1.25 > s.acCable.ampacityA ? "error" : acDropPct <= 2 ? "ok" : "warn",
+      acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };
   });
 }
@@ -72,6 +72,12 @@ function acDrop(lengthM: number, a: number, threePhase: boolean, vac: number, c:
 export function peSizeMm2(phaseMm2: number): number {
   const min = phaseMm2 <= 16 ? phaseMm2 : phaseMm2 <= 35 ? 16 : phaseMm2 / 2;
   return nextUp(CONDUCTORS_MM2, min) ?? phaseMm2;
+}
+
+/** Where the AC cables lie, in one line: what the installer has to keep for the size to hold. */
+export function layingText(s: ElectricalSolution): string {
+  const f = s.acFactors, n = (v: number) => v.toFixed(2).replace(".", ",");
+  return `Udara ${f.airC} °C (${n(f.temp)})${f.circuits < 2 ? "" : f.laying === "touching" ? `, ${f.circuits} kabel rapat di tray (${n(f.group)})` : ", jarak antar kabel paling sedikit 2 × diameter"}`;
 }
 
 export interface ProtectionRow { item: string; rule: string; value: number | null; unit: string; digits: number; picked: string | null; check: Check; source: string }
@@ -103,8 +109,8 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
     ],
     ac: [
       { item: "MCCB per inverter", rule: "In ≥ 1,25 × Ib", value: 1.25 * r.ibA, unit: "A", digits: 1, picked: mccbA ? `${mccbA} A` : null, check: mccbA ? "ok" : "error", source: r.ibFromDatasheet ? "Ib dari datasheet; deret IEC 60947" : "Ib dari daya nominal; deret IEC 60947" },
-      { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acCable.ampacityA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acCable.ampacityA ? "warn" : "error",
-        source: mccbA && mccbA <= s.acCable.ampacityA ? "Faktor koreksi masih 1,00" : "KHA kurang dari MCCB" },
+      { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acIzA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acIzA ? "ok" : "error",
+        source: mccbA && mccbA <= s.acIzA ? layingText(s) : `KHA kurang dari MCCB. ${layingText(s)}` },
       { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: null, unit: "kA", digits: 0, picked: null, check: "need", source: "Data trafo atau PLN" },
       { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${mates.length} inverter` },
       { item: "SPD AC tipe II", rule: "Uc ≥ 1,1 × U0", value: 1.1 * u0, unit: "V", digits: 0, picked: spdUc ? `${spdUc} V` : null, check: spdUc ? "ok" : "error", source: `U0 ${Math.round(u0)} V` },
@@ -122,6 +128,6 @@ export function cableCsv(d: StudioDesign, rows: InverterRow[]): string {
   const n = (v: number | null, k = 1) => (v === null ? "" : v.toFixed(k));
   const lines = [["Ruas", "Jumlah", "Panjang satu arah (m)", "Arus (A)", "Kabel", "KHA (A)", "Drop tegangan (%)"],
     ...rows.map((r) => [`String DC ke ${r.label}`, String(r.strings), n(r.dcLengthM), n(s.moduleSpec.imp, 2), s.stringCable.label, String(s.stringCable.ampacityA), n(r.dcDropPct, 2)]),
-    ...rows.map((r) => [`${r.label} ke ACDB`, "1", n(r.acLengthM), n(r.ibA), s.acCable.label, String(s.acCable.ampacityA), n(r.acDropPct, 2)])];
+    ...rows.map((r) => [`${r.label} ke ACDB`, "1", n(r.acLengthM), n(r.ibA), s.acCable.label, n(s.acIzA, 0), n(r.acDropPct, 2)])];
   return "\uFEFF" + lines.map((l) => l.map((x) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join(",")).join("\n");
 }
