@@ -7,6 +7,7 @@ import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { onRoof } from "../pv/slope";
+import type { TurnedBox } from "../pv/turned";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
 export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }> }
@@ -60,14 +61,14 @@ const BASE_CONFIG = {
   tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
 } satisfies ElectricalDesignConfig;
 
-export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number; perString?: number | null }): { config: ElectricalDesignConfig; fits: boolean } {
+export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number; perString?: number | null; keepouts?: TurnedBox[] }): { config: ElectricalDesignConfig; fits: boolean } {
   const of = (r: { inverter: { id: string }; count: number }): ElectricalDesignConfig => ({ ...BASE_CONFIG, inverterId: r.inverter.id, inverterCount: r.count, moduleId: a.moduleId, manualModulesPerString: a.perString ?? null });
   // Low voltage PLN is 400 V; an 800 V inverter needs a transformer nobody asked for.
   const all = rankInverters(a.dcKwp, false, 2), low = all.filter((r) => (acVoltage(r.inverter.acVoltage) ?? 400) <= 415);
   const ranked = low.length ? low : all;
   // Each try places every module, so very large sites get fewer.
   for (const r of ranked.slice(0, a.panels.length > 5000 ? 8 : 40)) {
-    const config = of(r), s = solveElectricalDesign(a.panels, a.watts, a.widthMm, a.heightMm, a.areaW, a.areaH, config);
+    const config = of(r), s = solveElectricalDesign(a.panels, a.watts, a.widthMm, a.heightMm, a.areaW, a.areaH, config, a.keepouts);
     if (!s.validations.some((v) => v.status === "fail")) return { config, fits: true };
   }
   return { config: of(ranked[0]), fits: false };
@@ -76,6 +77,9 @@ export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: 
 /** The first catalogue module with this power and size, in either direction. */
 export const guessModule = (watt: number, widthMm: number, heightMm: number): PVModuleSpec | null =>
   AUTHENTIC_PV_MODULES.find((m) => m.powerWp === watt && ((m.widthMm === widthMm && m.heightMm === heightMm) || (m.widthMm === heightMm && m.heightMm === widthMm))) ?? null;
+
+/** Obstacles and walkways that equipment has to stand clear of. */
+export const keepoutsOf = (l: { obstacles?: any[]; walkways?: any[] } | null | undefined): TurnedBox[] => [...(l?.obstacles ?? []), ...(l?.walkways ?? [])].filter((o) => o.visible !== false && Number.isFinite(o.x) && Number.isFinite(o.y) && o.w > 0 && o.h > 0);
 
 export function siteCoords(layout: SavedLayout | null, project: Project | null): { lat: number; lng: number } | null {
   const site: any = layout?.site;
@@ -127,8 +131,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   let config: ElectricalDesignConfig | null = null;
   let suggestionFits = true;
   if (panels.length && dcKwp) {
-    const areaW = fin(s.areaWidth) || 220000, areaH = fin(s.areaHeight) || 120000;
-    const suggestion = cfg?.inverterId ? null : suggestedElectrical({ panels, watts: moduleWatts, widthMm: moduleWidthMm, heightMm: moduleHeightMm, areaW, areaH, moduleId, dcKwp, perString: cfg?.manualModulesPerString ?? cfg?.modulesPerString ?? null });
+    const areaW = fin(s.areaWidth) || 220000, areaH = fin(s.areaHeight) || 120000, keepouts = keepoutsOf(layout);
+    const suggestion = cfg?.inverterId ? null : suggestedElectrical({ panels, watts: moduleWatts, widthMm: moduleWidthMm, heightMm: moduleHeightMm, areaW, areaH, moduleId, dcKwp, perString: cfg?.manualModulesPerString ?? cfg?.modulesPerString ?? null, keepouts });
     const rec = suggestion?.config ?? BASE_CONFIG;
     suggestionFits = suggestion?.fits ?? true;
     config = {
@@ -146,7 +150,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
     };
-    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config);
+    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts);
   }
 
   return {

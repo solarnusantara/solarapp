@@ -41,6 +41,8 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "string" && o.strings) drawStrings(p, plan, o.strings);
   // Block letters keep their place, equipment looks for room around them. A cable carries the number of its inverter, so a full plan leaves its label out.
   const crowded = plan.cables.length > MANY_CABLES, taken: Room[] = kind === "string" ? [] : plan.blocks.map((b) => ({ x: p.X(b.x + b.w / 2) - 3.8, y: p.Y(b.y + b.h / 2) - 3.8, w: 7.6, h: 7.6 }));
+  // And the number on the height dimension keeps its place.
+  { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   if (units) equipment(p, [...plan.inverters, ...plan.panels], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {

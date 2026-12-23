@@ -21,10 +21,11 @@ describe("electrical tables", () => {
     const d = design(400, { inverterId: design().solution!.inverter.id, inverterCount: 1, manualModulesPerString: 8 });
     expect(inverterRows(d)[0].mppt.some((m) => m.check === "error")).toBe(true);
   });
-  it("gives no AC length until the panel position is set", () => {
-    expect(inverterRows(design())[0]).toMatchObject({ acLengthM: null, acDropPct: null });
-    const r = inverterRows(design(200, { mdpPin: { id: "m", label: "MDP", x: 0, y: 0 } }))[0];
-    expect(r.acLengthM).toBeGreaterThanOrEqual(5);
+  it("measures the AC length from the proposed place, or from where the panel was put", () => {
+    expect(inverterRows(design())[0]).toMatchObject({ acCheck: "ok" });
+    const near = inverterRows(design())[0], r = inverterRows(design(200, { mdpPin: { id: "m", label: "MDP", x: 0, y: 0 } }))[0];
+    expect(near.acLengthM).toBeGreaterThanOrEqual(5);
+    expect(r.acLengthM).toBeGreaterThan(near.acLengthM);
     expect(r.acDropPct).toBeGreaterThan(0);
   });
   it("is empty without modules", () => {

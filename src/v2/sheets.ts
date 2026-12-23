@@ -45,7 +45,7 @@ export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLa
 
 export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows: InverterRow[]): SheetTable {
   const t = takeoffOf(d.ground, d.roofPanels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
-  const known = rows.length && rows.every((x) => x.acLengthM !== null) ? rows.reduce((a, x) => a + x.acLengthM!, 0) : null;
+  const known = rows.length ? rows.reduce((a, x) => a + x.acLengthM, 0) : null;
   const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
   return {
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],

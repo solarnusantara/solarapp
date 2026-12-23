@@ -234,7 +234,7 @@ export interface LayoutFrameProps {
   onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onCsv: () => void;
 }
 
-const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"]];
+const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter dan kabel AC"]];
 
 /** Tool rail, object list, canvas and inspector. The canvas and its editing rules belong to PVLayout. */
 export function LayoutFrame(p: LayoutFrameProps) {

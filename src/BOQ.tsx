@@ -1,3 +1,4 @@
+import { keepoutsOf } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2, FileDown, FileUp, Printer, RotateCcw } from "lucide-react";
 import * as api from "./api";
@@ -270,7 +271,7 @@ export default function BOQ({
         inverterPins: Array.isArray(ld.electricalConfig?.inverterPins) ? ld.electricalConfig.inverterPins : [],
         mdpPin: ld.electricalConfig?.mdpPin ?? null,
       };
-      const elec = solveElectricalDesign(panels, moduleWatts, modW, modH, Number(settings.areaWidth) || 50000, Number(settings.areaHeight) || 40000, elecCfg);
+      const elec = solveElectricalDesign(panels, moduleWatts, modW, modH, Number(settings.areaWidth) || 50000, Number(settings.areaHeight) || 40000, elecCfg, keepoutsOf(ld));
 
       const synced: Item[] = [
         {

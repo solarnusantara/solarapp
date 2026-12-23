@@ -21,7 +21,7 @@ export interface MpptRow { mppt: number; strings: number; modules: number; impA:
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
   /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; dcLengthM: number; dcDropPct: number; dcCheck: Check;
-  vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number | null; acDropPct: number | null; acCheck: Check;
+  vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
 export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => (i < s.inverterCount ? s.inverter : s.secondaryInverter ?? s.inverter);
@@ -29,7 +29,7 @@ export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => 
 export function inverterRows(d: StudioDesign): InverterRow[] {
   const s = d.solution;
   if (!s) return [];
-  const known = !!d.config?.mdpPin, panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const))); // the default position is a guess, so its length is not a result
+  const panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const)));
   const dist = s.stringGroups.map(() => ({ sum: 0, n: 0 }));
   for (const p of d.panels) {
     const i = s.panelClusterMap.get(p.id) ?? 0, pin = s.inverterPins[i];
@@ -38,7 +38,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     dist[i].n += 1;
   }
   return s.stringGroups.map((g, i) => {
-    const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = known ? s.acPanels[panel] : null;
+    const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = s.acPanels[panel];
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const wired = Math.min(g.totalModules, g.stringCount * g.modulesPerString);
     // One string is shorter when the modules do not divide evenly; it sits on the last MPPT in use.
@@ -52,14 +52,14 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const threePhase = !inv.acVoltage.includes("1-Ph"), vac = acVoltage(inv.acVoltage) ?? (threePhase ? 400 : 230);
     const ibFromDatasheet = !!inv.maxAcCurrentA;
     const ibA = inv.maxAcCurrentA || (inv.ratedPowerKw * 1000) / ((threePhase ? Math.sqrt(3) : 1) * vac * POWER_FACTOR);
-    const acLengthM = mdp ? Math.max(5, (Math.abs(pin.x - mdp.x) + Math.abs(pin.y - mdp.y)) / 1000 + 5) : null;
-    const acDropPct = acLengthM === null ? null : acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
+    const acLengthM = Math.max(5, (Math.abs(pin.x - mdp.x) + Math.abs(pin.y - mdp.y)) / 1000 + 5);
+    const acDropPct = acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
       dcLengthM, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
-      acCheck: ibA * 1.25 > s.acCable.ampacityA ? "error" : acDropPct === null ? "need" : acDropPct <= 2 ? "ok" : "warn",
+      acCheck: ibA * 1.25 > s.acCable.ampacityA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };
   });
 }

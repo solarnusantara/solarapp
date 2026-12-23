@@ -29,15 +29,15 @@ export const useDrawings = ({ design, layout, project, energy }: StudioData) => 
 export const printSheets = (title: string, svgs: string[]) => printDocument(title, `@page{size:A3 landscape;margin:0}body{margin:0}section{width:420mm;height:296.5mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg.dw{display:block;width:420mm;height:297mm}${PAPER_CSS}`, svgs.map((s) => `<section>${s}</section>`).join(""));
 export const saveDxf = (s: CadSheet, name: string) => download(`${s.no} ${name}.dxf`, toDxf(s.ents, s.view), "application/dxf");
 
-/** Takes over the proposed places of inverters and AC panel. From then on cable lengths and quantities count. */
+/** Fixes the proposed places of inverters and AC panel, so a change in the layout no longer moves them. */
 export function AcceptPlaces({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
-  const [note, setNote] = useState<string | null>(null), pins = useMemo(() => proposePins(data.design, data.layout), [data.design, data.layout]);
+  const [note, setNote] = useState<string | null>(null), pins = useMemo(() => proposePins(data.design), [data.design]);
   if (!pins || !data.session) return null;
   const accept = async () => { const ok = await data.session!.patch((doc: any) => withPins(doc, pins)); setNote(ok ? null : "Belum tersimpan. Coba lagi."); };
   return (
     <Section title="Posisi inverter dan panel AC">
-      <p className="s2-note">Diusulkan di tepi array, di jalur kabel terpendek. Setelah dipakai, panjang kabel masuk ke drop tegangan dan BoQ.</p>
-      <button type="button" className="s2-btn is-wide is-primary" onClick={() => void accept()}><MapPin size={14} aria-hidden="true" />Pakai posisi ini</button>
+      <p className="s2-note">Ditempatkan otomatis di tepi array, di jalur kabel terpendek, dan ikut berubah bersama layout. Kunci setelah posisinya disetujui di lapangan.</p>
+      <button type="button" className="s2-btn is-wide is-primary" onClick={() => void accept()}><MapPin size={14} aria-hidden="true" />Kunci posisi ini</button>
       <button type="button" className="s2-btn is-wide" onClick={() => go("layout")}>Geser sendiri di Layout</button>
       {note && <p className="s2-note" role="alert">{note}</p>}
     </Section>

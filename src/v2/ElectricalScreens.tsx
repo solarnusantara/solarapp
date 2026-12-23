@@ -196,7 +196,6 @@ export function CableScreen({ data, go }: Props) {
   const s = data.design.solution;
   if (!s || !rows.length) return <NoLayout go={go} title="Kabel" />;
   const dcTotal = rows.reduce((a, r) => a + r.strings * r.dcLengthM * 2, 0);
-  const noAc = rows.some((r) => r.acLengthM === null);
   const safe = (data.project?.name ?? "proyek").replace(/[^\w-]+/g, "-");
   return (
     <Screen label="Kabel" side={<>
@@ -228,10 +227,10 @@ export function CableScreen({ data, go }: Props) {
         <Table label="Feeder AC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
           { head: "Ruas", cell: (r) => `${r.label} ke ACDB` }, { head: "Ib", right: true, cell: (r) => `${num(r.ibA, 1)} A` }, { head: "1,25 × Ib", right: true, cell: (r) => `${num(r.ibA * 1.25, 1)} A` },
           { head: "Kabel", cell: () => s.acCable.label }, { head: "KHA", right: true, cell: () => `${num(s.acCable.ampacityA)} A` },
-          { head: "Panjang", right: true, cell: (r) => (r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`) }, { head: "Drop", right: true, cell: (r) => (r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)} %`) },
+          { head: "Panjang", right: true, cell: (r) => `${num(r.acLengthM, 1)} m` }, { head: "Drop", right: true, cell: (r) => `${num(r.acDropPct, 2)} %` },
           { head: "Status", cell: (r) => <CheckMark v={r.acCheck} /> },
         ]} />
-        {noAc && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC butuh posisi panel AC. Geser penanda MDP di layout.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
+        {!s.placed && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC memakai posisi inverter dan panel AC yang ditempatkan otomatis. Geser di Layout kalau di lapangan berbeda.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
       </Section>
       <EngineReport id={data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
     </Screen>

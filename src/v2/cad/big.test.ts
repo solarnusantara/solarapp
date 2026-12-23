@@ -18,6 +18,9 @@ describe("a plant of several megawatt", () => {
     expect(s.acPanels.length).toBeGreaterThan(5);
     expect(s.acPanels.flatMap((q) => q.units).sort((a, b) => a - b)).toEqual(rows.map((r) => r.index));
     for (const q of s.acPanels) { expect(q.amps).toBeLessThanOrEqual(PANEL_MAX_A); expect(protection(d, rows, q.units[0])!.incomerA).toBeLessThanOrEqual(4000); }
+    // No inverter is left over far from its panel, and the farthest one still keeps to the voltage drop.
+    expect(Math.max(...rows.map((r) => r.acLengthM))).toBeLessThan(170);
+    expect(Math.max(...rows.map((r) => r.acDropPct))).toBeLessThanOrEqual(2);
   });
   it("draws all of it on the paper, places beside the modules, in reasonable time", () => {
     const t = performance.now(), set = drawingSet({ design: d, layout, project: null })!;

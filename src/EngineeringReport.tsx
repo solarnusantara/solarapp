@@ -1,6 +1,7 @@
 import { renderOnDemand } from "./renderLoop";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUi } from "./v2/flag";
+import { keepoutsOf } from "./v2/design";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
@@ -1629,7 +1630,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       moduleHeight,
       areaW,
       areaH,
-      config
+      config,
+      keepoutsOf(savedLayout)
     );
   }, [
     electricalPanels,

@@ -82,10 +82,9 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
       if (inputs.supportSpacingM && !d.ground) { const n = Math.ceil(len / f / 1000 / inputs.supportSpacingM - 1e-9); for (let i = 0; i <= n; i++) supports.push(on((len * i) / n)); }
     }
   }
-  // Equipment positions nobody placed are the solver's guess; a drawing must not show them as decided.
-  const placed = !!d.config?.inverterPins?.length;
-  const inverters = placed && s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
-  const panels = d.config?.mdpPin && s ? s.acPanels.map((q, i) => ({ x: q.x, y: q.y, label: s.acPanels.length > 1 ? `ACDB-${i + 1}` : "ACDB", units: q.units })) : [];
+  // Where nobody placed the equipment this is the proposal of the solver, and the sheets say so.
+  const inverters = s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
+  const panels = s ? s.acPanels.map((q, i) => ({ x: q.x, y: q.y, label: s.acPanels.length > 1 ? `ACDB-${i + 1}` : "ACDB", units: q.units })) : [];
   const cables = inverters.flatMap((i, k) => { const q = panels.find((x) => x.units.includes(k)); return q ? [{ label: i.label, points: [{ x: i.x, y: i.y }, { x: q.x, y: i.y }, { x: q.x, y: q.y }] }] : []; });
   const spots = [...inverters, ...panels].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));

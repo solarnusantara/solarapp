@@ -1,7 +1,7 @@
 // The set of drawings of a project. Which sheets there are, how many, and at what scale follows from the design.
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
-import { deriveDesign, type StudioDesign } from "../design";
+import type { StudioDesign } from "../design";
 import { fitScale, planOf, type Plan } from "../drawings";
 import { inverterRows, peSizeMm2, protection } from "../electrical";
 import { num } from "../format";
@@ -12,7 +12,7 @@ import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } fr
 import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
-import { proposePins, unplaced, withPins } from "./place";
+import { unplaced } from "./place";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
@@ -28,8 +28,7 @@ const MAX_TABLE_H = 130;
 const LEGIBLE_MM = 2.4;
 
 export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | null; project: Project | null; /** Whether there is an energy result to hand in. */ energy?: boolean }): DrawingSet | null {
-  const { layout: saved, project } = given, proposed = unplaced(given.design), pins = proposed ? proposePins(given.design, saved) : null;
-  const layout = pins && saved ? withPins(saved, pins) : saved, d = pins && saved ? deriveDesign(layout, project) : given.design, plan = planOf(d, layout);
+  const { layout, project, design: d } = given, proposed = unplaced(d), plan = planOf(d, layout);
   if (!plan) return null;
   const s = d.solution, rows = inverterRows(d), prot = rows.map((_, i) => protection(d, rows, i)!), inputs = mountingInputs(layout), meta = reportMeta(layout), turn = Number((layout?.site as any)?.rotationDeg) || 0;
   const strings = s ? stringPlan(plan.modules, (b) => `${plan.blocks[b]?.tilt}/${plan.blocks[b]?.azimuth}`, rows, s.chosenModulesPerString) : null;

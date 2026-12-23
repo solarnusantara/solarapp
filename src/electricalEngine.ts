@@ -1,8 +1,10 @@
 // electricalEngine.ts — Auto-Sizing Inverter, Temperature-Corrected Stringing,
 // K-Means Spatial Placement, and IEC 60228 / SNI PUIL Conductor Sizing Engine.
 
-import { groupUnits, median, type AcPanel } from "./pv/acPanels";
+import { PANEL_MAX_A, groupUnits, median, type AcPanel } from "./pv/acPanels";
 import { freeSpots } from "./pv/freeSpot";
+import { placeEquipment } from "./pv/place";
+import type { TurnedBox } from "./pv/turned";
 import {
   AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, inverterDesignGaps, isDesignableInverter, isDesignableModule,
   type DesignableInverter, type DesignableModule, type InverterSpec, type PVModuleSpec,
@@ -140,6 +142,8 @@ export interface ElectricalSolution {
   /** Where the plant meets the site: the only AC panel, or the connection point of several. */
   mdpPin: EquipmentPin;
   acPanels: AcPanel[];
+  /** false: some inverter or the AC panel stands where the program proposed it. */
+  placed: boolean;
   stringGroups: StringGroup[];
   panelClusterMap: Map<number, number>; // panel.id -> inverterIndex
   // Conductor & voltage drop
@@ -394,7 +398,9 @@ export function solveElectricalDesign(
   moduleHeightMm: number,
   areaW: number,
   areaH: number,
-  config: ElectricalDesignConfig
+  config: ElectricalDesignConfig,
+  /** What equipment may not stand on, besides the modules. */
+  keepouts: TurnedBox[] = []
 ): ElectricalSolution {
   const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm, config.moduleId);
   const requestedPrimary = AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId);
@@ -497,27 +503,28 @@ export function solveElectricalDesign(
   const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
   const stringVmpHotV = Number((chosenModulesPerString * vmpHotPerMod).toFixed(1));
 
+  const ampsOf = (i: number) => { const u = i < inverterCount ? inverter : secondaryInverter ?? inverter; return u.maxAcCurrentA || (u.ratedPowerKw * 1000) / (u.acVoltage.includes("1-Ph") ? 230 * 0.98 : Math.sqrt(3) * 400 * 0.98); };
+  const unitAmps = centroids.map((_, i) => ampsOf(i));
+  const proposal = placeEquipment(panels, assignments, totalUnits, keepouts, totalUnits > 1 && unitAmps.reduce((a, b) => a + b, 0) > PANEL_MAX_A);
   const inverterPins: EquipmentPin[] = centroids.map((c, idx) => {
-    const existing = config.inverterPins?.[idx];
+    // Places are kept by number. With another number of inverters each one serves other modules, so the old places mean nothing.
+    const existing = config.inverterPins?.length === totalUnits ? config.inverterPins[idx] : undefined;
     if (existing?.userDragged && Number.isFinite(existing.x) && Number.isFinite(existing.y)) {
       return { ...existing, id: `inv-${idx + 1}`, label: `INV-${idx + 1}` };
     }
     return {
       id: `inv-${idx + 1}`,
       label: `INV-${idx + 1}`,
-      x: c.x,
-      y: c.y,
+      ...(proposal?.units[idx] ?? { x: c.x, y: c.y }),
       userDragged: false,
     };
   });
 
-  // Default MDP pin at bottom-right edge of bounding box (or user-dragged position)
-  const defaultMdpX = Math.max(1500, Math.round(areaW * 0.92));
-  const defaultMdpY = Math.max(1500, Math.round(areaH * 0.85));
   const mdpPin: EquipmentPin =
     config.mdpPin && Number.isFinite(config.mdpPin.x) && Number.isFinite(config.mdpPin.y)
       ? { ...config.mdpPin, id: "mdp-main", label: "MDP / PLN" }
-      : { id: "mdp-main", label: "MDP / PLN", x: defaultMdpX, y: defaultMdpY, userDragged: false };
+      : { id: "mdp-main", label: "MDP / PLN", ...(proposal?.panel ?? { x: Math.max(1500, Math.round(areaW * 0.92)), y: Math.max(1500, Math.round(areaH * 0.85)) }), userDragged: false };
+  const placed = !!config.mdpPin && inverterPins.every((p) => p.userDragged);
 
   // Build per-inverter string groups
   let totalStrings = 0;
@@ -571,16 +578,17 @@ export function solveElectricalDesign(
   );
 
   // One AC panel stands where it was put. A plant too large for one gets several, each beside its own inverters.
-  const groups = groupUnits(inverterPins, inverterPins.map((_, i) => (i < inverterCount ? inverter : secondaryInverter ?? inverter).maxAcCurrentA || acCurrentPerInverter));
-  const spot = groups.length > 1 ? freeSpots(panels) : null;
+  const groups = groupUnits(inverterPins, unitAmps);
+  const spot = groups.length > 1 ? freeSpots([...panels, ...keepouts, ...inverterPins.map((p) => ({ x: p.x - 500, y: p.y - 350, w: 1000, h: 700 }))]) : null;
   const acPanels: AcPanel[] = groups.map((units) => ({
     ...(spot ? spot(median(units.map((i) => inverterPins[i].x)), median(units.map((i) => inverterPins[i].y)), 2500, 1500) : { x: mdpPin.x, y: mdpPin.y }),
-    units, amps: units.reduce((a, i) => a + ((i < inverterCount ? inverter : secondaryInverter ?? inverter).maxAcCurrentA || acCurrentPerInverter), 0),
+    units, amps: units.reduce((a, i) => a + unitAmps[i], 0),
   }));
-  let totalAcDistM = 0;
+  let totalAcDistM = 0, longestAcM = 0;
   for (const q of acPanels) for (const i of q.units) {
     const pin = inverterPins[i], distM = (Math.abs(pin.x - q.x) + Math.abs(pin.y - q.y)) / 1000 + 5; // +5m vertical drop to MDP
     totalAcDistM += Math.max(5, distM);
+    longestAcM = Math.max(longestAcM, distM);
   }
   const avgAcLengthM = Number((totalAcDistM / inverterPins.length).toFixed(1));
   const totalAcCableM = Number(totalAcDistM.toFixed(1));
@@ -590,13 +598,13 @@ export function solveElectricalDesign(
     recommendDcCable(moduleSpec.imp, avgStringLengthM, stringVmpNomV);
 
   const acMaxA = Math.max(inverter.maxAcCurrentA || acCurrentPerInverter, secondaryInverter?.maxAcCurrentA || 0);
-  // A length measured from a guessed panel position must not decide the size.
-  const acCableAuto = recommendAcCable(acMaxA, config.mdpPin ? avgAcLengthM : 0, isThreePhase);
+  const acCableAuto = recommendAcCable(acMaxA, totalModules ? longestAcM : 0, isThreePhase);
   const acCable = IEC_AC_CABLES.find((c) => c.id === config.acCableId) || acCableAuto;
 
   const dcVoltageDropPct = calcDcVoltageDropPct(avgStringLengthM, moduleSpec.imp, stringVmpNomV, stringCable);
-  // Until somebody places the AC panel its position is a guess, and so is every number that follows from it.
-  const acVoltageDropPct = config.mdpPin ? calcAcVoltageDropPct(avgAcLengthM, acCurrentPerInverter, isThreePhase, acCable) : null;
+  // The longest feeder decides: an average would pass while the farthest inverter does not.
+  // Without modules there is no array to stand beside, so no length either.
+  const acVoltageDropPct = totalModules ? calcAcVoltageDropPct(longestAcM, acMaxA, isThreePhase, acCable) : null;
 
   const wireSchedule: WireScheduleRow[] = [
     {
@@ -729,7 +737,7 @@ export function solveElectricalDesign(
   }
 
   // 6. Voltage Drop check
-  const dropText = `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, ${acVoltageDropPct === null ? "AC menunggu posisi panel AC di layout" : `AC ${n(acVoltageDropPct, 2)} % dari batas 2 %`}`;
+  const dropText = `DC ${n(dcVoltageDropPct, 2)} % dari batas 1,5 %, ${acVoltageDropPct === null ? "AC menunggu modul di layout" : `AC ${n(acVoltageDropPct, 2)} % dari batas 2 %${placed ? "" : ", posisi otomatis"}`}`;
   if (dcVoltageDropPct <= 1.5 && (acVoltageDropPct ?? 0) <= 2.0) {
     validations.push({
       id: "vdrop",
@@ -786,6 +794,7 @@ export function solveElectricalDesign(
     inverterPins,
     mdpPin,
     acPanels,
+    placed,
     stringGroups,
     panelClusterMap: assignments,
     stringCable,

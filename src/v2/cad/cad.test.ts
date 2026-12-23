@@ -43,16 +43,29 @@ describe("strings on the roof", () => {
 
 describe("places for the equipment", () => {
   it("proposes a free spot for each, and stops proposing once accepted", () => {
-    const layout = two(), d = deriveDesign(layout, null), pins = proposePins(d, layout)!;
+    const layout = two(), d = deriveDesign(layout, null), pins = proposePins(d)!;
     expect(unplaced(d)).toBe(true);
-    for (const p of [...pins.inverterPins, pins.mdpPin]) expect(d.panels.some((m) => overlap({ x: p.x - 500, y: p.y - 350, w: 1000, h: 700 }, m))).toBe(false);
+    for (const p of [...pins.inverterPins, pins.mdpPin!]) expect(d.panels.some((m) => overlap({ x: p.x - 500, y: p.y - 350, w: 1000, h: 700 }, m))).toBe(false);
     const after = deriveDesign(withPins(layout, pins), null);
     expect(unplaced(after)).toBe(false);
-    expect(inverterRows(after).every((r) => r.acLengthM !== null)).toBe(true);
+    // Fixing the places changes nothing else: cables and quantities were already worked out from them.
+    expect(inverterRows(after).map((r) => r.acLengthM)).toEqual(inverterRows(d).map((r) => r.acLengthM));
+    expect(after.solution!.acCable.id).toBe(d.solution!.acCable.id);
+  });
+  it("keeps clear of obstacles and moves along with the modules", () => {
+    const free = deriveDesign(two(), null).solution!, at = free.inverterPins[0], block = { id: 1, name: "AC", x: at.x - 2000, y: at.y - 2000, w: 4000, h: 4000 };
+    const s = deriveDesign({ ...two(), obstacles: [block] } as any, null).solution!;
+    for (const p of [...s.inverterPins, s.mdpPin]) expect(overlap({ x: p.x - 500, y: p.y - 350, w: 1000, h: 700 }, block)).toBe(false);
+    const moved = two() as any; for (const g of moved.segments) for (const m of g.panels) m.x += 50000;
+    expect(deriveDesign(moved, null).solution!.inverterPins[0].x - at.x).toBeCloseTo(50000, -1);
+  });
+  it("drops fixed inverter places when their number changes", () => {
+    const layout = two(), pins = proposePins(deriveDesign(layout, null))!, extra = { ...pins, inverterPins: [...pins.inverterPins, { id: "x", label: "x", x: 0, y: 0, userDragged: true }] };
+    expect(unplaced(deriveDesign(withPins(layout, extra), null))).toBe(true);
   });
   it("keeps the ones somebody placed", () => {
     const layout = { ...two(), electricalConfig: { mdpPin: { id: "m", label: "MDP", x: 123, y: 456, userDragged: true } } };
-    expect(proposePins(deriveDesign(layout, null), layout)!.mdpPin).toMatchObject({ x: 123, y: 456 });
+    expect(proposePins(deriveDesign(layout, null))!.mdpPin).toMatchObject({ x: 123, y: 456 });
   });
 });
 
