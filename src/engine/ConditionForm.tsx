@@ -1,6 +1,7 @@
 // Engineering "Asumsi" form: edits the ConditionSet parameters plus uncertainty rows.
 // engine inputs that live outside it (horizon, uncertainty). Load/save through the proxy.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { whileSaving } from "../collab/busy";
 import {
   engineErrorMessage, getConditionDefaults, getConditionSet, getPvgisHorizon, isUnavailable, putConditionSet, UNAVAILABLE_MESSAGE, verbatimError,
 } from "./client";
@@ -79,6 +80,9 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
   const [needsInput, setNeedsInput] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [presetNote, setPresetNote] = useState("");
+  /** Edits by hand are stored by themselves. A preset replaces every assumption, so it waits for the button. */
+  const [dirty, setDirty] = useState<"edit" | "preset" | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef<(() => void) | null>(null);
 
   const load = useCallback(async () => {
     if (!conditionSetId) return;
@@ -88,34 +92,45 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
   }, [conditionSetId]);
   useEffect(() => { void load(); }, [load]);
 
+  const save = (cs: ConditionSet) => {
+    const { params, errors } = serializeConditionSet(cs);
+    setErrs(errors);
+    if (errors.length || !conditionSetId) return;
+    const was = dirty;
+    setBusy(true); setMsg(null);
+    // One at a time, so an older set can never land after a newer one.
+    queue.current = queue.current.then(() => whileSaving(() => putConditionSet(conditionSetId, params))).then(
+      () => { setMsg("Asumsi tersimpan."); if (was === "preset") setPresetNote(""); setDirty((d) => (d === was ? null : d)); }, (e) => setMsg(verbatimError(e))).finally(() => setBusy(false));
+  };
+  useEffect(() => {
+    if (!cs || dirty !== "edit") return;
+    const run = () => { waiting.current = null; save(cs); };
+    waiting.current = run;
+    const t = window.setTimeout(run, 800);
+    return () => window.clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cs]);
+  useEffect(() => () => waiting.current?.(), []);
+
   if (!conditionSetId) {
     return <div style={sec}>Asumsi tersedia setelah proyek terhubung ke SolarApp Engine (klik <b>Hitung (SolarApp Engine)</b> sekali, atau lengkapi input ekonomi dulu).</div>;
   }
   if (!cs) return <div style={sec}>{msg ?? "Memuat asumsi…"}</div>;
 
-  const set = (patch: Partial<ConditionSet>) => setCs({ ...cs, ...patch });
-
-  const save = async () => {
-    const { params, errors } = serializeConditionSet(cs);
-    setErrs(errors);
-    if (errors.length) return;
-    setBusy(true); setMsg(null);
-    try { await putConditionSet(conditionSetId, params); setMsg("Asumsi tersimpan."); }
-    catch (e) { setMsg(verbatimError(e)); }
-    setBusy(false);
-  };
+  const set = (patch: Partial<ConditionSet>) => { setCs({ ...cs, ...patch }); setDirty((d) => d ?? "edit"); };
+  const preset = () => { waiting.current = null; setDirty("preset"); };
 
   const defaults = async () => {
     if (!projectHelioId) return;
     try {
       const d = await getConditionDefaults(projectHelioId);
       setCs({ ...d.params, weather: cs.weather, module_characterization_id: cs.module_characterization_id, inverter_characterization_id: cs.inverter_characterization_id });
-      setUnsupported([]); setNeedsInput([]); setPresetNote("Preset: Standar Bawaan (condition-sets/defaults dari engine)");
+      preset(); setUnsupported([]); setNeedsInput([]); setPresetNote("Preset: Standar Bawaan (condition-sets/defaults dari engine)");
     } catch (e) { setMsg(verbatimError(e)); }
   };
   const pvsyst = () => {
     const r = applyPvsystPreset(cs);
-    setCs(r.params); setUnsupported(r.unsupported); setNeedsInput(r.needsInput);
+    preset(); setCs(r.params); setUnsupported(r.unsupported); setNeedsInput(r.needsInput);
     onEngineInputs({ uncertainty: r.uncertainty });
     setPresetNote(`Preset: ${r.source}`);
   };
@@ -131,7 +146,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <button className="secondary-button" onClick={() => void defaults()} disabled={!projectHelioId}>Preset Bawaan</button>
         <button className="secondary-button" onClick={pvsyst}>{PVSYST_PRESET_LABEL}</button>
-        <button className="primary-button" onClick={() => void save()} disabled={busy}>Simpan asumsi</button>
+        {(dirty === "preset" || errs.length > 0) && <button className="primary-button" onClick={() => save(cs)} disabled={busy}>{dirty === "preset" ? "Pakai preset ini" : "Simpan asumsi"}</button>}
         {presetNote && <span style={{ fontSize: 12 }}>{presetNote} (belum disimpan)</span>}
       </div>
       {msg && <div style={{ fontSize: 12, marginTop: 6 }}>{msg}</div>}

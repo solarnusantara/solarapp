@@ -7,6 +7,7 @@ import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
 import { suggestedElectrical, siteCoords } from "./v2/design";
+import { pictureAt } from "./v2/roofMap";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
 import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
@@ -1233,13 +1234,29 @@ export default function PVLayout({
     pickTool(starter ? "polygon" : "select");
   };
 
+  /** An empty drawing starts on the satellite picture of the project's location. Only shown: it is stored with the first edit. */
+  const suggested = useRef("");
+  const showLocation = () => {
+    const again = !!suggested.current && backgroundImage === suggested.current;
+    const at = again ? place : siteCoords({ site } as any, place as any), key = window.GOOGLE_MAPS_API_KEY;
+    // A stored picture, even an empty one, is somebody's choice.
+    if (!at || !key || !(canvasIsFree || (again && starter && !obstacles.length && !walkways.length)) || overlays.length || typeof sharedDoc?.backgroundImage === "string") return;
+    const pic = pictureAt(at, key), mm = Math.round(pic.spanM * 1000);
+    const next = [{ ...segments[0], polygon: starterPolygon(mm, mm) }];
+    setSettings({ ...settings, areaWidth: mm, areaHeight: mm }); setSegments(next);
+    setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
+    setSite({ address: projectName || "", ...site, coordinates: at, polygonCorners: rectOf({ x: 0, y: 0 }, { x: mm, y: mm }), rotationDeg: 0, imageSpanM: pic.spanM, imageCenterMm: { x: mm / 2, y: mm / 2 } });
+    setBackgroundImage(pic.src); suggested.current = pic.src;
+  };
   // An empty drawing opens ready to draw.
   const opened = useRef(false);
   useEffect(() => {
     if (!v2 || opened.current || (projectId && !sharedDoc)) return;
     opened.current = true;
-    if (starter) pickTool("polygon");
+    if (starter) { showLocation(); pickTool("polygon"); }
   }, [v2, projectId, sharedDoc, starter]);
+  // The point may still be on its way to the server when this opens.
+  useEffect(() => { if (suggested.current) showLocation(); }, [place?.lat, place?.lng]);
   // A picture or a copied segment can be pasted, a file can be dropped (LayoutFrame).
   const latest = useRef({ paste: (_: ClipboardEvent) => {}, applyOverlays: (_: Overlay[]) => {}, overlays });
   latest.current = {
@@ -1699,9 +1716,10 @@ export default function PVLayout({
     }
 
     // Site (GIS) only marks GPS location & crops satellite imagery — keep existing Field Segments & panels intact!
-    const nextSegments = segments;
+    const nextSegments = starter ? [{ ...segments[0], polygon: starterPolygon(data.widthMm, data.heightMm) }] : segments;
+    if (starter) setSegments(nextSegments);
     pushHistory(nextSegments, obstacles, walkways);
-    saveDraft(nextSegments, obstacles, walkways, nextSite, data.imageSrc);
+    saveDraft(nextSegments, obstacles, walkways, nextSite, data.imageSrc, backgroundOpacity, overlays, nextSettings);
     setActiveStep(2);
     setActiveLeftTab("segment");
     setNotice(
@@ -2703,8 +2721,9 @@ export default function PVLayout({
         isOpen={isMapsModalOpen}
         onClose={() => setIsMapsModalOpen(false)}
         onApply={handleGoogleMapsApply}
-        initialWidthMm={site?.boxes?.[0]?.widthM ? site.boxes[0].widthM * 1000 : settings.areaWidth}
-        initialHeightMm={site?.boxes?.[0]?.heightM ? site.boxes[0].heightM * 1000 : settings.areaHeight}
+        autoApply={starter && !obstacles.length && !walkways.length}
+        initialWidthMm={site?.boxes?.[0]?.widthM ? site.boxes[0].widthM * 1000 : starter ? defaults.areaWidth : settings.areaWidth}
+        initialHeightMm={site?.boxes?.[0]?.heightM ? site.boxes[0].heightM * 1000 : starter ? defaults.areaHeight : settings.areaHeight}
         initialPolygonPoints={site?.polygonPoints}
         initialRotationDeg={site?.rotationDeg}
         initialCenter={site?.coordinates}
