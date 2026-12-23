@@ -1,4 +1,5 @@
 // Drawings for the client report. Everything is plain SVG or HTML, so screen and print are the same.
+import { outline } from "../pv/turned";
 import { MONTHS, num } from "./format";
 import type { Year } from "./economics";
 import { stringChecks } from "./report";
@@ -13,7 +14,7 @@ export function SiteMap({ layout }: { layout: SavedLayout }) {
     <svg viewBox={`${-span / 2} ${-span / 2} ${span} ${span}`} style={{ marginTop: "5mm", height: "178mm" }} role="img" aria-label="Citra satelit lokasi dengan atap dan modul">
       <image href={layout.backgroundImage ?? ""} x={-span / 2} y={-span / 2} width={span} height={span} />
       <g transform={`rotate(${-(Number(site?.rotationDeg) || 0)}) translate(${-c.x} ${-c.y})`}>
-        <path d={segs.flatMap((s) => (s.panels ?? []) as any[]).map((p) => `M${p.x} ${p.y}h${p.w}v${p.h}h${-p.w}z`).join("")} fill="#1f4f9c" fillOpacity={0.75} stroke="#fff" strokeWidth={span / 6000} />
+        <path d={segs.flatMap((s) => (s.panels ?? []) as any[]).map(outline).join("")} fill="#1f4f9c" fillOpacity={0.75} stroke="#fff" strokeWidth={span / 6000} />
         {segs.filter((s) => s.polygon?.length > 2).map((s) => <path key={s.id} d={`M${s.polygon.map((p: any) => `${p.x} ${p.y}`).join("L")}z`} fill="none" stroke="#ffd34d" strokeWidth={span / 500} />)}
       </g>
       <g transform={`translate(${span * 0.455} ${-span * 0.43}) scale(${span / 178})`}><circle r={6} fill="#fff" fillOpacity={0.9} /><path d="M0 4V-4M-1.6 -2L0 -4L1.6 -2" fill="none" stroke="#111" strokeWidth={0.5} /></g>

@@ -1,6 +1,7 @@
 // Static isometric (orthographic) scene for the "Near shadings parameter" print page. Pure: layout in,
 // projected polygons out. Geometry only: no building volume is drawn (the layout has none and no height
 // is invented); the site is a flat slab, obstacles are boxes only when they carry a height.
+import { corners } from "../pv/turned";
 import { buildFrame } from "../engine/sceneAdapter";
 import type { SavedLayout } from "../engine/layoutStore";
 import { isNum } from "./format";
@@ -82,7 +83,7 @@ export function buildIsoScene(layout: SavedLayout | null | undefined, opts: IsoO
 
   // modules: canvas footprint in true ENU, raised on the up-slope side by the segment tilt
   for (const { p, tilt, az } of panels) {
-    const ring = rect(p.x, p.y, p.w, p.h);
+    const ring = corners(p).map((q) => toE(q.x, q.y));
     const cE = ring.reduce((a, q) => a + q[0] / 4, 0), cN = ring.reduce((a, q) => a + q[1] / 4, 0);
     const fz: Pt = [Math.sin((az * Math.PI) / 180), Math.cos((az * Math.PI) / 180)];
     const s = ring.map(([e, n]) => (e - cE) * fz[0] + (n - cN) * fz[1]);
@@ -110,7 +111,7 @@ export function buildIsoScene(layout: SavedLayout | null | undefined, opts: IsoO
 
   // ground grid + North/East axes around the scene bounds
   const enus: Pt[] = [];
-  for (const { p } of panels) enus.push(toE(p.x, p.y), toE(p.x + p.w, p.y + p.h));
+  for (const { p } of panels) enus.push(...corners(p).map((q) => toE(q.x, q.y)));
   for (const s of segs) for (const q of s.polygon ?? []) enus.push(toE(q.x, q.y));
   for (const q of site ?? []) enus.push(toE(q.x, q.y));
   const minE = Math.min(...enus.map((q) => q[0])), maxE = Math.max(...enus.map((q) => q[0]));

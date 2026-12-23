@@ -4,14 +4,15 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { mountingInputs, railRuns, takeoff, type Box, type MountingInputs, type Run, type Takeoff } from "./mounting";
 import { sunAt } from "./shading";
+import { spin } from "../pv/turned";
 
 const RAD = Math.PI / 180;
 /** Rows closer together than this stand on the same frames. */
 const SAME_TABLE_MM = 60;
 export const FOUNDATIONS = { pile: "Bored pile", ram: "Tiang pancang baja", strip: "Fondasi menerus", anchor: "Angkur di pelat beton" } as const;
 
-/** Rows of modules on the same frames. `top` and `bottom` are along the slope, in mm of the drawing. */
-export interface GroundTable { from: number; to: number; top: number; bottom: number; runs: Run[] }
+/** Rows of modules on the same frames. `top` and `bottom` are along the slope, in mm of the drawing turned back by `rot`. */
+export interface GroundTable { rot?: number; from: number; to: number; top: number; bottom: number; runs: Run[] }
 
 /** Purlins always run along the table, also under landscape modules. */
 export const runsOf = (ground: boolean, panels: Box[]): Run[] => railRuns(panels, ground ? "x" : undefined);
@@ -21,10 +22,10 @@ export function groundTables(runs: Run[]): GroundTable[] {
   for (const r of [...runs].sort((a, b) => a.at - b.at || a.from - b.from)) {
     const hit = tables.find((t) => {
       const gap = r.at - t.bottom, shared = Math.min(t.to, r.to) - Math.max(t.from, r.from);
-      return gap > -1 && gap <= SAME_TABLE_MM && shared > Math.min(t.to - t.from, r.to - r.from) / 2;
+      return t.rot === r.rot && gap > -1 && gap <= SAME_TABLE_MM && shared > Math.min(t.to - t.from, r.to - r.from) / 2;
     });
     if (hit) { hit.from = Math.min(hit.from, r.from); hit.to = Math.max(hit.to, r.to); hit.bottom = r.at + r.depth; hit.runs.push(r); }
-    else tables.push({ from: r.from, to: r.to, top: r.at, bottom: r.at + r.depth, runs: [r] });
+    else tables.push({ rot: r.rot, from: r.from, to: r.to, top: r.at, bottom: r.at + r.depth, runs: [r] });
   }
   return tables;
 }
@@ -51,7 +52,7 @@ export function postPoints(tables: GroundTable[], i: MountingInputs): Array<{ x:
   if (!span || !legs) return [];
   return tables.flatMap((t) => {
     const n = framesOf(t, span);
-    return Array.from({ length: n }, (_, k) => POST_AT[legs].map((f) => ({ x: t.from + ((t.to - t.from) * k) / (n - 1), y: t.top + (t.bottom - t.top) * f }))).flat();
+    return Array.from({ length: n }, (_, k) => POST_AT[legs].map((f) => spin({ x: t.from + ((t.to - t.from) * k) / (n - 1), y: t.top + (t.bottom - t.top) * f }, t.rot ?? 0))).flat();
   });
 }
 
@@ -72,7 +73,7 @@ export function groundParts(layout: SavedLayout | null, d: StudioDesign): Ground
     const slopeM = (deep.bottom - deep.top) / 1000, depthM = slopeM * Math.cos(tilt * RAD);
     // The drawing shows modules at full size, so the free ground is a little wider than the drawn gap.
     let pitch = Infinity;
-    for (const t of tables) for (const n of tables) if (n.top > t.bottom && Math.min(t.to, n.to) > Math.max(t.from, n.from)) pitch = Math.min(pitch, (n.top - t.bottom) / 1000 + ((t.bottom - t.top) / 1000) * (1 - Math.cos(tilt * RAD)));
+    for (const t of tables) for (const n of tables) if (n.rot === t.rot && n.top > t.bottom && Math.min(t.to, n.to) > Math.max(t.from, n.from)) pitch = Math.min(pitch, (n.top - t.bottom) / 1000 + ((t.bottom - t.top) / 1000) * (1 - Math.cos(tilt * RAD)));
     return { ...p, tilt, azimuth: Number.isFinite(p.azimuth) ? p.azimuth : d.azimuth, tables, slopeM, depthM, riseM: slopeM * Math.sin(tilt * RAD), gapM: Number.isFinite(pitch) ? pitch : null };
   });
 }

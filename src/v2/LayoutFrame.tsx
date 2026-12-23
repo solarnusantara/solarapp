@@ -7,12 +7,13 @@ import CatalogPicker from "./CatalogPicker";
 import { guessModule } from "./design";
 import { compass, localName, num, shortName } from "./format";
 import { noShadeGapM } from "./ground";
+import { apart, asLine, faces } from "../pv/turned";
 import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
-  tableRows?: number; rowSpacing?: number;
+  tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number;
 }
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place";
@@ -79,7 +80,7 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
 /** A module that is not in the catalogue: only its power and size are known. */
 export const MANUAL_MODULE = "manual";
 
-export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike;
   /** Nothing is drawn yet: these are the settings the first segment gets. */
   starter: boolean;
@@ -89,10 +90,15 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   onChange: (key: any, value: unknown) => void; onModule: (id: string) => void; onSize: (x: number, y: number, w: number, h: number) => void;
   /** Number of other segments in the project. */
   others: number; lat: number | null; ground: boolean;
-  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number }) => void;
+  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number }) => void;
+  /** How far the canvas is turned from north up. */
+  north: number;
+  /** Shade on this segment: undefined when nothing casts any. */
+  shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
+  const [limit, setLimit] = useState(5), over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
   const picked = AUTHENTIC_PV_MODULES.find((x) => x.id === seg.moduleId && x.widthMm !== undefined && x.heightMm !== undefined);
   const n = seg.panels.length;
   const chosen = !!picked;
@@ -139,6 +145,13 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         </div>
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.</p>
         <div className="s2-form-2">
+          <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
+          <NumberField label="Batas daya" unit="kWp" digits={1} min={0.1} value={seg.maxKwp ?? NaN} onCommit={(v) => onPatch({ maxKwp: v })} onClear={() => onPatch({ maxKwp: undefined })} />
+        </div>
+        {!starter && seg.tilt > 0 && Math.min(...faces(seg.rotation ?? 0, north).map((f) => apart(f, seg.azimuth))) > 1 && <p className="s2-note is-warn">Baris digambar menghadap {faces(seg.rotation ?? 0, north).map((f) => `${num(f)}°`).join(" atau ")}, bukan azimut {num(seg.azimuth)}°. <button type="button" className="s2-link" onClick={() => onPatch({ rotation: asLine(seg.azimuth + north) || undefined })}>Putar baris mengikuti azimut</button></p>}
+        {!starter && <p className="s2-note">Untuk menyejajarkan dengan atap, klik kanan tepi segmen.</p>}
+        {seg.maxKwp !== undefined && n > 0 && n < Math.floor((seg.maxKwp * 1000) / seg.moduleWatts + 1e-9) && <p className="s2-note is-warn">Terpasang {num((n * seg.moduleWatts) / 1000, 1)} kWp dari batas {num(seg.maxKwp, 1)} kWp.</p>}
+        <div className="s2-form-2">
           <NumberField label="Baris per meja" min={1} max={20} value={seg.tableRows ?? NaN} onCommit={(v) => onPatch({ tableRows: Math.round(v) })} onClear={() => onPatch({ tableRows: undefined })} />
           <NumberField label="Jarak antar meja" unit="m" digits={2} min={0} max={30} value={seg.rowSpacing === undefined ? NaN : seg.rowSpacing / 1000} onCommit={(v) => onPatch({ rowSpacing: Math.round(v * 1000) })} onClear={() => onPatch({ rowSpacing: undefined })} />
         </div>
@@ -148,6 +161,13 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
         {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
       </Section>
+      {!starter && n > 0 && shade && <Section title="Bayangan penghalang">
+        {shade.missing.length ? <p className="s2-note">Isi dulu tinggi: {shade.missing.slice(0, 3).join(", ")}{shade.missing.length > 3 && ` dan ${shade.missing.length - 3} lainnya`}.</p> : <>
+          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={setLimit} />
+          <Row label="Modul di atas batas" value={num(over)} />
+          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Hapus {num(over)} modul</button>
+          <p className="s2-note">Dihitung untuk langit cerah, dari penghalang yang digambar saja.</p></>}
+      </Section>}
       {!starter && <><Section title="Area segmen">
         <div className="s2-form-2">
           {boxy && <>

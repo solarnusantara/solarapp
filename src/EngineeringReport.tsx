@@ -858,6 +858,10 @@ export function Report3DViewport({
           dummy.rotation.set(((tilt || 10) * Math.PI) / 180, 0, 0);
         }
 
+        if (Number(p.rot)) {
+          const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (-Number(p.rot) * Math.PI) / 180);
+          if (mode === "roof-segments" || isGable) dummy.quaternion.multiply(yaw); else dummy.quaternion.premultiply(yaw);
+        }
         dummy.updateMatrix();
         panelIM.setMatrixAt(idx, dummy.matrix);
       });
@@ -1297,11 +1301,15 @@ function GeoMapCanvasImage({
           const py = originY + (Number(p.y) || 0) * scale;
           const pw = Math.max(0.8, (Number(p.w) || 0) * scale);
           const ph = Math.max(0.8, (Number(p.h) || 0) * scale);
+          ctx.save();
+          ctx.translate(px + pw / 2, py + ph / 2);
+          ctx.rotate(((Number(p.rot) || 0) * Math.PI) / 180);
           ctx.fillStyle = "#2563eb";
-          ctx.fillRect(px, py, pw, ph);
+          ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
           ctx.strokeStyle = "#1d4ed8";
           ctx.lineWidth = 0.35;
-          ctx.strokeRect(px, py, pw, ph);
+          ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
+          ctx.restore();
         });
       });
 
@@ -2632,6 +2640,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                                 y={originY + p.y * scale}
                                 width={Math.max(0.8, p.w * scale)}
                                 height={Math.max(0.8, p.h * scale)}
+                                transform={p.rot ? `rotate(${p.rot} ${originX + (p.x + p.w / 2) * scale} ${originY + (p.y + p.h / 2) * scale})` : undefined}
                                 fill="#38bdf8"
                                 stroke="#0284c7"
                                 strokeWidth="0.4"
@@ -3025,6 +3034,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                     y={cadOriginY + p.y * cadScale}
                     width={Math.max(1, p.w * cadScale)}
                     height={Math.max(1, p.h * cadScale)}
+                    transform={p.rot ? `rotate(${p.rot} ${cadOriginX + (p.x + p.w / 2) * cadScale} ${cadOriginY + (p.y + p.h / 2) * cadScale})` : undefined}
                     fill="#0284c7"
                     stroke="#0369a1"
                     strokeWidth="0.5"
@@ -3377,6 +3387,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
             y={cadOriginY + p.y * cadScale}
             width={Math.max(1, p.w * cadScale)}
             height={Math.max(1, p.h * cadScale)}
+            transform={p.rot ? `rotate(${p.rot} ${cadOriginX + (p.x + p.w / 2) * cadScale} ${cadOriginY + (p.y + p.h / 2) * cadScale})` : undefined}
             fill="#5c8d2f"
             fillOpacity={0.88}
             stroke="#3f6212"

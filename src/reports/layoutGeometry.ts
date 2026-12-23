@@ -1,15 +1,16 @@
 // Geometry helpers that read the saved PV layout (mm canvas space, Y down) for the reports.
 // Mirrors how PVLayout.tsx draws the satellite crop and how EngineeringReport feeds Report3DViewport.
+import { around } from "../pv/turned";
 import type { SavedLayout } from "../engine/layoutStore";
 import { isNum } from "./format";
 
-export interface RenderRect { x: number; y: number; w: number; h: number; color: string }
+export interface RenderRect { x: number; y: number; w: number; h: number; rot?: number; color: string }
 export interface RenderSegment {
   id: string;
   name: string;
   color: string;
   polygon?: Array<{ x: number; y: number }>;
-  panels: Array<{ x: number; y: number; w: number; h: number; color: string }>;
+  panels: Array<{ x: number; y: number; w: number; h: number; rot?: number; color: string }>;
 }
 export interface RenderModel {
   w: number; h: number;
@@ -31,9 +32,8 @@ const allPanels = (l: SavedLayout) => {
 export function bboxOfPanels(l: SavedLayout) {
   const ps = allPanels(l);
   if (!ps.length) return null;
-  const minX = Math.min(...ps.map((p) => p.x)), minY = Math.min(...ps.map((p) => p.y));
-  const maxX = Math.max(...ps.map((p) => p.x + p.w)), maxY = Math.max(...ps.map((p) => p.y + p.h));
-  return { minX, minY, maxX, maxY };
+  const b = around(ps);
+  return { minX: b.x, minY: b.y, maxX: b.x + b.w, maxY: b.y + b.h };
 }
 
 /** Canvas size in mm: the layout's area settings, else the panel bounding box (no invented area). */
@@ -60,13 +60,14 @@ export function renderModel(l: SavedLayout | null | undefined): RenderModel | nu
       y: p.y,
       w: p.w,
       h: p.h,
+      rot: p.rot,
       color: s.color || "#38bdf8",
     })),
   }));
 
   const rects: RenderRect[] = segments.length > 0
     ? segments.flatMap((s) => s.panels)
-    : allPanels(l).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, color: p.color }));
+    : allPanels(l).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, color: p.color }));
 
   let bg: RenderModel["bg"] = null;
   if (l.backgroundImage) {

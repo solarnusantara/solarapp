@@ -19,7 +19,7 @@ function contents(step: StepId, d: StudioData): unknown {
   const l = d.layout as any, s = l?.settings ?? {};
   switch (step) {
     case "lokasi": return [d.design.coords, d.design.address, s.weather, s.survey];
-    case "layout": return [(l?.segments ?? []).map((x: any) => [x.visible, x.polygon, x.tilt, x.azimuth, x.moduleId, x.moduleWatts, (x.panels ?? []).map((p: any) => [p.x, p.y, p.w, p.h])]), l?.obstacles, l?.walkways, s.mounting, s.member];
+    case "layout": return [(l?.segments ?? []).map((x: any) => [x.visible, x.polygon, x.tilt, x.azimuth, x.moduleId, x.moduleWatts, (x.panels ?? []).map((p: any) => (p.rot ? [p.x, p.y, p.w, p.h, p.rot] : [p.x, p.y, p.w, p.h]))]), l?.obstacles, l?.walkways, s.mounting, s.member];
     case "listrik": return [l?.electricalConfig, d.design.modules, d.design.solution?.inverterSummaryLabel, s.grounding];
     case "hasil": return [d.energy && [d.energy.source, Math.round(d.energy.p50Kwh)], s.losses, s.economics];
   }

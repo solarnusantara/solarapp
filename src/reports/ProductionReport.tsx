@@ -394,7 +394,7 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
                       {rm.rects.map((r, i) => {
                         const framePad = Math.max(60, r.w * 0.04);
                         return (
-                          <g key={i}>
+                          <g key={i} transform={r.rot ? `rotate(${r.rot} ${r.x + r.w / 2} ${r.y + r.h / 2})` : undefined}>
                             {/* Outer Aluminum Frame with Segment Color Accent */}
                             <rect
                               x={r.x}
