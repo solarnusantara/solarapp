@@ -28,6 +28,10 @@ export interface Energy {
   pValues: PValue[];
   sigmaPct: number | null;
   sigmaSource: string | null;
+  /** Cut away because the site may not export; already gone from `p50Kwh` and `prPct`. Engine runs only. */
+  exportCutKwh?: number | null;
+  /** Where the weather of an engine run came from. */
+  weatherSource?: string | null;
 }
 
 const nn = (v: unknown): number | null => (isNum(v) ? v : null);
@@ -60,6 +64,7 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
       { p: 90, kwh: nn(u?.p90_kwh) ?? nn(o.annual_p90_kwh) }, { p: 99, kwh: nn(u?.p99_kwh) },
     ],
     sigmaPct: nn(u?.horizon_1y?.sigma_pct), sigmaSource: isNum(u?.horizon_1y?.sigma_pct) ? "Dari engine" : null,
+    exportCutKwh: nn((o as any).annual_curtailed_by_limiter_kwh), weatherSource: r.weather_used?.source ?? null,
   };
 }
 
@@ -106,6 +111,7 @@ function scaled(e: Energy, f: number): Energy {
     ...e, p50Kwh: e.p50Kwh * f, specificYield: x(e.specificYield), prPct, monthlyKwh: e.monthlyKwh.map(x),
     heatmap: e.heatmap?.map((r) => r.map((v) => v * f)) ?? null, totalLossPct: prPct === null ? null : 100 - prPct,
     pValues: e.pValues.map((p) => ({ ...p, kwh: x(p.kwh) })),
+    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f } : {}),
   };
 }
 

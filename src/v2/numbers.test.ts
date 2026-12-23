@@ -1,3 +1,4 @@
+import { energyFromEngine } from "./energy";
 import { describe, expect, it } from "vitest";
 import type { SavedLayout } from "../engine/layoutStore";
 import { designKey, engineNote } from "../engine/designKey";
@@ -97,6 +98,20 @@ describe("which design an engine result belongs to", () => {
       expect(n?.id).toBe("partial"); expect(n?.body).toMatch(why);
       expect(collectWarnings({ design: deriveDesign(l, null), energy: null, energyFailed: false, losses: { values: {} } as any, shading: {} as any, engine: n }).some((w) => w.id === "partial" && w.action?.to === "calc")).toBe(true);
     }
+  });
+  it("is set aside when its weather is from another region, not when it is the next square", () => {
+    const l = layout(), at = (latitude: number, longitude: number) => run(l, { input: { latitude: -7.763, longitude: 110.42 }, output: { weather: { latitude, longitude } } });
+    expect(engineNote(at(-6.391, 108.347), l)?.body).toMatch(/cuacanya dari titik 27\d km/);
+    expect(engineNote(at(-7.5, 110.625), l)).toBeNull();
+    expect(engineNote(run(l, { input: { latitude: -7, longitude: 110 }, output: {} }), l)).toBeNull();
+  });
+  it("says what zero export took, and that NASA weather runs low", () => {
+    const l = layout(), r = run(l, { engine_version: "1", weather_used: { kind: "dataset", id: "1", source: "nasa_power_hourly" }, output: { annual_p50_kwh: 676648, performance_ratio_pct: 67.3, annual_curtailed_by_limiter_kwh: 210934 } });
+    const notes = (x: any) => collectWarnings({ design: deriveDesign(l, null), energy: energyFromEngine(x), energyFailed: false, losses: { values: {} } as any, shading: {} as any });
+    expect(notes(r).find((w) => w.id === "export")).toMatchObject({ title: expect.stringMatching(/210,9 MWh \(23,8/), body: expect.stringMatching(/887,6 MWh/) });
+    expect(notes(r).some((w) => w.id === "weather-nasa")).toBe(true);
+    const clean = notes({ ...r, weather_used: { ...r.weather_used, source: "pvgis_tmy" }, output: { ...r.output, annual_curtailed_by_limiter_kwh: 0 } });
+    expect(clean.some((w) => w.id === "export" || w.id === "weather-nasa")).toBe(false);
   });
 });
 
