@@ -38,7 +38,7 @@ function SunChart({ curves, sun }: Pick<Props, "curves" | "sun">) {
         {sun.elevation > 0 && <circle className="is-sun" cx={x} cy={y} r={5} />}
         <text x={110} y={10}>U</text><text x={209} y={109}>T</text><text x={110} y={207}>S</text><text x={10} y={109}>B</text>
       </svg>
-      <figcaption>{curves.map((c) => <span key={c.label}><i style={{ background: c.color }} />{c.label}</span>)}</figcaption>
+      <figcaption>{!curves.length && "Isi lokasi proyek agar arah matahari dan bayangan benar."}{curves.map((c) => <span key={c.label}><i style={{ background: c.color }} />{c.label}</span>)}</figcaption>
     </figure>
   );
 }

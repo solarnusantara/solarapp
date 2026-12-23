@@ -1,7 +1,33 @@
 // A draft (photo, scan, screenshot or PDF page) made ready to draw on.
+import { parseDxf } from "./dxf";
+
 const LONG_SIDE_PX = 3200, MAX_BYTES = 3.8 * 1024 * 1024;
 
-export interface DraftPicture { blob: Blob; w: number; h: number; pages: number; page: number }
+export interface DraftPicture {
+  blob: Blob; w: number; h: number; pages: number; page: number;
+  /** True width and height in millimetres, when the file states its units. */
+  mm?: { w: number; h: number };
+  /** What the user should know about the file. */
+  note?: string;
+}
+
+/** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
+function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; note?: string } {
+  const d = parseDxf(text), c = document.createElement("canvas"), g = c.getContext("2d")!;
+  const pad = Math.max(d.box.w, d.box.h) * 0.01, w = d.box.w + 2 * pad, h = d.box.h + 2 * pad, k = LONG_SIDE_PX / Math.max(w, h);
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = "#000"; g.lineWidth = 2; g.lineJoin = "round";
+  g.beginPath();
+  // y points up in CAD and down on the canvas.
+  for (const p of d.paths) p.pts.forEach(([x, y], i) => { const px = (x - d.box.x + pad) * k, py = (d.box.y + d.box.h + pad - y) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); });
+  g.stroke();
+  const left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
+  return {
+    c, pages: 1, mm: d.mmPerUnit ? { w: w * d.mmPerUnit, h: h * d.mmPerUnit } : undefined,
+    note: left ? `Sebagian objek DXF tidak ditampilkan: ${left}.` : undefined,
+  };
+}
 
 async function paint(file: File, page: number): Promise<{ c: HTMLCanvasElement; pages: number }> {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
@@ -35,9 +61,10 @@ export function isLineDrawing(rgba: Uint8ClampedArray): boolean {
 }
 
 export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
-  if (/\.(dwg|dxf)$/i.test(file.name)) throw new Error("DWG dan DXF belum bisa dibuka di sini. Simpan dulu sebagai PDF dari AutoCAD.");
+  if (/\.dwg$/i.test(file.name)) throw new Error("DWG belum bisa dibuka di sini. Di AutoCAD pilih Save As, DXF, lalu buka file DXF itu.");
+  const dxf = /\.dxf$/i.test(file.name) ? paintDxf(await file.text()) : null;
   let r: Awaited<ReturnType<typeof paint>>;
-  try { r = await paint(file, page); } catch (e) {
+  try { r = dxf ?? await paint(file, page); } catch (e) {
     throw new Error((e as Error)?.name === "PasswordException" ? "PDF ini memakai kata sandi. Simpan ulang tanpa kata sandi." : `${file.name} tidak bisa dibuka. Pakai PDF, JPG, atau PNG.`);
   }
   const { c, pages } = r, g = c.getContext("2d")!, s = document.createElement("canvas");
@@ -52,7 +79,7 @@ export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
   }
   for (const q of [0.9, 0.75, 0.55]) {
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", q));
-    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages) };
+    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, note: dxf?.note };
   }
   throw new Error("Gambarnya terlalu besar. Perkecil atau potong dulu.");
 }

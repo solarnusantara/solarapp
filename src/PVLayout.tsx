@@ -6,7 +6,7 @@ import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
-import { suggestedElectrical } from "./v2/design";
+import { suggestedElectrical, siteCoords } from "./v2/design";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
 import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
@@ -16,6 +16,7 @@ import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
 import { readDraft } from "./v2/draftImage";
+import { layoutDxf } from "./v2/drawings";
 import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
   Download,
@@ -128,7 +129,8 @@ export interface LayerState {
 }
 
 export type Site = {
-  coordinates: { lat: number; lng: number };
+  /** Missing until somebody picks a place: a guessed point would give this project the sun of another city. */
+  coordinates?: { lat: number; lng: number };
   address: string;
   polygonPoints?: Array<{ lat: number; lng: number }>;
   polygonCorners?: Array<{ x: number; y: number }>;
@@ -431,6 +433,7 @@ export default function PVLayout({
   projectId = null,
   projectName = null,
   projectType = null,
+  place = null,
   onNavigateToReport,
 }: {
   lang: Lang;
@@ -438,6 +441,8 @@ export default function PVLayout({
   projectId?: string | null;
   projectName?: string | null;
   projectType?: SystemType | null;
+  /** Where the project is, for a layout that has no point of its own yet. */
+  place?: { lat: number; lng: number } | null;
   onNavigateToReport?: () => void;
 }) {
   const saved = useMemo(() => loadSaved(userId, projectId), [userId, projectId]);
@@ -466,19 +471,10 @@ export default function PVLayout({
 
   const normalizeSite = (raw: any): Site | null => {
     if (!raw || typeof raw !== "object") return null;
-    const lat = Number.isFinite(Number(raw.coordinates?.lat))
-      ? Number(raw.coordinates.lat)
-      : Number.isFinite(Number(raw.lat))
-        ? Number(raw.lat)
-        : -6.9616;
-    const lng = Number.isFinite(Number(raw.coordinates?.lng))
-      ? Number(raw.coordinates.lng)
-      : Number.isFinite(Number(raw.lng))
-        ? Number(raw.lng)
-        : 110.3333;
+    const coordinates = siteCoords({ site: raw } as any, place as any) ?? undefined;
     return {
       ...raw,
-      coordinates: { lat, lng },
+      coordinates,
       address: raw.address || raw.name || projectName || "",
       polygonCorners: Array.isArray(raw.polygonCorners) && raw.polygonCorners.length >= 3
         ? raw.polygonCorners
@@ -737,8 +733,8 @@ export default function PVLayout({
     saved?.site
       ? normalizeSite(saved.site)
       : {
-          coordinates: { lat: -6.9616, lng: 110.3333 },
-          address: projectName || "Indonesia",
+          coordinates: place ?? undefined,
+          address: projectName || "",
           polygonCorners: [
             { x: 0, y: 0 },
             { x: 65000, y: 0 },
@@ -1160,6 +1156,7 @@ export default function PVLayout({
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
       draftFile.current = { file, page: pic.page, pages: pic.pages };
+      if (pic.mm) { placeTrueSize({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: 0, y: 0, w: Math.round(pic.mm.w), h: Math.round(pic.mm.h), opacity: 0.75, visible: true }, pic.note); return; }
       const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
       const next: Overlay = { id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h, opacity: 0.75, visible: true };
       latest.current.applyOverlays([...latest.current.overlays.filter((o) => !o.id.startsWith("draft-")), next]);
@@ -1167,21 +1164,36 @@ export default function PVLayout({
       setZoom(1); setPan({ x: 0, y: 0 });
       setActiveStep(1);
       setToolMode("scale");
-      setNotice("");
+      setNotice(pic.note ?? "");
     } catch (e) { setNotice((e as Error).message); }
+  };
+  /** Nothing is drawn yet: the canvas becomes as large as the draft. */
+  const canvasAsDraft = (o: Overlay) => {
+    const box = overlayBox(o);
+    const nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
+    const next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
+    setSettings(nextSettings); setSegments(next);
+    setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
+    return { o: { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) }, nextSettings, next };
+  };
+  /** A CAD file that states its units needs no scaling by hand. */
+  const placeTrueSize = (o: Overlay, note?: string) => {
+    let nextSettings = settings, next = segments;
+    if (canvasIsFree) ({ o, nextSettings, next } = canvasAsDraft(o));
+    const all = [...latest.current.overlays.filter((x) => !x.id.startsWith("draft-")), o];
+    if (draft) dropDraftFile(draft);
+    setOverlays(all);
+    void saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, all, nextSettings);
+    setZoom(1); setPan({ x: 0, y: 0 });
+    setActiveStep(1);
+    pickTool(starter ? "polygon" : "select");
+    const m = (v: number) => (v / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+    setNotice(`Ukuran asli dari DXF: ${m(o.w)} × ${m(o.h)} m.${note ? ` ${note}` : ""}`);
   };
   const scaleDraft = (a: Pt, b: Pt, length: number, straight: boolean) => {
     if (!draft) return;
     let o = calibrate(draft, a, b, length, straight), nextSettings = settings, next = segments;
-    if (canvasIsFree) {
-      // Nothing is drawn yet: the canvas becomes as large as the draft.
-      const box = overlayBox(o);
-      o = { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) };
-      nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
-      next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
-      setSettings(nextSettings); setSegments(next);
-      setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
-    }
+    if (canvasIsFree) ({ o, nextSettings, next } = canvasAsDraft(o));
     const all = overlays.map((x) => (x.id === draft.id ? o : x));
     setOverlays(all);
     void saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, all, nextSettings);
@@ -1766,28 +1778,11 @@ export default function PVLayout({
 
   // Export CAD DXF
   const handleExportDxf = () => {
-    let dxf = "0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
-    // Site boundary
-    dxf += `0\nPOLYLINE\n8\nSITE_BOUNDARY\n66\n1\n70\n1\n`;
-    const corners = site?.polygonCorners || [
-      { x: 0, y: 0 }, { x: settings.areaWidth, y: 0 }, { x: settings.areaWidth, y: settings.areaHeight }, { x: 0, y: settings.areaHeight }
-    ];
-    corners.forEach(c => {
-      dxf += `0\nVERTEX\n8\nSITE_BOUNDARY\n10\n${c.x}\n20\n${c.y}\n30\n0.0\n`;
+    const shown = segments.filter((seg) => seg.visible);
+    const dxf = layoutDxf({
+      modules: allPanels, areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
+      site: site?.polygonCorners ?? null, obstacles, walkways,
     });
-    dxf += "0\nSEQEND\n";
-
-    // Panels
-    allPanels.forEach(p => {
-      dxf += `0\nPOLYLINE\n8\nPV_PANELS\n66\n1\n70\n1\n`;
-      const pts = [{ x: p.x, y: p.y }, { x: p.x + p.w, y: p.y }, { x: p.x + p.w, y: p.y + p.h }, { x: p.x, y: p.y + p.h }];
-      pts.forEach(pt => {
-        dxf += `0\nVERTEX\n8\nPV_PANELS\n10\n${pt.x}\n20\n${pt.y}\n30\n0.0\n`;
-      });
-      dxf += "0\nSEQEND\n";
-    });
-
-    dxf += "0\nENDSEC\n0\nEOF\n";
     const blob = new Blob([dxf], { type: "application/dxf" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2657,7 +2652,7 @@ export default function PVLayout({
     const imagePane = (
       <>
         <Section title="Draft">
-          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
+          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF, DXF, atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf,.dxf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
           {draft && <>
             {draftFile.current && draftFile.current.pages > 1 && <NumberField label={`Halaman, dari ${draftFile.current.pages}`} min={1} max={draftFile.current.pages} value={draftFile.current.page} onCommit={(v) => void addDraft(draftFile.current!.file, Math.round(v))} />}
             <button type="button" className="s2-btn is-wide" onClick={() => pickTool("scale")}><Ruler size={14} aria-hidden="true" />Atur skala</button>
@@ -2689,7 +2684,7 @@ export default function PVLayout({
           activeSegment={activeSegment?.id ?? null}
           activeKeepout={selectedKeepout}
           areaM2={totalRoofArea}
-          coords={site && Number.isFinite(site.coordinates?.lat) ? `${site.coordinates.lat.toFixed(4)}, ${site.coordinates.lng.toFixed(4)}` : null}
+          coords={site?.coordinates ? `${site.coordinates.lat.toFixed(4)}, ${site.coordinates.lng.toFixed(4)}` : null}
           tool={toolMode}
           pane={pane}
           layers={layers as unknown as Record<string, boolean>}
@@ -2712,7 +2707,7 @@ export default function PVLayout({
               onChange={(key, value) => patchSegment({ [key]: value })}
               onPatch={patchSegment}
               others={segments.length - 1}
-              lat={site && Number.isFinite(site.coordinates?.lat) ? site.coordinates.lat : null}
+              lat={site?.coordinates?.lat ?? null}
               ground={settings.system === "Ground-mounted"}
               onFillAll={() => fillSegments(segments)}
               onCopy={copyToAll}
@@ -3701,8 +3696,8 @@ export default function PVLayout({
                 <MapPin size={11} />
                 <span>
                   Koordinat (
-                  {Number.isFinite(site?.coordinates?.lat) ? site!.coordinates.lat.toFixed(4) : "—"},{" "}
-                  {Number.isFinite(site?.coordinates?.lng) ? site!.coordinates.lng.toFixed(4) : "—"}
+                  {site?.coordinates ? site.coordinates.lat.toFixed(4) : "—"},{" "}
+                  {site?.coordinates ? site.coordinates.lng.toFixed(4) : "—"}
                   )
                 </span>
               </div>

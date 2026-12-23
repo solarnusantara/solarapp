@@ -3,12 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, TrendingUp } from "lucide-react";
 import * as api from "./api";
 import { fetchSolarClimatology } from "./gisSolarService";
+import { siteCoords } from "./v2/design";
 
 type Props = {
   lang: "en" | "id";
   projectId?: string | null;
   projectName?: string | null;
   projectCapacityKwp?: number;
+  /** Where the project is, for a layout that has no point of its own. */
+  place?: { lat: number; lng: number } | null;
 };
 
 const cardStyle: React.CSSProperties = {
@@ -72,6 +75,7 @@ export default function EconomicsDesign({
   projectId = null,
   projectName = null,
   projectCapacityKwp = 0,
+  place = null,
 }: Props) {
   const isId = lang === "id";
   const storageKey = `solar-apps-economics-v1:${projectId ?? "unassigned"}`;
@@ -198,8 +202,7 @@ export default function EconomicsDesign({
       ]);
 
       let kwp = projectCapacityKwp || capacityKwp;
-      let lat = -6.2;
-      let lng = 106.8;
+      const at = siteCoords(ld, place as any);
 
       if (ld) {
         const segs: any[] = Array.isArray(ld.segments) ? ld.segments : [];
@@ -214,14 +217,10 @@ export default function EconomicsDesign({
           kwp = Number(((panels.length * watts) / 1000).toFixed(2));
           setCapacityKwp(kwp);
         }
-        if (ld.site?.coordinates?.lat && ld.site?.coordinates?.lng) {
-          lat = Number(ld.site.coordinates.lat);
-          lng = Number(ld.site.coordinates.lng);
-        }
       }
 
-      if (kwp > 0) {
-        const sim = await fetchSolarClimatology(lat, lng, kwp);
+      if (kwp > 0 && at) {
+        const sim = await fetchSolarClimatology(at.lat, at.lng, kwp);
         const clim = sim && applyReportPr(sim, parseReportPr(ld?.settings?.report?.pr));
         if (clim?.annualEnergyMwh) {
           setAnnualKwh(Math.round(clim.annualEnergyMwh * 1000));
@@ -240,6 +239,7 @@ export default function EconomicsDesign({
       }
 
       setSyncNote(
+        !at ? "Lokasi proyek belum diisi, jadi energi tahunan belum dihitung. Isi lokasi dulu, lalu sinkronkan lagi." :
         boqCapex > 0
           ? `Tersinkronisasi: ${kwp.toFixed(2)} kWp, energi dari NASA POWER, CAPEX dari BOQ (${fmtShortRp(boqCapex)}).`
           : `Tersinkronisasi: ${kwp.toFixed(2)} kWp & energi tahunan dari NASA POWER. Harga BOQ masih 0 — isi CAPEX manual.`
