@@ -8,7 +8,7 @@ import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
-export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number }
+export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
 export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean }
 
 export const CATEGORY: Record<string, string> = {
@@ -70,8 +70,8 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
   const auto = lines.map((l): BoqRow => {
     const s = byId.get(l.id);
     // A price belongs to the product, not to the line: another module or cable size starts without one.
-    const same = s && (s.description === l.description || !["sync-pv", "sync-inv-1", "sync-inv-2", "sync-dc-cable", "sync-ac-cable", "sync-pe"].includes(l.id));
-    return { ...l, unitPrice: same ? n0(s.unitPrice) : 0, riskPct: n0(s?.riskPct), auto: true };
+    const same = s && (s.description === l.description || !["sync-pv", "sync-inv-1", "sync-inv-2", "sync-dc-cable", "sync-ac-cable", "sync-pe", "sync-incomer"].includes(l.id));
+    return { ...l, unitPrice: same ? n0(s.unitPrice) : 0, ...(same && s.priceFrom ? { priceFrom: s.priceFrom } : {}), riskPct: n0(s?.riskPct), auto: true };
   });
   const own = stored.filter((i) => !isGenerated(i.id) || KEEP.has(i.id) || (n0(i.unitPrice) > 0 && !lines.some((l) => l.id === i.id)))
     .map((i): BoqRow => ({ ...i, quantity: n0(i.quantity), unitPrice: n0(i.unitPrice), riskPct: n0(i.riskPct), from: isGenerated(i.id) && !KEEP.has(i.id) ? "Dari BoQ lama" : "Diisi manual", auto: false }));
@@ -90,6 +90,6 @@ export function boqTotals(rows: Array<{ quantity: number | null; unitPrice: numb
 export function boqCsv(rows: BoqRow[]): string {
   // A leading = + - @ would run as a formula in a spreadsheet.
   const q = (v: unknown) => { const t = String(v ?? ""); const s = typeof v === "string" && /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const body = rows.map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
-  return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Cadangan (%)", "Jumlah (Rp)"], ...body].map((l) => l.map(q).join(",")).join("\n");
+  const body = rows.map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
+  return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Sumber harga", "Cadangan (%)", "Jumlah (Rp)"], ...body].map((l) => l.map(q).join(",")).join("\n");
 }

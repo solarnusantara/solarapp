@@ -114,7 +114,8 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-project:hover b{text-decoration:underline;text-underline-offset:3px}
 .s2-project small{color:var(--text-2);font-size:12px}
 .s2-next{display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px dashed var(--border-strong);border-radius:8px;color:var(--text-2)}
-.s2-next .s2-btn{margin-left:auto}
+.s2-next .s2-btn{margin-left:auto;flex:none}
+.s2-next .s2-btn+.s2-btn{margin-left:0}
 
 /* table */
 .s2-table-wrap{overflow-x:auto}

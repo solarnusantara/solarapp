@@ -7,7 +7,7 @@ import type { SheetTable } from "../sheets";
 import type { StringPlan } from "./strings";
 
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
-/** Permen ESDM 2/2024 annex III, B.6: from which class on a document is asked for. Classes: <10, 10-100, 100-500, 500-3000, >3000 kWp. */
+/** Permen ESDM 2/2024 annex II, B.6: from which class on a document is asked for. Classes: <10, 10-100, 100-500, 500-3000, >3000 kWp. */
 const ASKED: Array<{ from: number; what: string; here: (a: { energy: boolean }) => [string, string] }> = [
   { from: 1, what: "Pembumian, proteksi arus lebih, surja, tegangan lebih dan kurang", here: () => ["Sebagian", "EL-001, EL-003, EL-004. Setelan tegangan dari datasheet inverter"] },
   { from: 0, what: "Datasheet proteksi inverter dan anti-islanding", here: () => ["Belum", "Lampirkan datasheet dan sertifikat inverter"] },
