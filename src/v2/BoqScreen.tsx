@@ -5,6 +5,8 @@ import * as api from "../api";
 import { CATEGORY, UNITS, boqCsv, boqTotals, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
 import { download } from "./download";
 import { num, rupiah } from "./format";
+import { fetchQuotes, quoteText, suggestions, wantedPrices, type Quote } from "./prices";
+import { mountingInputs } from "./mounting";
 import { NumberField } from "./LayoutFrame";
 import { readBoq } from "./stored";
 import type { ModuleId } from "./steps";
@@ -30,6 +32,16 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
   const lines = useMemo(() => designLines(data.design, data.layout), [data.design, data.layout]);
   const rows = useMemo(() => mergeBoq(lines, stored ?? []), [lines, stored]);
 
+  const wanted = useMemo(() => JSON.stringify(wantedPrices(data.design, rows)), [data.design, rows]);
+  const [quotes, setQuotes] = useState<Quote[] | null | "wait" | "failed">("wait");
+  useEffect(() => {
+    let live = true;
+    setQuotes("wait");
+    fetchQuotes(JSON.parse(wanted)).then((q) => { if (live) setQuotes(q); }, () => { if (live) setQuotes("failed"); });
+    return () => { live = false; };
+  }, [wanted]);
+  const offers = useMemo(() => suggestions(data.design, Array.isArray(quotes) ? quotes : [], mountingInputs(data.layout).railStockM), [quotes, data.design, data.layout]);
+
   /** Applied to the newest stored list, so two people pricing different lines both keep their numbers. */
   const change = (fn: (rows: BoqRow[]) => BoqRow[]) => {
     if (!id || !stored) return;
@@ -46,6 +58,8 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
     });
   };
   const patch = (rowId: string, p: Partial<BoqRow>) => change((r) => r.map((x) => (x.id === rowId ? { ...x, ...p } : x)));
+  /** Only lines without a price: what somebody typed stays. */
+  const fillPrices = () => change((r) => r.map((x) => { const o = offers.get(x.id); return o && !x.unitPrice ? { ...x, unitPrice: o.price, priceFrom: o.from } : x; }));
   const money = (t: string) => Math.max(0, Number(t.replace(/[^\d,]/g, "").replace(",", ".")) || 0);
   const addLine = () => { const at = `item-${Date.now()}`; setCat(null); change((r) => (r.some((x) => x.id === at) ? r : [...r, { id: at, category: "Service", description: "Item baru", specification: "", unit: "paket", quantity: 1, unitPrice: 0, riskPct: 0, from: "", auto: false }])); };
 
@@ -58,6 +72,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
       {stored ? <Empty title="Belum ada yang dihitung" body="Kuantitas muncul setelah modul digambar di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /> : <Empty title="Membuka BoQ" body="Mengambil harga yang tersimpan." />}
     </Screen>
   );
+  const open = rows.filter((r) => !r.unitPrice && offers.has(r.id)).length;
   const t = boqTotals(rows), kwp = data.design.dcKwp;
   const cats = [...new Set(rows.map((r) => r.category))];
   const shown = cat ? rows.filter((r) => r.category === cat) : rows;
@@ -75,7 +90,8 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
       <NumberField label="Cadangan semua item" unit="%" digits={1} min={0} max={100} value={risks.length === 1 ? risks[0] : NaN} onCommit={(v) => change((r) => r.map((x) => ({ ...x, riskPct: v })))} />
       {risks.length > 1 && <p className="s2-note">Cadangan tiap item berbeda. Mengisi angka ini menyamakannya.</p>}
       <Section title="Harga">
-        <p className="s2-note">Belum ada sumber harga yang terhubung, jadi harga diisi dari penawaran vendor. {t.priced < rows.length && `${num(rows.length - t.priced)} item belum berharga, jadi jumlah di atas belum lengkap.`}</p>
+        {open > 0 && <button type="button" className="s2-btn is-wide is-primary" onClick={fillPrices}>Isi {num(open)} harga dari penawaran</button>}
+        <p className="s2-note">{quotes === "wait" ? "Mencari harga di penawaran vendor." : quotes === "failed" ? "Penawaran vendor belum bisa dibuka. Harga bisa diketik." : quotes === null ? "Harga vendor hanya terbuka untuk tim yang boleh melihat katalog SCM. Harga bisa diketik." : "Harga diambil dari penawaran vendor yang tercatat di ERP. Yang sudah diketik tidak diganti."} {t.priced < rows.length && `${num(rows.length - t.priced)} item belum berharga, jadi jumlah di atas belum lengkap.`}</p>
       </Section>
       <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text}</p>
       <button type="button" className="s2-btn is-wide" onClick={() => go("economics")}>Pakai di Ekonomi</button>
@@ -98,7 +114,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
         }>Bill of Quantities</Title>
         <div className="s2-table-wrap">
           <table className="s2-table s2-boq" aria-label="Bill of Quantities">
-            <colgroup><col style={{ width: "30%" }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "17%" }} /><col style={{ width: "15%" }} /><col style={{ width: "7%" }} /></colgroup>
+            <colgroup><col style={{ width: "26%" }} /><col style={{ width: "8%" }} /><col style={{ width: "19%" }} /><col style={{ width: "28%" }} /><col style={{ width: "14%" }} /><col style={{ width: "5%" }} /></colgroup>
             <thead><tr><th scope="col">Uraian</th><th scope="col" className="r">Qty</th><th scope="col">Asal kuantitas</th><th scope="col" className="r">Harga satuan (Rp)</th><th scope="col" className="r">Jumlah</th><th scope="col"><span className="s2-sr">Hapus</span></th></tr></thead>
             <tbody>
               {shown.map((r) => (
@@ -110,7 +126,13 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
                   <td className="r">{r.auto ? <b>{num(r.quantity)}</b> : <Cell money label={`Qty ${r.description}`} value={num(r.quantity, (r.quantity ?? 0) % 1 ? 2 : 0)} onCommit={(v) => patch(r.id, { quantity: money(v) })} />}
                     {r.auto ? <small>{r.unit}</small> : <select className="s2-cell r" aria-label={`Satuan ${r.description}`} value={r.unit} onChange={(e) => patch(r.id, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>}</td>
                   <td className={r.quantity === null ? "is-need" : "is-soft"}>{r.from}</td>
-                  <td className="r"><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v) })} /></td>
+                  <td className="r"><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v), priceFrom: undefined })} />
+                    {offers.has(r.id) ? (
+                      <select className="s2-cell r" aria-label={`Penawaran ${r.description}`} value="" onChange={(e) => { const q = offers.get(r.id)!.quotes[Number(e.target.value)]; patch(r.id, { unitPrice: q.price, priceFrom: quoteText(q) }); }}>
+                        <option value="" disabled>{r.priceFrom ?? (r.unitPrice ? "Diketik. Lihat penawaran" : `Usulan ${num(offers.get(r.id)!.price)}`)}</option>
+                        {offers.get(r.id)!.quotes.map((q, i) => <option key={i} value={i}>{num(q.price)}, {quoteText(q)}, {q.product}</option>)}
+                      </select>
+                    ) : r.priceFrom && <small>{r.priceFrom}</small>}</td>
                   <td className="r">{num(total(r))}</td>
                   <td className="r">{!r.auto && <button type="button" className="s2-icon" aria-label={`Hapus ${r.description}`} onClick={() => change((x) => x.filter((y) => y.id !== r.id))}><Trash2 size={14} /></button>}</td>
                 </tr>

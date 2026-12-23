@@ -53,7 +53,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "cad": return <DrawingsScreen data={p.data} go={p.go} />;
     case "report": return <ReportScreen data={p.data} go={p.go} />;
     case "proposal": return <DeckScreen data={p.data} projects={p.projects} go={p.go} />;
-    case "calc": return <CalcScreen key={p.data.project?.id} data={p.data} />;
+    case "calc": return <CalcScreen key={p.data.project?.id} data={p.data} go={p.go} />;
     case "economics": return <EconomicsScreen data={p.data} go={p.go} />;
     case "boq": return <BoqScreen data={p.data} go={p.go} />;
     case "string": return <StringScreen data={p.data} go={p.go} />;

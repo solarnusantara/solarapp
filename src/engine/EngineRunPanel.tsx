@@ -1,6 +1,6 @@
 // Panel rendered in PVLayout steps 4/5: economic inputs, equipment picker, Asumsi form and the
 // "Hitung (SolarApp Engine)" button with status/warnings. State lives in the parent (PVLayout owns persistence).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import ComponentPicker, { type PickerValue } from "./ComponentPicker";
 import ConditionForm from "./ConditionForm";
 import { UNAVAILABLE_MESSAGE } from "./client";
@@ -10,6 +10,7 @@ import { layoutToScene } from "./sceneAdapter";
 import type { SavedLayout } from "./layoutStore";
 import type { EngineInputs } from "./types/local";
 import { RACKING_OPTIONS } from "./racking";
+import { LOAD_SHAPES } from "./autoInputs";
 import { EXPORT_MODE_DEFAULT_LABEL, EXPORT_MODE_OPTIONS } from "./exportMode";
 import { moduleCountMismatch } from "./moduleCount";
 
@@ -25,7 +26,9 @@ function NumIn({ label, value, onChange, hint }: { label: string; value: number 
   );
 }
 
-export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true }: {
+const Fold = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <details style={{ marginTop: 10 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Ubah input</summary>{children}</details> : <>{children}</>);
+
+export default function EngineRunPanel({ projectId, projectName, layout, inputs, onInputs, section = "all", showWeather = true, tucked = false }: {
   projectId: string | null;
   projectName: string;
   layout: SavedLayout;
@@ -34,6 +37,8 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
   section?: "all" | "electrical" | "assumptions";
   /** The Advanced workspace renders its own WeatherPanel; hide the duplicate in the assumptions section. */
   showWeather?: boolean;
+  /** Everything needed is already known: the fields stay reachable but folded away. */
+  tucked?: boolean;
 }) {
   const ref = useRef<SavedLayout>(layout);
   ref.current = { ...layout, engine_inputs: inputs };
@@ -75,8 +80,9 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
         )}
       </div>
 
+      <Fold on={tucked}>
       {section !== "assumptions" && (
-        <div style={card}><b>Input ekonomi</b> <span style={{ fontSize: 11, opacity: 0.7 }}>(tanpa nilai bawaan; wajib diisi)</span>
+        <div style={card}><b>Pelanggan dan pemasangan</b> <span style={{ fontSize: 11, opacity: 0.7 }}>(kosongkan untuk kembali ke nilai otomatis)</span>
           <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", marginTop: 6 }}>
             <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Jenis racking
               <select style={inp} value={inputs.racking ?? ""} onChange={(e) => patch({ racking: e.target.value as EngineInputs["racking"] })}>
@@ -93,8 +99,12 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
               <input style={inp} value={inputs.pln_tariff_code} onChange={(e) => patch({ pln_tariff_code: e.target.value })} /></label>
             <NumIn label="Daya tersambung (kVA)" value={inputs.contracted_power_kva} onChange={(v) => patch({ contracted_power_kva: v })} />
             <NumIn label="Konsumsi bulanan (kWh)" value={inputs.monthly_consumption_kwh} onChange={(v) => patch({ monthly_consumption_kwh: v })} />
-            <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Tipe profil beban
-              <input style={inp} value={inputs.load_profile_type} onChange={(e) => patch({ load_profile_type: e.target.value })} /></label>
+            <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Pola beban
+              <select style={inp} value={inputs.load_profile_type} onChange={(e) => patch({ load_profile_type: e.target.value })}>
+                <option value="">Pilih</option>
+                {inputs.load_profile_type && !LOAD_SHAPES[inputs.load_profile_type] && <option value={inputs.load_profile_type}>{inputs.load_profile_type} (tidak dikenal, dihitung sebagai pabrik 24 jam)</option>}
+                {Object.entries(LOAD_SHAPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select></label>
             <NumIn label="Capex per kWp (IDR)" value={inputs.capex_per_kwp_idr} onChange={(v) => patch({ capex_per_kwp_idr: v })} />
             <NumIn label="Biaya BESS per kWh (IDR)" value={inputs.bess_cost_per_kwh_idr} onChange={(v) => patch({ bess_cost_per_kwh_idr: v })} hint="Tanpa BESS di alur ini; kosong dikirim 0." />
             <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Nama klien (opsional)
@@ -145,6 +155,8 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
             engineInputs={inputs} onEngineInputs={patch} latLon={latLon} p90Status={(eng.result?.output as any)?.uncertainty?.p90_status ?? null} />
         </div>
       )}
+
+      </Fold>
 
       <div style={{ ...card, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button className="primary-button" disabled={busy || !projectId} onClick={() => void eng.run()}>{busy ? "Menghitung…" : "Hitung (SolarApp Engine)"}</button>

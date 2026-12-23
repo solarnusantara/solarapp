@@ -3,30 +3,58 @@ import { Printer } from "lucide-react";
 import EngineRunPanel from "../engine/EngineRunPanel";
 import { engineNote } from "../engine/designKey";
 import { moduleCountMismatch } from "../engine/moduleCount";
+import { autoInputs, ownInputs, sameModel, withAuto, type FoundParts } from "../engine/autoInputs";
+import { searchComponents } from "../engine/client";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "../engine/types/local";
+import * as api from "../api";
+import type { ModuleId } from "./steps";
+import { readEconomics } from "./stored";
 import EngineeringCalc from "../reports/EngineeringCalc";
 import ProductionReport from "../reports/ProductionReport";
 import { useReportData } from "../reports/useReportData";
 import "../reports/reports.css";
-import { Empty, Screen, Section, Title } from "./ui";
+import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { num } from "./format";
 
 type View = "production" | "calc" | "run";
 const VIEWS: Array<[View, string]> = [["production", "Laporan produksi"], ["calc", "Perhitungan teknik"], ["run", "Hitung"]];
 
 /** Production report and engineering calculation. They print results of the full engine only; without a run there is nothing to print. */
-export default function CalcScreen({ data: d }: { data: StudioData }) {
+/** The project's module and inverter in the library of the calculation. */
+function useParts(module: [string, number] | null, inverter: [string, number] | null, on: boolean): FoundParts {
+  const [found, setFound] = useState<FoundParts>({ module: null, inverter: null, done: false }), key = JSON.stringify([module, inverter]);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    setFound({ module: null, inverter: null, done: false });
+    // The search looks for the text as it is written, so the first part of a model name finds more than all of it.
+    const find = async (kind: "module" | "inverter", p: [string, number] | null) => (p ? sameModel(await searchComponents({ q: p[0].split(/[\s-]+/).slice(0, 2).join("-"), kind, limit: 50 }).catch(() => []), kind, p[0], p[1]) : null);
+    void Promise.all([find("module", module), find("inverter", inverter)]).then(([m, i]) => { if (live) setFound({ module: m, inverter: i, done: true }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, on]);
+  return found;
+}
+
+export default function CalcScreen({ data: d, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { project, layout, session, design } = d, id = project?.id ?? null;
   const [view, setView] = useState<View>("production");
-  const calc = view === "calc", acKw = design.solution?.acNameplateKw;
+  const calc = view === "calc";
   const data = useReportData(id, { hourly: view !== "run", sun: calc, shade: calc, iso: calc });
   const busy = [data.engine, data.layout, data.hourly, data.sun, data.shade, data.iso].some((s) => s.status === "loading");
   // Typing must not wait for the shared document, so the form keeps its own copy and saves behind it.
   const [draft, setDraft] = useState<EngineInputs | null>(null);
-  const inputs = useMemo<EngineInputs>(() => {
-    const saved = { ...EMPTY_ENGINE_INPUTS, ...layout?.engine_inputs };
-    return draft ?? { ...saved, inverter_ac_kw: saved.inverter_ac_kw === "" && acKw ? acKw : saved.inverter_ac_kw };
-  }, [draft, layout, acKw]);
+  const [customer, setCustomer] = useState<{ bills: api.PowerCalculatorData | null; economics: api.EconomicsData | null }>({ bills: null, economics: null });
+  useEffect(() => {
+    let live = true;
+    if (id && view === "run") void Promise.all([api.fetchProjectCalculator(id), readEconomics(id).catch(() => null)]).then(([bills, economics]) => { if (live) setCustomer({ bills, economics }); });
+    return () => { live = false; };
+  }, [id, view]);
+  const inv = design.solution?.inverter, parts = useParts(design.module ? [design.module.model, design.module.powerWp] : null, inv ? [inv.model, inv.ratedPowerKw * 1000] : null, view === "run");
+  const saved = useMemo<EngineInputs>(() => draft ?? { ...EMPTY_ENGINE_INPUTS, ...layout?.engine_inputs }, [draft, layout]);
+  const auto = useMemo(() => autoInputs({ design, ...customer, parts, saved }), [design, customer, parts, saved]);
+  const inputs = useMemo(() => withAuto(saved, auto.values), [saved, auto]);
   const pending = useRef<EngineInputs | null>(null), sess = useRef(session);
   sess.current = session;
   const flush = useRef(() => {
@@ -59,7 +87,11 @@ export default function CalcScreen({ data: d }: { data: StudioData }) {
       </div>
       {view === "run" ? (
         !layout || !project ? <Empty title="Layout belum ada" body="Gambar modul di layout lebih dulu." />
-          : <Section title="Jalankan perhitungan"><EngineRunPanel projectId={project.id} projectName={project.name} layout={layout} inputs={inputs} onInputs={setDraft} section="all" /></Section>
+          : <Section title="Jalankan perhitungan">
+              {auto.missing.length > 0 && <div className="s2-next" role="status"><span>Masih perlu: {auto.missing.map((m) => m.text).join(". ")}.</span>
+                {[...new Set(auto.missing.map((m) => m.to))].map((to) => to && <button key={to} type="button" className="s2-btn" onClick={() => go(to)}>{{ calculator: "Isi data pelanggan", economics: "Isi capex", string: "Ganti inverter", layout: "Ganti modul" }[to]}</button>)}</div>}
+              {auto.fields.length > 0 && <details className="s2-auto"><summary>{num(auto.fields.length)} input terisi otomatis dari proyek</summary>{auto.fields.map((f) => <Row key={f.label} label={`${f.label} · ${f.from}`} value={f.value} />)}</details>}
+              <EngineRunPanel tucked={parts.done && !auto.missing.length} projectId={project.id} projectName={project.name} layout={layout} inputs={inputs} onInputs={(n) => setDraft(ownInputs(n, auto.values))} section="all" /></Section>
       ) : data.engine.status === "loading" ? <Empty title="Memuat hasil" body="Mengambil hasil perhitungan terakhir." />
         : !data.result ? (data.engine.status === "empty"
           ? <Empty title="Belum dihitung" body="Laporan ini hanya memuat hasil perhitungan proyek ini. Pilih modul dan inverter, lalu jalankan." action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung</button>} />

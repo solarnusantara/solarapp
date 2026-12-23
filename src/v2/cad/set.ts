@@ -81,7 +81,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, !!given.energy), open = a.rows.filter((r) => r[1] !== "Ada").map((r) => `${r[0]}`);
     table(p, 24, table(p, 24, 14, 170, STANDARDS) + 4, 170, designBasis(d, s));
     // The regulation is about roofs; a plant on the ground follows its own procedure.
-    if (!d.ground) { const y = table(p, 202, 14, 204, a); p.lines(202, y + 4, 200, "Daftar menurut Permen ESDM 2/2024, Lampiran III, kelas kapasitas dari daya DC. PLTS atap wajib punya SLO atau pernyataan pemenuhan SLO menurut Pasal 24 dan 25."); }
+    if (!d.ground) { const y = table(p, 202, 14, 204, a); p.lines(202, y + 4, 200, "Daftar menurut Permen ESDM 2/2024, Lampiran II, kelas kapasitas dari daya DC. PLTS atap wajib punya SLO atau pernyataan pemenuhan SLO menurut Pasal 24 dan 25."); }
     drafts.push({ id: "basis", no: "GN-002", title: d.ground ? "Dasar desain" : "Dasar desain dan dokumen PLN", type: "Daftar", scale: null, missing: d.ground ? [] : open, pen: p });
   }
 
