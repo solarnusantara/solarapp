@@ -3,4 +3,4 @@
 -- efficiency (was 98.10, the value of the 8-22KTL models).
 UPDATE studio_inverters
    SET max_dc_current_a = 80, euro_efficiency_pct = 98.3, updated_at = now()
- WHERE id = 'hopewind-hopesun-25ktl' AND is_builtin;
+ WHERE id = 'hopewind-hopesun-25ktl';
