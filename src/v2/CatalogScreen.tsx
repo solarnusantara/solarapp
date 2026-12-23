@@ -70,7 +70,7 @@ function AddForm({ kind, onDone, onCancel }: { kind: HelioKind; onDone: (id: str
 export default function CatalogScreen({ data, canEdit, go }: { data: StudioData; canEdit: boolean; go: (m: ModuleId) => void }) {
   const version = useCatalogVersion();
   const [kind, setKind] = useState<Kind>("module");
-  const [q, setQ] = useState(""), [brand, setBrand] = useState("");
+  const [q, setQ] = useState(""), [brand, setBrand] = useState(""), [onlyPdf, setOnlyPdf] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -95,11 +95,12 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
 
   const all = useMemo<Item[]>(() => (kind === "module" ? AUTHENTIC_PV_MODULES.map((x) => ({ kind, x })) : kind === "inverter" ? AUTHENTIC_INVERTERS.map((x) => ({ kind, x })) : AUTHENTIC_BATTERIES.map((x) => ({ kind: "battery" as const, x }))), [kind, version]);
   const brands = useMemo(() => [...new Set(all.map((i) => i.x.manufacturer))].sort(), [all]);
+  const pdfCount = useMemo(() => all.filter((i) => !!pdfOf(i)).length, [all]);
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return all.filter((i) => (!brand || i.x.manufacturer === brand) && (!s || (isHelioId(i.x.id) ? remote.hits.has(i.x.id) : `${i.x.manufacturer} ${i.x.model} ${rating(i)}`.toLowerCase().includes(s))))
+    return all.filter((i) => (!onlyPdf || !!pdfOf(i)) && (!brand || i.x.manufacturer === brand) && (!s || (isHelioId(i.x.id) ? remote.hits.has(i.x.id) : `${i.x.manufacturer} ${i.x.model} ${rating(i)}`.toLowerCase().includes(s))))
       .sort((a, b) => Number(!!pdfOf(b)) - Number(!!pdfOf(a)));
-  }, [all, brand, q, remote.hits]);
+  }, [all, brand, onlyPdf, q, remote.hits]);
   const item = rows.find((i) => i.x.id === picked) ?? rows[0] ?? null;
   const pdf = item && pdfOf(item);
   const gaps = !item || item.kind === "battery" ? [] : item.kind === "module" ? moduleDesignGaps(item.x) : inverterDesignGaps(item.x);
@@ -129,11 +130,40 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
   return (
     <div className="s2-with-left s2-catalog">
       <aside className="s2-left" aria-label="Daftar komponen">
-        <div className="s2-toggle" role="group" aria-label="Jenis komponen">{KINDS.map(([k, label]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setBrand(""); setPicked(null); setAdding(false); setNote(null); }}>{label}</button>)}</div>
+        <div className="s2-toggle" role="group" aria-label="Jenis komponen">{KINDS.map(([k, label]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setBrand(""); setOnlyPdf(false); setPicked(null); setAdding(false); setNote(null); }}>{label}</button>)}</div>
         <label className="s2-search"><Search size={14} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari merek, model, daya" aria-label="Cari komponen" /></label>
-        <select className="s2-select" aria-label="Merek" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">Semua merek</option>{brands.map((b) => <option key={b}>{b}</option>)}</select>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <select className="s2-select" style={{ flex: 1, minWidth: 0 }} aria-label="Merek" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">Semua merek</option>{brands.map((b) => <option key={b}>{b}</option>)}</select>
+          {kind !== "battery" && (
+            <button
+              type="button"
+              className={`s2-btn${onlyPdf ? " is-primary" : ""}`}
+              aria-pressed={onlyPdf}
+              onClick={() => setOnlyPdf((v) => !v)}
+              style={{ whiteSpace: "nowrap", padding: "6px 9px", fontSize: 11.5 }}
+              title="Tampilkan hanya komponen dengan datasheet PDF"
+            >
+              <FileText size={13} aria-hidden="true" /> PDF ({pdfCount})
+            </button>
+          )}
+        </div>
         <div className="s2-list">
-          {rows.map((i) => <button type="button" key={i.x.id} className={item === i && !adding ? "is-on" : ""} aria-pressed={item === i && !adding} onClick={() => pick(i.x.id)}><span><b>{i.x.model}</b><i>{rating(i)}</i></span><small>{i.x.manufacturer}{pdfOf(i) ? ", ada datasheet" : ""}</small></button>)}
+          {rows.map((i) => {
+            const hasPdf = !!pdfOf(i);
+            return (
+              <button type="button" key={i.x.id} className={item === i && !adding ? "is-on" : ""} aria-pressed={item === i && !adding} onClick={() => pick(i.x.id)}>
+                <span><b>{i.x.model}</b><i>{rating(i)}</i></span>
+                <small style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span>{i.x.manufacturer}</span>
+                  {hasPdf && (
+                    <span style={{ fontSize: 9.5, fontWeight: 700, color: "#b8f36b", background: "rgba(184, 243, 107, 0.12)", border: "1px solid rgba(184, 243, 107, 0.35)", borderRadius: 4, padding: "0px 5px", lineHeight: "15px" }}>
+                      PDF
+                    </span>
+                  )}
+                </small>
+              </button>
+            );
+          })}
           {!rows.length && <p className="s2-note">{remote.state === "busy" ? "Mencari" : "Tidak ada yang cocok."}</p>}
         </div>
         {remote.next !== null && kind !== "battery" && <button type="button" className="s2-btn is-wide" disabled={remote.state === "busy"} onClick={() => void load(remote.next!)}>Muat lebih banyak</button>}
@@ -143,6 +173,7 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
         {adding && kind !== "battery" ? <AddForm key={kind} kind={kind} onCancel={() => setAdding(false)} onDone={(id, text) => { setAdding(false); setQ(""); setBrand(""); setPicked(id); setNote({ text }); }} /> : !item ? <Empty title="Belum ada komponen yang dipilih" body="Pilih dari daftar, atau ubah kata cari." /> : (
           <>
             <Title sub={`${item.x.manufacturer}, ${rating(item)}`} end={<span className="s2-actions">
+              {pdf && <a className="s2-btn" href={pdf} target="_blank" rel="noopener noreferrer" style={{ borderColor: "rgba(184, 243, 107, 0.45)", color: "#b8f36b" }}><FileText size={14} aria-hidden="true" />Buka PDF</a>}
               {canEdit && kind !== "battery" && <><button type="button" className="s2-btn" onClick={() => { setAdding(true); setNote(null); }}><Plus size={14} aria-hidden="true" />Tambah</button>
                 <button type="button" className="s2-btn" onClick={() => file.current?.click()}><Upload size={14} aria-hidden="true" />Unggah PAN atau OND</button></>}
               {item.kind === "module" && project && layout && item.x.widthMm && item.x.heightMm && (usedId === item.x.id ? <span className="s2-status">Dipakai di proyek ini</span> : <button type="button" className="s2-btn is-primary" onClick={() => void use(item.x)}>Pakai di {project.name}</button>)}
