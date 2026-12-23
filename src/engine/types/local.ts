@@ -89,6 +89,8 @@ export interface EngineResultSummary {
   components: { module: ComponentSku | null; inverter: ComponentSku | null };
   /** `designKey` of the layout this was computed for. Missing in results from before this field. */
   design_key?: string;
+  /** Losses and module temperature the run took from the project, so the next run knows which it may update. */
+  conditions_applied?: import("../projectConditions").AppliedConditions;
 }
 
 export type EngineOutputSlim = Omit<

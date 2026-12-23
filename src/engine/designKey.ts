@@ -1,5 +1,8 @@
 // Which design an engine result belongs to, and whether it may stand as the project's yearly energy.
 import { haversineDistanceKm } from "../gisSolarService";
+import { lossesOf } from "../v2/losses";
+import { changedLosses } from "./projectConditions";
+import type { SavedLayout } from "./layoutStore";
 import type { EngineResultSummary } from "./types/local";
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000);
@@ -57,5 +60,9 @@ export function engineNote(r: EngineResultSummary | null | undefined, layout: un
   const missing = missingFromRun(r);
   if (missing.length) return { id: "partial", title: "Hasil Hitung belum lengkap, jadi tidak dipakai", body: `Saat dijalankan, ${missing.join(", ")}. Energi memakai simulasi per jam. Lengkapi, lalu hitung ulang.` };
   if (r.design_key !== designKey(layout)) return { id: "stale", title: "Hasil Hitung dari layout lama", body: "Layout atau inverter berubah setelah dihitung. Energi memakai simulasi per jam untuk layout sekarang. Hitung ulang kalau perlu laporan produksi." };
+  const losses = lossesOf(layout as SavedLayout | null, null), own = new Set(losses.own);
+  if ((layout as any)?.settings?.conditions?.rackingType) own.add("rackingType");
+  const changed = changedLosses(r.conditions_applied, losses.condition, own, r.input?.racking ?? undefined);
+  if (changed.length) return { id: "stale", title: "Rugi-rugi berubah setelah dihitung", body: `Berubah: ${changed.join(", ")}. Energi memakai simulasi per jam dengan angka sekarang. Hitung ulang untuk memperbaruinya.` };
   return null;
 }

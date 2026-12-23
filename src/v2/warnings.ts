@@ -55,9 +55,9 @@ export function collectWarnings(x: {
       body: `Tanpa potongan ${num(before / 1000, 1)} MWh. P50 dan PR di sini sudah dipotong menurut beban yang diisi di Perhitungan.`, action: { label: "Buka Perhitungan", to: "calc" },
     });
   }
-  // NASA gives direct, diffuse and total light separately and they do not add up; the engine works from the first two.
-  if (e?.weatherSource?.startsWith("nasa_power")) w.push({
-    id: "weather-nasa", title: "Energi dari cuaca NASA cenderung terlalu rendah", body: "Cahaya langsung dan sebar di data NASA lebih kecil dari totalnya, dan engine memakai keduanya. Pakai PVGIS atau berkas cuaca lain untuk angka akhir.", action: { label: "Ganti cuaca", to: "calc" },
+  // NASA gives direct, diffuse and total light separately and they do not add up; runs from before the fix used the first two.
+  if (e?.weatherShort) w.push({
+    id: "weather-nasa", title: "Energi terlalu rendah sekitar 10 %", body: "Dihitung sebelum pembacaan data cuaca NASA dibetulkan. Hitung ulang. Kalau cuaca NASA dipilih sendiri, ambil ulang dulu di Perhitungan.", action: { label: "Buka Perhitungan", to: "calc" },
   });
   if (engine) w.push({ ...engine, action: { label: "Buka Perhitungan", to: "calc" } });
   return w;
