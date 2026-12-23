@@ -87,6 +87,7 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
         <Row label="Rekening minimum" value={r.minimumKwh === null ? (r.missing.length ? "Belum dicek" : "Tidak berlaku") : `${num(r.minimumKwh)} kWh/bulan`} tone={r.missing.length ? "warn" : undefined} />
         <Row label="Daya sambung" value={doc.installedKva ? `${num(doc.installedKva, doc.installedKva % 1 ? 1 : 0)} kVA` : "Perlu data"} tone={doc.installedKva ? undefined : "warn"} />
         {r.missing.length > 0 && <p className="s2-note is-warn">Isi {r.missing.map((x) => (x === "kva" ? "daya sambung" : "golongan tarif")).join(" dan ")} supaya batas PLN ikut diperiksa.</p>}
+        {doc.installedKva > 0 && doc.months.some((m) => m.kwhTotal > doc.installedKva * 744) && <p className="s2-note is-error" role="alert">Pemakaian sebulan melebihi yang bisa lewat di {num(doc.installedKva, doc.installedKva % 1 ? 1 : 0)} kVA selama 24 jam penuh. Periksa daya sambung atau kWh-nya.</p>}
         {topology === "onGrid" && r.cappedByPln && <p className="s2-note is-warn">Kapasitas ditahan di daya sambung PLN.</p>}
         {limited && <p className="s2-note is-warn">Kapasitas diturunkan supaya pemakaian dari PLN tetap di atas rekening minimum 40 jam nyala.</p>}
         <button type="button" className="s2-btn is-primary is-wide" disabled={!best?.kwp} onClick={() => void use()}>Pakai sebagai kapasitas proyek</button>

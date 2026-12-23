@@ -151,7 +151,7 @@ describe("typed numbers", () => {
     for (const [t, v] of [["9.500.000", 9.5e6], ["Rp 9.500.000", 9.5e6], ["9,5 jt", 9.5e6], ["9.5jt", 9.5e6], ["9,5 juta", 9.5e6], ["750 rb", 750e3], ["1,2 miliar", 1.2e9], ["9.500", 9500], ["9500000", 9.5e6], ["1.234.567,5", 1234567.5]] as const) expect(readNumber(t, 0, true)).toBeCloseTo(v, 6);
   });
   it("keeps decimals where they belong and refuses the rest", () => {
-    expect(readNumber("9,5")).toBe(9.5); expect(readNumber("12.125", 2)).toBe(12.125); expect(readNumber("1.500", 0)).toBe(1500); expect(readNumber("-7,25", 2)).toBe(-7.25);
+    expect(readNumber("9,5")).toBe(9.5); expect(readNumber("12.125", 2, false, 100)).toBe(12.125); expect(readNumber("1.100", 1)).toBe(1100); expect(readNumber("0.750", 2)).toBe(0.75); expect(readNumber("110.420", 4)).toBe(110.42); expect(readNumber("1.500", 0)).toBe(1500); expect(readNumber("-7,25", 2)).toBe(-7.25);
     for (const t of ["", "abc", "9,5 jt", "1,2,3", "--4", "1.2.3"]) expect(readNumber(t)).toBeNaN();
   });
 });

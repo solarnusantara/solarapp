@@ -64,7 +64,9 @@ function Derate({ label, value, onChange, withBasis = false }: { label: string; 
   );
 }
 
-export default function ConditionForm({ projectHelioId, conditionSetId, engineInputs, onEngineInputs, latLon = null, p90Status = null }: {
+export default function ConditionForm({ projectHelioId, conditionSetId, engineInputs, onEngineInputs, latLon = null, p90Status = null, runId = null }: {
+  /** A run writes the project's losses into this set, so it is read again after one. */
+  runId?: string | null;
   latLon?: { lat: number; lon: number } | null;
   /** `uncertainty.p90_status` of the last run; anything but "ready" is shown next to the uncertainty form. */
   p90Status?: string | null;
@@ -90,7 +92,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
     try { setCs((await getConditionSet(conditionSetId)).params); }
     catch (e) { setMsg(isUnavailable(e) ? UNAVAILABLE_MESSAGE : engineErrorMessage(e)); }
   }, [conditionSetId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, runId]);
 
   const save = (cs: ConditionSet) => {
     const { params, errors } = serializeConditionSet(cs);

@@ -23,13 +23,13 @@ export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
 /** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
-export function readNumber(text: string, digits = 0, money = false): number {
+export function readNumber(text: string, digits = 0, money = false, max = Infinity): number {
   let s = text.trim().toLowerCase().replace(/^rp\.?\s*/, ""), k = 1;
   if (money) { const m = /\s*(ribu|rb|juta|jt|miliar|milyar|m)$/.exec(s); if (m) { s = s.slice(0, m.index); k = /^r/.test(m[1]) ? 1e3 : /^j/.test(m[1]) ? 1e6 : 1e9; } }
   s = s.replace(/\s/g, "");
   if (!s) return NaN;
-  // One group of three after a point is a thousand where only whole numbers fit, and a decimal elsewhere.
-  if (/^-?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(s) || /^-?\d{1,3}(\.\d{3})+,\d+$/.test(s) || (digits === 0 && k === 1 && /^-?\d{1,3}\.\d{3}$/.test(s))) s = s.replace(/\./g, "");
+  // "1.100" is a thousand one hundred. It is a decimal only where three decimals are asked for, or where the thousand is more than the field takes.
+  if (/^-?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(s) || /^-?\d{1,3}(\.\d{3})+,\d+$/.test(s) || (digits < 3 && k === 1 && /^-?[1-9]\d{0,2}\.\d{3}$/.test(s) && (digits === 0 || Math.abs(Number(s.replace(".", ""))) <= max))) s = s.replace(/\./g, "");
   return Number(s.replace(",", ".")) * k;
 }
 
@@ -48,7 +48,8 @@ export function NumberField({ label, value, unit, digits = 0, min, max, hint, on
   /** Left with a number that cannot be used: it stays in view with the reason, instead of jumping back without a word. */
   const [refused, setRefused] = useState(false);
   useEffect(() => { if (!editing && !refused) setText(shown); }, [shown, editing, refused]);
-  const v = readNumber(text, digits, rupiah);
+  // Lengths on a roof are written to the millimetre, never in the thousands.
+  const v = readNumber(text, digits, rupiah, unit === "m" ? 999 : max);
   const empty = text.trim() === "";
   const bad = (empty && !onClear) || (!empty && !Number.isFinite(v)) || (!empty && ((min !== undefined && v < min) || (max !== undefined && v > max)));
   const commit = () => { setEditing(false); setRefused(bad && !empty); if (bad) { if (empty) setText(shown); } else if (text !== shown) { if (empty) onClear!(); else { setText(write(v)); onCommit(v); } } };

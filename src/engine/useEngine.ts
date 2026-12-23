@@ -7,6 +7,9 @@ import * as C from "./client";
 import { buildSimulationInput, nearestRegion } from "./inputBuilder";
 import { layoutToScene, type AdapterWarning } from "./sceneAdapter";
 import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
+import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
+import { localLosses, lossesOf } from "../v2/losses";
+import { fetchStoredConditions } from "../reports/shared";
 import type { SavedLayout } from "./layoutStore";
 import type {
   CircuitAutoRequest, CircuitAutoResult, ComponentSku, EngineInputs, EngineLink, EngineResultSummary, EngineStateResponse, WeatherChoice,
@@ -115,6 +118,8 @@ export function useEngine(args: {
     if (!projectId) { setError("Proyek belum tersimpan di server."); setStatus("error"); return null; }
     const layout = getLayout();
     if (!layout) { setErrors(["Layout belum dimuat."]); setStatus("error"); return null; }
+    // Busy from the first step, so a second click cannot start a second run.
+    setStatus("linking");
     const adapter = layoutToScene(layout);
     setWarnings(adapter.warnings.map(fmtAdapter));
     setStep("Memeriksa site referensi");
@@ -127,7 +132,6 @@ export function useEngine(args: {
     setErrors([]);
 
     setStep("Menghubungkan ke SolarApp Engine Studio");
-    setStatus("linking");
     let link = toLink(state);
     if (!link) {
       link = await C.linkProject(projectId, { project_name: projectName, client_name: inputs.client_name?.trim() || null, sim_input: built.input });
@@ -135,7 +139,7 @@ export function useEngine(args: {
     }
     setStep("Menyinkronkan geometri (scene)");
     await C.saveSceneWithRetry(link.helio_design_id, adapter.scene, signal);
-    return { link, input: built.input, adapter, inputs, sites, regionId: regionId as string, key: designKey(layout) };
+    return { layout, link, input: built.input, adapter, inputs, sites, regionId: regionId as string, key: designKey(layout) };
   }, [projectId, projectName, getLayout, state, refresh]);
 
   const buildCircuit = useCallback(async () => {
@@ -166,8 +170,8 @@ export function useEngine(args: {
       const all = [...p.adapter.warnings.map(fmtAdapter)];
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
-      // nothing is picked does the run fetch a PVGIS TMY at the project point; if that fails too, the
-      // condition set keeps helio's labelled reference site.
+      // nothing is picked does the run fetch a PVGIS TMY at the project point, or NASA POWER at the same
+      // point when PVGIS does not answer; if both fail, the condition set keeps helio's labelled reference site.
       const choice = p.inputs.weather_choice ?? null;
       let auto: WeatherChoice | null = null;
       if (!weatherRefOf(choice)) {
@@ -175,12 +179,18 @@ export function useEngine(args: {
         try {
           const site = p.sites.find((s) => s.id === p.regionId);
           if (site) {
-            const w = await C.createPvgisWeather({ lat: p.input.latitude, lon: p.input.longitude, utc_offset_h: site.utc_offset_h, name: projectName }, ac.signal);
-            auto = choiceFromDataset(w.dataset);
+            const at = { lat: p.input.latitude, lon: p.input.longitude, utc_offset_h: site.utc_offset_h };
+            try { auto = choiceFromDataset((await C.createPvgisWeather({ ...at, name: projectName }, ac.signal)).dataset); }
+            catch (e) {
+              if (e instanceof C.EngineError && e.code === "aborted") throw e;
+              setStep("PVGIS tidak menjawab, mengambil cuaca NASA POWER");
+              auto = choiceFromDataset((await C.createNasaPowerWeather(at, ac.signal)).dataset);
+              all.push(`[WEATHER_NASA] PVGIS tidak menjawab. Dipakai ${auto.label} di titik proyek.`);
+            }
           }
         } catch (e) {
           if (e instanceof C.EngineError && e.code === "aborted") throw e;
-          all.push(`[WEATHER_FALLBACK] Cuaca PVGIS gagal (${C.verbatimError(e)}); simulasi memakai site referensi ${p.regionId}.`);
+          all.push(`[WEATHER_FALLBACK] PVGIS dan NASA POWER tidak menjawab (${C.engineErrorMessage(e)}). Simulasi memakai cuaca kota acuan ${p.regionId}.`);
         }
       }
       const plan = planWeather(choice, auto);
@@ -190,11 +200,21 @@ export function useEngine(args: {
         try { await C.setConditionSetWeather(p.link.helio_condition_set_id, plan.ref, ac.signal); }
         catch (e) {
           if (plan.mode === "auto" && !(e instanceof C.EngineError && e.code === "aborted")) {
-            all.push(`[WEATHER_FALLBACK] Cuaca PVGIS tidak bisa diterapkan (${C.verbatimError(e)}); simulasi memakai cuaca tersimpan di condition set.`);
+            all.push(`[WEATHER_FALLBACK] Cuaca titik proyek tidak bisa diterapkan (${C.verbatimError(e)}); simulasi memakai cuaca tersimpan di condition set.`);
             plan.used = null;
           } else throw e; // a source the engineer picked is never swapped silently
         }
       }
+
+      setStep("Menerapkan rugi-rugi proyek");
+      const losses = lossesOf(p.layout, localLosses(projectId as string) ?? await fetchStoredConditions(projectId as string));
+      const [stored, builtIn] = await Promise.all([C.getConditionSet(p.link.helio_condition_set_id, ac.signal), C.getConditionDefaults(p.link.helio_project_id, ac.signal)]);
+      const merged = mergeConditions(stored.params, wantedConditions(losses.condition, p.inputs.racking, builtIn.params), builtIn.params, state?.helio_last_result?.conditions_applied);
+      if (merged.changed) await C.putConditionSet(p.link.helio_condition_set_id, merged.params, undefined, ac.signal);
+      const applied: AppliedConditions = merged.applied;
+      if (merged.kept.length) all.push(`[LOSSES_BY_HAND] Diisi sendiri di Asumsi simulasi, jadi tidak mengikuti proyek: ${merged.kept.join(", ")}.`);
+      const shade = shadeNote(losses.own.has("shadingLossPct") ? losses.condition.shadingLossPct ?? null : null);
+      if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
       const req = circuitRequest(p.inputs);
@@ -241,6 +261,7 @@ export function useEngine(args: {
         weather_used: plan.used,
         circuit_auto: circuitRes,
         design_key: p.key,
+        conditions_applied: applied,
         components: { module: await sku(p.inputs.module_sku_id), inverter: await sku(p.inputs.inverter_sku_id) },
       };
       setStep("Menyimpan hasil");
@@ -250,7 +271,7 @@ export function useEngine(args: {
       setStep("");
       return true;
     } catch (e) { fail(e); return false; }
-  }, [prepare, fail, refresh, projectId, projectName]);
+  }, [prepare, fail, refresh, projectId, projectName, state]);
 
   return {
     status, step, state, link: toLink(state), result: state?.helio_last_result ?? null,

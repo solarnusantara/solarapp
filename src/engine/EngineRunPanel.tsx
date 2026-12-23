@@ -152,7 +152,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       {section !== "electrical" && (
         <div style={card}><b>Asumsi simulasi</b>
           <ConditionForm projectHelioId={eng.link?.helio_project_id ?? null} conditionSetId={eng.link?.helio_condition_set_id ?? null}
-            engineInputs={inputs} onEngineInputs={patch} latLon={latLon} p90Status={(eng.result?.output as any)?.uncertainty?.p90_status ?? null} />
+            engineInputs={inputs} onEngineInputs={patch} latLon={latLon} runId={eng.result?.simulation_id ?? null} p90Status={(eng.result?.output as any)?.uncertainty?.p90_status ?? null} />
         </div>
       )}
 
