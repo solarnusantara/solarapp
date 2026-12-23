@@ -1,4 +1,5 @@
 import { planScale } from "./pv/slope";
+import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
 import { siteCoords } from "./v2/design";
@@ -663,44 +664,17 @@ export default function PVLayout3D({
     };
 
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
-    type WingBox = { cx: number; cz: number; w: number; h: number; isNS: boolean; ridgeRise: number; pitch: number };
-    const wingBoxes: WingBox[] = [];
-    if (mode === "roof-segments" && visibleSegments.length > 0) {
-      for (const seg of visibleSegments) {
-        const xs = seg.polygon.map((pt: any) => Number(pt.x) || 0);
-        const ys = seg.polygon.map((pt: any) => Number(pt.y) || 0);
-        const sMinX = Math.min(...xs), sMaxX = Math.max(...xs);
-        const sMinY = Math.min(...ys), sMaxY = Math.max(...ys);
-        const wM = Math.max(2, (sMaxX - sMinX) / 1000 + 1.2);
-        const hM = Math.max(2, (sMaxY - sMinY) / 1000 + 1.2);
-        const midX = (sMinX + sMaxX) / 2;
-        const midY = (sMinY + sMaxY) / 2;
-        const cx = roofFitMode === "full-site" ? midX / 1000 - areaW / 2 : (midX - panelCenterMmX) / 1000;
-        const cz = roofFitMode === "full-site" ? midY / 1000 - areaH / 2 : (midY - panelCenterMmY) / 1000;
-        const isNS = hM >= wM;
-        const halfSpan = (isNS ? wM : hM) / 2;
-        const pitch = roofPitchDeg ? roofPitch : slopeOf(Number(seg.tilt) || drawnPitch), ridgeRise = halfSpan * Math.tan(pitch);
-        wingBoxes.push({ cx, cz, w: wM, h: hM, isNS, ridgeRise, pitch });
-      }
-    }
-
-    const findWingAt = (x: number, z: number): WingBox | null => {
-      for (const wb of wingBoxes) {
-        if (Math.abs(x - wb.cx) <= wb.w / 2 + 0.5 && Math.abs(z - wb.cz) <= wb.h / 2 + 0.5) {
-          return wb;
-        }
-      }
-      return wingBoxes[0] || null;
-    };
+    const wingBoxes: Wing[] = mode === "roof-segments"
+      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg))
+      : [];
+    const findWingAt = (x: number, z: number, segmentId?: unknown) => wingFor(wingBoxes, segmentId, x, z);
 
     // Multi-Bay & Gable Roof Height Calculation with 90° Axis Rotation
     let roofHeight: (x: number, z: number) => number;
     if (mode === "roof-segments" && wingBoxes.length > 0) {
       roofHeight = (x: number, z: number) => {
         const wb = findWingAt(x, z);
-        if (!wb) return baseRoofY;
-        const delta = wb.isNS ? Math.abs(x - wb.cx) : Math.abs(z - wb.cz);
-        return Math.max(baseRoofY, baseRoofY + wb.ridgeRise - delta * Math.tan(wb.pitch));
+        return wb ? baseRoofY + wingRise(wb, x, z) : baseRoofY;
       };
     } else if (mode === "roof-flat") {
       roofHeight = () => baseRoofY;
@@ -765,50 +739,7 @@ export default function PVLayout3D({
       groundPad.receiveShadow = true;
       scene.add(groundPad);
 
-      for (const wb of wingBoxes) {
-        // Wing walls
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(wb.w, baseRoofY, wb.h), wallMat);
-        wall.position.set(wb.cx, baseRoofY / 2, wb.cz);
-        wall.castShadow = true;
-        wall.receiveShadow = true;
-        scene.add(wall);
-
-        // Pitched galvalum roof plane for this wing
-        const wingGeom = new THREE.PlaneGeometry(wb.w + 0.4, wb.h + 0.4, 16, 16);
-        wingGeom.rotateX(-Math.PI / 2);
-        const pos = wingGeom.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const lx = pos.getX(i), lz = pos.getZ(i);
-          const delta = wb.isNS ? Math.abs(lx) : Math.abs(lz);
-          pos.setY(i, Math.max(0, wb.ridgeRise - delta * Math.tan(wb.pitch)) + 0.03);
-        }
-        pos.needsUpdate = true;
-        wingGeom.computeVertexNormals();
-        const wingRoof = new THREE.Mesh(wingGeom, roofMat);
-        wingRoof.position.set(wb.cx, baseRoofY, wb.cz);
-        wingRoof.castShadow = true;
-        wingRoof.receiveShadow = true;
-        scene.add(wingRoof);
-
-        // Triangular gable ends on both ends of the wing
-        const halfSpan = (wb.isNS ? wb.w : wb.h) / 2;
-        const tri = new THREE.Shape([
-          new THREE.Vector2(-halfSpan, 0),
-          new THREE.Vector2(halfSpan, 0),
-          new THREE.Vector2(0, wb.ridgeRise),
-        ]);
-        const triGeom = new THREE.ShapeGeometry(tri);
-        for (const side of [-1, 1]) {
-          const gMesh = new THREE.Mesh(triGeom, gableMat);
-          if (wb.isNS) {
-            gMesh.position.set(wb.cx, baseRoofY, wb.cz + side * (wb.h / 2));
-          } else {
-            gMesh.rotation.y = Math.PI / 2;
-            gMesh.position.set(wb.cx + side * (wb.w / 2), baseRoofY, wb.cz);
-          }
-          scene.add(gMesh);
-        }
-      }
+      for (const wb of wingBoxes) addWing(scene, wb, baseRoofY, { wall: wallMat, roof: roofMat, side: gableMat });
     } else if (mode.startsWith("roof-")) {
       const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
       const wall = new THREE.Mesh(new THREE.BoxGeometry(buildingW, baseRoofY, buildingH), wallMat);
@@ -1025,20 +956,12 @@ export default function PVLayout3D({
         z = ((Number(p.y) || 0) + (Number(p.h) || moduleH) / 2 - panelCenterMmY) / 1000;
       }
 
-      const base = surfaceY(x, z) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35);
+      const wing = mode === "roof-segments" ? findWingAt(x, z, (p as any).segmentId) : null;
+      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35);
 
       euler.set(0, 0, 0);
       const inRoof = mode === "roof-segments" || mode === "terrain" || mode === "roof-single" || (mode !== "roof-flat" && (mode === "roof-gable" || isMultiBay));
-      if (mode === "roof-segments") {
-        const wb = findWingAt(x, z);
-        if (wb) {
-          if (wb.isNS) {
-            euler.z = x < wb.cx ? wb.pitch : -wb.pitch;
-          } else {
-            euler.x = z < wb.cz ? -wb.pitch : wb.pitch;
-          }
-        }
-      } else if (mode === "terrain") {
+      if (mode === "terrain") {
         euler.z = Math.atan(surfaceSlope / 100);
       } else if (mode === "roof-flat") {
         euler.x = -tilt * (Math.PI / 180);
@@ -1074,7 +997,7 @@ export default function PVLayout3D({
 
       // A turned module on a sloping roof lies in the roof; one with a frame of its own turns together with that frame.
       const turned = -(Number(p.rot) || 0) * (Math.PI / 180);
-      quat.setFromEuler(euler);
+      if (wing) wingTurn(wing, quat); else quat.setFromEuler(euler);
       yaw.setFromAxisAngle(upVec, turned);
       if (inRoof) quat.multiply(yaw); else quat.premultiply(yaw);
       groupM.compose(pos.set(x, base, z), quat, one);

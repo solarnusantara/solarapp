@@ -48,6 +48,17 @@ export function collectWarnings(x: {
       id: "conditions", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Lihat baris bertanda asumsi bawaan di Rugi-rugi.", action: { label: "Isi kondisi rugi", to: "energy" },
     });
   }
+  if (e?.exportCutKwh && e.exportCutKwh > 0.01 * e.p50Kwh) {
+    const before = e.p50Kwh + e.exportCutKwh;
+    w.push({
+      id: "export", title: `Zero export memotong ${num(e.exportCutKwh / 1000, 1)} MWh (${num((e.exportCutKwh / before) * 100, 1)} %)`,
+      body: `Tanpa potongan ${num(before / 1000, 1)} MWh. P50 dan PR di sini sudah dipotong menurut beban yang diisi di Perhitungan.`, action: { label: "Buka Perhitungan", to: "calc" },
+    });
+  }
+  // NASA gives direct, diffuse and total light separately and they do not add up; the engine works from the first two.
+  if (e?.weatherSource?.startsWith("nasa_power")) w.push({
+    id: "weather-nasa", title: "Energi dari cuaca NASA cenderung terlalu rendah", body: "Cahaya langsung dan sebar di data NASA lebih kecil dari totalnya, dan engine memakai keduanya. Pakai PVGIS atau berkas cuaca lain untuk angka akhir.", action: { label: "Ganti cuaca", to: "calc" },
+  });
   if (engine) w.push({ ...engine, action: { label: "Buka Perhitungan", to: "calc" } });
   return w;
 }

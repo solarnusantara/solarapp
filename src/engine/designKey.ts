@@ -1,4 +1,5 @@
 // Which design an engine result belongs to, and whether it may stand as the project's yearly energy.
+import { haversineDistanceKm } from "../gisSolarService";
 import type { EngineResultSummary } from "./types/local";
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000);
@@ -26,6 +27,15 @@ export function designKey(layout: any): string {
   return `1-${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+/** One square of the coarsest weather data (NASA POWER) is about 55 km; beyond twice that it is the weather of another place. */
+const WEATHER_REACH_KM = 110;
+
+/** Distance between the weather a run used and the project, or null when either place is unknown. */
+export function weatherDistanceKm(r: EngineResultSummary): number | null {
+  const w = (r.output as any)?.weather, lat = n(r.input?.latitude), lng = n(r.input?.longitude), wLat = n(w?.latitude), wLng = n(w?.longitude);
+  return lat === null || lng === null || wLat === null || wLng === null ? null : haversineDistanceKm(lat, lng, wLat, wLng);
+}
+
 /** What a run was missing. With any of these its yearly energy is not this project's. */
 export function missingFromRun(r: EngineResultSummary): string[] {
   const out: string[] = [];
@@ -33,6 +43,10 @@ export function missingFromRun(r: EngineResultSummary): string[] {
   if (!r.components?.inverter) out.push("inverter belum dipilih");
   else if (!r.circuit_auto?.circuit) out.push("string belum disusun");
   if (!r.weather_used) out.push("cuacanya dari kota acuan, bukan dari titik proyek");
+  else {
+    const km = weatherDistanceKm(r);
+    if (km !== null && km > WEATHER_REACH_KM) out.push(`cuacanya dari titik ${Math.round(km)} km dari proyek`);
+  }
   return out;
 }
 

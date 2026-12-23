@@ -59,6 +59,8 @@ import type {
 } from "./gisSolarService";
 import { REAL_PROJECTS, getProjectDefaultLayout } from "./defaultProjectsData";
 import * as api from "./api";
+import { planScale } from "./pv/slope";
+import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, isDesignableInverter, useCatalogVersion } from "./pvDatabase";
 import {
   solveElectricalDesign as computeElectricalSolution,
@@ -474,11 +476,14 @@ export function Report3DViewport({
 
     // Cardinal Direction Sprites (Crisp High-Contrast Badges for WCAG Accessibility)
     const compassDist = span * 0.65;
+    // The map can be turned to line the building up; north turns with it.
+    const northDeg = Number((segments ?? []).find((s: any) => Number(s?.slopeNorth))?.slopeNorth) || 0;
+    const turnedAt = (deg: number) => ({ x: compassDist * Math.sin(((deg + northDeg) * Math.PI) / 180), z: -compassDist * Math.cos(((deg + northDeg) * Math.PI) / 180) });
     const directions = [
-      { label: "UTARA (N)", x: 0, z: -compassDist, color: "#0284c7" },
-      { label: "SELATAN (S)", x: 0, z: compassDist, color: "#0f172a" },
-      { label: "TIMUR (E)", x: compassDist, z: 0, color: "#d97706" },
-      { label: "BARAT (W)", x: -compassDist, z: 0, color: "#d97706" },
+      { label: "UTARA (N)", ...turnedAt(0), color: "#0284c7" },
+      { label: "SELATAN (S)", ...turnedAt(180), color: "#0f172a" },
+      { label: "TIMUR (E)", ...turnedAt(90), color: "#d97706" },
+      { label: "BARAT (W)", ...turnedAt(270), color: "#d97706" },
     ];
     directions.forEach((d) => {
       const canvas = document.createElement("canvas");
@@ -580,41 +585,17 @@ export function Report3DViewport({
     const baseRoofY = wallH;
 
     // Build per-segment wing boxes for multi-wing / courtyard buildings
-    type WingBox = { cx: number; cz: number; w: number; h: number; isNS: boolean; ridgeRise: number };
-    const wingBoxes: WingBox[] = [];
-    if (mode === "roof-segments" && visibleSegments.length > 0) {
-      for (const seg of visibleSegments) {
-        const xs = seg.polygon.map((pt: any) => Number(pt.x) || 0);
-        const ys = seg.polygon.map((pt: any) => Number(pt.y) || 0);
-        const sMinX = Math.min(...xs), sMaxX = Math.max(...xs);
-        const sMinY = Math.min(...ys), sMaxY = Math.max(...ys);
-        const wM = Math.max(2, (sMaxX - sMinX) / 1000 + 1.2);
-        const hM = Math.max(2, (sMaxY - sMinY) / 1000 + 1.2);
-        const midX = (sMinX + sMaxX) / 2;
-        const midY = (sMinY + sMaxY) / 2;
-        const cx = (midX - panelCenterMmX) / 1000;
-        const cz = (midY - panelCenterMmY) / 1000;
-        const isNS = hM >= wM;
-        const halfSpan = (isNS ? wM : hM) / 2;
-        const ridgeRise = halfSpan * Math.tan(roofPitch);
-        wingBoxes.push({ cx, cz, w: wM, h: hM, isNS, ridgeRise });
-      }
-    }
-    const findWingAt = (x: number, z: number): WingBox | null => {
-      for (const wb of wingBoxes) {
-        if (Math.abs(x - wb.cx) <= wb.w / 2 + 0.6 && Math.abs(z - wb.cz) <= wb.h / 2 + 0.6) return wb;
-      }
-      return wingBoxes[0] || null;
-    };
+    const wingBoxes: Wing[] = mode === "roof-segments"
+      ? visibleSegments.map((s) => wingOf(s, { x: panelCenterMmX, y: panelCenterMmY }, northDeg, r3d?.roofPitchDeg ? pitchDeg : null))
+      : [];
+    const scaleOf = new Map(visibleSegments.map((s) => [String(s.id), planScale(s)]));
 
     // 4. Roof height function
     let roofHeight: (x: number, z: number) => number;
     if (mode === "roof-segments" && wingBoxes.length > 0) {
       roofHeight = (x: number, z: number) => {
-        const wb = findWingAt(x, z);
-        if (!wb) return baseRoofY;
-        const delta = wb.isNS ? Math.abs(x - wb.cx) : Math.abs(z - wb.cz);
-        return Math.max(baseRoofY, baseRoofY + wb.ridgeRise - delta * Math.tan(roofPitch));
+        const wb = wingFor(wingBoxes, null, x, z);
+        return wb ? baseRoofY + wingRise(wb, x, z) : baseRoofY;
       };
     } else if (isGable) {
       if (ridgeAxis === "NS") {
@@ -678,46 +659,7 @@ export function Report3DViewport({
       courtPad.receiveShadow = true;
       scene.add(courtPad);
 
-      for (const wb of wingBoxes) {
-        const wMesh = new THREE.Mesh(new THREE.BoxGeometry(wb.w, baseRoofY, wb.h), wallMat);
-        wMesh.position.set(wb.cx, baseRoofY / 2, wb.cz);
-        wMesh.castShadow = true;
-        wMesh.receiveShadow = true;
-        scene.add(wMesh);
-
-        const wGeom = new THREE.PlaneGeometry(wb.w + 0.4, wb.h + 0.4, 16, 16);
-        wGeom.rotateX(-Math.PI / 2);
-        const wPos = wGeom.attributes.position;
-        for (let i = 0; i < wPos.count; i++) {
-          const lx = wPos.getX(i), lz = wPos.getZ(i);
-          const delta = wb.isNS ? Math.abs(lx) : Math.abs(lz);
-          wPos.setY(i, Math.max(0, wb.ridgeRise - delta * Math.tan(roofPitch)) + 0.03);
-        }
-        wPos.needsUpdate = true;
-        wGeom.computeVertexNormals();
-        const wRoof = new THREE.Mesh(wGeom, roofMat);
-        wRoof.position.set(wb.cx, baseRoofY, wb.cz);
-        wRoof.castShadow = true;
-        wRoof.receiveShadow = true;
-        scene.add(wRoof);
-
-        const halfSpan = (wb.isNS ? wb.w : wb.h) / 2;
-        const tri = new THREE.Shape([
-          new THREE.Vector2(-halfSpan, 0),
-          new THREE.Vector2(halfSpan, 0),
-          new THREE.Vector2(0, wb.ridgeRise),
-        ]);
-        const triGeom = new THREE.ShapeGeometry(tri);
-        for (const side of [-1, 1]) {
-          const gm = new THREE.Mesh(triGeom, gableMat);
-          if (wb.isNS) gm.position.set(wb.cx, baseRoofY, wb.cz + side * (wb.h / 2));
-          else {
-            gm.rotation.y = Math.PI / 2;
-            gm.position.set(wb.cx + side * (wb.w / 2), baseRoofY, wb.cz);
-          }
-          scene.add(gm);
-        }
-      }
+      for (const wb of wingBoxes) addWing(scene, wb, baseRoofY, { wall: wallMat, roof: roofMat, side: gableMat });
     } else if (!isGround) {
       // Main warehouse box walls
       const wallGeom = new THREE.BoxGeometry(buildingW, baseRoofY, buildingH);
@@ -825,19 +767,13 @@ export function Report3DViewport({
         const ph = (Number(p.h) || moduleH) / 1000;
         const px = ((Number(p.x) || 0) + pw * 500 - panelCenterMmX) / 1000;
         const pz = ((Number(p.y) || 0) + ph * 500 - panelCenterMmY) / 1000;
-        const py = roofHeight(px, pz) + (mode === "roof-segments" ? 0.2 : 0.12);
+        const wing = mode === "roof-segments" ? wingFor(wingBoxes, p.segmentId, px, pz) : null;
+        const py = (wing ? baseRoofY + wingRise(wing, px, pz) : roofHeight(px, pz)) + (mode === "roof-segments" ? 0.2 : 0.12);
 
         dummy.position.set(px, py, pz);
 
-        if (mode === "roof-segments") {
-          const wb = findWingAt(px, pz);
-          if (wb) {
-            if (wb.isNS) {
-              dummy.rotation.set(0, 0, px < wb.cx ? roofPitch : -roofPitch);
-            } else {
-              dummy.rotation.set(pz < wb.cz ? -roofPitch : roofPitch, 0, 0);
-            }
-          }
+        if (wing) {
+          wingTurn(wing, dummy.quaternion);
         } else if (isGable) {
           if (ridgeAxis === "NS") {
             const bayW = buildingW / bayCount;
@@ -862,6 +798,9 @@ export function Report3DViewport({
           const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (-Number(p.rot) * Math.PI) / 180);
           if (mode === "roof-segments" || isGable) dummy.quaternion.multiply(yaw); else dummy.quaternion.premultiply(yaw);
         }
+        // On the map a module on a slope is drawn shorter; tilted here, it needs its real size.
+        const seen = scaleOf.get(String(p.segmentId)) ?? { x: 1, y: 1 };
+        dummy.scale.set(pw / seen.x / pW, 1, ph / seen.y / pH);
         dummy.updateMatrix();
         panelIM.setMatrixAt(idx, dummy.matrix);
       });
