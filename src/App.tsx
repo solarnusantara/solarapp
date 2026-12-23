@@ -107,6 +107,7 @@ const moduleIcons: Record<ModuleId, any> = {
   sld: FileText,
   energy: Sun,
   calc: Sun,
+  proposal: FileText,
   tools: Calculator,
 };
 
@@ -115,7 +116,7 @@ const VALID_MODULES: ModuleId[] = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc"
+  "location", "string", "sld", "energy", "tools", "calc", "proposal"
 ];
 
 interface Route { module: ModuleId; project: Project | null; openNewModal: boolean }
@@ -418,7 +419,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
-    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat",
+    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal",
   };
 
     function openModule(id: ModuleId) {
@@ -576,7 +577,7 @@ export default function App() {
   const studio = useStudioData(v2 ? activeProject : null, active);
   const v2Body = v2 ? v2Screen({
     active, lang, data: studio, user, canEditCatalog, projects, loading, go: openModule,
-    openProject: (p) => openProject(p), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
+    openProject: (p) => openProject(p), startProject: (p) => { setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]); openProject(p, "proposal"); }, newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
     onProject: (u) => { setActiveProject((now) => (now?.id === u.id ? u : now)); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
   }) : null;
 

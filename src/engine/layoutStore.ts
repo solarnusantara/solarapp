@@ -19,6 +19,8 @@ export interface SavedLayout {
   overlays?: Overlay[];
   layers?: Record<string, boolean>;
   engine_inputs?: EngineInputs;
+  /** Hand-made changes on the proposal slides, by element (see v2/deckEdits.ts). */
+  deckEdits?: Record<string, unknown>;
 }
 
 const LS_PREFIX = "solar-apps-pv-layout-v1:";

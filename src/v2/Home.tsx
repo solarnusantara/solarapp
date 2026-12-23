@@ -2,14 +2,15 @@ import { useMemo, useState } from "react";
 import { FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import type { Project } from "../api";
 import { PROJECT_TYPE, localDate, num } from "./format";
+import QuickForm from "./QuickForm";
 import { Card, Status, Table, Title, type Tone } from "./ui";
 
 const STATUS: Record<Project["status"], { label: string; tone: Tone }> = {
   Planning: { label: "Perencanaan", tone: "muted" }, "In Progress": { label: "Berjalan", tone: "muted" }, Completed: { label: "Selesai", tone: "muted" },
 };
 
-export default function Home({ projects, loading, open, create, edit, remove }: {
-  projects: Project[]; loading: boolean; open: (p: Project) => void; create: () => void; edit: (p: Project) => void; remove: (p: Project) => void;
+export default function Home({ projects, loading, open, start, create, edit, remove }: {
+  projects: Project[]; loading: boolean; open: (p: Project) => void; /** A project that was just made from the quick form. */ start: (p: Project) => void; create: () => void; edit: (p: Project) => void; remove: (p: Project) => void;
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | Project["status"]>("all");
@@ -28,6 +29,7 @@ export default function Home({ projects, loading, open, create, edit, remove }: 
         <Card label="Kapasitas" value={loading ? "-" : num(projects.reduce((a, p) => a + p.capacity, 0), 1)} unit="kWp" note="Jumlah kapasitas di info proyek" />
         <Card label="Perencanaan" value={loading ? "-" : num(by("Planning"))} note="Belum mulai dikerjakan" />
       </div>
+      <QuickForm done={start} />
       <div className="s2-panel">
         <div className="s2-toolbar">
           <label className="s2-search"><Search size={14} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari proyek, klien, kota" aria-label="Cari proyek" /></label>
