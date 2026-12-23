@@ -105,14 +105,22 @@ function InverterForm({ data }: { data: StudioData }) {
     return { count, per, valid: Number.isInteger(count) && count >= 1 && count <= 500 && (per === null || (Number.isInteger(per) && per >= 1 && per <= 60)) };
   };
   const { valid } = read(form);
-  const save = async (form: typeof start) => {
+  /** `take`: the person asked for exactly this inverter. Typing a string length alone does not choose one. */
+  const save = async (form: typeof start, take = false) => {
     const { count, per, valid } = read(form);
     if (!valid) return;
     shown.current.sent = form;
     setState({ busy: true, error: null, done: false });
-    const error = await data.saveElectrical({ inverterId: form.inverterId, inverterCount: count, manualModulesPerString: per });
+    const picks = take || data.design.inverterChosen || form.inverterId !== start.inverterId || form.count !== start.count;
+    const error = await data.saveElectrical({ ...(picks && { inverterId: form.inverterId, inverterCount: count }), manualModulesPerString: per });
     if (error) shown.current.sent = shown.current.base;
     setState({ busy: false, error, done: !error });
+  };
+  /** Forgets the chosen inverter, so the suggestion follows the modules again. */
+  const follow = async () => {
+    setState({ busy: true, error: null, done: false });
+    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [] });
+    setState({ busy: false, error, done: false });
   };
   const saveIfChanged = () => { if (JSON.stringify(form) !== JSON.stringify(shown.current.sent)) void save(form); };
   return (
@@ -121,11 +129,12 @@ function InverterForm({ data }: { data: StudioData }) {
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
         <div className="s2-form-2">
-          <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} /></label>
-          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} /></label>
+          <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
+          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
         </div>
-        {!data.design.inverterChosen && <button type="button" className="s2-btn is-wide" disabled={!valid || state.busy} onClick={() => void save(form)}>{state.busy ? "Menyimpan" : "Pakai saran ini"}</button>}
-        <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Sekarang memakai saran otomatis.")}</p>
+        {!data.design.inverterChosen && <button type="button" className="s2-btn is-wide" disabled={!valid || state.busy} onClick={() => void save(form, true)}>{state.busy ? "Menyimpan" : "Kunci pilihan ini"}</button>}
+        {data.design.inverterChosen && <button type="button" className="s2-link" disabled={state.busy} onClick={() => void follow()}>Ikuti saran otomatis lagi</button>}
+        <p className={`s2-note ${state.error || !valid ? "is-error" : ""}`} role="status">{!valid ? "Isi jumlah unit dan modul per string dengan angka bulat." : state.error ?? (state.done ? "Tersimpan di layout proyek." : data.design.inverterChosen ? "" : "Memakai saran otomatis, ikut berubah dengan jumlah modul.")}</p>
       </form>
     </Section>
   );

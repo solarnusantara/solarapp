@@ -5,6 +5,7 @@ import type { StudioDesign } from "./design";
 import { peSizeMm2, type InverterRow } from "./electrical";
 import { num } from "./format";
 import { letter } from "./drawings";
+import { onRoof } from "../pv/slope";
 import { FOUNDATIONS, groundParts, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs, velocityPressure } from "./mounting";
 import { surveyOf } from "./survey";
@@ -43,7 +44,7 @@ export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLa
 }
 
 export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows: InverterRow[]): SheetTable {
-  const t = takeoffOf(d.ground, d.panels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
+  const t = takeoffOf(d.ground, d.roofPanels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
   const known = rows.length && rows.every((x) => x.acLengthM !== null) ? rows.reduce((a, x) => a + x.acLengthM!, 0) : null;
   const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
   return {
@@ -80,7 +81,7 @@ const MAX_BLOCKS = 26;
 export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTable {
   const inputs = mountingInputs(layout), { kg, oneType } = moduleKg(layout, d), capacity = surveyOf(layout).capacityKnM2 ?? null, wind = velocityPressure(inputs);
   const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
-  const parts = segs.length ? segs.map((x, i) => ({ name: letter(i), panels: x.panels as StudioDesign["panels"] })) : [{ name: "Semua", panels: d.panels }];
+  const parts = segs.length ? segs.map((x, i) => ({ name: letter(i), panels: onRoof(x.panels as StudioDesign["panels"], x) })) : [{ name: "Semua", panels: d.roofPanels }];
   const blocks = parts.map((p) => {
     const t = takeoffOf(d.ground, p.panels, inputs), area = p.panels.reduce((a, m) => a + m.w * m.h, 0) / 1e6;
     const modules = kg === null ? null : (kg * p.panels.length * G) / 1000, rail = inputs.railKgPerM ? (inputs.railKgPerM * t.railM * G) / 1000 : null;

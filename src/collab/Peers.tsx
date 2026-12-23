@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { usePeers, useSaveState, type LayoutSession, type Peer } from "./session";
+import { useClash, usePeers, useSaveState, type LayoutSession, type Peer } from "./session";
 import { useOtherSaves } from "./busy";
 import "./collab.css";
 
@@ -98,4 +98,17 @@ export function toSite(group: RefObject<SVGGElement>, clientX: number, clientY: 
   if (!m) return null;
   const p = new DOMPoint(clientX, clientY).matrixTransform(m.inverse());
   return { x: (p.x - originX) / scale, y: (p.y - originY) / scale };
+}
+
+/** Shown when edits that waited offline met newer work of somebody else. */
+export function ClashBanner({ session }: { session: LayoutSession | null }) {
+  const clash = useClash(session);
+  if (!clash) return null;
+  return (
+    <div className="s2-clash" role="alert">
+      <p><b>Diubah orang lain selama koneksi terputus: {clash.names.join(", ")}.</b> Yang tampil sekarang versi mereka. Perubahan Anda di bagian ini belum dipakai.</p>
+      <button type="button" className="s2-btn" onClick={() => session!.resolveClash(true)}>Pakai versi saya</button>
+      <button type="button" className="s2-btn is-primary" onClick={() => session!.resolveClash(false)}>Biarkan versi mereka</button>
+    </div>
+  );
 }

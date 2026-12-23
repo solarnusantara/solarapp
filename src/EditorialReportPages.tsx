@@ -466,7 +466,8 @@ export function EditorialPage2(props: {
   actualCurrentPerMpptA: number;
   dcAcRatio: number;
   dcDropPct: number;
-  acDropPct: number;
+  /** null: the AC panel has no place yet, so there is no length to work with. */
+  acDropPct: number | null;
   dcCableMm2: number;
   acCableMm2: number;
   docNo: string;
@@ -524,7 +525,7 @@ export function EditorialPage2(props: {
                 ...(props.annualPoa ? [["Iradiasi POA (bidang panel)", `${fmtIdNum(props.annualPoa, 1)} kWh/m²/tahun`]] : []),
                 ["Suhu ambien rata-rata", `${fmtIdNum(props.avgTempC, 1)} °C`],
                 ["Gardu Induk PLN", props.nearestSubstation],
-                ["Kabel DC / AC", `PV1-F ${props.dcCableMm2} mm² (${fmtIdNum(props.dcDropPct, 2)}%) · AC ${props.acCableMm2} mm² (${fmtIdNum(props.acDropPct, 2)}%)`],
+                ["Kabel DC / AC", `PV1-F ${props.dcCableMm2} mm² (${fmtIdNum(props.dcDropPct, 2)}%) · AC ${props.acCableMm2} mm² (${props.acDropPct === null ? "menunggu posisi panel AC" : `${fmtIdNum(props.acDropPct, 2)}%`})`],
                 ["Rasio DC / AC", `${fmtIdNum(props.dcAcRatio, 2)}`],
               ].map(([k, v]) => (
                 <tr key={k} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>
@@ -616,7 +617,7 @@ export function EditorialPage2(props: {
               ["Voc string pada suhu terdingin (20 °C)", `${fmtIdNum(props.vocColdV, 1)} V`, `≤ ${props.maxDcV} V`, vocPass],
               ["Vmp string pada suhu sel panas (65 °C)", `${fmtIdNum(props.vmpHotV, 1)} V`, `${props.mpptMinV} – ${props.mpptMaxV} V`, vmpPass],
               ["Arus Isc maksimum per MPPT", `${fmtIdNum(props.actualCurrentPerMpptA, 1)} A`, `≤ ${fmtIdNum(props.maxCurrentPerMpptA, 1)} A`, curPass],
-              ["Voltage drop kabel DC & AC (STC)", `DC ${fmtIdNum(props.dcDropPct, 2)}% · AC ${fmtIdNum(props.acDropPct, 2)}%`, "DC ≤ 1,5% · AC ≤ 2,0%", props.dcDropPct <= 2.0 && props.acDropPct <= 2.5],
+              ["Voltage drop kabel DC & AC (STC)", `DC ${fmtIdNum(props.dcDropPct, 2)}% · AC ${props.acDropPct === null ? "perlu data" : `${fmtIdNum(props.acDropPct, 2)}%`}`, "DC ≤ 1,5% · AC ≤ 2,0%", props.dcDropPct <= 2.0 && (props.acDropPct ?? 0) <= 2.5],
               ["Rasio DC / AC sistem", `${fmtIdNum(props.dcAcRatio, 2)}`, "0,95 – 1,35", props.dcAcRatio >= 0.9 && props.dcAcRatio <= 1.4],
             ].map(([name, res, lim, ok]) => (
               <tr key={String(name)} style={{ borderBottom: `1px solid ${EDITORIAL_COLORS.border}` }}>

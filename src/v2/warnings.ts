@@ -1,5 +1,6 @@
 // What a project still needs, worked out from its data. Nothing here is a stored to-do list.
 import type { StudioDesign } from "./design";
+import type { EngineNote } from "../engine/designKey";
 import type { Energy } from "./energy";
 import { acVoltage } from "./electrical";
 import { localName, num } from "./format";
@@ -11,8 +12,10 @@ export interface Warning { id: string; title: string; body: string; action?: { l
 
 export function collectWarnings(x: {
   design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses; shading: Shading;
+  /** Why the stored engine result is not used. */
+  engine?: EngineNote | null;
 }): Warning[] {
-  const { design: d, energy: e, energyFailed, losses, shading } = x;
+  const { design: d, energy: e, energyFailed, losses, shading, engine } = x;
   const w: Warning[] = [];
   if (!d.coords) w.push({ id: "coords", title: "Lokasi belum diisi", body: "Tanpa koordinat, cuaca dan energi tidak dihitung.", action: { label: "Isi lokasi", to: "location" } });
   if (!d.modules) w.push({ id: "layout", title: "Layout belum digambar", body: "Kapasitas, string dan energi dihitung dari modul di layout.", action: { label: "Buka Layout", to: "layout" } });
@@ -45,11 +48,6 @@ export function collectWarnings(x: {
       id: "conditions", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Lihat baris bertanda asumsi bawaan di Rugi-rugi.", action: { label: "Isi kondisi rugi", to: "energy" },
     });
   }
-  if (e?.source === "engine" && d.dcKwp) {
-    const ran = e.specificYield ? e.p50Kwh / e.specificYield : null;
-    if (ran && Math.abs(ran / d.dcKwp - 1) > 0.005) w.push({
-      id: "stale", title: "Hasil dari layout lama", body: `Dihitung untuk ${num(ran, 1)} kWp, layout sekarang ${num(d.dcKwp, 1)} kWp. Hitung ulang.`, action: { label: "Buka Layout", to: "layout" },
-    });
-  }
+  if (engine) w.push({ ...engine, action: { label: "Buka Perhitungan", to: "calc" } });
   return w;
 }

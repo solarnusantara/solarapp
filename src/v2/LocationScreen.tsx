@@ -34,7 +34,7 @@ export default function LocationScreen({ data, onProject, edit }: { data: Studio
   const store = async (draft: Place) => {
     if (!project) return;
     setBusy(true);
-    const updated = await api.updateProject(project.id, { address: draft.address, city: draft.city, ...(draft.lat !== null && draft.lng !== null ? { lat: draft.lat, lng: draft.lng } : {}) } as Partial<Project>);
+    const updated = await api.updateProject(project.id, { address: draft.address, city: draft.city, ...(draft.lat !== null && draft.lng !== null ? { lat: draft.lat, lng: draft.lng } : {}) } as Partial<Project>).catch(() => null);
     let ok = !!updated;
     // A drawn layout carries its own site point, which wins over the project's.
     if (updated && draft.lat !== null && draft.lng !== null && (session?.doc as any)?.site) {

@@ -19,13 +19,13 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   const { design: d, layout, session } = data;
   const mounting = mountingInputs(layout);
   const member: MemberInputs = { ...DEFAULT_MEMBER, ...((layout?.settings as any)?.member ?? {}) };
-  const t = useMemo(() => takeoffOf(d.ground, d.panels, mounting), [d.ground, d.panels, JSON.stringify(mounting)]);
+  const t = useMemo(() => takeoffOf(d.ground, d.roofPanels, mounting), [d.ground, d.roofPanels, JSON.stringify(mounting)]);
   if (!d.modules) return (
     <Screen label="Beban struktur"><Title>Beban struktur</Title>
       <Empty title="Belum ada modul" body="Beban dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
     </Screen>
   );
-  const areaM2 = d.panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
+  const areaM2 = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
   const { kg, oneType } = moduleKg(layout, d), wind = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
   const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member });
   const save = (key: "mounting" | "member") => (p: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } }));

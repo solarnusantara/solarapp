@@ -292,6 +292,8 @@ export default function PowerCalculator({
           ? `Kapasitas proyek diperbarui ke ${fmtNum(rounded, 1)} kWp.`
           : `Project capacity updated to ${fmtNum(rounded, 1)} kWp.`
       );
+    } catch (e) {
+      setNotice((e as Error).message);
     } finally {
       setApplying(false);
       window.setTimeout(() => setNotice(null), 5000);

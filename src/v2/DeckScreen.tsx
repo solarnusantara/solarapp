@@ -104,7 +104,9 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
 
   const slides = deckSlides({ facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null });
   const kept = slides.filter((s) => FIXED.has(s.key) || !deck.hidden.includes(s.key));
-  const gaps = read ? deckGaps({ facts, deck, report, value, section: !!section, ground: d.ground, sitePicture: !!site || !!satellite, starter }) : [];
+  // A string the inverter cannot take must not reach a client as a finished design.
+  const unsafe = d.solution.validations.filter((v) => v.status === "fail");
+  const gaps = read ? deckGaps({ facts, deck, report, value, section: !!section, ground: d.ground, sitePicture: !!site || !!satellite, starter, unsafe }) : [];
   const flow = deckFlow({ billsKwp: bills ? sizeSystems(bills, sizingInputs(layout)).systems?.[topologyOf(project.connection_type)].kwp ?? null : null, plnId: bills?.plnId ?? "", modules: d.modules, dcKwp: d.dcKwp, energyMwh: e.p50Kwh / 1000, boq, value });
 
   // The solver falls back to another inverter when the chosen one is not in the catalogue; that must not reach a client.
@@ -180,9 +182,10 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const print = () => printDocument(["Proposal", project.name].join(" "), `@page{size:1440px 810px;margin:0}body{margin:0}.dk{break-after:page}.dk:last-child{break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${DECK_CSS}`, sheets.current?.innerHTML ?? "");
   const side = (
     <>
-      <button type="button" className="s2-btn is-primary is-wide" disabled={!read || lost} onClick={print}><Printer size={14} aria-hidden="true" />{lost ? "Inverter belum terbaca" : read ? `Simpan PDF, ${kept.length} halaman` : stored === "failed" ? "Data belum terbaca" : "Menyiapkan"}</button>
+      <button type="button" className="s2-btn is-primary is-wide" disabled={!read || lost || unsafe.length > 0} onClick={print}><Printer size={14} aria-hidden="true" />{lost ? "Inverter belum terbaca" : unsafe.length ? "Listrik belum lolos" : read ? `Simpan PDF, ${kept.length} halaman` : stored === "failed" ? "Data belum terbaca" : "Menyiapkan"}</button>
       {stored === "failed" && <p className="s2-note is-error">Harga atau ekonomi belum terbaca. <button type="button" className="s2-link" onClick={() => setTick((n) => n + 1)}>Coba lagi</button></p>}
       {lost && <p className="s2-note is-error">Inverter yang dipilih tidak ada di katalog, jadi angka di halaman ini memakai inverter lain. Muat ulang, atau pilih lagi di <button type="button" className="s2-link" onClick={() => go("string")}>Listrik</button>.</p>}
+      {unsafe.length > 0 && <p className="s2-note is-error">{unsafe[0].label}: {unsafe[0].detail} PDF bisa disimpan setelah ini diperbaiki di <button type="button" className="s2-link" onClick={() => go("string")}>String</button>.</p>}
       <p className="s2-note" role="status">{note ?? "Pilih \"Simpan sebagai PDF\" di jendela cetak."}</p>
       {read && <Section title="Alur indikatif"><ul className="s2-checks">{flow.map((f) => <li key={f.label}><span className="s2-deck-step"><button type="button" className="s2-link" onClick={() => go(f.to)}>{f.label}</button><Status tone={FLOW[f.state][0]}>{FLOW[f.state][1]}</Status></span><small>{f.note}</small></li>)}</ul></Section>}
       <Section title="Nilai proyek">

@@ -23,6 +23,9 @@ const FIELDS: Array<{ key: keyof Assumptions; label: string; unit: string; digit
   { key: "lifetimeYears", label: "Umur sistem", unit: "tahun", digits: 0, min: 5, max: 35 },
 ];
 
+/** Below this no plant can be built; it is a price in millions, or a slip. */
+const MIN_CAPEX_KWP = 1_000_000;
+
 export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const id = data.project?.id ?? null, kwp = data.design.dcKwp, energy = data.forReport, pr = reportMeta(data.layout).pr;
   const [a, setA] = useState<Assumptions | null>(null);
@@ -67,6 +70,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
   const capex = a.capexIdr > 0, last = e.years[e.years.length - 1];
   const need: Warning[] = [
     ...(capex ? [] : [{ id: "capex", title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
+    ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
     ...(pr.mode === "manual" ? [{ id: "pr", title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
     { id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil." },
     ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
@@ -104,7 +108,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
             <b>{capex ? `Capex ${rupiah(a.capexIdr)}` : "Isi capex untuk menghitung kelayakan"}</b>
             <p>Isi biaya per kWp, dikalikan {num(kwp, 1)} kWp, atau ambil jumlah dari BoQ sebelum PPN.</p>
             <div>
-              <NumberField label="Capex per kWp" unit="Rp/kWp" min={0} max={1e9} value={capex && kwp ? a.capexIdr / kwp : NaN} onCommit={(v) => kwp && save({ capexIdr: Math.round(v * kwp) })} onClear={() => save({ capexIdr: 0 })} />
+              <NumberField label="Capex per kWp" unit="Rp/kWp" min={MIN_CAPEX_KWP} max={1e9} hint="Tulis rupiah penuh, misalnya 9.500.000 atau 9,5 jt." value={capex && kwp ? a.capexIdr / kwp : NaN} onCommit={(v) => kwp && save({ capexIdr: Math.round(v * kwp) })} onClear={() => save({ capexIdr: 0 })} />
               <button type="button" className="s2-btn" onClick={() => void fromBoq()}><ArrowRight size={14} aria-hidden="true" />Ambil dari BoQ</button>
             </div>
           </div>

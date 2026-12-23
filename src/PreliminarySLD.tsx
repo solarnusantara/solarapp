@@ -160,7 +160,7 @@ export function buildPreliminarySldDxf(solution: ElectricalSolution, projectName
       "SLD_TEXT",
       708,
       tblY + 34 + i * 18,
-      `${w.tier}: ${w.runs}x ${w.wireLabel} | ${w.totalLengthM}m | Vd ${w.voltageDropPct}%`,
+      `${w.tier}: ${w.runs}x ${w.wireLabel} | ${w.voltageDropPct === null ? "-" : `${w.totalLengthM}m`} | Vd ${w.voltageDropPct ?? "-"}%`,
       7
     );
   });
@@ -436,7 +436,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
             Existing Load
           </text>
           <text x="926" y={busMidY + 21} textAnchor="middle" fontSize="7.5" fontWeight="700" fill="#0369a1">
-            {solution.acCable.sizeMm2}mm² ({solution.acVoltageDropPct}%)
+            {solution.acCable.sizeMm2}mm² ({solution.acVoltageDropPct ?? "-"}%)
           </text>
 
           {/* kWh Meter PLN */}
@@ -538,7 +538,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
               <tr key={row.tier} style={{ borderBottom: "1px solid #e2e8f0" }}>
                 <td style={{ padding: "4px 6px", fontWeight: 700 }}>{row.tier}</td>
                 <td style={{ padding: "4px 6px" }}>{row.runs}× {row.wireLabel}</td>
-                <td style={{ padding: "4px 6px", textAlign: "right", fontWeight: 700 }}>{row.totalLengthM} m</td>
+                <td style={{ padding: "4px 6px", textAlign: "right", fontWeight: 700 }}>{row.voltageDropPct === null ? "-" : `${row.totalLengthM} m`}</td>
                 <td
                   style={{
                     padding: "4px 6px",
@@ -547,7 +547,7 @@ export const PreliminarySLD: React.FC<PreliminarySLDProps> = ({ solution, projec
                     color: row.status === "pass" ? "#065f46" : row.status === "warn" ? "#b45309" : "#b91c1c",
                   }}
                 >
-                  {row.voltageDropPct}%
+                  {row.voltageDropPct === null ? "-" : `${row.voltageDropPct}%`}
                 </td>
               </tr>
             ))}

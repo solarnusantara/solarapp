@@ -11,8 +11,8 @@ const G = 9.80665;
 export interface MountingLine { item: string; value: string | null; unit: string; from: string }
 
 export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { quantities: MountingLine[]; loads: MountingLine[] } {
-  const i = mountingInputs(layout), t = takeoffOf(d.ground, d.panels, i), wind = velocityPressure(i), { kg, oneType } = moduleKg(layout, d);
-  const area = d.panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, rail = d.ground ? "gording" : "rel";
+  const i = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, i), wind = velocityPressure(i), { kg, oneType } = moduleKg(layout, d);
+  const area = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, rail = d.ground ? "gording" : "rel";
   const g = d.ground ? groundTakeoff(partsTables(layout, d), i) : null;
   const v = (x: number | null) => (x === null ? null : num(x));
   const quantities: MountingLine[] = [

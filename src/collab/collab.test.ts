@@ -129,13 +129,84 @@ describe("shared session", () => {
     server.down = true;
     expect(await edit(a, (d) => { d.settings.gap = 30; })).toBe(false);
     expect(a.state).toBe("offline");
-    server.doc = applyOps(server.doc, [{ p: ["settings", "gap"], v: 1 }, { p: ["settings", "watts"], v: 600 }]);
+    server.doc = applyOps(server.doc, [{ p: ["settings", "watts"], v: 600 }]);
     server.epoch = "e2"; server.log = [];
     server.down = false;
     await tick(5000);
     expect(server.doc.settings).toEqual({ gap: 30, watts: 600 });
     expect(a.doc!.settings).toEqual({ gap: 30, watts: 600 });
     expect(a.state).toBe("saved");
+    a.close();
+  });
+
+  it("keeps the newer work of others when an offline tab comes back, and can still put ours in", async () => {
+    for (const restarted of [true, false]) for (const useMine of [true, false]) {
+      const server = fakeServer(base());
+      const a = new LayoutSession("p"), b = new LayoutSession("p");
+      await a.open(); await b.open();
+      server.down = true;
+      void edit(a, (d) => { d.segments[0].tilt = 5; d.segments[0].panels = [{ id: 1 }]; d.obstacles[0].x = 7; });
+      void edit(a, (d) => { d.segments[0].tilt = 6; });
+      await tick(10);
+      server.down = false;
+      expect(await edit(b, (d) => { d.segments[0].tilt = 33; })).toBe(true);
+      if (restarted) { server.epoch = "e2"; server.log = []; }
+      const seen: Op[][] = []; a.onRemote((o) => seen.push(o));
+      await tick(5000);
+      // The whole segment is theirs, the obstacle nobody else touched is ours.
+      expect(server.doc.segments[0]).toMatchObject({ tilt: 33, panels: base().segments[0].panels });
+      expect(server.doc.obstacles[0].x).toBe(7);
+      expect(same(a.doc, server.doc)).toBe(true);
+      expect(seen.flat().map((o) => o.p[0])).toContain("segments");
+      expect(a.clash?.names).toHaveLength(1);
+      a.resolveClash(useMine);
+      await tick(5000);
+      expect(a.clash).toBeNull();
+      expect(server.doc.segments[0].tilt).toBe(useMine ? 6 : 33);
+      expect(same(a.doc, server.doc) && same(b.doc, server.doc)).toBe(true);
+      a.close(); b.close();
+    }
+  });
+
+  it("does not see a clash when only our answer was lost, or both made the same change", async () => {
+    const server = fakeServer(base());
+    const a = new LayoutSession("p");
+    await a.open();
+    server.down = true;
+    void edit(a, (d) => { d.segments[0].tilt = 5; });
+    await tick(10);
+    server.doc = applyOps(server.doc, [{ p: ["segments", "a", "tilt"], v: 5 }]); server.epoch = "e2"; server.log = [];
+    void edit(a, (d) => { d.segments[0].tilt = 6; });
+    server.down = false;
+    await tick(5000);
+    expect(a.clash).toBeNull();
+    expect(server.doc.segments[0].tilt).toBe(6);
+    a.close();
+  });
+
+  it("a segment deleted by others stays deleted unless we ask for it back", async () => {
+    const server = fakeServer(base());
+    const a = new LayoutSession("p");
+    await a.open();
+    server.down = true;
+    void edit(a, (d) => { d.segments[0].tilt = 5; });
+    await tick(10);
+    server.doc = applyOps(server.doc, [{ p: ["segments", "a"], d: true }]); server.log.push({ by: "x", p: ["segments", "a"] });
+    server.down = false;
+    await tick(5000);
+    expect(server.doc.segments.some((s: Doc) => s.id === "a")).toBe(false);
+    a.resolveClash(true);
+    await tick(3000);
+    expect(server.doc.segments.find((s: Doc) => s.id === "a").tilt).toBe(5);
+    a.close();
+  });
+
+  it("never sends the remembered old values", async () => {
+    const server = fakeServer(base()), a = new LayoutSession("p"), sent: string[] = [], real = fetch;
+    await a.open();
+    vi.stubGlobal("fetch", (u: string, i?: RequestInit) => { if (i?.body) sent.push(String(i.body)); return real(u, i); });
+    await edit(a, (d) => { d.settings.gap = 8; });
+    expect(sent).toHaveLength(1); expect(sent[0]).not.toContain("was"); expect(server.doc.settings.gap).toBe(8);
     a.close();
   });
 

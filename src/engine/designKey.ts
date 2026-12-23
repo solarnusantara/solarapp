@@ -1,0 +1,47 @@
+// Which design an engine result belongs to, and whether it may stand as the project's yearly energy.
+import type { EngineResultSummary } from "./types/local";
+
+const n = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000);
+
+/** Changes when something changes that the yearly energy depends on. Names, colours, pictures and prices are left out. */
+export function designKey(layout: any): string {
+  if (!layout || typeof layout !== "object") return "";
+  const e = layout.electricalConfig ?? {}, at = layout.site?.coordinates ?? layout.site ?? {};
+  const parts = [
+    layout.settings?.system === "Ground-mounted", n(at.lat), n(at.lng), n(layout.site?.rotationDeg) ?? 0,
+    (layout.segments ?? []).filter((s: any) => s?.visible !== false && s?.panels?.length).map((s: any) => [
+      String(s.id), n(s.tilt), n(s.azimuth), n(s.moduleWatts), s.moduleId || null, s.panels.map((p: any) => [n(p.x), n(p.y), n(p.w), n(p.h), n(p.rot) ?? 0]),
+    ]),
+    (layout.obstacles ?? []).map((o: any) => [n(o.x), n(o.y), n(o.w), n(o.h), n(o.heightM)]),
+    // Without a chosen inverter the suggestion follows the modules, which are already in the key.
+    e.inverterId ? [e.inverterId, n(e.inverterCount) || 1, e.secondaryInverterId || null, n(e.secondaryInverterCount) || 0] : null,
+    n(e.manualModulesPerString) || null,
+  ];
+  // Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question.
+  const text = JSON.stringify(parts);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `1-${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** What a run was missing. With any of these its yearly energy is not this project's. */
+export function missingFromRun(r: EngineResultSummary): string[] {
+  const out: string[] = [];
+  if (!r.components?.module) out.push("tipe modul belum dipilih");
+  if (!r.components?.inverter) out.push("inverter belum dipilih");
+  else if (!r.circuit_auto?.circuit) out.push("string belum disusun");
+  if (!r.weather_used) out.push("cuacanya dari kota acuan, bukan dari titik proyek");
+  return out;
+}
+
+export interface EngineNote { id: "stale" | "partial"; title: string; body: string }
+/** Why a stored engine result is not used for the energy, or null when it can be. */
+export function engineNote(r: EngineResultSummary | null | undefined, layout: unknown): EngineNote | null {
+  if (!r) return null;
+  const missing = missingFromRun(r);
+  if (missing.length) return { id: "partial", title: "Hasil Hitung belum lengkap, jadi tidak dipakai", body: `Saat dijalankan, ${missing.join(", ")}. Energi memakai simulasi per jam. Lengkapi, lalu hitung ulang.` };
+  if (r.design_key !== designKey(layout)) return { id: "stale", title: "Hasil Hitung dari layout lama", body: "Layout atau inverter berubah setelah dihitung. Energi memakai simulasi per jam untuk layout sekarang. Hitung ulang kalau perlu laporan produksi." };
+  return null;
+}

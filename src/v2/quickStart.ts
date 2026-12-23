@@ -6,6 +6,7 @@ import type { SavedLayout } from "../engine/layoutStore";
 import { satelliteUrl } from "../GoogleMapsModal";
 import { generatePanelsForSegment, type FieldSegment } from "../PVLayout";
 import { emptyMonths, pastedValues } from "./calculator";
+import { planScale } from "../pv/slope";
 import { SIZING_DEFAULTS, sizeSystems, topologyOf } from "./sizing";
 
 export interface Point { lat: number; lng: number }
@@ -43,9 +44,11 @@ export function starterLayout(i: { at: Point; address: string; kwp: number; grou
   // On the ground two rows share a table and the tables stand apart, so an odd row count would waste a table.
   const rows = i.ground && want > 1 && want % 2 ? want + 1 : want, columns = rows === want ? cols : Math.ceil((i.kwp * 1000) / i.module.powerWp / rows - 1e-9);
   const spacing = i.ground ? 2000 : 0, breaks = i.ground ? Math.ceil(rows / 2) - 1 : 0;
-  const width = columns * w + (columns - 1) * GAP + 2 * SETBACK, height = rows * h + (rows - 1) * GAP + breaks * (spacing - GAP) + 2 * SETBACK;
+  // On a roof the rows look shorter from above, so the rectangle is that much smaller too.
+  const lies = { tilt: 10, azimuth: 0, slopeNorth: i.ground ? undefined : 0 }, seen = planScale(lies);
+  const width = Math.ceil((columns * w + (columns - 1) * GAP) * seen.x) + 2 * SETBACK, height = Math.ceil((rows * h + (rows - 1) * GAP) * seen.y) + breaks * (spacing - GAP) + 2 * SETBACK;
   const polygon = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => ({ x: x + MARGIN, y: y + MARGIN }));
-  const segment: FieldSegment = { id: STARTER, name: "Perkiraan awal", color: "#38bdf8", polygon, orientation: "portrait", tilt: 10, azimuth: 0, gap: GAP, setback: SETBACK,
+  const segment: FieldSegment = { id: STARTER, name: "Perkiraan awal", color: "#38bdf8", polygon, orientation: "portrait", ...lies, gap: GAP, setback: SETBACK,
     moduleWatts: i.module.powerWp, moduleWidth: w, moduleHeight: h, moduleId: i.module.id, ...(i.ground && { tableRows: 2, rowSpacing: spacing }), panels: [], visible: true };
   segment.panels = generatePanelsForSegment(segment);
   const areaWidth = width + 2 * MARGIN, areaHeight = height + 2 * MARGIN, picture = satelliteUrl(i.at, areaWidth / 1000, areaHeight / 1000);

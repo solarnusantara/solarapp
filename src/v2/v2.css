@@ -455,3 +455,5 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-calc-bar>:first-child{flex:1 1 260px}
 .s2-calc-bar .s2-toggle button{padding:0 12px}
 @media print{.sv2 .s2-calc-bar{display:none!important}.sv2:has(.rpt-root) .s2-screen,.sv2:has(.rpt-root) .s2-main{display:block;height:auto;padding:0;overflow:visible}}
+.s2-clash{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--border-strong);background:#f0b4291f}
+.s2-clash p{flex:1 1 320px;margin:0;font-size:13px}

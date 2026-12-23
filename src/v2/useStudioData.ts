@@ -8,6 +8,7 @@ import { loadLayout, type SavedLayout } from "../engine/layoutStore";
 import type { EngineResultSummary } from "../engine/types/local";
 import { useCatalogVersion } from "../pvDatabase";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
+import { engineNote } from "../engine/designKey";
 import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
 import { reportMeta } from "./report";
 import { loadUsedComponents } from "../catalogSearch";
@@ -99,7 +100,9 @@ export function useStudioData(project: Project | null, active: string): StudioDa
 
   const engineReady = engine.id === id && engine.done;
   const engineResult = engineReady ? engine.data : null;
-  const engineEnergy = useMemo(() => energyFromEngine(engineResult), [engineResult]);
+  // A run of another design, or one without its inputs, must not stand as this project's energy.
+  const setAside = useMemo(() => engineNote(engineResult, current), [engineResult, current]);
+  const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult)), [engineResult, setAside]);
 
   // A percentage somebody typed for this project goes before the calculation.
   const shading = useMemo(() => shadingOf(current, design), [current, design]);
@@ -144,14 +147,16 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading }) : []),
-    [id, settled, design, energy, energyStatus, losses, shading],
+    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside }) : []),
+    [id, settled, design, energy, energyStatus, losses, shading, setAside],
   );
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
     if (!id || !design.config) return "Gambar modul di layout lebih dulu.";
     if (!session?.doc) return "Layout belum terbaca dari server. Perubahan belum disimpan.";
-    const ok = await session.patch((doc) => ({ ...doc, electricalConfig: { ...design.config, ...doc.electricalConfig, ...patch } }));
+    // Only what was chosen is stored. Storing the suggestion along with it would freeze the inverter while the roof still changes.
+    const chosen = patch.inverterId || design.inverterChosen ? { ...design.config, manualModulesPerString: null } : {};
+    const ok = await session.patch((doc) => ({ ...doc, electricalConfig: { ...chosen, ...doc.electricalConfig, ...patch } }));
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 

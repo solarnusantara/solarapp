@@ -42,7 +42,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", 1, "Listrik, Proteksi");
   }
   {
-    const m = mountingInputs(layout), t = takeoffOf(d.ground, d.panels, m), g = d.ground ? groundTakeoff(partsTables(layout, d), m) : null;
+    const m = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, m), g = d.ground ? groundTakeoff(partsTables(layout, d), m) : null;
     const rail = g ? "Gording" : "Rel";
     if (g) {
       add("sync-mt-frame", "Mounting", "Rangka meja", "Profil dari ahli struktur", "set", g.frames, g.frames === null ? "Isi jarak antar tiang" : `${num(g.tables)} meja`);

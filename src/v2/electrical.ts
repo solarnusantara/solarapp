@@ -42,9 +42,11 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const inv = unitAt(s, i), pin = s.inverterPins[i];
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const wired = Math.min(g.totalModules, g.stringCount * g.modulesPerString);
+    // One string is shorter when the modules do not divide evenly; it sits on the last MPPT in use.
+    const short = g.stringCount * g.modulesPerString - wired, last = Math.min(n, g.stringCount) - 1;
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
       const strings = Math.floor(g.stringCount / n) + (k < g.stringCount % n ? 1 : 0);
-      return { mppt: k + 1, strings, modules: strings * g.modulesPerString, impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
+      return { mppt: k + 1, strings, modules: strings * g.modulesPerString - (k === last ? short : 0), impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
     const dcLengthM = dist[i].n ? Math.max(5, dist[i].sum / dist[i].n + 4) : 0;
     const dcDropPct = calcDcVoltageDropPct(dcLengthM, s.moduleSpec.imp, s.stringVmpNomV, s.stringCable);

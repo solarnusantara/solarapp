@@ -65,7 +65,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
     </Screen>
   );
   const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", runs: whole };
-  const t = takeoffOf(ground, design.panels, inputs), { quantities, loads } = mountingRows(design, layout);
+  const t = takeoffOf(ground, design.roofPanels, inputs), { quantities, loads } = mountingRows(design, layout);
   const part = ground ? groundParts(layout, design).find((p) => p.id === shown.id) ?? null : null;
   const g = ground ? groundTakeoff(partsTables(layout, design), inputs) : null, section = part && sectionOf(part, inputs);
   const sun = part && design.coords ? noShadeGapM(design.coords.lat, part.azimuth, part.riseM) : null;
