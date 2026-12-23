@@ -53,8 +53,8 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
         </div>
-        <Section title="Rugi-rugi" end={e.source === "hourly" ? <button type="button" className="s2-link" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Selesai" : "Ubah asumsi"}</button> : <span className="s2-unit">% dari tahap sebelumnya</span>}>
-          {editing && e.source === "hourly" && <LossForm data={data} />}
+        <Section title="Rugi-rugi" end={<button type="button" className="s2-link" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Selesai" : "Ubah asumsi"}</button>}>
+          {editing && <LossForm data={data} engine={e.source === "engine"} />}
           <div className="s2-losses" role="table" aria-label="Rugi-rugi energi">
             {rows.map((l) => (
               <div role="row" key={l.key}><span role="cell">{l.label}</span><b role="cell">{signedPct(l.deltaPct)}</b><small role="cell" className={l.assumed ? "is-warn" : undefined}>{l.source}</small></div>
@@ -69,7 +69,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
 }
 
 /** Saved in the project, so everybody works with the same energy. */
-function LossForm({ data }: { data: StudioData }) {
+function LossForm({ data, engine }: { data: StudioData; engine: boolean }) {
   const { losses, session, design } = data;
   const [note, setNote] = useState<string | null>(null);
   const patch = async (f: (doc: any) => any) => {
@@ -94,8 +94,10 @@ function LossForm({ data }: { data: StudioData }) {
         <select className="s2-select" value={mounting} disabled={design.ground} onChange={(x) => void mount(x.target.value as ConditionSetSettings["rackingType"])}>
           <option value="flush">Rapat dengan atap</option><option value="tilted">Rangka miring di atap</option>{design.ground && <option value="ground">Di atas tanah</option>}
         </select></label>
+      {engine ? <p className="s2-note">Hasil Hitung memakai angka saat dijalankan. Setelah angka di sini diubah, energi memakai simulasi per jam sampai dihitung ulang.</p> : <>
       <p className="s2-note">Isi yang di bawah hanya kalau ada hasil uji, kontrak, atau datasheet. Kosong berarti ikut simulasi.</p>
       <OverrideForm value={sharedOverrides(session?.doc) ?? {}} onSave={(o) => void patch((doc) => ({ ...doc, settings: { ...doc.settings, lossOverrides: o } }))} />
+      </>}
       <p className="s2-note" role="status">{note ?? "Satu nilai untuk setahun penuh. Tersimpan di proyek dan dipakai semua orang."}</p>
     </div>
   );

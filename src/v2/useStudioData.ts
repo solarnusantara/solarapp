@@ -102,7 +102,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineResult = engineReady ? engine.data : null;
   // A run of another design, or one without its inputs, must not stand as this project's energy.
   const setAside = useMemo(() => engineNote(engineResult, current), [engineResult, current]);
-  const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult)), [engineResult, setAside]);
+  const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses]);
 
   // A percentage somebody typed for this project goes before the calculation.
   const shading = useMemo(() => shadingOf(current, design), [current, design]);

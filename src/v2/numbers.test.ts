@@ -105,11 +105,15 @@ describe("which design an engine result belongs to", () => {
     expect(engineNote(at(-7.5, 110.625), l)).toBeNull();
     expect(engineNote(run(l, { input: { latitude: -7, longitude: 110 }, output: {} }), l)).toBeNull();
   });
-  it("says what zero export took, and that NASA weather runs low", () => {
+  it("says what zero export took, and when a NASA run is from before the fix", () => {
     const l = layout(), r = run(l, { engine_version: "1", weather_used: { kind: "dataset", id: "1", source: "nasa_power_hourly" }, output: { annual_p50_kwh: 676648, performance_ratio_pct: 67.3, annual_curtailed_by_limiter_kwh: 210934 } });
     const notes = (x: any) => collectWarnings({ design: deriveDesign(l, null), energy: energyFromEngine(x), energyFailed: false, losses: { values: {} } as any, shading: {} as any });
     expect(notes(r).find((w) => w.id === "export")).toMatchObject({ title: expect.stringMatching(/210,9 MWh \(23,8/), body: expect.stringMatching(/887,6 MWh/) });
     expect(notes(r).some((w) => w.id === "weather-nasa")).toBe(true);
+    expect(notes({ ...r, warnings: ["WEATHER_DNI_FROM_CLOSURE"] }).some((w) => w.id === "weather-nasa")).toBe(false);
+    const spread = energyFromEngine(r, { weatherVariabilityPct: 5.5, systemVariabilityPct: 1 })!;
+    expect(spread.sigmaPct).toBeCloseTo(5.59, 2); expect(spread.pValues[2].kwh).toBeCloseTo(676648 * (1 - 0.012816 * 5.5902), -1);
+    expect(energyFromEngine(r)!.pValues[2].kwh).toBeNull();
     const clean = notes({ ...r, weather_used: { ...r.weather_used, source: "pvgis_tmy" }, output: { ...r.output, annual_curtailed_by_limiter_kwh: 0 } });
     expect(clean.some((w) => w.id === "export" || w.id === "weather-nasa")).toBe(false);
   });

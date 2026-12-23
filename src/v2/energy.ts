@@ -5,6 +5,7 @@ import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { lossTree, out, sourceLabel } from "../reports/model";
 import { lossFactor, type LossOverrides, type ReportPr } from "../reports/reportYield";
+import { weatherSourceName } from "../engine/weather";
 import { isNum } from "./format";
 import type { LossKey } from "./losses";
 
@@ -32,6 +33,8 @@ export interface Energy {
   exportCutKwh?: number | null;
   /** Where the weather of an engine run came from. */
   weatherSource?: string | null;
+  /** From before the engine worked out the direct light of NASA data itself; about a tenth too low. */
+  weatherShort?: boolean;
 }
 
 const nn = (v: unknown): number | null => (isNum(v) ? v : null);
@@ -40,7 +43,14 @@ const Z = { 75: 0.6745, 90: 1.2816, 99: 2.3263 } as const;
 /** Rows that are a starting value or a sum, not a loss. */
 const NOT_A_LOSS = new Set(["ghi", "nameplate_power", "total_irradiance"]);
 
-export function energyFromEngine(r: EngineResultSummary | null | undefined): Energy | null {
+/** The source and its year. The full address of the data service belongs in the report. */
+const weatherText = (r: EngineResultSummary): string => {
+  const name = weatherSourceName(r.weather_used?.source), year = /\b(20\d\d)0101-\1\d{4}\b/.exec(r.weather_used?.label ?? "")?.[1];
+  return name ? [name, year].filter(Boolean).join(" ") : sourceLabel(r);
+};
+
+/** `c`, `own`: the spread somebody set for the project, used when the run itself has none. */
+export function energyFromEngine(r: EngineResultSummary | null | undefined, c: ConditionSetSettings | null = null, own: ReadonlySet<string> = new Set()): Energy | null {
   const o = out(r);
   if (!r || !o || !isNum(o.annual_p50_kwh)) return null;
   const u = o.uncertainty;
@@ -49,9 +59,12 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
     const k = (isNum(m.month) ? m.month : i + 1) - 1;
     if (k >= 0 && k < 12) months[k] = nn(m.solar_gen_kwh);
   });
-  const pr = nn(o.performance_ratio_pct);
+  const pr = nn(o.performance_ratio_pct), sigma = nn(u?.horizon_1y?.sigma_pct), p90 = nn(u?.p90_kwh) ?? nn(o.annual_p90_kwh);
+  const parts = sigma === null && p90 === null ? [c?.weatherVariabilityPct, c?.systemVariabilityPct].filter(isNum) : [];
+  const spread = parts.length ? Math.hypot(...parts) : null, at = (z: number) => (spread === null ? null : o.annual_p50_kwh! * (1 - (z * spread) / 100));
+  const nasa = !!r.weather_used?.source?.startsWith("nasa_power");
   return {
-    source: "engine", engineLabel: `Engine ${r.engine_version}`, weather: sourceLabel(r), ranAt: r.ran_at ?? null,
+    source: "engine", engineLabel: `Engine ${r.engine_version}`, weather: weatherText(r), ranAt: r.ran_at ?? null,
     p50Kwh: o.annual_p50_kwh, specificYield: nn(o.specific_yield_kwh_kwp), prPct: pr, poa: nn(o.annual_poa_kwh_m2),
     ghi: nn(lossTree(r).find((x) => x.key === "ghi")?.annual), monthlyKwh: months, heatmap: null,
     losses: lossTree(r).filter((x) => !NOT_A_LOSS.has(x.key) && x.status !== "not_modeled" && isNum(x.delta_pct)).map((x) => ({
@@ -60,11 +73,12 @@ export function energyFromEngine(r: EngineResultSummary | null | undefined): Ene
     })),
     totalLossPct: pr === null ? null : 100 - pr,
     pValues: [
-      { p: 50, kwh: o.annual_p50_kwh }, { p: 75, kwh: nn(u?.p75_kwh) },
-      { p: 90, kwh: nn(u?.p90_kwh) ?? nn(o.annual_p90_kwh) }, { p: 99, kwh: nn(u?.p99_kwh) },
+      { p: 50, kwh: o.annual_p50_kwh }, { p: 75, kwh: nn(u?.p75_kwh) ?? at(Z[75]) },
+      { p: 90, kwh: p90 ?? at(Z[90]) }, { p: 99, kwh: nn(u?.p99_kwh) ?? at(Z[99]) },
     ],
-    sigmaPct: nn(u?.horizon_1y?.sigma_pct), sigmaSource: isNum(u?.horizon_1y?.sigma_pct) ? "Dari engine" : null,
+    sigmaPct: sigma ?? spread, sigmaSource: sigma !== null ? "Dari engine" : spread === null ? null : own.has("weatherVariabilityPct") && own.has("systemVariabilityPct") ? "Diisi untuk proyek" : "Asumsi bawaan",
     exportCutKwh: nn((o as any).annual_curtailed_by_limiter_kwh), weatherSource: r.weather_used?.source ?? null,
+    weatherShort: nasa && !(r.warnings ?? []).includes("WEATHER_DNI_FROM_CLOSURE"),
   };
 }
 

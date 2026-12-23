@@ -12,6 +12,8 @@ const pct = (v: number): ConditionSet["ac_loss"] => (v > 0 ? { mode: "pct", pct:
  * roof runs hotter than one on an open rack.
  */
 const CLOSE_ROOF: ConditionSet["temperature_model"] = { model: "sapm", a: -2.98, b: -0.0471, delta_t: 1 };
+/** What the engine starts from. */
+const OPEN_RACK: ConditionSet["temperature_model"] = { model: "sapm", a: -3.56, b: -0.075, delta_t: 3 };
 
 type Field = "soiling_pct" | "mismatch" | "lid" | "dc_wiring" | "ac_loss" | "availability" | "temperature_model";
 export type AppliedConditions = Partial<Pick<ConditionSet, Field>>;
@@ -29,7 +31,7 @@ export function wantedConditions(c: ConditionSetSettings, racking: string | unde
   if (ok(c.dcWiringLossPct)) out.dc_wiring = pct(c.dcWiringLossPct);
   if (ok(c.acWiringLossPct)) out.ac_loss = pct(c.acWiringLossPct);
   if (ok(c.availabilityPct)) out.availability = c.availabilityPct < 100 ? { mode: "annual", pct: Math.round((100 - c.availabilityPct) * 1e6) / 1e6 } : { mode: "not_applied" };
-  if (racking) out.temperature_model = racking === "flush_mount" ? CLOSE_ROOF : base.temperature_model;
+  if (racking) out.temperature_model = racking === "flush_mount" && c.rackingType !== "tilted" ? CLOSE_ROOF : base.temperature_model;
   return out;
 }
 
@@ -58,11 +60,11 @@ export function mergeConditions(cur: ConditionSet, wanted: AppliedConditions, bu
   return { params, applied, changed, kept };
 }
 
-const OWN: Partial<Record<string, Field>> = { soilingFlatPct: "soiling_pct", mismatchLossPct: "mismatch", lidLossPct: "lid", dcWiringLossPct: "dc_wiring", acWiringLossPct: "ac_loss", availabilityPct: "availability" };
+const OWN: Partial<Record<string, Field>> = { soilingFlatPct: "soiling_pct", mismatchLossPct: "mismatch", lidLossPct: "lid", dcWiringLossPct: "dc_wiring", acWiringLossPct: "ac_loss", availabilityPct: "availability", rackingType: "temperature_model" };
 /** Losses of the project that are no longer what the run used. A field set by hand in the calculation is not in `applied`. */
-export function changedLosses(applied: AppliedConditions | null | undefined, c: ConditionSetSettings, own: ReadonlySet<string>): string[] {
+export function changedLosses(applied: AppliedConditions | null | undefined, c: ConditionSetSettings, own: ReadonlySet<string>, racking?: string): string[] {
   if (!applied) return [];
-  const now = wantedConditions(c, undefined, { mismatch: applied.mismatch } as ConditionSet);
+  const now = wantedConditions(c, racking, { mismatch: applied.mismatch, temperature_model: OPEN_RACK } as ConditionSet);
   return [...own].flatMap((k) => { const f = OWN[k]; return f && f in applied && !same(applied[f], now[f]) ? [LABEL[f]] : []; });
 }
 
