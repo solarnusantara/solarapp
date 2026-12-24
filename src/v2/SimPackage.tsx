@@ -11,10 +11,12 @@ export default function SimPackage({ data, go }: { data: StudioData; go: (m: Mod
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const id = data.engineDesignId, old = !!data.engineResult && data.engineResult.design_key !== designKey(data.layout);
+  // The package has to hold the weather and equipment of this run, not those of the project in general.
+  const run = data.engineResult?.simulation_id;
   const get = async () => {
     setBusy(true); setNote(null);
     try {
-      const r = await fetch(designFileUrl(id!, "pvsyst.zip"), { credentials: "same-origin" }).catch(() => null), type = r?.headers.get("content-type") ?? "";
+      const r = await fetch(designFileUrl(id!, `pvsyst.zip${run ? `?simulation_id=${encodeURIComponent(run)}` : ""}`), { credentials: "same-origin" }).catch(() => null), type = r?.headers.get("content-type") ?? "";
       if (!r?.ok || !type.includes("zip")) throw new Error(((await r?.json().catch(() => null)) as any)?.message ?? "Paket belum bisa dibuat. Coba lagi beberapa saat.");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await r.blob()); a.download = `Paket simulasi ${data.project?.name ?? ""}.zip`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ");
