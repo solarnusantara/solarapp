@@ -222,10 +222,11 @@ export function useEngine(args: {
       if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
+      const drawn = deriveDesign(p.layout, null).solution?.manualStrings;
+      if (!req && drawn) all.push("[MANUAL_STRINGS_SKIPPED] String yang disusun sendiri tidak ikut dihitung, karena modul atau inverter proyek ini belum ada di perpustakaan perhitungan. Pilih tipe yang ada di sana, atau unggah berkasnya.");
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
         circuitRes = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
-        const drawn = deriveDesign(p.layout, null).solution?.manualStrings;
         if (drawn) {
           const own = withManualStrings(circuitRes, drawn);
           if (own) { await C.putCircuit(p.link.helio_design_id, own.circuit, ac.signal); circuitRes = own; all.push(`[MANUAL_STRINGS] Memakai ${drawn.length} string yang disusun sendiri di menu String.`); }

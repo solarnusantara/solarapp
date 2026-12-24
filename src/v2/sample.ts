@@ -30,7 +30,9 @@ export function sampleLayout(): any {
   const l = starterLayout({ at: AT, address: "Cikarang, Jawa Barat", kwp: KWP, ground: false, module }) as any, poly = l.segments[0].polygon as Array<{ x: number; y: number }>;
   const { starter: _s, ...settings } = l.settings, x = Math.min(...poly.map((p) => p.x)), y = Math.min(...poly.map((p) => p.y));
   // North of the modules, where the sun of June comes from.
-  return { ...l, segments: [{ ...l.segments[0], id: "seg-contoh", name: "Atap contoh" }], obstacles: [{ id: 1, x: x + 4000, y: y - 3000, w: 2500, h: 2500, label: "Tangki air", heightM: 3, visible: true }],
+  // Both the drawings and the full calculation know this inverter.
+  const electricalConfig = { ...l.electricalConfig, inverterId: "huawei-sun2000-150k-mg0", inverterCount: 2 };
+  return { ...l, electricalConfig, segments: [{ ...l.segments[0], id: "seg-contoh", name: "Atap contoh" }], obstacles: [{ id: 1, x: x + 4000, y: y - 3000, w: 2500, h: 2500, label: "Tangki air", heightM: 3, visible: true }],
     settings: { ...settings, survey: { heightM: 9, notes: "Proyek contoh. Semua angka buatan, bukan data pelanggan." } } };
 }
 
