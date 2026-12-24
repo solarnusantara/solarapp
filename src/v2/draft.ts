@@ -118,7 +118,7 @@ export function fill(seg: FieldSegment, others: FieldSegment[], k: Keepouts, gen
 }
 /** Whether the modules are still exactly what the filler would lay. */
 export const isUntouched = (seg: FieldSegment, others: FieldSegment[], k: Keepouts, generate: Generate) => sameModules(seg.panels, fill(seg, others, k, generate));
-const SHAPE = ["orientation", "gap", "setback", "moduleWidth", "moduleHeight", "tableRows", "rowSpacing", "rotation"] as const;
+const SHAPE = ["orientation", "gap", "setback", "moduleWidth", "moduleHeight", "tableRows", "rowSpacing", "groupCols", "colSpacing", "rotation"] as const;
 const sameScale = (a: FieldSegment, b: FieldSegment) => { const p = planScale(a), q = planScale(b); return Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6; };
 const sameModules = (a: Panel[], b: Panel[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 1 && Math.abs(p.y - b[i].y) < 1 && Math.abs(p.w - b[i].w) < 1 && Math.abs(p.h - b[i].h) < 1 && (p.rot ?? 0) === (b[i].rot ?? 0));
 

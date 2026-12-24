@@ -56,6 +56,17 @@ describe("turned modules", () => {
       expect(groundTables(runsOf(true, made))).toHaveLength(groundTables(runsOf(true, flat)).length);
     }
   });
+  it("leaves a path after every second module, at any angle, and rails stop there", () => {
+    const paths = { groupCols: 2, colSpacing: 500 }, flat = gen(seg(box, paths)), xs = [...new Set(flat.map((p) => p.x))].sort((a, b) => a - b);
+    expect(xs.slice(1).map((x, i) => Math.round(x - xs[i] - 2278))).toEqual(xs.slice(1).map((_, i) => (i % 2 ? 500 : 20)));
+    expect(flat.length).toBeLessThan(gen(seg(box)).length);
+    for (const deg of ANGLES) expect(gen(seg(box.map((p) => spin(p, deg)), { ...paths, rotation: deg }))).toHaveLength(flat.length);
+    const tall = railRuns(gen(seg(box, { ...paths, orientation: "portrait" })));
+    expect(Math.max(...tall.map((r) => r.panels.length))).toBe(2);
+    const s = seg(box, paths); s.panels = fill(s, [], none, gen);
+    expect(follow(s, { ...s, colSpacing: 900 }, [s], none, none, gen).segment.panels.length).toBeLessThanOrEqual(s.panels.length);
+    expect(follow(s, { ...s, groupCols: undefined, colSpacing: undefined }, [s], none, none, gen).segment.panels).toHaveLength(gen(seg(box)).length);
+  });
   it("moving a segment moves its turned modules, and the frame selects them where they are drawn", () => {
     const a = seg(box, { rotation: 20 }); a.panels = fill(a, [], none, gen);
     expect(isUntouched(a, [a], none, gen)).toBe(true);

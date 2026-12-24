@@ -12,7 +12,7 @@ const mid = (p: { x: number; y: number; w: number; h: number }) => ({ x: p.x + p
 const ok = (e: ReturnType<typeof addModule>) => { if ("why" in e) throw new Error(e.why); return e; };
 
 describe("one module by hand", () => {
-  it.each([["level", {}], ["turned", { rotation: 20, polygon: [{ x: 5000, y: 0 }, { x: 25000, y: 7000 }, { x: 21000, y: 20000 }, { x: 0, y: 12000 }] }], ["on tables", { tableRows: 1, rowSpacing: 900 }], ["on a slope", { slopeNorth: 0, tilt: 30 }]] as Array<[string, Partial<FieldSegment>]>)("puts a deleted module back exactly, %s", (_, p) => {
+  it.each([["level", {}], ["turned", { rotation: 20, polygon: [{ x: 5000, y: 0 }, { x: 25000, y: 7000 }, { x: 21000, y: 20000 }, { x: 0, y: 12000 }] }], ["on tables", { tableRows: 1, rowSpacing: 900 }], ["in pairs with paths", { groupCols: 2, colSpacing: 500 }], ["single with paths", { groupCols: 1, colSpacing: 500, tableRows: 1, rowSpacing: 900 }], ["on a slope", { slopeNorth: 0, tilt: 30 }]] as Array<[string, Partial<FieldSegment>]>)("puts a deleted module back exactly, %s", (_, p) => {
     const full = make(p), gone = full.panels[Math.floor(full.panels.length / 2)], seg = { ...full, panels: full.panels.filter((x) => x.id !== gone.id) }, c = mid(gone);
     const e = ok(addModule([seg], "a", { x: c.x + 200, y: c.y - 300 }, none)), back = e.segments[0].panels.find((x) => x.id === e.ids[0])!;
     expect(Math.hypot(mid(back).x - c.x, mid(back).y - c.y)).toBeLessThan(1);
@@ -45,6 +45,11 @@ describe("moving modules", () => {
   it("clicks into line with the ones that stay", () => {
     const p = one.panels[0], e = ok(moveModules([one], new Set([last.id]), { x: p.x + 1154 - last.x + 90, y: p.y - last.y - 70 }, none, { lead: last.id, tol: 150 })), m = e.segments[0].panels[1];
     expect([m.x, m.y].map((v) => Math.round(v))).toEqual([p.x + 1154, p.y].map((v) => Math.round(v)));
+  });
+  it("clicks into line across a path", () => {
+    const pairs = make({ groupCols: 2, colSpacing: 500 }), third = pairs.panels[2], two = { ...pairs, panels: [pairs.panels[1], third] };
+    const m = ok(moveModules([two], new Set([third.id]), { x: 80, y: 60 }, none, { lead: third.id, tol: 150 })).segments[0].panels[1];
+    expect([m.x, m.y].map(Math.round)).toEqual([third.x, third.y].map(Math.round));
   });
   it("refuses to land on another module or outside", () => {
     expect(moveModules([full], new Set([last.id]), { x: -1154, y: 0 }, none)).toEqual({ why: "Menimpa modul lain." });

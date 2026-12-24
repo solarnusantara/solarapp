@@ -14,7 +14,7 @@ import { Menu, Row, Section } from "./ui";
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
-  tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number; slopeNorth?: number;
+  tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; slopeNorth?: number;
 }
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place";
@@ -32,6 +32,10 @@ export function readNumber(text: string, digits = 0, money = false, max = Infini
   if (/^-?\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(s) || /^-?\d{1,3}(\.\d{3})+,\d+$/.test(s) || (digits < 3 && k === 1 && /^-?[1-9]\d{0,2}\.\d{3}$/.test(s) && (digits === 0 || Math.abs(Number(s.replace(".", ""))) <= max))) s = s.replace(/\./g, "");
   return Number(s.replace(",", ".")) * k;
 }
+
+/** A path wide enough to walk sideways between modules, about what the drone pictures of built roofs show. */
+const PATH_MM = 500;
+const NO_PATH = { groupCols: undefined, colSpacing: undefined };
 
 export function NumberField({ label, value, unit, digits = 0, min, max, hint, onCommit, onClear }: {
   label: string; value: number; unit?: string; digits?: number; min?: number; max?: number; onCommit: (v: number) => void;
@@ -109,7 +113,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   onChange: (key: any, value: unknown) => void; onModule: (id: string) => void; onSize: (x: number, y: number, w: number, h: number) => void;
   /** Number of other segments in the project. */
   others: number; lat: number | null; ground: boolean;
-  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; rotation?: number; maxKwp?: number }) => void;
+  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number }) => void;
   /** How far the canvas is turned from north up. */
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
@@ -174,6 +178,12 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {!starter && seg.tilt > 0 && Math.min(...faces(seg.rotation ?? 0, north).map((f) => apart(f, seg.azimuth))) > 1 && <p className="s2-note is-warn">Baris digambar menghadap {faces(seg.rotation ?? 0, north).map((f) => `${num(f)}°`).join(" atau ")}, bukan azimut {num(seg.azimuth)}°. <button type="button" className="s2-link" onClick={() => onPatch({ rotation: asLine(seg.azimuth + north) || undefined })}>Putar baris mengikuti azimut</button></p>}
         {!starter && <p className="s2-note">Untuk menyejajarkan dengan atap, klik kanan tepi segmen.</p>}
         {seg.maxKwp !== undefined && n > 0 && n < Math.floor((seg.maxKwp * 1000) / seg.moduleWatts + 1e-9) && <p className="s2-note is-warn">Terpasang {num((n * seg.moduleWatts) / 1000, 1)} kWp dari batas {num(seg.maxKwp, 1)} kWp.</p>}
+        <div className="s2-form-2">
+          <NumberField label="Celah tiap" unit="modul" min={1} max={50} value={seg.groupCols ?? NaN} onCommit={(v) => onPatch({ groupCols: Math.round(v), colSpacing: seg.colSpacing ?? PATH_MM })} onClear={() => onPatch(NO_PATH)} />
+          <NumberField label="Lebar celah" unit="m" digits={2} min={0.05} max={30} value={seg.colSpacing === undefined ? NaN : seg.colSpacing / 1000} onCommit={(v) => onPatch({ colSpacing: Math.round(v * 1000), groupCols: seg.groupCols ?? 2 })} onClear={() => onPatch(NO_PATH)} />
+        </div>
+        {seg.colSpacing === undefined ? <button type="button" className="s2-link" onClick={() => onPatch({ groupCols: 2, colSpacing: PATH_MM })}>Beri celah jalan tiap 2 modul</button>
+          : <button type="button" className="s2-link" onClick={() => onPatch(NO_PATH)}>Rapatkan lagi, tanpa celah jalan</button>}
         <div className="s2-form-2">
           <NumberField label="Baris per meja" min={1} max={20} value={seg.tableRows ?? NaN} onCommit={(v) => onPatch({ tableRows: Math.round(v) })} onClear={() => onPatch({ tableRows: undefined })} />
           <NumberField label="Jarak antar meja" unit="m" digits={2} min={0} max={30} value={seg.rowSpacing === undefined ? NaN : seg.rowSpacing / 1000} onCommit={(v) => onPatch({ rowSpacing: Math.round(v * 1000) })} onClear={() => onPatch({ rowSpacing: undefined })} />
