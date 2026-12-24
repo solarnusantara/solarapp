@@ -18,7 +18,7 @@ import { collectWarnings, type Warning } from "./warnings";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { weatherOf } from "./weather";
 import { knownSim, simKey, simulate } from "./simulate";
-import { loadOf, readLoad, selfUse, selfUseOf, type LoadChoice, type LoadFile, type SelfUse } from "./load";
+import { loadOf, readLoad, selfUse, selfUseOf, totalOf, type LoadChoice, type LoadFile, type SelfUse } from "./load";
 import { shadingOf, type Shading } from "./shading";
 
 export type Status = "idle" | "loading" | "ok" | "error";
@@ -59,8 +59,9 @@ export function selfUseFor(e: Energy, engine: EngineResultSummary | null, sim: a
     const made = Number(engine.output.annual_p50_kwh), used = Number(engine.output.annual_self_consumed_kwh);
     return engine.load_id === load.id && made > 0 && used >= 0 ? selfUseOf(load.kwh, (used * e.p50Kwh) / made, e.p50Kwh) : null;
   }
-  if (!sim?.hourlyAcKwh || sim.utcOffsetH === undefined || !file || !(sim.energyAcKwh > 0)) return null;
-  const f = e.p50Kwh / sim.energyAcKwh;
+  if (!sim?.hourlyAcKwh || sim.utcOffsetH === undefined || !file || !(totalOf(sim.hourlyAcKwh) > 0)) return null;
+  // The hours leave 29 February out, so they are scaled to the yearly figure on screen.
+  const f = e.p50Kwh / totalOf(sim.hourlyAcKwh);
   return selfUse(sim.hourlyAcKwh.map((v) => v * f), sim.utcOffsetH, file);
 }
 

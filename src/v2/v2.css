@@ -408,6 +408,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-approval span{display:inline-flex;align-items:center;gap:6px}
 .sv2 .s2-approval button{height:auto;padding:0;color:var(--text);font-size:12px}
 /* modules picked with the selection rectangle */
+.s2-toast:has(+ .s2-picked){top:64px}
 .s2-picked{position:absolute;left:50%;top:12px;z-index:6;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px;white-space:nowrap;transform:translateX(-50%)}
 /* catalogue */
 .s2-catalog>.s2-left{flex-basis:264px}

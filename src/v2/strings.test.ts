@@ -37,8 +37,13 @@ describe("strings by hand", () => {
     const all = list.map((x) => ({ ...x, mppt: x.inverter === 0 ? 1 : x.mppt })), s = read(withStrings(all)), v = s.validations.find((x) => x.id === "mppt-inputs")!;
     const inputs = Math.max(1, Math.round(s.inverter.totalDcInputs / s.inverter.mpptCount));
     if (all.filter((x) => x.inverter === 0).length > inputs) expect(v.status).toBe("fail");
-    const two = [{ inverter: 0, mppt: 1, modules: list[0].modules }, { inverter: 0, mppt: 1, modules: list[1].modules.slice(0, 5) }];
+    const two = [{ inverter: 0, mppt: 1, modules: list[0].modules }, { inverter: 0, mppt: 1, modules: list[1].modules.slice(2) }];
     expect(inverterRows(deriveDesign(withStrings(two), null))[0].mppt[0].check).toBe(inputs < 2 ? "error" : "warn");
+  });
+  it("fails an MPPT whose string is above the voltage limit of the inverter", () => {
+    const d = deriveDesign(withStrings(give(list, 0, list[1].modules.slice(0, 9))), null), row = inverterRows(d)[0].mppt[0];
+    expect(row.longest * d.solution!.vocColdPerMod).toBeGreaterThan(d.solution!.inverter.maxDcVoltageV);
+    expect(row.check).toBe("error");
   });
   it("keeps what still exists after the layout changed, and says so", () => {
     const gone = list[0].modules[0], seg = base.segments[0], l = { ...withStrings(list), segments: [{ ...seg, panels: seg.panels.filter((p: any) => p.id !== gone) }] }, s = read(l);
