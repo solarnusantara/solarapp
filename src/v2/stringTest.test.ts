@@ -31,6 +31,10 @@ describe("string test", () => {
     expect(r[0]).toMatchObject({ state: "ok", vocBy: "peers", iscBy: "peers" }); expect(r[2].state).toBe("fail");
     expect(run({ "1.01": { voc: 900, isc: 4.5 } }, null)[0].notes.join()).toContain("belum bisa dinilai");
   });
+  it("asks for what is really missing", () => {
+    const isc = (m: any, r: Reading) => run({ "1.01": { voc: 900, isc: 4, ...r } }, m)[0].notes.find((t) => t.startsWith("Isc"));
+    expect(isc(null, { g: 800 })).toContain("pilih tipe modul"); expect(isc(module, {})).toContain("isi sinar");
+  });
   it("compares currents per unit of light", () => {
     const r = run({ "1.01": { voc: 900, isc: 4, g: 500 }, "1.02": { voc: 900, isc: 6.4, g: 800 }, "1.03": { voc: 900, isc: 8, g: 1000 } }, null);
     expect(r.slice(0, 3).map((x) => Math.round(x.iscDev!))).toEqual([0, 0, 0]);
