@@ -19,7 +19,14 @@ describe("rows along the edge that holds most", () => {
       expect(r.segment.rotation).toBeCloseTo(deg, 1);
     }
   });
-  it("never holds fewer than before, and leaves a straight roof as it was", () => {
+  it("follows the long sides of a roof traced on a satellite picture, not a short edge that holds a few more", () => {
+    // The white factory roof of the drone pictures: 80 x 107 m, its long sides at about -12 degrees.
+    const r = best(seg([[88_910, 73_600], [167_600, 59_380], [190_000, 166_500], [108_000, 177_500]].map(([x, y]) => ({ x, y })), { setback: 300, tilt: 10, azimuth: 0, slopeNorth: 0 }));
+    expect(r.segment.rotation!).toBeLessThan(-10.5);
+    expect(r.segment.rotation!).toBeGreaterThan(-13);
+    expect(r.segment.panels.length).toBeGreaterThan(r.before * 0.98);
+  });
+  it("never holds clearly fewer than before, and leaves a straight roof as it was", () => {
     const r = best(seg(box));
     expect(r.segment.rotation).toBeUndefined();
     expect(r.segment.azimuth).toBe(180);
