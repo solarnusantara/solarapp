@@ -11,6 +11,7 @@ import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } 
 import { localLosses, lossesOf } from "../v2/losses";
 import { fetchStoredConditions } from "../reports/shared";
 import { deriveDesign } from "../v2/design";
+import { unequalMppts } from "../v2/electrical";
 import { withManualStrings } from "./manualStrings";
 import { loadOf, readLoad } from "../v2/load";
 import type { SavedLayout } from "./layoutStore";
@@ -168,6 +169,11 @@ export function useEngine(args: {
     const ac = new AbortController(); abortRef.current = ac;
     setError(null); setCircuit(null);
     try {
+      const now = getLayout(), uneven = now ? unequalMppts(deriveDesign(now, null)) : [];
+      if (uneven.length) {
+        setErrors([`String di MPPT yang sama harus sama panjang. Perbaiki di menu String: ${uneven.slice(0, 4).join(", ")}${uneven.length > 4 ? `, dan ${uneven.length - 4} MPPT lain` : ""}.`]);
+        setStatus("error"); return false;
+      }
       const p = await prepare(ac.signal);
       if (!p) return false;
       const req = circuitRequest(p.inputs);
@@ -284,7 +290,7 @@ export function useEngine(args: {
       setStep("");
       return true;
     } catch (e) { fail(e); return false; }
-  }, [prepare, fail, refresh, projectId, projectName, state]);
+  }, [prepare, getLayout, fail, refresh, projectId, projectName, state]);
 
   return {
     status, step, state, link: toLink(state), result: state?.helio_last_result ?? null,

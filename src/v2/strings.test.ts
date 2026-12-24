@@ -4,7 +4,7 @@ import { designKey } from "../engine/designKey";
 import { withManualStrings } from "../engine/manualStrings";
 import { drawingSet } from "./cad/set";
 import { deriveDesign } from "./design";
-import { inverterRows } from "./electrical";
+import { inverterRows, unequalMppts } from "./electrical";
 import { starterLayout } from "./quickStart";
 import { currentStrings, freeMppt, give, take } from "./stringEdit";
 
@@ -38,7 +38,9 @@ describe("strings by hand", () => {
     const inputs = Math.max(1, Math.round(s.inverter.totalDcInputs / s.inverter.mpptCount));
     if (all.filter((x) => x.inverter === 0).length > inputs) expect(v.status).toBe("fail");
     const two = [{ inverter: 0, mppt: 1, modules: list[0].modules }, { inverter: 0, mppt: 1, modules: list[1].modules.slice(2) }];
-    expect(inverterRows(deriveDesign(withStrings(two), null))[0].mppt[0].check).toBe(inputs < 2 ? "error" : "warn");
+    expect(inverterRows(deriveDesign(withStrings(two), null))[0].mppt[0].check).toBe("error");
+    expect(unequalMppts(deriveDesign(withStrings(give(list, 0, [list[1].modules[0]])), null))[0]).toMatch(/^INV-1 MPPT 1 \(\d+ dan \d+ modul\)$/);
+    expect(unequalMppts(auto)).toEqual([]);
   });
   it("fails an MPPT whose string is above the voltage limit of the inverter", () => {
     const d = deriveDesign(withStrings(give(list, 0, list[1].modules.slice(0, 9))), null), row = inverterRows(d)[0].mppt[0];

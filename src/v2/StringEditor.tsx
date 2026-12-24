@@ -48,6 +48,7 @@ export default function StringEditor({ data, at, pick, draft, setDraft }: { data
   };
   const volts = (n: number) => ({ cold: n * s.vocColdPerMod, hot: n * s.vmpHotPerMod });
   const bad = (n: number) => n > 0 && (volts(n).cold > unit.maxDcVoltageV || volts(n).hot < unit.mpptVoltageRangeV[0]);
+  const mixed = [...new Set(draft.filter((x) => x.inverter === at && x.modules.length && draft.some((y) => y.inverter === at && y.mppt === x.mppt && y.modules.length && y.modules.length !== x.modules.length)).map((x) => x.mppt))].sort((a, b) => a - b);
   const loose = d.modules - owner.size, line = Math.max(box.w, box.h) / 900;
   return (
     <>
@@ -79,6 +80,7 @@ export default function StringEditor({ data, at, pick, draft, setDraft }: { data
         <p className={`s2-note ${current && bad(current.modules.length) ? "is-error" : ""}`} role="status">{current
           ? `${num(current.modules.length)} modul: Voc ${num(volts(current.modules.length).cold, 1)} V dari batas ${num(unit.maxDcVoltageV)} V, Vmp ${num(volts(current.modules.length).hot, 1)} V dari minimum ${num(unit.mpptVoltageRangeV[0])} V. Klik atau seret di denah untuk memasukkan modul, klik modul string ini untuk melepasnya.`
           : "Pilih string di daftar atau klik modulnya di denah."}</p>
+        {mixed.length > 0 && <p className="s2-note is-warn">MPPT {mixed.join(", ")} berisi string yang beda panjang. Samakan jumlah modulnya, atau pindahkan salah satu ke MPPT lain, supaya bisa dihitung.</p>}
         {loose > 0 && <p className="s2-note is-warn">{num(loose)} modul belum masuk string, ditandai garis putus.</p>}
         <div className="s2-actions">
           <button type="button" className="s2-btn is-primary" disabled={state.busy || !draft.some((x) => x.modules.length)} onClick={() => void save(draft)}>{state.busy ? "Menyimpan" : "Simpan string"}</button>
