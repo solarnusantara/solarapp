@@ -5,7 +5,8 @@ import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { onRoof } from "../pv/slope";
-import { toDxf, Pen, PAPER_VIEW } from "./cad/pen";
+import { toDxf, Pen, PAPER_VIEW, type Layer } from "./cad/pen";
+import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "./roofKit";
 
 export type Rect = TurnedBox;
 export interface Line { x1: number; y1: number; x2: number; y2: number }
@@ -27,6 +28,8 @@ export interface Plan {
   inverters: Array<{ x: number; y: number; label: string; strings: number; modules: number }>;
   /** AC panels, once their place is known. */
   panels: Array<{ x: number; y: number; label: string; units: number[] }>;
+  /** Safety line, washing pipe and cable tray. */
+  kit: RoofLine[];
   /** AC cables along the roof axes, the way their length is counted. */
   cables: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
   /** One bonding point at the start of every rail. */
@@ -86,10 +89,11 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const inverters = s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
   const panels = s ? s.acPanels.map((q, i) => ({ x: q.x, y: q.y, label: s.acPanels.length > 1 ? `ACDB-${i + 1}` : "ACDB", units: q.units })) : [];
   const cables = inverters.flatMap((i, k) => { const q = panels.find((x) => x.units.includes(k)); return q ? [{ label: i.label, points: [{ x: i.x, y: i.y }, { x: q.x, y: i.y }, { x: q.x, y: q.y }] }] : []; });
-  const spots = [...inverters, ...panels].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
+  const kit = roofLinesOf(layout);
+  const spots = [...inverters, ...panels, ...kit.flatMap((l) => l.points)].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
-  return { site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {
@@ -103,7 +107,10 @@ export interface LayoutParts {
   site: Array<{ x: number; y: number }> | null;
   obstacles: Array<Rect & { label?: string; heightM?: number; visible?: boolean }>;
   walkways: Array<Rect & { label?: string; visible?: boolean }>;
+  lines?: RoofLine[];
 }
+/** Drawing layer of each kind of line. */
+export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL" } as const satisfies Record<LineKind, Layer>;
 /** The whole roof plan as drawn: 1:1 in millimetres, north side up as on screen. */
 export function layoutDxf(p: LayoutParts): string {
   const o = new Pen(), shown = (x: { visible?: boolean }) => x.visible !== false;
@@ -112,7 +119,8 @@ export function layoutDxf(p: LayoutParts): string {
   for (const m of p.modules) o.mBox("PV_MODUL", m);
   for (const k of p.obstacles.filter(shown)) { o.mBox("PENGHALANG", k); o.text(k.x, k.y - 150, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, { h: 300, l: "PENGHALANG" }); }
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
-  const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
+  for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }
+  const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...(p.lines ?? []).flatMap((l) => l.points), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
   // R12 has no unit setting, so the drawing says it itself.
   if (all.length) { const b = around(all); o.text(b.x, b.y + b.h + 1500, "Satuan: 1 unit = 1 mm. Skala 1:1.", { h: 600 }); }
   return toDxf(o.ents, PAPER_VIEW, 100);

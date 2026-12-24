@@ -815,7 +815,7 @@ export function Report3DViewport({
       const oh = Math.max(1, (Number(obs.h) || 3000) / 1000);
       const ox = ((Number(obs.x) || 0) + ow * 500 - panelCenterMmX) / 1000;
       const oz = ((Number(obs.y) || 0) + oh * 500 - panelCenterMmY) / 1000;
-      const obsHeight = Number(obs.heightM) || 2.4;
+      const obsHeight = obs.type === "skylight" ? 0.08 : Number(obs.heightM) || 2.4;
       const isTree = /pohon|tree/i.test(String(obs.label || ""));
       if (isTree) {
         const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });

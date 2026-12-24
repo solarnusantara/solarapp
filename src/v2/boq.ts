@@ -6,6 +6,7 @@ import { num } from "./format";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
+import { ASSUMED, kitLines, supportFor } from "./roofKit";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
@@ -15,7 +16,7 @@ export const CATEGORY: Record<string, string> = {
   "PV Module": "Modul PV", Inverter: "Inverter", Cable: "Kabel", Electrical: "Proteksi", Mounting: "Mounting", Structure: "Struktur", "Cable Tray": "Tray kabel",
   Grounding: "Grounding", Civil: "Sipil", Service: "Jasa", "Transport & Shipping": "Pengiriman", Permits: "Perizinan", "O&M": "O&M", Other: "Lainnya",
 };
-export const UNITS = ["pcs", "unit", "m", "btg", "kg", "set", "lot", "titik", "blok", "paket", "roll", "box"];
+export const UNITS = ["pcs", "unit", "m", "m²", "btg", "kg", "set", "lot", "titik", "blok", "paket", "roll", "box"];
 
 type Line = Omit<BoqRow, "unitPrice" | "riskPct" | "auto">;
 export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[] {
@@ -53,8 +54,10 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     add("sync-mt-splice", "Mounting", `Sambungan ${rail.toLowerCase()}`, "", "pcs", t.splices, "Struktur dan mounting");
     add("sync-mt-mid", "Mounting", "Mid clamp", "", "pcs", t.midClamps, "Struktur dan mounting");
     add("sync-mt-end", "Mounting", "End clamp", "", "pcs", t.endClamps, "Struktur dan mounting");
-    if (!g) add("sync-mt-support", "Mounting", "Dudukan atap", "", "pcs", t.supports, t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(m.supportSpacingM, 2)} m`);
+    const hold = supportFor(layout);
+    if (!g) add("sync-mt-support", "Mounting", hold.name, hold.spec, "pcs", t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports, t.supports === null ? `Asumsi tiap ${num(ASSUMED.supportM, 1)} m, isi di Struktur` : `Tiap ${num(m.supportSpacingM, 2)} m`);
   }
+  for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   add("sync-earth", "Grounding", "Elektroda bumi", "", "set", null, "Desain grounding belum ada");
   return out;
 }
@@ -70,7 +73,7 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
   const auto = lines.map((l): BoqRow => {
     const s = byId.get(l.id);
     // A price belongs to the product, not to the line: another module or cable size starts without one.
-    const same = s && (s.description === l.description || !["sync-pv", "sync-inv-1", "sync-inv-2", "sync-dc-cable", "sync-ac-cable", "sync-pe", "sync-incomer"].includes(l.id));
+    const same = s && (s.description === l.description || (l.id === "sync-mt-support" && s.description === "Dudukan atap") || !["sync-mt-support", "sync-pv", "sync-inv-1", "sync-inv-2", "sync-dc-cable", "sync-ac-cable", "sync-pe", "sync-incomer"].includes(l.id));
     return { ...l, unitPrice: same ? n0(s.unitPrice) : 0, ...(same && s.priceFrom ? { priceFrom: s.priceFrom } : {}), riskPct: n0(s?.riskPct), auto: true };
   });
   const own = stored.filter((i) => !isGenerated(i.id) || KEEP.has(i.id) || (n0(i.unitPrice) > 0 && !lines.some((l) => l.id === i.id)))

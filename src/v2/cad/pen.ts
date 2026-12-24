@@ -12,6 +12,7 @@ export const LAYERS = {
   PV_MODUL: { pen: 0.18, aci: 5 }, PV_BLOK: { pen: 0.35, aci: 7 }, STRING: { pen: 0.35, aci: 4 }, SISA_MODUL: { pen: 0.35, aci: 1 },
   REL: { pen: 0.35, aci: 4 }, TIANG: { pen: 0.35, aci: 30 }, DUDUKAN: { pen: 0.25, aci: 30 },
   INVERTER: { pen: 0.5, aci: 7 }, KABEL_AC: { pen: 0.5, aci: 1 }, KABEL_DC: { pen: 0.35, aci: 4 }, PE: { pen: 0.35, aci: 3, dash: [5, 1.2, 1, 1.2] }, BONDING: { pen: 0.35, aci: 3 },
+  TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },
   LOGO: { pen: 0, aci: 5 }, BUSBAR: { pen: 1, aci: 7 }, SIMBOL: { pen: 0.35, aci: 7 }, BELUM_ADA: { pen: 0.25, aci: 8, dash: [2, 1.2] }, BATAS_PANEL: { pen: 0.25, aci: 8, dash: [6, 1.5, 1, 1.5] },
   TANAH: { pen: 0.7, aci: 30 }, RANGKA: { pen: 0.35, aci: 7 }, FONDASI: { pen: 0.35, aci: 8, dash: [2.5, 1.2] },
 } as const satisfies Record<string, { pen: number; aci: number; dash?: readonly number[] }>;

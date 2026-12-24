@@ -1,6 +1,6 @@
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, SlidersHorizontal, Square, Trash2, Undo2, Grid3x3 } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Trash2, Undo2, Grid3x3 } from "lucide-react";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
@@ -9,6 +9,7 @@ import { guessModule } from "./design";
 import { compass, localName, num, shortName } from "./format";
 import { noShadeGapM } from "./ground";
 import { apart, asLine, faces } from "../pv/turned";
+import { LINE_KINDS, type LineKind } from "./roofKit";
 import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
@@ -16,10 +17,10 @@ export interface SegmentLike {
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
   tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; slopeNorth?: number;
 }
-export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number }
-export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place";
+export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight" }
+export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
 /** Which panel is open on the right. */
-export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced";
+export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
 /** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
@@ -70,7 +71,7 @@ export function NumberField({ label, value, unit, digits = 0, min, max, hint, on
   );
 }
 
-export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLike | null; onChange: (patch: Partial<Pick<KeepoutLike, "label" | "x" | "y" | "w" | "h" | "heightM" | "visible">>) => void; onRemove: () => void }) {
+export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLike | null; onChange: (patch: Partial<Pick<KeepoutLike, "label" | "x" | "y" | "w" | "h" | "heightM" | "visible" | "type">>) => void; onRemove: () => void }) {
   if (!item) return <Section title="Penghalang dan jalur jalan"><p className="s2-note">Modul tidak dipasang di dalamnya.</p></Section>;
   const mm = (key: "x" | "y" | "w" | "h") => (v: number) => onChange({ [key]: Math.round(v * 1000) });
   const name = localName(item.label ?? "");
@@ -82,6 +83,11 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
         <button type="button" className="s2-icon" onClick={onRemove} aria-label="Hapus objek"><Trash2 size={16} /></button>
       </div>
       {item.kind === "obstacle" && (
+        <label className="s2-field">Jenis
+          <select className="s2-select" value={item.type ?? ""} onChange={(e) => onChange(e.target.value ? { type: "skylight", heightM: item.heightM ?? 0 } : { type: undefined })}><option value="">Penghalang</option><option value="skylight">Skylight, ditutup jaring baja</option></select>
+        </label>
+      )}
+      {item.kind === "obstacle" && item.type !== "skylight" && (
         <Section title="Bayangan">
           <NumberField label="Tinggi dari permukaan atap" unit="m" digits={2} min={0} max={200} value={item.heightM ?? NaN} onCommit={(v) => onChange({ heightM: v })} onClear={() => onChange({ heightM: undefined })} />
           <p className="s2-note">{item.heightM === undefined ? "Belum diisi, jadi bayangan proyek ini masih memakai asumsi." : "Dipakai untuk menghitung bayangan pada modul."} Untuk pohon, isi tinggi dari tanah.</p>
@@ -245,7 +251,7 @@ export interface LayoutFrameProps {
   onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onCsv: () => void;
 }
 
-const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter dan kabel AC"]];
+const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
 
 /** Tool rail, object list, canvas and inspector. The canvas and its editing rules belong to PVLayout. */
 export function LayoutFrame(p: LayoutFrameProps) {
@@ -266,6 +272,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
     { label: "Kotak", key: "R", icon: <Square size={18} />, on: p.tool === "rectangle", go: () => p.onTool("rectangle") },
     { label: "Penghalang", key: "K", icon: <Ban size={18} />, on: p.tool === "keepout", go: () => p.onTool("keepout") },
     { label: "Jalur jalan", key: "W", icon: <Footprints size={18} />, on: p.tool === "walkway", go: () => p.onTool("walkway") },
+    { label: "Perlengkapan", icon: <ShieldCheck size={18} />, on: p.pane === "kit", go: () => { p.onTool("select"); p.onPane("kit"); } },
     { label: "Ukur", key: "M", icon: <Ruler size={18} />, on: p.tool === "measure", go: () => p.onTool("measure") },
     null,
     { label: "Kabel", icon: <Cable size={18} />, on: p.pane === "wiring", go: () => { p.onTool("select"); p.onPane("wiring"); } },

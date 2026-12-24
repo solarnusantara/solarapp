@@ -14,6 +14,8 @@ import { readUi } from "./v2/flag";
 import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
+import RoofKitPanel from "./v2/RoofKitPanel";
+import { LINE_KINDS, proposeLines, roofLinesOf, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
@@ -92,7 +94,7 @@ type Lang = "en" | "id";
 /** `rot` turns the module clockwise around its own centre; x, y, w and h are those before turning. */
 export type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number; segmentId?: string };
 export type SystemType = "Rooftop" | "Ground-mounted";
-export type Obstacle = { id: number; x: number; y: number; w: number; h: number; label: string; heightM?: number; visible?: boolean };
+export type Obstacle = { id: number; x: number; y: number; w: number; h: number; label: string; heightM?: number; visible?: boolean; /** Under steel mesh and level with the roof: no modules on it, no shadow from it. */ type?: "skylight" };
 
 export interface FieldSegment {
   id: string;
@@ -444,8 +446,10 @@ interface HistoryEntry {
   segments: FieldSegment[];
   obstacles: Obstacle[];
   walkways: Walkway[];
+  roofLines: RoofLines;
 }
 
+const NO_LINES: RoofLines = {};
 const DRAG_SAVE_MS = 500;
 /** What may be stored of an electrical setup whose inverter is only suggested: the settings people made themselves. */
 const madeSettings = (c: ElectricalDesignConfig, own: ReadonlySet<string>): Partial<ElectricalDesignConfig> =>
@@ -633,9 +637,10 @@ export default function PVLayout({
     if (has("obstacles")) setObstacles((prev) => part("obstacles", prev));
     if (has("walkways")) setWalkways((prev) => part("walkways", prev));
     // Undo steps get the change too; otherwise undoing our own edit would also undo theirs.
-    if (has("segments") || has("obstacles") || has("walkways")) {
+    if (has("roofLines")) linesRef.current = part("roofLines", linesRef.current);
+    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines")) {
       setHistory((prev) => prev.map((h) => ({
-        segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways),
+        segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines),
       })));
     }
     if (has("settings")) setSettings((prev: any) => part("settings", prev));
@@ -936,14 +941,39 @@ export default function PVLayout({
     segments: initialSegments,
     obstacles: saved?.obstacles ?? [],
     walkways: saved?.walkways ?? [],
+    roofLines: {},
   }]);
   const [historyIndex, setHistoryIndex] = useState(0);
+
+  // Kept only in the shared document; the ref is what the next step of the history gets.
+  const roofLines: RoofLines = (sharedDoc as any)?.roofLines ?? NO_LINES, linesRef = useRef(roofLines);
+  linesRef.current = roofLines;
+  /** false: the project has not arrived yet, or there is none to store in. */
+  const saveLines = (next: RoofLines): boolean => {
+    if (!session || !sharedDoc) { setNotice("Buka proyek yang tersimpan dulu untuk memakai perlengkapan atap."); return false; }
+    const { ops } = session.save({ roofLines: next }, sharedDoc);
+    linesRef.current = next;
+    setSharedDoc((prev) => applyOps(prev, ops));
+    return true;
+  };
+  const changeLines = (next: RoofLines) => { if (saveLines(next)) pushHistory(segments, obstacles, walkways); };
+  const addLine = (kind: LineKind, points: Array<{ x: number; y: number }>) => {
+    changeLines({ ...linesRef.current, [`${kind}-${Date.now()}`]: { kind, points: points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) } });
+    setNotice(`${LINE_KINDS[kind].label} ditambahkan.`);
+  };
+  const proposeKit = () => {
+    const t = Date.now(), made = proposeLines({ segments, site, roofLines: linesRef.current } as any);
+    if (!made.length) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
+    changeLines({ ...linesRef.current, ...Object.fromEntries(made.map((l, i): [string, RoofLine] => [`${l.kind}-${t + i}`, l])) });
+    setNotice(`${made.length} jalur diusulkan. Cocokkan dengan atap.`);
+  };
+  const saveKit = (p: Partial<RoofKit>) => { void session?.patch((doc: any) => ({ ...doc, roofKit: { ...doc.roofKit, ...p } })).then((ok) => setNotice(ok ? "Tersimpan." : "Belum tersimpan. Mencoba lagi otomatis.")); };
 
   // Undo starts at the stored layout, not at what was on screen before it arrived.
   const loaded = sharedDoc !== null;
   useEffect(() => {
     if (!loaded) return;
-    setHistory([{ segments, obstacles, walkways }]);
+    setHistory([{ segments, obstacles, walkways, roofLines }]);
     setHistoryIndex(0);
   }, [loaded]);
 
@@ -1060,7 +1090,7 @@ export default function PVLayout({
 
 
   const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[]) => {
-    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks };
+    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current };
     const next = pushSnapshot(history, historyIndex, nextEntry);
     setHistory(next.entries);
     setHistoryIndex(next.index);
@@ -1070,6 +1100,7 @@ export default function PVLayout({
     setSegments(target.segments);
     setObstacles(target.obstacles);
     setWalkways(target.walkways);
+    if (target.roofLines !== linesRef.current) saveLines(target.roofLines);
     setSelectedKeepout((prev) => {
       if (!prev) return null;
       const exists = prev.kind === "walkway"
@@ -1099,6 +1130,7 @@ export default function PVLayout({
   const draft = overlays.find((o) => o.id.startsWith("draft-")) ?? null;
   const pickTool = (t: Tool) => {
     if (t !== "select" && t !== "pan" && t !== "scale" && t !== "place") lastTool.current = t;
+    if (t === "skylight" || t in LINE_KINDS) setActiveStep(6);
     if (t === "polygon" || t === "rectangle") setActiveStep(2);
     if (t === "keepout" || t === "walkway") setActiveStep(3);
     if (t !== "pan") setSelectedIds(new Set());
@@ -1272,7 +1304,7 @@ export default function PVLayout({
     const nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
     const next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
     setSettings(nextSettings); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines }]); setHistoryIndex(0);
     return { o: { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) }, nextSettings, next };
   };
   /** A CAD file that states its units needs no scaling by hand. */
@@ -1310,7 +1342,7 @@ export default function PVLayout({
     const pic = pictureAt(at, key), mm = Math.round(pic.spanM * 1000);
     const next = [{ ...segments[0], polygon: starterPolygon(mm, mm) }];
     setSettings({ ...settings, areaWidth: mm, areaHeight: mm }); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines }]); setHistoryIndex(0);
     setSite({ address: projectName || "", ...site, coordinates: at, polygonCorners: rectOf({ x: 0, y: 0 }, { x: mm, y: mm }), rotationDeg: 0, imageSpanM: pic.spanM, imageCenterMm: { x: mm / 2, y: mm / 2 } });
     setBackgroundImage(pic.src); suggested.current = pic.src;
   };
@@ -1427,7 +1459,7 @@ export default function PVLayout({
     const like = obstacles.find((o) => o.id === alike?.id);
     if (!like) return;
     const t = Date.now(), kind = like.label.replace(/\s+\d+$/, "");
-    const next = [...obstacles, ...alikeShown.map((h, i) => ({ id: t + i, x: h.x, y: h.y, w: h.w, h: h.h, label: `${kind} ${obstacles.length + 1 + i}`, heightM: like.heightM }))];
+    const next = [...obstacles, ...alikeShown.map((h, i) => ({ id: t + i, x: h.x, y: h.y, w: h.w, h: h.h, label: `${kind} ${obstacles.length + 1 + i}`, heightM: like.heightM, ...(like.type && { type: like.type }) }))];
     setAlike(null); setObstacles(next); settleKeepouts(next, walkways);
     setNotice(`${alikeShown.length.toLocaleString("id-ID")} penghalang ditambahkan.`);
   };
@@ -1438,6 +1470,7 @@ export default function PVLayout({
   };
 
   // --- Keepouts / Walkways ---
+  const shownLines = useMemo(() => roofLinesOf({ roofLines } as any), [roofLines]);
   const keepoutViews = useMemo(() => toKeepoutViews(walkways, obstacles), [walkways, obstacles]);
 
   const focusKeepout = (ref: KeepoutRef) => {
@@ -1498,7 +1531,7 @@ export default function PVLayout({
     }
   };
 
-  const createKeepoutFromRect = (kind: "keepout" | "walkway", x: number, y: number, w: number, h: number) => {
+  const createKeepoutFromRect = (kind: "keepout" | "walkway" | "skylight", x: number, y: number, w: number, h: number) => {
     if (kind === "walkway") {
       const newWalkway: Walkway = {
         id: `w-${Date.now()}`,
@@ -1511,16 +1544,18 @@ export default function PVLayout({
       settleKeepouts(obstacles, nextWalkways);
       setNotice(isId ? "Jalur jalan ditambahkan." : "New walkway drawn.");
     } else {
+      const sky = kind === "skylight";
       const newObstacle: Obstacle = {
         id: Date.now(),
         x, y, w, h,
-        label: `${isId ? "Penghalang" : "Keepout"} ${obstacles.length + 1}`,
+        label: sky ? `Skylight ${obstacles.filter((o) => o.type === "skylight").length + 1}` : `${isId ? "Penghalang" : "Keepout"} ${obstacles.length + 1}`,
+        ...(sky && { type: "skylight" as const, heightM: 0 }),
       };
       const nextObstacles = [...obstacles, newObstacle];
       setObstacles(nextObstacles);
       setSelectedKeepout({ kind: "obstacle", id: newObstacle.id });
       settleKeepouts(nextObstacles, walkways);
-      setNotice(isId ? "Penghalang ditambahkan. Isi tingginya supaya bayangannya dihitung." : "New keepout drawn.");
+      setNotice(sky ? "Skylight ditambahkan. Modul menghindarinya." : isId ? "Penghalang ditambahkan. Isi tingginya supaya bayangannya dihitung." : "New keepout drawn.");
     }
     setSelectedIds(new Set());
     // A roof has many of these: the tool stays on until Esc.
@@ -1952,7 +1987,7 @@ export default function PVLayout({
     const shown = segments.filter((seg) => seg.visible);
     const dxf = layoutDxf({
       modules: allPanels, areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
-      site: site?.polygonCorners ?? null, obstacles, walkways,
+      site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any),
     });
     const blob = new Blob([dxf], { type: "application/dxf" });
     const url = URL.createObjectURL(blob);
@@ -2444,9 +2479,9 @@ export default function PVLayout({
                       y={originY + obs.y * scale}
                       width={obs.w * scale}
                       height={obs.h * scale}
-                      fill="#ef4444"
+                      fill={obs.type === "skylight" ? "#9fd8e8" : "#ef4444"}
                       fillOpacity="0.14"
-                      stroke={isSel ? "#b8f36b" : "#c96060"}
+                      stroke={isSel ? "#b8f36b" : obs.type === "skylight" ? "#8fc7d8" : "#c96060"}
                       strokeWidth={isSel ? 1.5 : 1}
                     />
                     <text
@@ -2568,6 +2603,13 @@ export default function PVLayout({
                     </g>
                   );
                 })}
+
+                {layers.equipment !== false && shownLines.map((l) => (
+                  <g key={l.id} pointerEvents="none" className="roof-line">
+                    <polyline points={l.points.map((p) => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ")} fill="none" stroke={LINE_KINDS[l.kind].color} strokeWidth={2 * px} strokeDasharray={l.proposed ? `${6 * px} ${4 * px}` : undefined} />
+                    {l.kind !== "tray" && l.points.map((p, i) => <circle key={i} cx={originX + p.x * scale} cy={originY + p.y * scale} r={2.5 * px} fill="#0c100f" stroke={LINE_KINDS[l.kind].color} strokeWidth={1.25 * px} />)}
+                  </g>
+                ))}
 
                 {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
                 {toolMode === "select" && keepoutViews
@@ -2742,7 +2784,7 @@ export default function PVLayout({
                 {v2 && isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
                     host={wrapRef.current} targets={cornersOf(null)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
-                    onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
+                    onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setAlike((a) => a && { ...a, hits: a.hits.filter((x) => x !== h) }); }} />)}
@@ -2850,7 +2892,7 @@ export default function PVLayout({
   );
 
   if (v2) {
-    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : "segment";
+    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : activeStep === 6 ? "kit" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
@@ -2907,7 +2949,12 @@ export default function PVLayout({
           picked={selectedIds.size}
           onDeletePicked={deleteSelected}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : activeSegment && (
+          side={pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+            <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
+              onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
+              onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
+              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} />
+          ) : activeSegment && (
             <SegmentInspector
               key={activeSegment.id}
               seg={activeSegment}
@@ -2935,7 +2982,7 @@ export default function PVLayout({
             />
           )}
           onTool={pickTool}
-          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5 }[next])}
+          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6 }[next])}
           onSegment={(id) => { setActiveSegmentId(id); setSelectedKeepout(null); setActiveStep(2); }}
           onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}

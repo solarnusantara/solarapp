@@ -4,14 +4,15 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { createPortal } from "react-dom";
 import { along, areaM2, badArea, moveBy, rectOf, snap, tidy, tiltOf, typedSize, type Pt, type Snap } from "./draft";
 import { num } from "./format";
+import { LINE_KINDS, type LineKind } from "./roofKit";
 
-export type DraftTool = "polygon" | "rectangle" | "keepout" | "walkway" | "measure" | "scale" | "place";
-export const isDraftTool = (t: string): t is DraftTool => ["polygon", "rectangle", "keepout", "walkway", "measure", "scale", "place"].includes(t);
-const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway: "#f0a35e", measure: "#9cc3f5", scale: "#9cc3f5" };
+export type DraftTool = "polygon" | "rectangle" | "keepout" | "walkway" | "measure" | "scale" | "place" | "skylight" | LineKind;
+export const isDraftTool = (t: string): t is DraftTool => ["polygon", "rectangle", "keepout", "walkway", "measure", "scale", "place", "skylight", ...Object.keys(LINE_KINDS)].includes(t);
+const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway: "#f0a35e", measure: "#9cc3f5", scale: "#9cc3f5", skylight: "#8fc7d8", safety: LINE_KINDS.safety.color, pipe: LINE_KINDS.pipe.color, tray: LINE_KINDS.tray.color };
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, panHeld, ghost, canTurn, onArea, onRect, onScale, onPlace, onLeave }: {
+export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
   tool: DraftTool; px: number; X: (mm: number) => number; Y: (mm: number) => number;
   locate: (clientX: number, clientY: number) => Pt | null; mmPerPx: () => number;
   /** The element the canvas fills; size boxes and prompts are placed in it. */
@@ -19,7 +20,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
   targets: Pt[]; panHeld: () => boolean;
   /** Outline that hangs on the pointer while pasting. */
   ghost: Pt[] | null; canTurn: boolean;
-  onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway", p: Pt[]) => void;
+  onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway" | "skylight", p: Pt[]) => void; onLine: (kind: LineKind, p: Pt[]) => void;
   onScale: (a: Pt, b: Pt, lengthMm: number, straight: boolean) => void; onPlace: (dx: number, dy: number) => void; onLeave: () => void;
 }) {
   const [pts, setPts] = useState<Pt[]>([]);
@@ -28,7 +29,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
   const [bad, setBad] = useState<string | null>(null);
   const [straight, setStraight] = useState(true);
   const down = useRef<{ x: number; y: number; first: boolean } | null>(null);
-  const boxy = tool === "rectangle" || tool === "keepout" || tool === "walkway", two = tool === "measure" || tool === "scale";
+  const boxy = tool === "rectangle" || tool === "keepout" || tool === "walkway" || tool === "skylight", line = tool in LINE_KINDS, two = tool === "measure" || tool === "scale";
   const done = two && pts.length === 2, last = pts[pts.length - 1], color = COLOR[tool] ?? "#b8f36b", at = now?.s.at ?? null;
   const centre = ghost && { x: (Math.min(...ghost.map((p) => p.x)) + Math.max(...ghost.map((p) => p.x))) / 2, y: (Math.min(...ghost.map((p) => p.y)) + Math.max(...ghost.map((p) => p.y))) / 2 };
 
@@ -46,11 +47,12 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
     setPts([]); setTyped(""); setBad(null);
     onArea(p);
   };
+  const end = () => { setPts([]); setTyped(""); setBad(null); onLine(tool as LineKind, pts); };
   const box = (a: Pt, b: Pt) => {
     const p = rectOf(a, b), small = tool === "rectangle" ? 2000 : 200;
     if (p[2].x - p[0].x < small || p[2].y - p[0].y < small) { setBad(`Paling kecil ${num(small / 1000, 1)} m.`); return; }
     setPts([]); setTyped(""); setBad(null);
-    if (tool === "rectangle") onArea(p); else onRect(tool as "keepout" | "walkway", p);
+    if (tool === "rectangle") onArea(p); else onRect(tool as "keepout" | "walkway" | "skylight", p);
   };
   const add = (s: Snap) => {
     setBad(null); setTyped("");
@@ -59,6 +61,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
     if (done) { if (tool === "measure") setPts([s.at]); return; }
     // The second click of a double click lands on the last point and ends the shape.
     if (tool === "polygon" && pts.length >= 3 && (s.kind === "close" || len(s.at, last) <= 6 * mmPerPx())) { finish(pts); return; }
+    if (line && pts.length >= 2 && len(s.at, last) <= 6 * mmPerPx()) { end(); return; }
     if (last && len(s.at, last) < 10) return;
     setPts([...pts, s.at]);
   };
@@ -71,6 +74,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
       return;
     }
     if (tool === "polygon" && pts.length >= 3) finish(pts);
+    if (line && pts.length >= 2) end();
   };
   const back = () => { setBad(null); if (typed) setTyped(typed.slice(0, -1)); else setPts(pts.slice(0, -1)); };
   const cancel = () => { setBad(null); if (typed) setTyped(""); else if (pts.length) setPts([]); else onLeave(); };
@@ -112,11 +116,12 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
     : tool === "scale" ? (done ? null : pts.length ? "Klik ujung satunya" : "Klik satu ujung garis yang panjangnya diketahui")
     : tool === "measure" ? (done ? m(len(pts[0], pts[1])) : pts.length ? "Klik titik kedua" : "Klik titik pertama")
     : boxy ? (last ? "Klik sudut seberangnya, atau ketik ukuran" : "Klik sudut pertama")
+    : line ? (pts.length >= 2 ? "Klik belokan berikutnya, atau Enter untuk selesai" : pts.length ? "Klik titik berikutnya, atau ketik panjangnya" : "Klik ujung pertama")
     : pts.length >= 3 ? "Klik titik awal atau Enter untuk menutup" : pts.length ? "Klik sudut berikutnya, atau ketik panjangnya" : "Klik sudut pertama");
 
   return (
     <g>
-      {shape.length > 1 && (closed && shape.length > 2
+      {shape.length > 1 && (closed && !line && shape.length > 2
         ? <polygon points={shape.map(P).join(" ")} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={1.5} />
         : <polyline points={shape.map(P).join(" ")} fill={tool === "polygon" ? color : "none"} fillOpacity={0.08} stroke={color} strokeWidth={1.5} />)}
       {at && !done && now!.s.with.map((t, i) => <line key={i} x1={X(t.x)} y1={Y(t.y)} x2={X(at.x)} y2={Y(at.y)} stroke="#9cc3f5" strokeWidth={0.75} strokeDasharray="4 3" />)}
@@ -148,7 +153,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
           if (boxy && d.first && last && e.pointerType !== "touch") { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) box(last, s.at); return; }
           add(s);
         }}
-        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (tool === "polygon" && pts.length >= 3) finish(pts); else cancel(); }} />
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (tool === "polygon" && pts.length >= 3) finish(pts); else if (line && pts.length >= 2) end(); else cancel(); }} />
       {host && createPortal(
         <div className="s2-draft" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
           {now && last && !done && tool !== "place" && (
