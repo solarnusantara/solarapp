@@ -28,7 +28,8 @@ export function wantedPrices(d: StudioDesign, rows: Array<Pick<BoqRow, "id" | "a
       case "sync-mt-end": return { kind: "endclamp" };
       case "sync-mt-splice": return d.ground ? null : { kind: "splice" };
       case "sync-mt-rail": return d.ground ? null : { kind: "rail" };
-      case "sync-mt-support": return { kind: "lfeet" };
+      // An L-foot is screwed down; a seam clamp or a tile hook is another product.
+      case "sync-mt-support": return /^Dudukan atap/.test(description) ? { kind: "lfeet" } : null;
       default: return null;
     }
   };

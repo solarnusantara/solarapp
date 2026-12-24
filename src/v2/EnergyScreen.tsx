@@ -8,6 +8,7 @@ import { sharedOverrides, withConditions } from "../reports/shared";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { Bars, Empty, Metric, Row, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
+import ActualProduction from "./ActualProduction";
 import WeatherEffect from "./WeatherEffect";
 
 export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
@@ -59,6 +60,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
           <Section title="Energi per bulan" end={<span className="s2-unit">MWh</span>}>
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
+          <ActualProduction key={data.project?.id} data={data} energy={e} />
           <WeatherEffect data={data} />
         </div>
         <Section title="Rugi-rugi" end={<button type="button" className="s2-link" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Selesai" : "Ubah asumsi"}</button>}>

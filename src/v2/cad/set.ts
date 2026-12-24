@@ -2,7 +2,8 @@
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
-import { fitScale, planOf, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, planOf, type Plan } from "../drawings";
+import { LINE_KINDS } from "../roofKit";
 import { layingText, inverterRows, peSizeMm2, protection } from "../electrical";
 import { num } from "../format";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
@@ -21,6 +22,7 @@ import { around } from "../../pv/turned";
 
 export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** What is not on it yet, each with where it comes from. */ missing: string[] }
 export interface DrawingSet { sheets: CadSheet[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
+const kitSigns = (kit: Plan["kit"]): Sign[] => (Object.keys(KIT_LAYER) as Array<keyof typeof KIT_LAYER>).filter((k) => kit.some((l) => l.kind === k)).map((k) => ({ l: KIT_LAYER[k], t: LINE_KINDS[k].label }));
 const PLAN = "Gambar tata letak", SCHEME = "Diagram rangkaian";
 /** Rows of a table that fit under the drawing; the rest moves to a sheet of its own. */
 const MAX_TABLE_H = 130;
@@ -90,8 +92,9 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     id: "layout", no: "PV-001", title: "Tata letak modul", kind: "layout",
     table: { title: "Blok modul", widths: [0.07, 0.09, 0.12, 0.12, 0.13, 0.23, 0.11, 0.13], head: ["Blok", "Modul", "kWp", "Kemiringan", "Azimut", "Ukuran modul (mm)", "Celah (mm)", "Tepi bebas (mm)"], notes: [],
       rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
-    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
+    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
     notes: [
+      ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
       d.ground ? "Meja digambar sebesar ukuran datasheet. Lebar meja di tanah dan jarak bebasnya ada di tabel potongan." : flat ? "Blok lama digambar sebesar ukuran datasheet, belum dipendekkan oleh kemiringan." : "Denah adalah proyeksi datar. Modul di bidang miring tampak lebih pendek dari ukuran datasheetnya.",
       ...(d.coords ? [`Titik proyek ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : []),
       `Modul ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}.`,
@@ -201,7 +204,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const perPanel = (o: Parameters<typeof planSheet>[0], rowsOf?: (k: number) => SheetTable) => { if (!many || plan.panels.length < 2) planSheet(o); else plan.panels.forEach((_, k) => planSheet({ ...o, id: `${o.id}-p${k + 1}`, no: `${o.no}-P${k + 1}`, title: `${o.title} ACDB-${k + 1}`, only: near(k), table: rowsOf ? rowsOf(k) : k ? null : o.table, missing: k ? [] : o.missing })); };
     routePlans = perPanel;
     const routes = cableTable(d, rows, layout);
-    perPanel({ id: "cable", no: "EL-002", title: "Jalur kabel AC", kind: "cable", table: routes, signs: [...base, ...around2, { l: "INVERTER", as: "box", t: "Inverter dan panel AC (ACDB)" }, { l: "KABEL_AC", t: "Kabel AC, WA1 dari INV-1" }], notes: [...routes.notes, "Kabel WA1 dari INV-1, WA2 dari INV-2, dan seterusnya.", ...feeder, ...placeNote], missing: [...placeGap, "Jalur turun dan ukuran tray, dari survey"] }, (k) => cableTable(d, rows.filter((r) => r.panel === k), layout));
+    perPanel({ id: "cable", no: "EL-002", title: "Jalur kabel AC", kind: "cable", table: routes, signs: [...base, ...around2, { l: "INVERTER", as: "box", t: "Inverter dan panel AC (ACDB)" }, { l: "KABEL_AC", t: "Kabel AC, WA1 dari INV-1" }, ...kitSigns(plan.kit.filter((l) => l.kind === "tray"))], notes: [...routes.notes, "Kabel WA1 dari INV-1, WA2 dari INV-2, dan seterusnya.", ...feeder, ...placeNote], missing: [...placeGap, "Jalur turun dan ukuran tray, dari survey"] }, (k) => cableTable(d, rows.filter((r) => r.panel === k), layout));
   } else blocked.push({ no: "EL-001", title: "Diagram satu garis", why: "Inverter belum ada" }, { no: "EL-002", title: "Jalur kabel AC", why: "Inverter belum ada" });
 
   const earth = groundingTable(d, layout, rows);

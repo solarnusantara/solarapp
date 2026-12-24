@@ -1,5 +1,5 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { fitScale, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { chain, dimension, Pen, textW, type View } from "./pen";
@@ -31,6 +31,8 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     if (!k.path) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
     if (kind === "layout") p.text(p.X(k.x + k.w / 2), p.Y(k.y) - 1, `${k.label} ${Math.round(k.w)} × ${Math.round(k.h)}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, { a: "m", clear: true, w: 44 });
   }
+  // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
+  if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
   if (kind === "mounting" || kind === "earth") for (const l of plan.rails) p.mLine("REL", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
   if (kind === "mounting") {
     for (const s of plan.splices) { const x = p.X(s.x), y = p.Y(s.y), u = -Math.sin(s.along) * 0.8, v = Math.cos(s.along) * 0.8; p.line("REL", [x - u, y - v], [x + u, y + v]); }

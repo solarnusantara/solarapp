@@ -15,6 +15,7 @@ export interface KeepoutPatch {
   label?: string;
   heightM?: number;
   visible?: boolean;
+  type?: "skylight";
 }
 
 const card: React.CSSProperties = {

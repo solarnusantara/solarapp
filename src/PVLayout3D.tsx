@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 
 type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number };
-type Obstacle = { id: number; x: number; y: number; w: number; h: number; label?: string; heightM?: number };
+type Obstacle = { id: number; x: number; y: number; w: number; h: number; label?: string; heightM?: number; type?: "skylight" };
 type Site = { coordinates?: { lat: number; lng: number }; address?: string; polygonCorners?: Array<{ x: number; y: number }> };
 type DemGrid = { rows: number; cols: number; elevations: number[]; min: number; max: number; source: string; fetchedAt: string };
 type SavedLayout = {
@@ -1079,7 +1079,7 @@ export default function PVLayout3D({
         x = ((Number(o.x) || 0) + w * 500 - panelCenterMmX) / 1000;
         z = ((Number(o.y) || 0) + h * 500 - panelCenterMmY) / 1000;
       }
-      const height = Math.max(0.5, Number(o.heightM) || 2.5);
+      const height = o.type === "skylight" ? 0.08 : Math.max(0.5, Number(o.heightM) || 2.5);
       const isTree = /pohon|tree/i.test(String(o.label || ""));
       if (isTree) {
         // Render realistic 3D tree(s) standing on ground (y = 0) instead of a red roof block
