@@ -20,6 +20,9 @@ export function designKey(layout: any): string {
     // Without a chosen inverter the suggestion follows the modules, which are already in the key.
     e.inverterId ? [e.inverterId, n(e.inverterCount) || 1, e.secondaryInverterId || null, n(e.secondaryInverterCount) || 0] : null,
     n(e.manualModulesPerString) || null,
+    // Only when used, so results stored before these existed stay valid.
+    ...(e.manualStrings?.length ? [e.manualStrings.map((s: any) => [s.inverter, s.mppt, s.modules])] : []),
+    ...(layout.settings?.load?.id ? [`load:${layout.settings.load.id}`] : []),
   ];
   // Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question.
   const text = JSON.stringify(parts);

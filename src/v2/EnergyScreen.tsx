@@ -8,6 +8,7 @@ import { sharedOverrides, withConditions } from "../reports/shared";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { Bars, Empty, Metric, Row, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
+import WeatherEffect from "./WeatherEffect";
 
 export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const [showZero, setShowZero] = useState(false);
@@ -19,6 +20,12 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
         {e?.pValues.map((p) => <Row key={p.p} label={`P${p.p}`} value={isNum(p.kwh) ? `${num(p.kwh / 1000, 1)} MWh` : "Perlu data"} tone={isNum(p.kwh) ? undefined : "warn"} />) ?? <p className="s2-note">Muncul setelah energi dihitung.</p>}
         {e && isNum(e.sigmaPct) && <p className="s2-note">Ketidakpastian {num(e.sigmaPct, 1)} %. {e.sigmaSource}.</p>}
       </Section>
+      {data.selfUse && data.load && <Section title="Terhadap beban">
+        <Row label="Terpakai sendiri" value={`${num(data.selfUse.usedKwh / 1000, 1)} MWh, ${num(data.selfUse.share * 100, 1)} %`} />
+        <Row label="Diekspor" value={`${num(data.selfUse.exportKwh / 1000, 1)} MWh`} />
+        <Row label="Beban yang ditutup surya" value={`${num(data.selfUse.covered * 100, 1)} %`} />
+        <p className="s2-note">Per jam, dari {data.load.name}, {num(data.load.kwh / 1000, 0)} MWh setahun. Dasarnya energi P50{data.forReport !== e ? " dengan PR laporan" : ""}.</p>
+      </Section>}
       <WarningList items={warnings} go={(m) => (m === "energy" ? setEditing(true) : go(m))} />
       <Section title="Ekonomi">
         <p className="s2-note">Hemat tagihan, payback dan LCOE dihitung dari energi P50 ini.</p>
@@ -52,6 +59,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
           <Section title="Energi per bulan" end={<span className="s2-unit">MWh</span>}>
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
+          <WeatherEffect data={data} />
         </div>
         <Section title="Rugi-rugi" end={<button type="button" className="s2-link" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? "Selesai" : "Ubah asumsi"}</button>}>
           {editing && <LossForm data={data} engine={e.source === "engine"} />}

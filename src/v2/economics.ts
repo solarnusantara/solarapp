@@ -14,14 +14,17 @@ export function assumptionsFrom(d: EconomicsData | null): Assumptions {
 export interface Year { year: number; kwh: number; tariff: number; savings: number; om: number; net: number; cumulativeSavings: number; cumulativeNet: number }
 export interface Economics { years: Year[]; npv: number | null; irrPct: number | null; paybackYears: number | null; lcoe: number | null }
 
-/** Same yearly model as the existing Ekonomi module: savings valued at the tariff, O&M as a share of capex rising with the tariff. */
-export function economics(annualKwh: number, a: Assumptions): Economics {
+/**
+ * Same yearly model as the existing Ekonomi module: savings valued at the tariff, O&M as a share of capex rising with the tariff.
+ * `share` is the part of the production used on site; what is exported earns nothing.
+ */
+export function economics(annualKwh: number, a: Assumptions, share = 1): Economics {
   const years: Year[] = [];
   let saved = 0, net = -a.capexIdr, kwh = 0, om = 0, payback: number | null = null;
   for (let y = 1; y <= a.lifetimeYears; y++) {
     const rise = (1 + a.escalationPct / 100) ** (y - 1);
     const e = annualKwh * (1 - a.degradationPct / 100) ** (y - 1), tariff = a.tariffIdr * rise;
-    const savings = e * tariff, cost = a.capexIdr * (a.omPct / 100) * rise, before = net;
+    const savings = e * share * tariff, cost = a.capexIdr * (a.omPct / 100) * rise, before = net;
     saved += savings; net += savings - cost; kwh += e; om += cost;
     if (payback === null && before < 0 && net >= 0) payback = y - 1 - before / (savings - cost);
     years.push({ year: y, kwh: e, tariff, savings, om: cost, net: savings - cost, cumulativeSavings: saved, cumulativeNet: net });

@@ -1,3 +1,4 @@
+import SimPackage from "./SimPackage";
 import { useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CircleCheck, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
@@ -81,6 +82,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
         <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
       </Section>
+      <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.startsWith("Konfirmasi posisi")) && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
       <Section title="Isi lembar">

@@ -10,6 +10,7 @@ import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
 import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
 import { localLosses, lossesOf } from "../v2/losses";
 import { fetchStoredConditions } from "../reports/shared";
+import { loadOf, readLoad } from "../v2/load";
 import type { SavedLayout } from "./layoutStore";
 import type {
   CircuitAutoRequest, CircuitAutoResult, ComponentSku, EngineInputs, EngineLink, EngineResultSummary, EngineStateResponse, WeatherChoice,
@@ -231,7 +232,11 @@ export function useEngine(args: {
       // helio's simulate only uses the circuit carried in the input; circuit/auto stores it on the
       // design but does not inject it. Without this the run falls back to the lump plant (one
       // inverter per plane, AC = inverter_ac_kw per plane) and gives badly wrong clipping/AC.
-      const simInput = circuitRes?.circuit ? { ...p.input, circuit: circuitRes.circuit as typeof p.input.circuit } : p.input;
+      const measured = loadOf(p.layout), load = measured && await readLoad(projectId as string, measured.id).catch(() => { throw new Error("Data beban proyek tidak terbaca dari server. Coba lagi, atau lepas datanya di Kalkulator daya."); });
+      const simInput = {
+        ...p.input, ...(circuitRes?.circuit ? { circuit: circuitRes.circuit as typeof p.input.circuit } : {}),
+        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}` } } : {}),
+      };
       const sim = await C.simulate(simInput, { condition_set_id: p.link.helio_condition_set_id }, { signal: ac.signal, onStatus: (s) => setStep(`Simulasi: ${s}`) });
       for (const w of sim.warnings) all.push(w);
 
@@ -260,6 +265,7 @@ export function useEngine(args: {
         circuit_auto: circuitRes,
         design_key: p.key,
         conditions_applied: applied,
+        load_id: measured?.id ?? null,
         components: { module: await sku(p.inputs.module_sku_id), inverter: await sku(p.inputs.inverter_sku_id) },
       };
       setStep("Menyimpan hasil");

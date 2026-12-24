@@ -59,18 +59,23 @@ export async function searchComponents(kind: HelioKind, q: string, signal?: Abor
 
 const loading = new Map<string, Promise<void>>();
 
+
 /** A project can use a component this browser has never searched for. Without it the design would silently use a lookalike. */
-export function loadUsedComponents(doc: any): void {
+export function loadUsedComponents(doc: any): Promise<unknown> {
   const ids = (list: unknown[]) => [...new Set(list.filter((x): x is string => typeof x === "string" && isHelioId(x)))];
   const want: Array<[HelioKind, string[]]> = [
     ["module", ids([doc?.settings?.moduleId, ...(doc?.segments ?? []).map((s: any) => s?.moduleId)])],
     ["inverter", ids([doc?.electricalConfig?.inverterId, doc?.electricalConfig?.secondaryInverterId])],
   ];
+  const waits: Array<Promise<void>> = [];
   for (const [kind, list] of want) for (const id of list) {
-    if (loading.has(id) || storeOf(kind).some((c) => c.id === id)) continue;
+    if (loading.has(id)) { waits.push(loading.get(id)!); continue; }
+    if (storeOf(kind).some((c) => c.id === id)) continue;
     loading.set(id, engineJson<{ manufacturer: string; model: string }>(`components/skus/${encodeURIComponent(id.slice(HELIO_ID_PREFIX.length))}`)
       .then((sku) => fetchHelioPage(kind, { q: `${sku.manufacturer} ${sku.model}`, limit: 100 }))
       .then((page) => upsertHelioCatalog(mapPage(kind, page.items.filter((i) => HELIO_ID_PREFIX + i.sku.id === id))))
       .catch(() => { loading.delete(id); }));
+    waits.push(loading.get(id)!);
   }
+  return Promise.all(waits);
 }
