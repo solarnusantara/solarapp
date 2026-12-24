@@ -1174,7 +1174,7 @@ export default function PVLayout({
     setSelectedKeepout(null);
     setActiveStep(2);
     setToolMode("select");
-    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${more > 0 ? ` Baris mengikuti tepi atap, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
+    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${seg.rotation ? ` Baris sejajar sisi atap${more > 0 ? `, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus` : ""}.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
   };
   const north = site?.rotationDeg || 0;
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
@@ -1190,9 +1190,9 @@ export default function PVLayout({
     const lay = (s: FieldSegment) => fill(s, segments, { obstacles, walkways }, generatePanelsForSegment);
     if (seg.panels.length && !isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
     const { segment, before } = bestRows(seg, north, lay), more = segment.panels.length - before;
-    if (more <= 0) { setNotice(`Arah baris sekarang sudah yang paling banyak, ${before.toLocaleString("id-ID")} modul.`); return; }
+    if (segment.rotation === seg.rotation) { setNotice(`Baris sudah sejajar sisi atap, ${before.toLocaleString("id-ID")} modul.`); return; }
     store(renumber(segments.map((s) => (s.id === seg.id ? segment : s))));
-    setNotice(`${segment.panels.length.toLocaleString("id-ID")} modul, ${more.toLocaleString("id-ID")} lebih banyak. Baris sejajar tepi, menghadap ${segment.azimuth.toLocaleString("id-ID")}°.`);
+    setNotice(`Baris sejajar sisi atap, menghadap ${segment.azimuth.toLocaleString("id-ID")}°. ${segment.panels.length.toLocaleString("id-ID")} modul, ${more === 0 ? "sama banyak" : `${Math.abs(more).toLocaleString("id-ID")} ${more > 0 ? "lebih banyak" : "lebih sedikit"}`}.`);
   };
   const shade = useMemo(() => {
     if (!v2 || !activeSegment?.panels.length || !obstacles.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
@@ -1392,7 +1392,7 @@ export default function PVLayout({
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
       if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
-      if (settings.system !== "Ground-mounted") items.push(["Cari arah baris terbanyak", () => alignBest(seg)]);
+      if (settings.system !== "Ground-mounted") items.push(["Sejajarkan modul ke sisi atap", () => alignBest(seg)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
