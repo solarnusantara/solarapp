@@ -15,7 +15,8 @@ import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
-import { LINE_KINDS, proposeLines, roofLinesOf, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
+import { turnBack, withoutService, type Service } from "./pv/service";
+import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPaths, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
@@ -106,6 +107,7 @@ export interface FieldSegment {
   azimuth: number;
   gap: number; // mm
   setback: number; // mm
+  service?: Service;
   moduleWatts: number;
   moduleWidth: number; // mm
   moduleHeight: number; // mm
@@ -355,7 +357,8 @@ export function generatePanelsForSegment(
   ];
   const rot = seg.rotation || 0;
   // Rows are laid level on a canvas that is turned back, then turned into place.
-  const setbackPoly = computeInsetPolygon(rot ? boundary.map((p) => spin(p, -rot)) : boundary, seg.setback);
+  const level = turnBack(boundary, rot), setbackPoly = withoutService(computeInsetPolygon(level, seg.setback), level, seg.service, rot);
+  if (setbackPoly.length < 3) return [];
 
   const isLandscape = seg.orientation === "landscape";
   const modW = isLandscape ? Math.max(seg.moduleWidth, seg.moduleHeight) : Math.min(seg.moduleWidth, seg.moduleHeight);
@@ -388,9 +391,9 @@ export function generatePanelsForSegment(
   const eps = rot ? 2 : FIT_EPS_MM;
   for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
     for (let x = minX, col = 1; x <= maxX - planW + eps; x += stepX + (col % perGroup ? 0 : path), col++) {
-      const level: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
-      if (!isPanelInsidePolygon(level, setbackPoly, eps)) continue;
-      const candidate = placed(level, rot);
+      const flat: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
+      if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
+      const candidate = placed(flat, rot);
       if (!collidesWithObsOrWalk(candidate)) result.push(candidate);
     }
   }
@@ -962,10 +965,15 @@ export default function PVLayout({
     setNotice(`${LINE_KINDS[kind].label} ditambahkan.`);
   };
   const proposeKit = () => {
-    const t = Date.now(), made = proposeLines({ segments, site, roofLines: linesRef.current } as any);
-    if (!made.length) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
-    changeLines({ ...linesRef.current, ...Object.fromEntries(made.map((l, i): [string, RoofLine] => [`${l.kind}-${t + i}`, l])) });
-    setNotice(`${made.length} jalur diusulkan. Cocokkan dengan atap.`);
+    if (new Set(shownLines.map((l) => l.kind)).size === Object.keys(LINE_KINDS).length) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
+    const t = Date.now(), as = (list: FieldSegment[]) => ({ settings, segments: list, site, roofLines: linesRef.current }) as any;
+    // First the room for the lines, then the modules, as on a real roof.
+    const needs = serviceNeeds(as(segments)), next = needs.size ? refit(segments.map((s) => (needs.has(s.id) ? { ...s, service: needs.get(s.id) } : s))) : segments;
+    const made = proposeLines(as(next)), count = (list: FieldSegment[]) => list.reduce((n, s) => n + (s.visible === false ? 0 : s.panels.length), 0), before = count(segments), after = count(next);
+    if (!made.length) { setNotice("Tidak ada tempat untuk jalur di sisi atas modul. Hapus baris modul paling atas, atau gambar jalurnya sendiri."); return; }
+    if (!saveLines({ ...linesRef.current, ...Object.fromEntries(made.map((l, i): [string, RoofLine] => [`${l.kind}-${t + i}`, l])) })) return;
+    store(next);
+    setNotice(`${made.length} jalur diusulkan. ${after < before ? `Jalur servis ${SERVICE_MM / 1000} m disediakan, modul dari ${before} jadi ${after}. ` : ""}Cocokkan dengan atap.`);
   };
   const saveKit = (p: Partial<RoofKit>) => { void session?.patch((doc: any) => ({ ...doc, roofKit: { ...doc.roofKit, ...p } })).then((ok) => setNotice(ok ? "Tersimpan." : "Belum tersimpan. Mencoba lagi otomatis.")); };
 
@@ -1954,9 +1962,10 @@ export default function PVLayout({
       settings.areaWidth || 65000,
       settings.areaHeight || 34000,
       { ...electricalConfig, moduleId: seg?.moduleId || (settings as any).moduleId || electricalConfig.moduleId },
-      keepouts
+      keepouts,
+      trayPaths({ roofLines } as any)
     );
-  }, [allPanels, keepouts, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
+  }, [allPanels, keepouts, roofLines, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
 
   /** Largest label scale, in mm, at which no two pieces of equipment overlap. A label is about 46 by 21. */
   const pinRoom = useMemo(() => {

@@ -2,6 +2,8 @@
 // Lines are drawn by people or proposed from the modules. A spacing nobody gave is assumed for the cost estimate only,
 // and every quantity made with it says so; the drawings keep asking for the real one.
 import type { SavedLayout } from "../engine/layoutStore";
+import type { FieldSegment } from "../PVLayout";
+import { inside, reach, sideOf, turnBack, uphill, type Service } from "../pv/service";
 import { covers, levelled, spin } from "../pv/turned";
 import type { StudioDesign } from "./design";
 import type { Pt } from "./draft";
@@ -83,33 +85,52 @@ export function tapsOf(pipes: RoofLine[], layout: SavedLayout | null | undefined
 
 /** How far each line runs outside the modules, so the three do not lie on top of each other. */
 const OFFSET: Record<LineKind, number> = { tray: 200, pipe: 450, safety: 800 };
+/** Room for the three of them between the modules and the edge of the roof. */
+export const SERVICE_MM = 1000;
+/** In less than this the lines cannot be told apart, so none are proposed. */
+const TIGHT_MM = 300;
 /** Two roofs that meet at one ridge share its lines. */
 const SAME_RIDGE_MM = 3000;
 
-/**
- * A line of each missing kind along the upper side of every module field, where built roofs have their service path.
- * A flat field gets it along a long side. Kinds that are already on the roof are left alone.
- */
-export function proposeLines(layout: SavedLayout | null | undefined): RoofLine[] {
-  const have = new Set(roofLinesOf(layout).map((l) => l.kind)), north = Number((layout?.site as any)?.rotationDeg) || 0, out: RoofLine[] = [];
-  const beams: Array<{ a: Pt; b: Pt }> = [];
+interface Edge { seg: FieldSegment; f: Field; u: Pt; dir: number; a: Pt; b: Pt; /** From the modules to the edge of the roof. */ free: number }
+const flatSide = (f: Field) => f.rot + (f.x1 - f.x0 >= f.y1 - f.y0 ? -90 : 180);
+/** The upper side of every field that gets lines of its own. A flat field has them along a long side. */
+function edgesOf(layout: SavedLayout | null | undefined): Edge[] {
+  const north = Number((layout?.site as any)?.rotationDeg) || 0, out: Edge[] = [], ground = layout?.settings?.system === "Ground-mounted";
   for (const { seg, field: f } of fieldsOf(layout).sort((a, b) => b.seg.panels.length - a.seg.panels.length)) {
-    const wide = f.x1 - f.x0 >= f.y1 - f.y0, tilted = Number(seg.tilt) > 0.5 && Number.isFinite(Number(seg.azimuth));
-    // Uphill, seen in the turned frame of the field.
-    const deg = ((Number(seg.azimuth) + north - f.rot) * Math.PI) / 180, up = tilted ? { x: -Math.sin(deg), y: Math.cos(deg) } : wide ? { x: 0, y: -1 } : { x: -1, y: 0 };
-    const across = Math.abs(up.y) >= Math.abs(up.x);
-    const line = (off: number): [Pt, Pt] => {
-      const at = across ? (up.y < 0 ? f.y0 - off : f.y1 + off) : up.x < 0 ? f.x0 - off : f.x1 + off;
-      const ends: [Pt, Pt] = across ? [{ x: f.x0, y: at }, { x: f.x1, y: at }] : [{ x: at, y: f.y0 }, { x: at, y: f.y1 }];
-      return ends.map((p) => { const q = spin(p, f.rot); return { x: Math.round(q.x), y: Math.round(q.y) }; }) as [Pt, Pt];
-    };
-    const [a, b] = line(0), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    if (beams.some((g) => beside(g, mid) && Math.abs(turn(a, b) - turn(g.a, g.b)) < 0.1)) continue;
-    beams.push({ a, b });
-    for (const kind of Object.keys(OFFSET) as LineKind[]) if (!have.has(kind)) out.push({ kind, points: line(OFFSET[kind]), proposed: true });
+    const dir = Number(seg.tilt) > 0.5 && Number.isFinite(Number(seg.azimuth)) ? uphill(Number(seg.azimuth), north) : flatSide(f), u = sideOf(dir, f.rot);
+    const at = u.x > 0 || u.y > 0 ? (u.y ? f.y1 : f.x1) : u.y ? f.y0 : f.x0;
+    const [a, b] = (u.y ? [{ x: f.x0, y: at }, { x: f.x1, y: at }] : [{ x: at, y: f.y0 }, { x: at, y: f.y1 }]).map((p) => spin(p, f.rot)), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (out.some((g) => beside(g, mid) && Math.abs(turn(a, b) - turn(g.a, g.b)) < 0.1)) continue;
+    out.push({ seg, f, u, dir, a, b, free: ground || !(seg.polygon?.length > 2) ? Infinity : reach(turnBack(seg.polygon, f.rot), u) - reach([spin(a, -f.rot)], u) });
   }
   return out;
 }
+const missing = (layout: SavedLayout | null | undefined): LineKind[] => { const have = new Set(roofLinesOf(layout).map((l) => l.kind)); return (Object.keys(OFFSET) as LineKind[]).filter((k) => !have.has(k)); };
+
+/** Roofs whose modules leave too little room for the lines, with the strip each of them needs. */
+export const serviceNeeds = (layout: SavedLayout | null | undefined): Map<string, Service> =>
+  new Map(missing(layout).length ? edgesOf(layout).filter((e) => e.free < SERVICE_MM - 1).map((e) => [e.seg.id, { mm: SERVICE_MM, dir: e.dir }]) : []);
+
+/**
+ * A line of each missing kind along the upper side of the module fields, where built roofs have their service path,
+ * and never beyond the roof: in a narrow strip they lie closer together.
+ */
+export function proposeLines(layout: SavedLayout | null | undefined): RoofLine[] {
+  const kinds = missing(layout);
+  return edgesOf(layout).flatMap(({ seg, f, u, a, b, free }) => {
+    if (free < TIGHT_MM) return [];
+    const d = spin(u, f.rot), scale = Math.min(1, free / SERVICE_MM);
+    return kinds.flatMap((kind): RoofLine[] => {
+      const by = OFFSET[kind] * scale, [p, q] = [a, b].map((x) => ({ x: x.x + d.x * by, y: x.y + d.y * by })), cut = free === Infinity ? ([p, q] as [Pt, Pt]) : inside(p, q, seg.polygon);
+      return cut ? [{ kind, points: cut.map((x) => ({ x: Math.round(x.x), y: Math.round(x.y) })), proposed: true }] : [];
+    });
+  });
+}
+/** Uphill for a roof, for a strip somebody asks for by hand. */
+export const serviceDir = (seg: Pick<FieldSegment, "tilt" | "azimuth" | "rotation" | "panels">, north: number): number =>
+  seg.tilt > 0.5 || !seg.panels.length ? uphill(seg.azimuth, north) : flatSide(fieldOf(seg.panels));
+export const trayPaths = (layout: SavedLayout | null | undefined): Pt[][] => roofLinesOf(layout).filter((l) => l.kind === "tray").map((l) => l.points);
 const turn = (a: Pt, b: Pt) => { const t = Math.atan2(b.y - a.y, b.x - a.x); return ((t % Math.PI) + Math.PI) % Math.PI; };
 /** Whether a point lies next to a line, not merely near its extension. */
 function beside(g: { a: Pt; b: Pt }, p: Pt): boolean {

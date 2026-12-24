@@ -32,6 +32,9 @@ function nameOf(p: string[], ...docs: Doc[]): string {
     case "walkways": return o?.label || "jalur jalan";
     case "electricalConfig": return "inverter dan kabel";
     case "site": return "lokasi";
+    case "stringTests": return `hasil ukur string ${p[1]}`;
+    case "earthTests": return `pembumian ${o?.name ?? ""}`.trim();
+    case "actualKwh": return `produksi ${p[1]}`;
     default: return "pengaturan proyek";
   }
 }

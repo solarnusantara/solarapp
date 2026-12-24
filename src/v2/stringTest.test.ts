@@ -49,7 +49,7 @@ describe("string test", () => {
   });
   it("prints two labels per string and escapes names", () => {
     const r = run({ "1.01": { ...hot, voc, isc, by: "<b>x" } }), html = stringReportHtml(r, {}, { name: "<i>P" } as any, null);
-    expect(labelsHtml(r, "P").match(/class="l"/g)).toHaveLength(10);
+    expect(labelsHtml(r, "P", (n) => `https://x/${n}`).match(/class="l"/g)).toHaveLength(10);
     expect(html).not.toContain("<b>x"); expect(html).not.toContain("<i>P"); expect(html).toContain("1 lolos");
     expect(countStates(r)).toEqual({ todo: 4, ok: 1, check: 0, fail: 0 });
   });

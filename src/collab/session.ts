@@ -4,13 +4,16 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAYOUT_SAVED_EVENT, fetchProjectLayout, postWholeLayout } from "../api";
 import { bare, settle, withWas, type Clash } from "./clash";
+import { dropCopy, keepCopy, readCopy } from "./copies";
 import { applyOps, diff, read, same, type Doc, type Op } from "./ops";
 import { Track } from "./motion";
 import { adopt, hold, keep, keyOf } from "./unsent";
 
 /** Browsers refuse a larger body on a request that has to outlive the page. */
 const LAST_CALL_BYTES = 60_000;
-const POLL_MS = 1500, POLL_LIVE_MS = 15000, RETRY_MS = 3000, BATCH = 4000, SEND_MS = 33, KEEPALIVE_MS = 20000;
+const POLL_MS = 1500, POLL_LIVE_MS = 15000, RETRY_MS = 3000, BATCH = 4000, SEND_MS = 33, KEEPALIVE_MS = 20000, COPY_MS = 2000;
+/** A signal too weak to answer by then counts as none, if there is a copy to open. */
+const PATIENCE_MS = 6000;
 
 export interface Peer { cid: string; uid: string; name: string; color: number; at: string | null; sel: string | null; onCanvas: boolean }
 export type SaveState = "saved" | "saving" | "offline" | "denied" | "signedout";
@@ -68,11 +71,23 @@ export class LayoutSession {
     return (this.opened ??= new Promise((resolve) => {
       const attempt = async () => {
         if (this.closed) return resolve(null);
-        await this.sync();
-        if (!this.doc) return this.after("open", RETRY_MS, attempt);
+        const asked = this.sync();
+        await Promise.race([asked, new Promise((r) => window.setTimeout(r, PATIENCE_MS))]);
+        const copy = this.doc ? null : await readCopy(this.id);
+        if (!this.doc && !copy) await asked;
+        if (this.closed) return resolve(null);
+        if (!this.doc && !copy) return this.after("open", RETRY_MS, attempt);
         this.release = hold(this.unsentKey);
         const left = await adopt(this.id, this.unsentKey);
-        if (left.length) {
+        if (!this.doc) {
+          // Not compared with the edits here: the copy already holds them, so they would look stored. The server decides later.
+          this.doc = applyOps(copy!, left);
+          this.setPending([...left, ...this.pending]);
+          this.late = true;
+          this.setState("offline");
+          this.publish();
+          if (left.length) void this.flush();
+        } else if (left.length) {
           const r = settle(applyOps(this.doc, left), this.doc, left);
           this.doc = r.doc;
           this.setPending([...r.left, ...this.pending]);
@@ -116,7 +131,10 @@ export class LayoutSession {
     window.clearTimeout(this.timers.get(name));
     if (!this.closed) this.timers.set(name, window.setTimeout(fn, ms));
   }
-  private publish() { window.dispatchEvent(new CustomEvent(LAYOUT_SAVED_EVENT, { detail: { projectId: this.id, layout: this.doc } })); }
+  private publish() {
+    this.after("copy", COPY_MS, () => { if (this.doc) void keepCopy(this.id, this.doc); });
+    window.dispatchEvent(new CustomEvent(LAYOUT_SAVED_EVENT, { detail: { projectId: this.id, layout: this.doc } }));
+  }
 
   /**
    * Sends what changed between `base` and `next`. `base` must be the document the caller was looking at
@@ -168,6 +186,7 @@ export class LayoutSession {
     return this.enqueue(async () => {
       // After an interruption, look first at what others did, and only then send.
       if (this.late && !this.legacy && this.pending.length && !(await this.pull())) {
+        if (this.state !== "signedout") this.setState("offline");
         this.after("flush", RETRY_MS, () => void this.flush());
         return false;
       }
@@ -222,12 +241,15 @@ export class LayoutSession {
       this.doc ??= (await fetchProjectLayout(this.id)) ?? {};
       return true;
     }
+    // Deleted, or no longer shared with this person.
+    if (body?.code === "not_found" || body?.code === "forbidden") void dropCopy(this.id);
     if (!res.ok || !body?.epoch) return false;
     const first = !this.doc;
     this.receive(body);
     this.epoch = body.epoch;
     this.seq = body.seq;
     if (first) this.publish();
+    if (this.state === "offline" && !this.pending.length) this.setState("saved");
     return true;
   }
 

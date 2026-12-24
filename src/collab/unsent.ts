@@ -4,8 +4,8 @@
 import type { Op } from "./ops";
 
 const PREFIX = "sonus-studio-unsent:";
-/** Older edits are left out: by then others have worked on the drawing and a late change would undo theirs. */
-export const MAX_AGE_MS = 24 * 3600_000;
+/** Long enough for a week of measuring on a site without a signal. What others changed meanwhile is asked about, see clash.ts. */
+export const MAX_AGE_MS = 7 * 24 * 3600_000;
 export const keyOf = (project: string, tab: string) => `${PREFIX}${project}:${tab}`;
 
 export function keep(key: string, ops: Op[], now = Date.now()): void {

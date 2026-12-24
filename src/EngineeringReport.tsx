@@ -1,3 +1,4 @@
+import { trayPaths } from "./v2/roofKit";
 import { renderOnDemand } from "./renderLoop";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUi } from "./v2/flag";
@@ -1633,7 +1634,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       areaW,
       areaH,
       config,
-      keepoutsOf(savedLayout)
+      keepoutsOf(savedLayout),
+      trayPaths(savedLayout)
     );
   }, [
     electricalPanels,
@@ -1643,6 +1645,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     areaW,
     areaH,
     savedElecConfig,
+    savedLayout,
     recommendedInverter,
     catalogVersion,
   ]);

@@ -1,3 +1,4 @@
+import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
@@ -369,7 +370,7 @@ export default function PVLayout3D({
   const sceneKey = useMemo(() => {
     if (!shared) return "";
     const { roof3d: _roof, mounting: _mounting, report: _report, ...settings } = shared.settings ?? {};
-    return JSON.stringify([settings, shared.segments ?? shared.panels, shared.obstacles, shared.site]);
+    return JSON.stringify([settings, shared.segments ?? shared.panels, shared.obstacles, shared.site, (shared as any).roofLines, (shared as any).roofKit]);
   }, [shared]);
 
   useEffect(() => {
@@ -1108,7 +1109,7 @@ export default function PVLayout3D({
       } else {
         const mesh = new THREE.Mesh(
           new THREE.BoxGeometry(w, height, h),
-          new THREE.MeshStandardMaterial({ color: paint.obstacle, transparent: !plain, opacity: plain ? 1 : 0.85, roughness: 0.7 })
+          new THREE.MeshStandardMaterial(o.type === "skylight" ? { color: 0x9fd8e8, roughness: 0.25, metalness: 0.1 } : { color: paint.obstacle, transparent: !plain, opacity: plain ? 1 : 0.85, roughness: 0.7 })
         );
         mesh.position.set(x, surfaceY(x, z) + height / 2, z);
         mesh.castShadow = true;
@@ -1116,6 +1117,8 @@ export default function PVLayout3D({
         scene.add(mesh);
       }
     });
+
+    addRoofKit(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY);
 
     if (!panels.length) {
       const label = document.createElement("div");

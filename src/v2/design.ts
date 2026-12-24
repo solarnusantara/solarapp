@@ -1,5 +1,6 @@
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
+import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
 import { acVoltage } from "./electrical";
@@ -153,7 +154,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       cableAirC: fin(cfg?.cableAirC) || null,
       acLaying: cfg?.acLaying ?? null,
     };
-    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts);
+    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts, trayPaths(layout));
   }
 
   return {
