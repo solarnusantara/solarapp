@@ -104,7 +104,7 @@ export function evaluate(strings: PvString[], readings: Record<string, Reading>,
       if (!has(r.voc)) say("check", "Voc belum diisi.");
       else if (r.voc > 0 && vocBy === null) say("check", module ? "Voc belum bisa dinilai: isi suhu modul, atau ukur tiga string yang sama panjang." : "Voc belum bisa dinilai: pilih tipe modul, atau ukur tiga string yang sama panjang.");
       if (!has(r.isc)) say("check", "Isc belum diisi.");
-      else if (iscBy === null) say("check", "Isc belum bisa dinilai: isi sinar matahari, atau ukur tiga string yang sama panjang.");
+      else if (iscBy === null) say("check", `Isc belum bisa dinilai: ${module ? "isi sinar matahari" : "pilih tipe modul"}, atau ukur tiga string yang sama panjang.`);
     }
     return { name: s.name, site: site.get(s.name)!, inverter: s.inverter, mppt: s.mppt, modules: n, r, vocStc, iscStc, vocExp, iscExp, vocDev, iscDev, vocBy, iscBy, state, notes };
   });
