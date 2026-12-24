@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildFrame, layoutToScene, normAzimuth } from "./sceneAdapter";
 import type { SavedLayout } from "./layoutStore";
+import { placed } from "../pv/turned";
 
 const M_LAT = 111319.49;
 
@@ -108,5 +109,56 @@ describe("sceneAdapter", () => {
     const { layout } = makeLayout(0);
     delete layout.site!.polygonPoints;
     expect(layoutToScene(layout).warnings.map((w) => w.code)).toContain("ORIGIN_APPROXIMATE");
+  });
+});
+
+describe("free-standing tables", () => {
+  /** Two tables of two rows by three modules, 2 m apart, drawn on a site turned by `angle`. */
+  const ground = (angle: number, azimuth: number, racking: any = "fixed_tilt") => {
+    const { layout } = makeLayout(angle), [w, h, gap] = [1134, 2382, 25];
+    const top = [5000, 5000 + h + gap, 12000, 12000 + h + gap];
+    layout.segments![0] = { ...layout.segments![0], azimuth, panels: top.flatMap((y, r) => [0, 1, 2].map((c) => ({ id: r * 3 + c, x: 6000 + c * (w + gap), y, w, h, segmentId: "s1" }))) };
+    layout.engine_inputs = { racking } as any;
+    return layoutToScene(layout);
+  };
+  const rise = (z: number[]) => z.map((v) => +v.toFixed(3));
+  it("puts both rows of a table on one plane, the low edge towards the azimuth", () => {
+    // Site turned 242 degrees: the top of the drawing points to 118.
+    for (const [azimuth, order] of [[118, [0, 3, 6, 9]], [298, [3, 0, 9, 6]]] as const) {
+      const { scene, blocking } = ground(242, azimuth);
+      expect(blocking).toEqual([]);
+      expect(scene.modules.map((m) => m.row)).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+      const z = order.map((i) => scene.modules[i].center_enu[2]);
+      expect(rise(z)).toEqual(rise([1.191, 3.598, 1.191, 3.598].map((d) => d * Math.tan((10 * Math.PI) / 180))));
+      // Lower module lies further towards the azimuth on the map.
+      const [low, high] = [scene.modules[order[0]], scene.modules[order[1]]], a = (azimuth * Math.PI) / 180;
+      const ahead = (low.center_enu[0] - high.center_enu[0]) * Math.sin(a) + (low.center_enu[1] - high.center_enu[1]) * Math.cos(a);
+      expect(ahead).toBeCloseTo(2.407, 2);
+    }
+  });
+  it("gives every module its own place in the table", () => {
+    const { scene } = ground(242, 118);
+    expect(new Set(scene.modules.map((m) => `${m.row}/${m.col}`)).size).toBe(12);
+  });
+  it("stops when the azimuth contradicts the drawn rows, and names the directions they face", () => {
+    const { blocking } = ground(242, 0);
+    expect(blocking.map((b) => b.code)).toEqual(["AZIMUTH_NOT_ACROSS_ROWS"]);
+    expect(blocking[0].message).toContain("118° atau 298°");
+  });
+  it("leaves modules on a roof as they were", () => {
+    const { scene, blocking } = ground(242, 0, "flush_mount");
+    expect(blocking).toEqual([]);
+    expect(new Set(scene.modules.map((m) => m.center_enu[2]))).toEqual(new Set([0]));
+    expect(scene.modules.map((m) => m.row)).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
+  });
+  it("keeps a table turned on the canvas on one plane too", () => {
+    const { layout } = makeLayout(0), [w, h, gap] = [1134, 2382, 25];
+    // Rows level at 30 degrees clockwise face 30 or 210.
+    layout.segments![0] = { ...layout.segments![0], azimuth: 30, panels: [0, h + gap].flatMap((y, r) => [0, 1, 2].map((c) => placed({ id: r * 3 + c, x: 9000 + c * (w + gap), y: 2000 + y, w, h, segmentId: "s1" }, 30))) } as any;
+    layout.engine_inputs = { racking: "fixed_tilt" } as any;
+    const { scene, blocking } = layoutToScene(layout);
+    expect(blocking).toEqual([]);
+    expect(scene.modules.map((m) => m.row)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(rise(scene.modules.map((m) => m.center_enu[2]))).toEqual(rise([1.191, 1.191, 1.191, 3.598, 3.598, 3.598].map((d) => d * Math.tan((10 * Math.PI) / 180))));
   });
 });

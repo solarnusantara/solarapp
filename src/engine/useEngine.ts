@@ -128,7 +128,7 @@ export function useEngine(args: {
       ? nearestRegion(adapter.latitude, adapter.longitude, sites) : null;
     const inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
     const built = buildSimulationInput({ projectName, adapter, inputs, regionId });
-    if (!built.input) { setErrors(built.errors); setStatus("error"); setError(null); return null; }
+    if (!built.input) { setErrors(built.errors); setStatus("error"); setStep(""); setError(null); return null; }
     setErrors([]);
 
     setStep("Menghubungkan ke SolarApp Engine Studio");
@@ -151,7 +151,7 @@ export function useEngine(args: {
       const req = circuitRequest(p.inputs);
       if (!req || "error" in req) {
         setErrors([req ? req.error : "Pilih modul dan inverter (beserta karakterisasinya) dulu."]);
-        setStatus("error"); return false;
+        setStatus("error"); setStep(""); return false;
       }
       setStep("Membuat sirkuit (SolarApp Engine)");
       const res = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
@@ -167,6 +167,8 @@ export function useEngine(args: {
     try {
       const p = await prepare(ac.signal);
       if (!p) return false;
+      const req = circuitRequest(p.inputs);
+      if (req && "error" in req) { setErrors([req.error]); setStatus("error"); setStep(""); return false; }
       const all = [...p.adapter.warnings.map(fmtAdapter)];
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
@@ -217,10 +219,6 @@ export function useEngine(args: {
       if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
-      const req = circuitRequest(p.inputs);
-      if (req && "error" in req) {
-        setErrors([req.error]); setStatus("error"); return false;
-      }
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
         circuitRes = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);

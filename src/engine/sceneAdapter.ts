@@ -13,6 +13,7 @@ import type { FieldSegment as HelioSegment, Keepout, ModuleInstance, Scene } fro
 import type { SavedLayout } from "./layoutStore";
 import { isRacking } from "./racking";
 import { levelled } from "../pv/turned";
+import { groundTables, runsOf } from "../v2/ground";
 
 const M_PER_DEG_LAT = 111319.49; // identical to GoogleMapsModal.tsx
 
@@ -131,6 +132,21 @@ function assignRowCol(panels: Array<{ cx: number; cy: number; h: number }>): Arr
   return out;
 }
 
+/** Rows drawn this far from the azimuth still count as facing it. */
+const AZIMUTH_SLACK_DEG = 15;
+type Place = { row: number; col: number; z: number };
+
+/** Modules on one free-standing table form one tilted plane, so its rows cannot shade each other. `faces` is where the azimuth points on the level drawing, 0 being up. */
+function onTables(panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }>, tiltDeg: number, faces: (rot: number) => number): Place[] {
+  const tables = groundTables(runsOf(true, panels)), count = tables.map(() => 0), rise = Math.tan((tiltDeg * Math.PI) / 180) / 1000;
+  return panels.map((drawn) => {
+    const p = levelled(drawn), cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+    const row = tables.findIndex((t) => (t.rot ?? 0) === (drawn.rot ?? 0) && cx >= t.from && cx <= t.to && cy >= t.top && cy <= t.bottom), t = tables[row];
+    const up = Math.cos((faces(drawn.rot ?? 0) * Math.PI) / 180) > 0;
+    return { row, col: count[row]++, z: (up ? cy - t.top : t.bottom - cy) * rise };
+  });
+}
+
 export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
   const warnings: AdapterWarning[] = [];
   const blocking: AdapterWarning[] = [];
@@ -146,6 +162,8 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
   }
 
   const segments = (layout.segments ?? []).filter((s) => s.visible !== false);
+  // Every helio Racking value except `ground_mount`/`tracker` has the same name in RackingType.
+  const racking = layout.engine_inputs?.racking;
   const fieldSegments: HelioSegment[] = [];
   const keepouts: Keepout[] = [];
   const modules: ModuleInstance[] = [];
@@ -161,8 +179,6 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
       continue;
     }
     const az = normAzimuth(Number(seg.azimuth) || 0);
-    // Every helio Racking value except `ground_mount`/`tracker` has the same name in RackingType.
-    const racking = layout.engine_inputs?.racking;
     fieldSegments.push({
       id: seg.id,
       ...(isRacking(racking) ? { racking_type: racking } : {}),
@@ -197,9 +213,18 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
 
   for (const [segId, panels] of perSeg) {
     const seg = segById.get(segId)!;
-    const rc = assignRowCol(panels.map(levelled).map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h })));
     const az = normAzimuth(Number(seg.azimuth) || 0);
     const tilt = Number(seg.tilt) || 0;
+    const faces = (rot: number) => normAzimuth(az + frame.angleDeg - rot);
+    const offAxis = (rot: number) => Math.min(faces(rot) % 90, 90 - (faces(rot) % 90));
+    const fixedTilt = racking === "fixed_tilt" && tilt > 0, turns = [...new Set(panels.map((p) => p.rot ?? 0))];
+    const off = turns.find((rot) => offAxis(rot) > AZIMUTH_SLACK_DEG);
+    if (fixedTilt && off !== undefined) {
+      const up = Math.round(normAzimuth(off - frame.angleDeg));
+      (frame.approximate ? warnings : blocking).push({ code: "AZIMUTH_NOT_ACROSS_ROWS", message: `Azimut segmen "${seg.name}" ${az}°, padahal barisnya digambar menghadap ${up}° atau ${(up + 180) % 360}°. Betulkan azimutnya di Layout, karena bayangan antar meja dihitung dari arah ini.` });
+    }
+    const rc: Place[] = fixedTilt && turns.every((rot) => Math.abs(Math.cos((faces(rot) * Math.PI) / 180)) > Math.SQRT1_2) ? onTables(panels, tilt, faces)
+      : assignRowCol(panels.map(levelled).map((p) => ({ cx: p.x + p.w / 2, cy: p.y + p.h / 2, h: p.h }))).map((x) => ({ ...x, z: 0 }));
     if (panels.length > 0) wattSet.add(Number(seg.moduleWatts));
     if (panels.length > dominant.n) dominant = { n: panels.length, tilt, az };
     panels.forEach((p, i) => {
@@ -207,7 +232,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
       modules.push({
         id: `${segId}-m${p.id}`,
         field_segment_id: segId,
-        center_enu: [e, n, 0], // racking height is not in the layout: not invented
+        center_enu: [e, n, rc[i].z], // height within its own table; the clearance above ground is not in the layout
         tilt_deg: tilt,
         azimuth_deg: az,
         orientation: p.h >= p.w ? "portrait" : "landscape",

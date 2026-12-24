@@ -122,12 +122,18 @@ function InverterForm({ data }: { data: StudioData }) {
     const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [] });
     setState({ busy: false, error, done: false });
   };
+  const drop = async () => {
+    setState({ busy: true, error: null, done: false });
+    const error = await data.saveElectrical({ secondaryInverterId: null, secondaryInverterCount: 0 });
+    setState({ busy: false, error, done: !error });
+  };
   const saveIfChanged = () => { if (JSON.stringify(form) !== JSON.stringify(shown.current.sent)) void save(form); };
   return (
     <Section title="Pilihan inverter">
       <form className="s2-form" onSubmit={(e) => { e.preventDefault(); saveIfChanged(); }}>
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
+        {s.secondaryInverter && <p className="s2-note">Ditambah {num(s.secondaryInverterCount)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" disabled={state.busy} onClick={() => void drop()}>Lepas inverter kedua</button></p>}
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
           <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
