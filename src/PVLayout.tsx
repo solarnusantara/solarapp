@@ -1,4 +1,5 @@
 import { ModuleLayer } from "./pv/ModuleLayer";
+import { addModule, moveModules, type Edit } from "./pv/moduleEdit";
 import { modulesIn } from "./pv/pick";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -21,7 +22,7 @@ import { layoutDxf } from "./v2/drawings";
 import { moduleShade, shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
-import { apart, around, asLine, covers, faces, lineOf, overlap, placed, spin } from "./pv/turned";
+import { apart, around, asLine, covers, faces, lineOf, outline, overlap, placed, spin } from "./pv/turned";
 import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
   Download,
@@ -232,7 +233,7 @@ const SEGMENT_PALETTE = ["#3b82f6", "#8b5cf6", "#f97316", "#10b981", "#f43f5e", 
 /**
  * Insets a polygon by setback distance. Works for convex polygons in mm
  */
-function computeInsetPolygon(
+export function computeInsetPolygon(
   corners: Array<{ x: number; y: number }>,
   setback: number
 ): Array<{ x: number; y: number }> {
@@ -306,7 +307,7 @@ function isPointInPolygon(
 /** Tolerance (mm) for a module that fits the setback polygon exactly. */
 const FIT_EPS_MM = 0.5;
 
-function isPanelInsidePolygon(
+export function isPanelInsidePolygon(
   p: Pick<Panel, "x" | "y" | "w" | "h">,
   poly: Array<{ x: number; y: number }>, e = FIT_EPS_MM,
 ): boolean {
@@ -805,6 +806,7 @@ export default function PVLayout({
         stringCableId: saved.electricalConfig.stringCableId || "4-Cu",
         acCableId: saved.electricalConfig.acCableId || "",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
+        manualStrings: saved.electricalConfig.manualStrings ?? null,
         tMinC: saved.electricalConfig.tMinC ?? 15,
         tMaxCellC: saved.electricalConfig.tMaxCellC ?? 65,
         inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
@@ -877,7 +879,12 @@ export default function PVLayout({
 
   // Selection & drag state
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  /** How far the selected modules are being dragged, in mm. */
+  const [moving, setMoving] = useState<Pt | null>(null);
+  const justMoved = useRef(false);
   const pickModule = useCallback((id: number, add: boolean) => setSelectedIds((prev) => {
+    // The click that ends a drag is not a choice.
+    if (justMoved.current) return prev;
     if (!add) return new Set([id]);
     const next = new Set(prev);
     if (!next.delete(id)) next.add(id);
@@ -886,7 +893,7 @@ export default function PVLayout({
   const [selectedKeepout, setSelectedKeepout] = useState<KeepoutRef | null>(null);
   const [draggingKeepout, setDraggingKeepout] = useState<KeepoutRef | null>(null);
   /** Where the select tool was pressed. It becomes a selection rectangle once the pointer has moved. */
-  const pickFrom = useRef<{ clientX: number; clientY: number; x: number; y: number } | null>(null);
+  const pickFrom = useRef<{ clientX: number; clientY: number; x: number; y: number; /** The selected module that was pressed. */ grab?: number } | null>(null);
   const keepoutDragStartRef = useRef<{
     ref: KeepoutRef;
     mouseX: number;
@@ -1035,6 +1042,7 @@ export default function PVLayout({
   const endDrag = () => {
     setDrawingRect(null);
     pickFrom.current = null;
+    setMoving(null);
     isPanningRef.current = false;
     if (!isDragging) return;
     setDraggingSegmentId(null); setDraggingCorner(null); setDraggingKeepout(null); setDraggingElecPin(null);
@@ -1112,6 +1120,11 @@ export default function PVLayout({
     return renumber(out);
   };
   const store = (next: FieldSegment[]) => { setSegments(next); pushHistory(next, obstacles, walkways); void saveDraft(next); };
+  /** Stores a change to single modules, or says why it is not possible. */
+  const applyEdit = (e: Edit, done = "") => {
+    if ("why" in e) { setNotice(`Tidak bisa ditaruh di situ. ${e.why}`); return; }
+    store(e.segments); setSelectedIds(new Set(e.ids)); setNotice(done);
+  };
   const settleKeepouts = (o: Obstacle[], w: Walkway[]) => {
     const next = refit(segments, { obstacles: o, walkways: w });
     if (next !== segments) setSegments(next);
@@ -1322,6 +1335,13 @@ export default function PVLayout({
       return false;
     }
     if (e.altKey) return false;
+    const way = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[k];
+    if (way && selectedIds.size && toolMode === "select") {
+      // Along the rows, also when they are turned.
+      const step = e.shiftKey ? 500 : 50, rot = segments.find((s) => s.panels.some((p) => selectedIds.has(p.id)))?.rotation || 0;
+      applyEdit(moveModules(segments, selectedIds, spin({ x: way[0] * step, y: way[1] * step }, rot), { obstacles, walkways }));
+      return true;
+    }
     if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
     const tool = ({ p: "polygon", r: "rectangle", k: "keepout", w: "walkway", m: "measure" } as Record<string, Tool>)[k];
     if (tool) { pickTool(tool); return true; }
@@ -1356,6 +1376,7 @@ export default function PVLayout({
     if (t.keepout) items.push(["Salin", copyPicked, "Ctrl+D"], ["Hapus", () => deleteKeepout(t.keepout as KeepoutRef), "Del"]);
     if (seg) {
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
+      if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, { obstacles, walkways }), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
       if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
@@ -2073,7 +2094,8 @@ export default function PVLayout({
                 setSelectedKeepout(null);
                 const at = e.button === 0 && !draggingElecPin && toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
                 // No pointer capture yet: a press without movement must still reach the module as a click.
-                if (at) pickFrom.current = { clientX: e.clientX, clientY: e.clientY, x: Math.round(at.x), y: Math.round(at.y) };
+                const grab = at && v2 && !e.shiftKey && selectedIds.size ? segments.filter((s) => s.visible).flatMap((s) => s.panels).find((p) => selectedIds.has(p.id) && covers(p, at))?.id : undefined;
+                if (at) pickFrom.current = { clientX: e.clientX, clientY: e.clientY, x: Math.round(at.x), y: Math.round(at.y), grab };
               }
             }}
             onPointerLeave={() => {
@@ -2106,6 +2128,12 @@ export default function PVLayout({
                 return;
               }
               const from = pickFrom.current;
+              // Modules that are already selected move; anything else starts a selection rectangle.
+              if (from?.grab !== undefined && (moving || Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 4)) {
+                if (!moving) (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                if (exact) setMoving({ x: exact.x - from.x, y: exact.y - from.y });
+                return;
+              }
               if (from && !drawingRect && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 4) {
                 setDrawingRect({ startX: from.x, startY: from.y, currentX: from.x, currentY: from.y });
                 setDrawingKind("pick");
@@ -2170,6 +2198,14 @@ export default function PVLayout({
             onPointerUp={e => {
               const picking = pickFrom.current;
               pickFrom.current = null;
+              if (moving && picking?.grab !== undefined) {
+                const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale), d = at ? { x: at.x - picking.x, y: at.y - picking.y } : moving;
+                setMoving(null);
+                justMoved.current = true; window.setTimeout(() => { justMoved.current = false; }, 0);
+                applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways }, e.ctrlKey || e.metaKey ? undefined : { lead: picking.grab, tol: Math.min(400, 12 * mmPerPx()) }));
+                try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                return;
+              }
               // A click on a module selects it right after this.
               if (picking && !drawingRect && !e.shiftKey && selectedIds.size) setSelectedIds(new Set());
               if (drawingRect) {
@@ -2473,6 +2509,8 @@ export default function PVLayout({
                     <ModuleLayer panels={livePanels?.id === seg.id ? livePanels.panels : seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
                   </g>
                 ))}
+
+                {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25 / scale} />}
 
                 {/* 6b. Segment names and corner handles, above the modules so they stay readable */}
                 {layers.fieldSegments && segments.map(seg => {

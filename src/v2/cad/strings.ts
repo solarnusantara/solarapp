@@ -1,5 +1,6 @@
 // Which module belongs to which string. The solver decides how many strings an inverter has; this puts them on the roof.
 import { levelled, type TurnedBox } from "../../pv/turned";
+import type { ManualString } from "../../electricalEngine";
 import type { InverterRow } from "../electrical";
 
 export interface PvString { name: string; inverter: number; mppt: number; /** Places in the module list, from plus to minus. */ at: number[]; /** Modules in it do not all face the same way. */ mixed: boolean; short: boolean }
@@ -13,8 +14,18 @@ function snake(modules: TurnedBox[], at: number[]): number[] {
   return rows.flatMap((r, k) => { r.sort((a, b) => a.x - b.x); return (k % 2 ? r.reverse() : r).map((m) => m.i); });
 }
 
-export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number }>, planeOf: (block: number) => string, rows: InverterRow[], perString: number): StringPlan {
+export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number }>, planeOf: (block: number) => string, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = []): StringPlan {
   const strings: PvString[] = [], spare: number[] = [];
+  if (manual) {
+    const at = new Map(ids.map((id, i) => [id, i])), used = new Set<number>(), count = new Map<number, number>();
+    for (const x of [...manual].sort((a, b) => a.inverter - b.inverter || a.mppt - b.mppt)) {
+      const own = x.modules.map((id) => at.get(id)).filter((i): i is number => i !== undefined), k = (count.get(x.inverter) ?? 0) + 1, blocks = [...new Set(own.map((i) => modules[i].block))];
+      count.set(x.inverter, k);
+      own.forEach((i) => used.add(i));
+      strings.push({ name: `${x.inverter + 1}.${String(k).padStart(2, "0")}`, inverter: x.inverter, mppt: x.mppt, at: blocks.flatMap((b) => snake(modules, own.filter((i) => modules[i].block === b))), mixed: new Set(blocks.map(planeOf)).size > 1, short: own.length < perString });
+    }
+    return { strings, spare: modules.map((_, i) => i).filter((i) => !used.has(i)) };
+  }
   for (const r of rows) {
     const planes = new Map<string, Map<number, number[]>>();
     modules.forEach((m, i) => {

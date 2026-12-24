@@ -256,6 +256,10 @@ export async function saveSceneWithRetry(designId: string, scene: Scene, signal?
 export const autoCircuit = (designId: string, body: CircuitAutoRequest, signal?: AbortSignal) =>
   engineJson<CircuitAutoResult>(`designs/${enc(designId)}/circuit/auto`, { method: "POST", json: body, signal });
 
+/** Replaces the stored circuit; the engine refuses one that is not wired correctly. */
+export const putCircuit = (designId: string, circuit: CircuitAutoResult["circuit"], signal?: AbortSignal) =>
+  engineJson<unknown>(`designs/${enc(designId)}/circuit`, { method: "PUT", json: circuit, signal });
+
 /** GET of a stored-circuit report. 409 `circuit_missing` becomes EngineError(code "circuit_missing"). */
 export const designReport = <T = unknown>(designId: string, name: string, query: Record<string, string | number | boolean | null | undefined> = {}, signal?: AbortSignal) =>
   engineJson<T>(`designs/${enc(designId)}/${name}${qs(query)}`, { signal });

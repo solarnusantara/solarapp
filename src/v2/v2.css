@@ -214,6 +214,11 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-checks small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .s2-plan{display:block;width:100%;height:372px;background:var(--bg);border:1px solid var(--border);border-radius:8px}
 .s2-plan path,.s2-plan g{cursor:pointer}
+.s2-plan.is-editing{height:min(560px,62vh);touch-action:none}
+.s2-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:172px;overflow:auto}
+.sv2 .s2-chips button{display:flex;align-items:center;gap:6px;min-height:28px;padding:3px 9px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text);font-size:12px}
+.s2-chips i{width:9px;height:9px;border-radius:2px}.s2-chips small{color:var(--text-2);font-size:12px}
+.sv2 .s2-chips .is-on{border-color:var(--text-2);background:var(--border)}.sv2 .s2-chips .is-bad{border-color:var(--red,#ff8f8f)}
 .s2-form{display:flex;flex-direction:column;gap:10px;margin:0}
 .s2-form-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .s2-form select{min-width:0;width:100%}

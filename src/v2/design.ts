@@ -145,6 +145,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       stringCableId: cfg?.stringCableId || rec.stringCableId,
       acCableId: cfg?.acCableId || rec.acCableId,
       manualModulesPerString: cfg?.manualModulesPerString ?? cfg?.modulesPerString ?? null,
+      manualStrings: Array.isArray(cfg?.manualStrings) && cfg.manualStrings.length ? cfg.manualStrings : null,
       tMinC: fin(cfg?.tMinC) ?? rec.tMinC,
       tMaxCellC: fin(cfg?.tMaxCellC) ?? rec.tMaxCellC,
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],

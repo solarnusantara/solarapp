@@ -10,6 +10,8 @@ import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
 import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
 import { localLosses, lossesOf } from "../v2/losses";
 import { fetchStoredConditions } from "../reports/shared";
+import { deriveDesign } from "../v2/design";
+import { withManualStrings } from "./manualStrings";
 import { loadOf, readLoad } from "../v2/load";
 import type { SavedLayout } from "./layoutStore";
 import type {
@@ -223,6 +225,12 @@ export function useEngine(args: {
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
         circuitRes = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
+        const drawn = deriveDesign(p.layout, null).solution?.manualStrings;
+        if (drawn) {
+          const own = withManualStrings(circuitRes, drawn);
+          if (own) { await C.putCircuit(p.link.helio_design_id, own.circuit, ac.signal); circuitRes = own; all.push(`[MANUAL_STRINGS] Memakai ${drawn.length} string yang disusun sendiri di menu String.`); }
+          else all.push("[MANUAL_STRINGS_SKIPPED] Susunan string manual tidak cocok dengan jumlah inverter atau MPPT di perhitungan ini, jadi string dibagi otomatis.");
+        }
         setCircuit(circuitRes);
         for (const i of circuitRes.issues ?? []) all.push(`[${i.code}] ${i.message}`);
       }
