@@ -17,8 +17,10 @@ export const fetchTestDocs = async (project: string, key: string): Promise<{ pro
 /** Makes the PDF on the server and stores it as the next revision. Returns that revision. */
 export async function sendTestDoc(project: string, doc: string, html: string, name: string): Promise<number> {
   const r = await fetch("/api/design/report/pdf", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ html, filename: `${name}.pdf` }) }).catch(() => null);
-  if (!r?.ok || !/pdf/.test(r.headers.get("content-type") ?? "")) throw new Error("PDF tidak berhasil dibuat. Belum ada yang dikirim.");
-  const sent = await fetch(`${base(project)}/${encodeURIComponent(doc)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/pdf" }, body: await r.blob() }).catch(() => null);
+  const pdf = r?.ok ? await r.blob().catch(() => null) : null;
+  // The ERP passes the file on without its type, so the file itself has to say that it is a PDF.
+  if (!pdf || (await pdf.slice(0, 5).text()) !== "%PDF-") throw new Error("PDF tidak berhasil dibuat. Belum ada yang dikirim.");
+  const sent = await fetch(`${base(project)}/${encodeURIComponent(doc)}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/pdf" }, body: pdf }).catch(() => null);
   return (await answer(sent)).rev;
 }
 export const DOC_STATUS: Record<string, string> = { PENDING: "belum ada", SUBMITTED: "menunggu review", A: "disetujui", B: "disetujui dengan catatan", C: "perlu revisi", D: "ditolak", NA: "tidak dipakai" };
