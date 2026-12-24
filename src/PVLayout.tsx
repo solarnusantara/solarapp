@@ -18,6 +18,7 @@ import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
 import { readDraft } from "./v2/draftImage";
+import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
 import { moduleShade, shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
@@ -1160,8 +1161,11 @@ export default function PVLayout({
   /** A drawn outline becomes a segment full of modules, with the settings of the segment worked on last. */
   const addArea = (polygon: Pt[]) => {
     const base = activeSegment ?? segments[0], rest = starter ? [] : segments;
-    const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
-    seg.panels = fill(seg, rest, { obstacles, walkways }, generatePanelsForSegment);
+    let seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
+    const lay = (s: FieldSegment) => fill(s, rest, { obstacles, walkways }, generatePanelsForSegment);
+    // Tables on the ground face the sun, whatever the plot looks like.
+    const rows = settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay), more = rows.segment.rotation ? rows.segment.panels.length - rows.before : 0;
+    seg = rows.segment;
     const alone = rest.length ? generatePanelsForSegment(seg, obstacles, walkways).length : seg.panels.length;
     const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
     if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
@@ -1170,17 +1174,25 @@ export default function PVLayout({
     setSelectedKeepout(null);
     setActiveStep(2);
     setToolMode("select");
-    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
+    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${more > 0 ? ` Baris mengikuti tepi atap, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
   };
   const north = site?.rotationDeg || 0;
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
   const alignTo = (seg: FieldSegment, edge: number) => {
-    const rotation = lineOf(seg.polygon[edge], seg.polygon[(edge + 1) % seg.polygon.length]), [a, b] = faces(rotation, north);
-    const azimuth = Number((apart(a, seg.azimuth) <= apart(b, seg.azimuth) ? a : b).toFixed(1)) % 360;
+    const { rotation, azimuth } = rowsAlong(lineOf(seg.polygon[edge], seg.polygon[(edge + 1) % seg.polygon.length]), seg.azimuth, north);
     const next = refit(segments.map((s) => (s.id === seg.id ? { ...s, rotation: rotation || undefined, azimuth } : s))), now = next.find((s) => s.id === seg.id)!;
     store(next);
     // A segment edited by hand keeps its modules, and refit has said so.
     if (!now.panels.length || (now.panels[0].rot ?? 0) === rotation) setNotice(`Baris sejajar tepi, menghadap ${azimuth.toLocaleString("id-ID")}°. ${now.panels.length ? `${now.panels.length.toLocaleString("id-ID")} modul.` : "Isi segmen dengan modul untuk melihatnya."}`);
+  };
+  /** The same choice for a segment that already exists. Modules somebody placed by hand stay as they are. */
+  const alignBest = (seg: FieldSegment) => {
+    const lay = (s: FieldSegment) => fill(s, segments, { obstacles, walkways }, generatePanelsForSegment);
+    if (seg.panels.length && !isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
+    const { segment, before } = bestRows(seg, north, lay), more = segment.panels.length - before;
+    if (more <= 0) { setNotice(`Arah baris sekarang sudah yang paling banyak, ${before.toLocaleString("id-ID")} modul.`); return; }
+    store(renumber(segments.map((s) => (s.id === seg.id ? segment : s))));
+    setNotice(`${segment.panels.length.toLocaleString("id-ID")} modul, ${more.toLocaleString("id-ID")} lebih banyak. Baris sejajar tepi, menghadap ${segment.azimuth.toLocaleString("id-ID")}°.`);
   };
   const shade = useMemo(() => {
     if (!v2 || !activeSegment?.panels.length || !obstacles.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
@@ -1380,6 +1392,7 @@ export default function PVLayout({
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
       if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
+      if (settings.system !== "Ground-mounted") items.push(["Cari arah baris terbanyak", () => alignBest(seg)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
