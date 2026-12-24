@@ -47,8 +47,8 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
       if (own) {
         const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length), longest = Math.max(0, ...lengths), shortest = lengths.length ? Math.min(...lengths) : 0;
-        // Strings of different length in parallel hold each other back.
-        return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: lengths.length > inputs || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) ? "error" as const : longest !== shortest ? "warn" as const : "ok" as const };
+        // Strings of different length in parallel hold each other back, and the full calculation refuses them.
+        return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: lengths.length > inputs || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) || longest !== shortest ? "error" as const : "ok" as const };
       }
       const strings = Math.floor(g.stringCount / n) + (k < g.stringCount % n ? 1 : 0);
       return { mppt: k + 1, strings, modules: strings * g.modulesPerString - (k === last ? short : 0), longest: k === last && strings === 1 ? g.modulesPerString - short : g.modulesPerString, shortest: g.modulesPerString - (k === last ? short : 0), impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
@@ -84,6 +84,11 @@ export function peSizeMm2(phaseMm2: number): number {
 export function layingText(s: ElectricalSolution): string {
   const f = s.acFactors, n = (v: number) => v.toFixed(2).replace(".", ",");
   return `Udara ${f.airC} °C (${n(f.temp)})${f.circuits < 2 ? "" : f.laying === "touching" ? `, ${f.circuits} kabel rapat di tray (${n(f.group)})` : ", jarak antar kabel paling sedikit 2 × diameter"}`;
+}
+
+/** The MPPTs whose hand-drawn strings differ in length, in words. */
+export function unequalMppts(d: StudioDesign): string[] {
+  return (d.solution?.manualStrings ? inverterRows(d) : []).flatMap((r) => r.mppt.filter((m) => m.longest !== m.shortest).map((m) => `${r.label} MPPT ${m.mppt} (${m.shortest} dan ${m.longest} modul)`));
 }
 
 export interface ProtectionRow { item: string; rule: string; value: number | null; unit: string; digits: number; picked: string | null; check: Check; source: string }
