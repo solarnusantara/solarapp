@@ -13,8 +13,11 @@ const short = (s: string) => s.split(" (")[0];
 function pitch(seg: FieldSegment) {
   const long = Math.max(seg.moduleWidth, seg.moduleHeight), narrow = Math.min(seg.moduleWidth, seg.moduleHeight), wide = seg.orientation === "landscape";
   const w = wide ? long : narrow, h = wide ? narrow : long, seen = planScale(seg), r = (v: number) => Math.round(v * 10) / 10;
-  return { w: r(w * seen.x), h: r(h * seen.y), stepX: (w + seg.gap) * seen.x, stepY: (h + seg.gap) * seen.y, extra: seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0 };
+  return { w: r(w * seen.x), h: r(h * seen.y), stepX: (w + seg.gap) * seen.x, stepY: (h + seg.gap) * seen.y, extra: seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, path: seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0 };
 }
+
+/** Places in line with a module at `from`: next to it, across the wider space between tables or groups, or whole steps away towards `to`. */
+const beside = (from: number, to: number, step: number, extra: number) => [0, step, -step, ...(extra ? [step + extra, -step - extra] : []), Math.round((to - from) / step) * step].map((d) => from + d);
 
 /** Why these modules cannot stand where they are, or null. `moving` are the modules' own ids, so they do not block themselves. */
 export function blockedBy(list: Panel[], seg: FieldSegment, segments: FieldSegment[], k: Keepouts, moving: ReadonlySet<number> = new Set()): string | null {
@@ -35,17 +38,15 @@ export function addModule(segments: FieldSegment[], segId: string, at: Pt, k: Ke
   const seg = segments.find((s) => s.id === segId);
   if (!seg) return { why: "Segmen tidak ditemukan." };
   if (seg.panels.length + 1 > roomFor(seg)) return { why: `${short(seg.name)} dibatasi ${seg.maxKwp?.toLocaleString("id-ID")} kWp dan sudah penuh.` };
-  const { w, h, stepX, stepY, extra } = pitch(seg), rot = seg.rotation || 0, here = spin(at, -rot);
+  const { w, h, stepX, stepY, extra, path } = pitch(seg), rot = seg.rotation || 0, here = spin(at, -rot);
   const top = Math.max(Date.now(), ...segments.map((s) => s.panels.reduce((m, p) => Math.max(m, p.id), 0)));
   const make = (x: number, y: number): Panel => placed({ id: top + 1, x: x - w / 2, y: y - h / 2, w, h, segmentId: seg.id } as Panel, rot);
   const spots: Pt[] = [];
   let next: Pt | null = null, best = Infinity;
   for (const p of seg.panels) { const l = levelled(p), c = { x: l.x + l.w / 2, y: l.y + l.h / 2 }, d = Math.hypot(c.x - here.x, c.y - here.y); if (d < best) { best = d; next = c; } }
   if (next) {
-    const x = next.x + Math.round((here.x - next.x) / stepX) * stepX;
-    // Tables stand further apart than the rows on them, and either can be next.
-    const rows = [0, stepY, -stepY, ...(extra ? [stepY + extra, -stepY - extra] : [])].map((d) => next!.y + d), far = next.y + Math.round((here.y - next.y) / stepY) * stepY;
-    spots.push(...[...rows, far].map((y) => ({ x, y })).filter((s) => Math.abs(s.x - here.x) <= stepX / 2 + 1 && Math.abs(s.y - here.y) <= stepY / 2 + 1).sort((a, b) => Math.abs(a.y - here.y) - Math.abs(b.y - here.y)));
+    const xs = beside(next.x, here.x, stepX, path), ys = beside(next.y, here.y, stepY, extra), off = (s: Pt) => Math.hypot(s.x - here.x, s.y - here.y);
+    spots.push(...ys.flatMap((y) => xs.map((x) => ({ x, y }))).filter((s) => Math.abs(s.x - here.x) <= stepX / 2 + 1 && Math.abs(s.y - here.y) <= stepY / 2 + 1).sort((a, b) => off(a) - off(b)));
   }
   spots.push(here);
   let why: string | null = null;
@@ -62,12 +63,12 @@ export function moveModules(segments: FieldSegment[], ids: ReadonlySet<number>, 
   let by = d;
   const home = snap && segments.find((s) => s.panels.some((p) => p.id === snap.lead));
   if (snap && home) {
-    const rot = home.rotation || 0, { stepX, stepY } = pitch(home), lead = levelled(home.panels.find((p) => p.id === snap.lead)!), flat = spin(d, -rot), to = { x: lead.x + flat.x, y: lead.y + flat.y };
+    const rot = home.rotation || 0, { stepX, stepY, extra, path } = pitch(home), lead = levelled(home.panels.find((p) => p.id === snap.lead)!), flat = spin(d, -rot), to = { x: lead.x + flat.x, y: lead.y + flat.y };
     let next: Pt | null = null, best = Infinity;
     for (const p of home.panels) if (!ids.has(p.id)) { const l = levelled(p), far = Math.hypot(l.x - to.x, l.y - to.y); if (far < best) { best = far; next = l; } }
     if (next) {
-      const off = (v: number, step: number) => { const r = v - Math.round(v / step) * step; return Math.abs(r) <= snap.tol ? r : 0; };
-      by = spin({ x: flat.x - off(to.x - next.x, stepX), y: flat.y - off(to.y - next.y, stepY) }, rot);
+      const off = (v: number, step: number, more: number) => { const r = beside(0, v, step, more).map((s) => v - s).sort((a, b) => Math.abs(a) - Math.abs(b))[0]; return Math.abs(r) <= snap.tol ? r : 0; };
+      by = spin({ x: flat.x - off(to.x - next.x, stepX, path), y: flat.y - off(to.y - next.y, stepY, extra) }, rot);
     }
   }
   const round = (v: number) => Math.round(v * 100) / 100, moved = segments.map((s) => (s.panels.some((p) => ids.has(p.id)) ? { ...s, panels: s.panels.map((p) => (ids.has(p.id) ? { ...p, x: round(p.x + by.x), y: round(p.y + by.y) } : p)) } : s));

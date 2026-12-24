@@ -111,6 +111,9 @@ export interface FieldSegment {
   /** Rows that stand on one table, and the free distance to the next table in mm. Unset: rows only have `gap` between them. */
   tableRows?: number;
   rowSpacing?: number;
+  /** Modules side by side before a path, and how wide that path is in mm. Unset: only `gap` between them. */
+  groupCols?: number;
+  colSpacing?: number;
   /** Rows turned clockwise from level on the canvas, -90 to 90 degrees. */
   rotation?: number;
   /** Power limit: filling stops here. */
@@ -378,10 +381,11 @@ export function generatePanelsForSegment(
   };
 
   const extra = seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, perTable = Math.max(1, Math.round(seg.tableRows || 1));
+  const path = seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0, perGroup = Math.max(1, Math.round(seg.groupCols || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   const eps = rot ? 2 : FIT_EPS_MM;
   for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
-    for (let x = minX; x <= maxX - planW + eps; x += stepX) {
+    for (let x = minX, col = 1; x <= maxX - planW + eps; x += stepX + (col % perGroup ? 0 : path), col++) {
       const level: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(level, setbackPoly, eps)) continue;
       const candidate = placed(level, rot);
@@ -1722,8 +1726,8 @@ export default function PVLayout({
   /** Puts the module or the arrangement of the active segment on every segment. Drawn modules stay as they are until refilled. */
   const copyToAll = (what: "module" | "rows") => {
     if (!activeSegment) return;
-    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing } = activeSegment;
-    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing }) })));
+    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing } = activeSegment;
+    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing }) })));
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
