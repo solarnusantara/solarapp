@@ -80,6 +80,14 @@ it("reads where a photo was taken", () => {
   expect(gpsOf(new ArrayBuffer(10))).toBeNull();
 });
 
+it("a drone picture without EXIF position still says where it was taken", () => {
+  const jpeg = (xmp: string) => new TextEncoder().encode(`....<rdf:Description ${xmp}>`).buffer as ArrayBuffer;
+  expect(gpsOf(jpeg('drone-dji:GpsLatitude="-6.765467785" drone-dji:GpsLongitude="+106.789144902"'))).toEqual({ lat: -6.765468, lng: 106.789145 });
+  expect(gpsOf(jpeg('drone-dji:GpsLatitude="-6.7" drone-dji:GpsLongtitude="+106.7"'))).toEqual({ lat: -6.7, lng: 106.7 });
+  expect(gpsOf(jpeg('drone-dji:GpsLatitude="+0.000000" drone-dji:GpsLongitude="+0.000000"'))).toBeNull();
+  expect(gpsOf(jpeg('drone-dji:GpsLatitude="-6.7"'))).toBeNull();
+});
+
 it("one rod in even soil follows the published formula, and stays empty without a measurement", () => {
   // rho 100, 3 m, 16 mm: 100/(2π·3) · (ln(8·3/0,016) − 1) = 33,5 ohm
   expect(rodOhm({ soilOhmM: 100, rodM: 3, rodMm: 16 })).toBeCloseTo(33.49, 1);

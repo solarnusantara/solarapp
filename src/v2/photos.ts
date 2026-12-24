@@ -6,8 +6,19 @@ export type PhotoSlot = (typeof PHOTO_SLOTS)[number][0];
 export interface Photo { id: string; slot: PhotoSlot; name: string; lat?: number; lng?: number }
 export const slotLabel = (s: PhotoSlot) => PHOTO_SLOTS.find(([id]) => id === s)?.[1] ?? s;
 
-/** Where a JPEG says it was taken (EXIF GPS), or null. */
-export function gpsOf(buf: ArrayBuffer): { lat: number; lng: number } | null {
+/** Where a JPEG says it was taken, or null. Some drone pictures carry it only in the maker's own notes. */
+export const gpsOf = (buf: ArrayBuffer): { lat: number; lng: number } | null => exifGps(buf) ?? droneGps(buf);
+
+const usable = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)
+  ? { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) } : null;
+
+/** DJI writes the position as text in the XMP block; older models spell it "GpsLongtitude". */
+function droneGps(buf: ArrayBuffer) {
+  const text = new TextDecoder("latin1").decode(buf), read = (tag: string) => Number(new RegExp(`drone-dji:${tag}(?:="|>)\\s*([+-]?\\d+(?:\\.\\d+)?)`).exec(text)?.[1] ?? NaN);
+  return usable(read("GpsLatitude"), read("GpsLongt?itude"));
+}
+
+function exifGps(buf: ArrayBuffer): { lat: number; lng: number } | null {
   try {
     const v = new DataView(buf);
     if (v.getUint16(0) !== 0xffd8) return null;
@@ -31,8 +42,7 @@ export function gpsOf(buf: ArrayBuffer): { lat: number; lng: number } | null {
     };
     const lat = read(1, 2, "S"), lng = read(3, 4, "W");
     // Phones without a fix write zeros.
-    return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)
-      ? { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) } : null;
+    return usable(lat, lng);
   } catch { return null; }
 }
 
