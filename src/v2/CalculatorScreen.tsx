@@ -11,6 +11,7 @@ import { Card, Cell, Empty, Row, Screen, Section, Title } from "./ui";
 import type { ModuleId } from "./steps";
 import { SIZING_DEFAULTS, sizeSystems, sizingInputs, topologyOf, type SizingInputs, type Topology } from "./sizing";
 import type { StudioData } from "./useStudioData";
+import LoadUpload from "./LoadUpload";
 
 type Column = "kwhTotal" | "kwhLwbp";
 const TOPOLOGY: Record<Topology, string> = { onGrid: "On-grid", hybrid: "Hybrid", offGrid: "Off-grid" };
@@ -155,6 +156,7 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
         </div>
         <p className="s2-note">Kapasitas on-grid = kWh siang x porsi dipakai sendiri / (jam puncak matahari x PR), paling besar sebatas daya sambung PLN. Tanpa LWBP, kWh siang diperkirakan dari jam operasi: 80 % untuk satu shift, 50 % dua shift, 40 % untuk 24 jam.</p>
       </Section>
+      <LoadUpload data={data} go={go} />
     </Screen>
   );
 }

@@ -31,7 +31,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const { layout, project, design: d } = given, proposed = unplaced(d), plan = planOf(d, layout);
   if (!plan) return null;
   const s = d.solution, rows = inverterRows(d), prot = rows.map((_, i) => protection(d, rows, i)!), inputs = mountingInputs(layout), meta = reportMeta(layout), turn = Number((layout?.site as any)?.rotationDeg) || 0;
-  const strings = s ? stringPlan(plan.modules, (b) => `${plan.blocks[b]?.tilt}/${plan.blocks[b]?.azimuth}`, rows, s.chosenModulesPerString) : null;
+  const strings = s ? stringPlan(plan.modules, (b) => `${plan.blocks[b]?.tilt}/${plan.blocks[b]?.azimuth}`, rows, s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id)) : null;
   const date = (meta.date ? new Date(meta.date) : new Date()).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
   const placeNote = proposed ? ["Posisi inverter dan ACDB adalah usulan otomatis, belum dikonfirmasi."] : [], placeGap = proposed ? ["Konfirmasi posisi inverter dan panel AC"] : [];
 

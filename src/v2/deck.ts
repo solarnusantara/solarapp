@@ -59,6 +59,8 @@ export interface DeckInput {
   project: Project; design: StudioDesign; energy: Energy; report: ReportMeta; deck: DeckMeta;
   /** From the project's saved economics; null when nobody saved a tariff. */
   tariffIdr: number | null;
+  /** Part of the energy used on site, when the load was measured. */
+  usedShare?: number | null;
   /** "Golongan tarif" of the power calculator, empty without a customer ID. */
   tariffGroup: string;
   supply: string;
@@ -70,7 +72,7 @@ export interface DeckFacts {
   tariff: string; savingsIdr: number | null;
 }
 
-export function deckFacts({ project, design: d, energy: e, report, deck, tariffIdr, tariffGroup, supply, starter }: DeckInput): DeckFacts {
+export function deckFacts({ project, design: d, energy: e, report, deck, tariffIdr, usedShare, tariffGroup, supply, starter }: DeckInput): DeckFacts {
   const s = d.solution, client = project.client_name?.trim() || project.name, kind = KIND[d.ground ? "Ground-mounted" : project.type === "Carport" ? "Carport" : "Rooftop"];
   const place = deck.place || project.city?.trim() || "", tariff = deck.tariff || tariffGroup.trim(), kwp = kw(d.dcKwp);
   const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0]].filter(([n, p]) => n > 0 && p > 0) : [];
@@ -80,7 +82,7 @@ export function deckFacts({ project, design: d, energy: e, report, deck, tariffI
   const tilt = d.tiltSet && tilts.length ? ` (Tilt ${tilts.map((t) => num(t, t % 1 ? 1 : 0)).join("°, ")}°)` : "";
   const months = e.monthlyKwh.map((k, i) => ({ k, i })).filter((x): x is { k: number; i: number } => isNum(x.k));
   const top = months.length === 12 ? months.reduce((a, b) => (b.k > a.k ? b : a)) : null, low = months.length === 12 ? months.reduce((a, b) => (b.k < a.k ? b : a)) : null;
-  const savingsIdr = isNum(tariffIdr) && tariffIdr > 0 ? e.p50Kwh * tariffIdr : null, co2 = report.co2 === null ? null : (e.p50Kwh / 1000) * report.co2;
+  const savingsIdr = isNum(tariffIdr) && tariffIdr > 0 ? e.p50Kwh * (usedShare ?? 1) * tariffIdr : null, co2 = report.co2 === null ? null : (e.p50Kwh / 1000) * report.co2;
   const pr = report.pr.mode !== "hidden" && isNum(e.prPct) ? ` with an indicative Performance Ratio of ${num(e.prPct, 1)}%` : "";
   const connection = (project.connection_type ?? "On-Grid").toUpperCase().replace("-", " ");
   const carbon = co2 === null ? "" : `an estimated carbon emission reduction of ${num(co2, 1)} ton CO₂/year`;
@@ -98,7 +100,7 @@ export function deckFacts({ project, design: d, energy: e, report, deck, tariffI
     analysis: [
       `${starter ? `Based on the target capacity, the indicative ${kind[1]}` : `Based on the engineering analysis, the installable ${kind[1]}`} PV capacity is ${num(d.dcKwp, 2)} kWp (DC/AC ratio ${num(s?.dcAcRatio, 2)})${pr}.`,
       `The average specific yield is ${num(e.specificYield)} kWh/kWp/year${place ? ` for the ${place} area` : ""} (based on ${e.weather}${isNum(e.ghi) ? `, GHI ${num(e.ghi, 1)} kWh/m²/year` : ""}).`,
-      `Estimated electricity produced by the PV system is ${num(e.p50Kwh / 1000, 1)} MWh/year (P50) or ~${num(Math.round(e.p50Kwh / 1200) * 100)} kWh/month${savingsIdr === null ? "" : `, equivalent to ${rp(savingsIdr)}/year (~${rp(savingsIdr / 12)}/month, ${tariff ? `tariff ${tariff}, ` : ""}Rp ${num(tariffIdr, 2)}/kWh)`}.`,
+      `Estimated electricity produced by the PV system is ${num(e.p50Kwh / 1000, 1)} MWh/year (P50) or ~${num(Math.round(e.p50Kwh / 1200) * 100)} kWh/month${savingsIdr === null ? "" : `, equivalent to ${rp(savingsIdr)}/year (~${rp(savingsIdr / 12)}/month, ${tariff ? `tariff ${tariff}, ` : ""}${isNum(usedShare) ? `${num(usedShare * 100, 1)}% used on site, ` : ""}Rp ${num(tariffIdr, 2)}/kWh)`}.`,
       ...(top && low ? [`Peak production occurs in ${MONTHS_EN[top.i]} (${num(top.k / 1000, 1)} MWh) and lowest in ${MONTHS_EN[low.i]} (${num(low.k / 1000, 1)} MWh)${carbon ? `, with ${carbon}` : ""}.`] : carbon ? [`The system gives ${carbon}.`] : []),
     ],
   };

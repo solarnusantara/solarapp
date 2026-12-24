@@ -10,6 +10,9 @@ import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
 import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
 import { localLosses, lossesOf } from "../v2/losses";
 import { fetchStoredConditions } from "../reports/shared";
+import { deriveDesign } from "../v2/design";
+import { withManualStrings } from "./manualStrings";
+import { loadOf, readLoad } from "../v2/load";
 import type { SavedLayout } from "./layoutStore";
 import type {
   CircuitAutoRequest, CircuitAutoResult, ComponentSku, EngineInputs, EngineLink, EngineResultSummary, EngineStateResponse, WeatherChoice,
@@ -128,7 +131,7 @@ export function useEngine(args: {
       ? nearestRegion(adapter.latitude, adapter.longitude, sites) : null;
     const inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
     const built = buildSimulationInput({ projectName, adapter, inputs, regionId });
-    if (!built.input) { setErrors(built.errors); setStatus("error"); setError(null); return null; }
+    if (!built.input) { setErrors(built.errors); setStatus("error"); setStep(""); setError(null); return null; }
     setErrors([]);
 
     setStep("Menghubungkan ke SolarApp Engine Studio");
@@ -151,7 +154,7 @@ export function useEngine(args: {
       const req = circuitRequest(p.inputs);
       if (!req || "error" in req) {
         setErrors([req ? req.error : "Pilih modul dan inverter (beserta karakterisasinya) dulu."]);
-        setStatus("error"); return false;
+        setStatus("error"); setStep(""); return false;
       }
       setStep("Membuat sirkuit (SolarApp Engine)");
       const res = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
@@ -167,6 +170,8 @@ export function useEngine(args: {
     try {
       const p = await prepare(ac.signal);
       if (!p) return false;
+      const req = circuitRequest(p.inputs);
+      if (req && "error" in req) { setErrors([req.error]); setStatus("error"); setStep(""); return false; }
       const all = [...p.adapter.warnings.map(fmtAdapter)];
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
@@ -217,13 +222,15 @@ export function useEngine(args: {
       if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
-      const req = circuitRequest(p.inputs);
-      if (req && "error" in req) {
-        setErrors([req.error]); setStatus("error"); return false;
-      }
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
         circuitRes = await C.autoCircuit(p.link.helio_design_id, req, ac.signal);
+        const drawn = deriveDesign(p.layout, null).solution?.manualStrings;
+        if (drawn) {
+          const own = withManualStrings(circuitRes, drawn);
+          if (own) { await C.putCircuit(p.link.helio_design_id, own.circuit, ac.signal); circuitRes = own; all.push(`[MANUAL_STRINGS] Memakai ${drawn.length} string yang disusun sendiri di menu String.`); }
+          else all.push("[MANUAL_STRINGS_SKIPPED] Susunan string manual tidak cocok dengan jumlah inverter atau MPPT di perhitungan ini, jadi string dibagi otomatis.");
+        }
         setCircuit(circuitRes);
         for (const i of circuitRes.issues ?? []) all.push(`[${i.code}] ${i.message}`);
       }
@@ -233,7 +240,11 @@ export function useEngine(args: {
       // helio's simulate only uses the circuit carried in the input; circuit/auto stores it on the
       // design but does not inject it. Without this the run falls back to the lump plant (one
       // inverter per plane, AC = inverter_ac_kw per plane) and gives badly wrong clipping/AC.
-      const simInput = circuitRes?.circuit ? { ...p.input, circuit: circuitRes.circuit as typeof p.input.circuit } : p.input;
+      const measured = loadOf(p.layout), load = measured && await readLoad(projectId as string, measured.id).catch(() => { throw new Error("Data beban proyek tidak terbaca dari server. Coba lagi, atau lepas datanya di Kalkulator daya."); });
+      const simInput = {
+        ...p.input, ...(circuitRes?.circuit ? { circuit: circuitRes.circuit as typeof p.input.circuit } : {}),
+        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}` } } : {}),
+      };
       const sim = await C.simulate(simInput, { condition_set_id: p.link.helio_condition_set_id }, { signal: ac.signal, onStatus: (s) => setStep(`Simulasi: ${s}`) });
       for (const w of sim.warnings) all.push(w);
 
@@ -262,6 +273,7 @@ export function useEngine(args: {
         circuit_auto: circuitRes,
         design_key: p.key,
         conditions_applied: applied,
+        load_id: measured?.id ?? null,
         components: { module: await sku(p.inputs.module_sku_id), inverter: await sku(p.inputs.inverter_sku_id) },
       };
       setStep("Menyimpan hasil");

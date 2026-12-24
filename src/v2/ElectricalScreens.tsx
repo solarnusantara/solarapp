@@ -4,7 +4,9 @@ import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react"
 import { ProtectionPanel, StringingPanel, WireSchedulePanel } from "../engine/EngineElectrical";
 import { CABLE_AIR_C } from "../electricalEngine";
 import { AUTHENTIC_INVERTERS } from "../pvDatabase";
+import type { ManualString } from "../electricalEngine";
 import CatalogPicker from "./CatalogPicker";
+import StringEditor, { EditStrings } from "./StringEditor";
 import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { num } from "./format";
 import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
@@ -119,8 +121,13 @@ function InverterForm({ data }: { data: StudioData }) {
   /** Forgets the chosen inverter, so the suggestion follows the modules again. */
   const follow = async () => {
     setState({ busy: true, error: null, done: false });
-    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [] });
+    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [], manualStrings: null });
     setState({ busy: false, error, done: false });
+  };
+  const drop = async () => {
+    setState({ busy: true, error: null, done: false });
+    const error = await data.saveElectrical({ secondaryInverterId: null, secondaryInverterCount: 0 });
+    setState({ busy: false, error, done: !error });
   };
   const saveIfChanged = () => { if (JSON.stringify(form) !== JSON.stringify(shown.current.sent)) void save(form); };
   return (
@@ -128,9 +135,10 @@ function InverterForm({ data }: { data: StudioData }) {
       <form className="s2-form" onSubmit={(e) => { e.preventDefault(); saveIfChanged(); }}>
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
+        {s.secondaryInverter && <p className="s2-note">Ditambah {num(s.secondaryInverterCount)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" disabled={state.busy} onClick={() => void drop()}>Lepas inverter kedua</button></p>}
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
-          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" placeholder={`Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
+          <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" disabled={!!s.manualStrings} placeholder={s.manualStrings ? "Disusun sendiri" : `Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
         </div>
         {!data.design.inverterChosen && <button type="button" className="s2-btn is-wide" disabled={!valid || state.busy} onClick={() => void save(form, true)}>{state.busy ? "Menyimpan" : "Kunci pilihan ini"}</button>}
         {data.design.inverterChosen && <button type="button" className="s2-link" disabled={state.busy} onClick={() => void follow()}>Ikuti saran otomatis lagi</button>}
@@ -143,6 +151,9 @@ function InverterForm({ data }: { data: StudioData }) {
 export function StringScreen({ data, go }: Props) {
   const { rows, at, pick, row } = useInverter(data);
   const s = data.design.solution;
+  const [editing, setEditing] = useState<{ project: string | undefined; list: ManualString[] } | null>(null);
+  const draft = editing && editing.project === data.project?.id ? editing.list : null;
+  const setDraft = (list: ManualString[] | null) => setEditing(list && { project: data.project?.id, list });
   if (!s || !row) return <NoLayout go={go} title="String" />;
   const inv = row.inverter;
   const spare = rows.reduce((a, r) => a + r.unassigned, 0);
@@ -150,7 +161,7 @@ export function StringScreen({ data, go }: Props) {
     <div className="s2-with-left">
       <InverterList rows={rows} at={at} pick={pick}>
         <p className="s2-note">{num(s.totalStrings)} string, {num(s.totalModules - spare)} dari {num(s.totalModules)} modul terhubung.</p>
-        {spare > 0 && <p className="s2-note is-warn">{num(spare)} modul belum masuk string. Ubah modul per string atau jumlah modul.</p>}
+        {spare > 0 && <p className="s2-note is-warn">{num(spare)} modul belum masuk string. {s.manualStrings ? "Masukkan lewat Ubah string." : "Ubah modul per string atau jumlah modul, atau susun sendiri."}</p>}
       </InverterList>
       <Screen label="String" side={<>
         <InverterForm data={data} />
@@ -165,21 +176,21 @@ export function StringScreen({ data, go }: Props) {
           <ul className="s2-checks">{s.validations.map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
         </Section>
       </>}>
-        <Plan data={data} at={at} pick={pick} />
+        {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <Plan data={data} at={at} pick={pick} />}
         <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
           <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
             cols={[
               { head: "MPPT", cell: (r) => `MPPT ${r.mppt}` },
               { head: "String", right: true, cell: (r) => num(r.strings) },
               { head: "Modul", right: true, cell: (r) => num(r.modules) },
-              { head: "Voc maks", right: true, cell: () => `${num(s.stringVocColdV, 1)} V` },
-              { head: "Vmp min", right: true, cell: () => `${num(s.stringVmpHotV, 1)} V` },
+              { head: "Voc maks", right: true, cell: (r) => `${num(r.longest * s.vocColdPerMod, 1)} V` },
+              { head: "Vmp min", right: true, cell: (r) => `${num(r.shortest * s.vmpHotPerMod, 1)} V` },
               { head: "Imp", right: true, cell: (r) => `${num(r.impA, 1)} A` },
               { head: "Input", cell: (r) => <CheckMark v={r.check} /> },
             ]} />
-          <p className="s2-note">String dibagi rata ke semua MPPT.</p>
+          <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
-        <EngineReport id={data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
+        <EngineReport id={s.manualStrings ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
       </Screen>
     </div>
   );

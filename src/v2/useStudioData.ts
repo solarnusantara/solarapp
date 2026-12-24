@@ -16,7 +16,9 @@ import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { collectWarnings, type Warning } from "./warnings";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
-import { loadWeather, weatherOf } from "./weather";
+import { weatherOf } from "./weather";
+import { knownSim, simKey, simulate } from "./simulate";
+import { loadOf, readLoad, selfUse, selfUseOf, totalOf, type LoadChoice, type LoadFile, type SelfUse } from "./load";
 import { shadingOf, type Shading } from "./shading";
 
 export type Status = "idle" | "loading" | "ok" | "error";
@@ -32,6 +34,12 @@ export interface StudioData {
   energyStatus: Status;
   /** The hourly simulation behind `energy`; null when the linked engine supplied it. */
   sim: api.HourlySimResponse | null;
+  /** What was asked of the simulation, also while the engine supplies the energy. */
+  simRequest: api.HourlySimRequest | null;
+  /** Measured load of the building, when somebody uploaded it. */
+  load: LoadChoice | null;
+  /** Production in `forReport` set against that load; null without load or without hourly production. */
+  selfUse: SelfUse | null;
   losses: ProjectLosses;
   shading: Shading;
   /** Every loss assumption was set for this project. */
@@ -45,8 +53,17 @@ export interface StudioData {
   saveElectrical: (patch: Partial<ElectricalDesignConfig>) => Promise<string | null>;
 }
 
-/** Same request, same answer: moving between tabs must not run the simulation again. */
-const simCache = new Map<string, api.HourlySimResponse>();
+/** Production against the measured load: from the engine when it ran with this load, otherwise hour by hour here. */
+export function selfUseFor(e: Energy, engine: EngineResultSummary | null, sim: api.HourlySimResponse | null, load: LoadChoice, file: LoadFile | null): SelfUse | null {
+  if (engine) {
+    const made = Number(engine.output.annual_p50_kwh), used = Number(engine.output.annual_self_consumed_kwh);
+    return engine.load_id === load.id && made > 0 && used >= 0 ? selfUseOf(load.kwh, (used * e.p50Kwh) / made, e.p50Kwh) : null;
+  }
+  if (!sim?.hourlyAcKwh || sim.utcOffsetH === undefined || !file || !(totalOf(sim.hourlyAcKwh) > 0)) return null;
+  // The hours leave 29 February out, so they are scaled to the yearly figure on screen.
+  const f = e.p50Kwh / totalOf(sim.hourlyAcKwh);
+  return selfUse(sim.hourlyAcKwh.map((v) => v * f), sim.utcOffsetH, file);
+}
 
 export function useStudioData(project: Project | null, active: string): StudioData {
   const id = project?.id ?? null;
@@ -86,7 +103,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   }, [id, active, tick]);
 
   const current = layout.id === id ? layout.data : null;
-  useEffect(() => loadUsedComponents(current), [current]);
+  useEffect(() => { void loadUsedComponents(current); }, [current]);
   const design = useMemo(() => deriveDesign(current, project), [current, project, catalogVersion]);
   const [stored, setStored] = useState<{ id: string; data: ConditionSetSettings | null } | null>(null);
   useEffect(() => {
@@ -107,26 +124,32 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   // A percentage somebody typed for this project goes before the calculation.
   const shading = useMemo(() => shadingOf(current, design), [current, design]);
   const shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
-  const req = useMemo(() => (layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition, shade) : null), [design, condition, shade, layout.id, layout.status, id]);
+  const load = loadOf(current), loadId = load?.id ?? null;
+  const [loadFile, setLoadFile] = useState<{ id: string; data: LoadFile } | null>(null);
+  useEffect(() => {
+    if (!id || !loadId) return;
+    let live = true;
+    readLoad(id, loadId).then((data) => live && setLoadFile({ id: loadId, data }), () => {});
+    return () => { live = false; };
+  }, [id, loadId, tick]);
+  const req = useMemo(() => {
+    const r = layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition, shade) : null;
+    return r && loadId ? { ...r, includeHourly: true } : r;
+  }, [design, condition, shade, layout.id, layout.status, id, loadId]);
   const weatherId = weatherOf(current)?.id ?? null;
-  const key = req && engineReady && !engineEnergy ? JSON.stringify([req, weatherId]) : null;
+  const key = req && engineReady && !engineEnergy ? simKey(req, weatherId) : null;
   const reqRef = useRef({ req, id, weatherId });
   reqRef.current = { req, id, weatherId };
   useEffect(() => {
     if (!key) return;
-    const hit = simCache.get(key);
+    const hit = knownSim(key);
     if (hit) { setSim({ key, data: hit, status: "ok" }); return; }
     let live = true;
     // Keep the previous numbers while the new ones are computed; the footer marks them as old.
     setSim((s) => ({ key, data: s.data, status: "loading" }));
     const timer = window.setTimeout(async () => {
       const now = reqRef.current;
-      const weather = now.weatherId ? await loadWeather(now.id!, now.weatherId).catch(() => null) : undefined;
-      let res = weather === null ? null : await api.runHourlySimulation({ ...now.req!, weather });
-      // Numbers from other weather than the project chose are worse than no numbers.
-      if (weather && res && res.weatherName !== weather.name) res = null;
-      if (res && res.planes !== now.req!.planes!.length) res = null;
-      if (res) simCache.set(key, res);
+      const res = await simulate(now.id!, now.req!, now.weatherId);
       if (live) setSim({ key, data: res, status: res ? "ok" : "error" });
     }, 400);
     return () => { live = false; window.clearTimeout(timer); };
@@ -144,6 +167,10 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     [engineEnergy, key, sim.data, losses, shade, current],
   );
   const forReport = useMemo(() => energy && reportEnergy(energy, reportMeta(current).pr), [energy, current]);
+  const use = useMemo(() => {
+    if (!forReport || !load) return null;
+    return selfUseFor(forReport, engineEnergy ? engineResult : null, sim.key === key ? sim.data : null, load, loadFile?.id === load.id ? loadFile.data : null);
+  }, [forReport, load?.id, loadFile, engineEnergy, engineResult, sim, key]);
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
@@ -160,5 +187,5 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     return ok ? null : session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.";
   }, [id, session, design.config]);
 
-  return { sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, shading, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, forReport, energyStatus, conditionSaved, warnings, retry };
+  return { simRequest: req, load, selfUse: use, sim: key ? sim.data : null, engineDesignId: engineReady ? engine.designId : null, saveElectrical, session, project, losses, shading, layout: current, layoutStatus: layout.id === id ? layout.status : "loading", design, engineResult, energy, forReport, energyStatus, conditionSaved, warnings, retry };
 }

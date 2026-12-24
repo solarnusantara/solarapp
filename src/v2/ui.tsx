@@ -81,12 +81,14 @@ export function Bars({ values, labels, format, height = 214, label, tickEvery = 
 }) {
   const known = values.filter((v): v is number => v !== null);
   const max = Math.max(...known, 0), min = Math.min(...known);
+  // Equal bars carry one label between them, or the numbers run into each other.
+  const marks = known.length > 1 ? [values.indexOf(max), values.indexOf(min)] : [];
   const plot = height - 44;
   return (
     <figure className="s2-bars" style={{ height }} aria-label={label}>
       <ol>
         {values.map((v, i) => {
-          const marked = v !== null && known.length > 1 && (v === max || v === min);
+          const marked = v !== null && marks.includes(i);
           return (
             <li key={labels[i]} title={v === null ? `${labels[i]}: tidak ada data` : `${labels[i]}: ${format(v)}`}>
               {marked && <em>{format(v)}</em>}

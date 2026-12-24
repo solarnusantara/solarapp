@@ -37,7 +37,7 @@ describe("electrical tables", () => {
 
 describe("protection", () => {
   const withFuse = (d: StudioDesign, maxSeriesFuse: number | undefined, isc = 14): StudioDesign => ({ ...d, solution: { ...d.solution!, moduleSpec: { ...d.solution!.moduleSpec, maxSeriesFuse, isc } } });
-  const rowsWith = (d: StudioDesign, strings: number) => inverterRows(d).map((r) => ({ ...r, mppt: [{ mppt: 1, strings, modules: 0, impA: 0, check: "ok" as const }] }));
+  const rowsWith = (d: StudioDesign, strings: number) => inverterRows(d).map((r) => ({ ...r, mppt: [{ mppt: 1, strings, modules: 0, longest: 1, shortest: 1, impA: 0, check: "ok" as const }] }));
   it("picks the next standard breaker above 1.25 Ib", () => {
     expect(nextUp(BREAKERS_A, 300.6)).toBe(315);
     expect(nextUp(BREAKERS_A, 315)).toBe(315);

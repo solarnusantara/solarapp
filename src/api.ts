@@ -460,6 +460,8 @@ export type HourlySimRequest = {
   planes?: Array<{ tiltDeg: number; azimuthDeg: number; kwp: number; beamShade?: number[][]; diffuseShade?: number }>;
   /** One year of hourly weather; the server uses NASA POWER for `weatherYear` without it. */
   weather?: { name: string; utcOffsetH: number; instantH: number; ghi: number[]; dni: number[]; dhi: number[]; temp: number[]; wind: number[] };
+  /** Ask for the energy of every hour as well. */
+  includeHourly?: boolean;
 };
 
 export type HourlySimResponse = {
@@ -507,6 +509,10 @@ export type HourlySimResponse = {
     clippingKwh: number;
   }>;
   heatmap12x24: number[][];
+  /** AC energy of 8,760 hours, kWh, when asked for; missing on servers that cannot. */
+  hourlyAcKwh?: number[];
+  /** Clock of those hours. Filled in by the browser. */
+  utcOffsetH?: number;
   assumptions: {
     thermalModel: string;
     iamModel: string;

@@ -114,7 +114,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     </Screen>
   );
 
-  const a = money && money !== "failed" && money.id === id ? money.a : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a) : null;
+  const a = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
   const p90 = e.pValues.find((p) => p.p === 90)?.kwh;
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -217,7 +217,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Asumsi</h2><Pairs rows={[["Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
-    <p className="note">Hemat dihitung seolah semua energi dipakai sendiri. Pajak, pinjaman dan penggantian inverter belum termasuk.</p>
+    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.</p>
   </> });
   const yearTable = (list: typeof future) => <T head={["Tahun", "Energi, MWh", "Dari tahun 1", ...(m.co2 !== null ? ["CO₂, ton"] : [])]} right={[1, 2, 3]} rows={list.map((y) => [y.year, num(y.kwh / 1000, 1), `${num((y.kwh / e.p50Kwh) * 100, 1)} %`, ...(m.co2 !== null ? [num(tons(y.kwh), 0)] : [])])} />;
   pages.push({ key: "years", title: "Proyeksi tahunan", body: <>

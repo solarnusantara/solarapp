@@ -3,7 +3,7 @@
 import type { EconomicsData } from "../api";
 import type { BoqItem } from "./boq";
 
-async function read(url: string): Promise<any> {
+export async function read(url: string): Promise<any> {
   const r = await fetch(url, { credentials: "same-origin" });
   // An expired session answers with the login page.
   if (!r.ok || r.redirected) throw new Error(`${url}: ${r.status}`);

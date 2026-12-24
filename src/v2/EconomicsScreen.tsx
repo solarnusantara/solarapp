@@ -59,7 +59,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     if (t.beforeTax > 0) save({ capexIdr: Math.round(t.beforeTax) });
     else setNote({ text: "Belum ada harga di BoQ.", bad: true });
   };
-  const e = useMemo(() => (energy && a ? economics(energy.p50Kwh, a) : null), [energy, a]);
+  const use = data.selfUse, e = useMemo(() => (energy && a ? economics(energy.p50Kwh, a, use?.share) : null), [energy, a, use?.share]);
   if (!energy || !a || !e) return (
     <Screen label="Ekonomi"><Title>Ekonomi</Title>
       {failed ? <Empty title="Asumsi belum bisa dibuka" body="Server tidak menjawab atau sesi berakhir. Tidak ada yang diubah." action={<button type="button" className="s2-btn" onClick={() => setTick((n) => n + 1)}>Coba lagi</button>} />
@@ -73,14 +73,15 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
     ...(pr.mode === "manual" ? [{ id: "pr", title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
     // With zero export the engine has already taken off what the load could not use.
-    ...(energy.exportCutKwh ? [] : [{ id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil." }]),
+    ...(use || energy.exportCutKwh ? [] : [data.load ? { id: "load", title: "Beban belum dicocokkan dengan energi", body: energy.source === "engine" ? "Hasil Hitung dijalankan sebelum data beban ini. Hitung ulang supaya hemat memakai porsi yang benar-benar terpakai." : "Hemat sementara dihitung seolah semua energi terpakai sendiri." }
+      : { id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.", action: { label: "Unggah data beban", to: "calculator" as ModuleId } }]),
     ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
   ];
   const side = (
     <>
       <WarningList items={need} go={go} />
       <Section title="Cara menghitung">
-        <p className="s2-note">Hemat = energi P50 × tarif tahun itu. O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
+        <p className="s2-note">{use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
       </Section>
       <button type="button" className="s2-btn is-wide" onClick={() => download(`Ekonomi ${data.project?.name ?? ""}.csv`, economicsCsv(e))}><Download size={14} aria-hidden="true" />Unduh arus kas CSV</button>
     </>
@@ -89,7 +90,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     <Screen label="Ekonomi" side={side}>
       <div className="s2-cols">
         <div>
-          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh dan tarif Rp ${num(a.tariffIdr, 2)}/kWh.`}>Ekonomi</Title>
+          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""} dan tarif Rp ${num(a.tariffIdr, 2)}/kWh.`}>Ekonomi</Title>
           <div className="s2-big"><b key={Math.round(e.years[0].savings / 1e6)} className="s2-tick">{rupiah(e.years[0].savings)}</b><span>hemat tagihan, tahun pertama</span></div>
           <Section title="Hemat kumulatif" end={<span className="s2-unit">Rp miliar</span>}>
             <Bars label="Hemat kumulatif per tahun dalam miliar rupiah" tickEvery={5} labels={e.years.map((y) => String(y.year))} values={e.years.map((y) => y.cumulativeSavings / 1e9)} format={(v) => num(v, v < 10 ? 2 : 1)} />

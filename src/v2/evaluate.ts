@@ -1,0 +1,60 @@
+// The numbers of a project that is not open, worked out the same way the screens do it. Used to set versions side by side.
+import type { Project } from "../api";
+import { loadUsedComponents } from "../catalogSearch";
+import { getEngineState } from "../engine/client";
+import { engineNote } from "../engine/designKey";
+import type { SavedLayout } from "../engine/layoutStore";
+import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
+import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
+import { assumptionsFrom, economics, type Assumptions, type Economics } from "./economics";
+import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
+import { loadOf, readLoad, type LoadChoice, type SelfUse } from "./load";
+import { localLosses, lossesOf } from "./losses";
+import { reportMeta } from "./report";
+import { shadingOf } from "./shading";
+import { simulate } from "./simulate";
+import { read, readEconomics } from "./stored";
+import { selfUseFor } from "./useStudioData";
+import { weatherOf } from "./weather";
+
+export interface Evaluation { project: Project; design: StudioDesign; energy: Energy | null; load: LoadChoice | null; selfUse: SelfUse | null; assumptions: Assumptions | null; money: Economics | null; /** Why something is missing or not comparable. */ notes: string[] }
+
+export async function evaluate(project: Project): Promise<Evaluation> {
+  const id = project.id, notes: string[] = [];
+  const [doc, stored, engine, saved] = await Promise.all([
+    read(`/api/design/projects/${encodeURIComponent(id)}/layout`).catch(() => { throw new Error(`${project.name} tidak terbaca dari server.`); }),
+    fetchStoredConditions(id), getEngineState(id).then((s) => s.helio_last_result ?? null, () => null), readEconomics(id).catch(() => undefined),
+  ]);
+  const layout: SavedLayout | null = doc && Object.keys(doc).length ? doc : null;
+  await loadUsedComponents(layout);
+  const design = deriveDesign(layout, project), losses = lossesOf(layout, localLosses(id) ?? stored), load = loadOf(layout), aside = engineNote(engine, layout);
+  let raw = aside ? null : energyFromEngine(engine, losses.condition, losses.own), sim = null;
+  const usedEngine = !!raw;
+  if (aside) notes.push("Hasil Hitung sudah usang, memakai simulasi per jam.");
+  if (!raw) {
+    const shading = shadingOf(layout, design), shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
+    const req = buildSimRequest(design, losses.condition, shade);
+    sim = req && await simulate(id, load ? { ...req, includeHourly: true } : req, weatherOf(layout)?.id ?? null);
+    const hourly = energyFromHourly(sim, losses.condition, losses.own, !!shade);
+    raw = hourly && withOverrides(hourly, sharedOverrides(layout));
+    if (!raw) notes.push(req ? "Simulasi energi tidak menjawab." : design.modules ? "Lokasi belum diisi." : "Layout belum digambar.");
+  }
+  const energy = raw && reportEnergy(raw, reportMeta(layout).pr);
+  const file = load && energy && !usedEngine ? await readLoad(id, load.id).catch(() => null) : null;
+  const selfUse = energy && load ? selfUseFor(energy, usedEngine ? engine : null, sim, load, file) : null;
+  if (saved === undefined) notes.push("Asumsi ekonomi tidak terbaca.");
+  const assumptions = saved === undefined ? null : assumptionsFrom(saved);
+  return { project, design, energy, load, selfUse, assumptions, money: energy && assumptions ? economics(energy.p50Kwh, assumptions, selfUse?.share) : null, notes };
+}
+
+/** Differences that have nothing to do with the design itself. */
+export function unfair(all: Evaluation[]): string[] {
+  const differs = (f: (e: Evaluation) => unknown) => new Set(all.map(f)).size > 1, out: string[] = [], ran = all.filter((e) => e.energy);
+  if (new Set(ran.map((e) => e.energy!.source)).size > 1) out.push("Sebagian energi dari Hitung, sebagian dari simulasi per jam. Jalankan Hitung di semuanya supaya selisihnya murni dari desain.");
+  if (new Set(ran.map((e) => e.energy!.weather)).size > 1) out.push("Sumber cuacanya berbeda.");
+  if (differs((e) => (e.design.coords ? `${e.design.coords.lat.toFixed(3)},${e.design.coords.lng.toFixed(3)}` : ""))) out.push("Lokasinya berbeda.");
+  if (differs((e) => e.selfUse !== null)) out.push("Hanya sebagian yang punya data beban, jadi hematnya tidak dihitung dengan cara yang sama.");
+  const terms = (a: Assumptions | null) => a && [a.tariffIdr, a.escalationPct, a.omPct, a.degradationPct, a.discountRatePct, a.lifetimeYears].join();
+  if (differs((e) => terms(e.assumptions))) out.push("Tarif atau asumsi ekonominya berbeda.");
+  return out;
+}

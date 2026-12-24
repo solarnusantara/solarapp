@@ -67,6 +67,9 @@ export interface EquipmentPin {
   userDragged?: boolean;
 }
 
+/** One string somebody drew: modules by their number in the layout, inverter counted from 0, MPPT from 1. */
+export interface ManualString { inverter: number; mppt: number; modules: number[] }
+
 export interface ElectricalDesignConfig {
   inverterId: string;
   inverterCount: number;
@@ -76,6 +79,8 @@ export interface ElectricalDesignConfig {
   stringCableId: string;
   acCableId: string;
   manualModulesPerString?: number | null;
+  /** Strings drawn by hand. Absent or empty: divided automatically. */
+  manualStrings?: ManualString[] | null;
   tMinC: number; // Coldest ambient temp (°C) for Voc_max check
   tMaxCellC: number; // Hottest cell temp (°C) for Vmp_min check
   inverterPins: EquipmentPin[];
@@ -164,6 +169,8 @@ export interface ElectricalSolution {
   placed: boolean;
   stringGroups: StringGroup[];
   panelClusterMap: Map<number, number>; // panel.id -> inverterIndex
+  /** The strings drawn by hand that still fit this layout; null when they are divided automatically. */
+  manualStrings: ManualString[] | null;
   // Conductor & voltage drop
   stringCable: IecCableOption;
   acCable: IecCableOption;
@@ -412,6 +419,19 @@ function clusterPanels(
   return { centroids, assignments };
 }
 
+/** What is left of hand-drawn strings after the layout or the inverters changed. `lost`: places in a string that no longer exist. */
+export function usableStrings(list: ManualString[] | null | undefined, ids: ReadonlySet<number>, mppts: number[]): { strings: ManualString[]; lost: number } {
+  const seen = new Set<number>(), strings: ManualString[] = [];
+  let lost = 0;
+  for (const s of Array.isArray(list) ? list : []) {
+    const all = Array.isArray(s?.modules) ? s.modules : [], fits = Number.isInteger(s?.inverter) && s.mppt >= 1 && s.mppt <= (mppts[s.inverter] ?? 0);
+    const modules = fits ? all.filter((id) => ids.has(id) && !seen.has(id) && !!seen.add(id)) : [];
+    lost += all.length - modules.length;
+    if (modules.length) strings.push({ inverter: s.inverter, mppt: s.mppt, modules });
+  }
+  return { strings, lost };
+}
+
 export function solveElectricalDesign(
   panels: SimplePanel[],
   moduleWatts: number,
@@ -495,6 +515,10 @@ export function solveElectricalDesign(
 
   // Spatial clustering for inverter pins
   const { centroids, assignments } = clusterPanels(panels, totalUnits, areaW, areaH);
+  const unitOf = (i: number) => (i < inverterCount ? inverter : secondaryInverter ?? inverter);
+  const drawn = config.manualStrings?.length ? usableStrings(config.manualStrings, new Set(panels.map((p) => p.id)), Array.from({ length: totalUnits }, (_, i) => unitOf(i).mpptCount)) : null;
+  const manual = drawn?.strings.length ? drawn.strings : null, lengths = manual?.map((x) => x.modules.length) ?? [];
+  for (const x of manual ?? []) for (const id of x.modules) assignments.set(id, x.inverter);
   const clusterCounts = Array.from({ length: totalUnits }, () => 0);
   const clusterPts = Array.from({ length: totalUnits }, () => ({ x: 0, y: 0, n: 0 }));
   for (const p of panels) {
@@ -516,13 +540,14 @@ export function solveElectricalDesign(
     Math.min(maxModulesPerString, totalModules > 0 ? Math.min(idealForNominal, totalModules) : idealForNominal)
   );
   const chosenModulesPerString =
-    config.manualModulesPerString && config.manualModulesPerString > 0
+    manual ? Math.max(...lengths) : config.manualModulesPerString && config.manualModulesPerString > 0
       ? Math.round(config.manualModulesPerString)
       : fitStringLength(autoModulesPerString, Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), minModulesPerString, clusterCounts, clusterCounts.map((_, i) => inputsAt(i)));
 
   const stringVocColdV = Number((chosenModulesPerString * vocColdPerMod).toFixed(1));
   const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
-  const stringVmpHotV = Number((chosenModulesPerString * vmpHotPerMod).toFixed(1));
+  // The longest string sets the highest voltage, the shortest the lowest.
+  const stringVmpHotV = Number(((manual ? Math.min(...lengths) : chosenModulesPerString) * vmpHotPerMod).toFixed(1));
 
   const ampsOf = (i: number) => { const u = i < inverterCount ? inverter : secondaryInverter ?? inverter; return u.maxAcCurrentA || (u.ratedPowerKw * 1000) / (u.acVoltage.includes("1-Ph") ? 230 * 0.98 : Math.sqrt(3) * 400 * 0.98); };
   const unitAmps = centroids.map((_, i) => ampsOf(i));
@@ -551,8 +576,9 @@ export function solveElectricalDesign(
   let totalStrings = 0;
   const stringGroups: StringGroup[] = inverterPins.map((pin, idx) => {
     const mods = clusterCounts[idx] || 0;
-    const rem = chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
-    const stringCount = stringsFor(mods, chosenModulesPerString, minModulesPerString);
+    const own = manual?.filter((x) => x.inverter === idx);
+    const rem = own ? mods - own.reduce((a, x) => a + x.modules.length, 0) : chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
+    const stringCount = own ? own.length : stringsFor(mods, chosenModulesPerString, minModulesPerString);
     totalStrings += stringCount;
     const unitInverter = idx < inverterCount ? inverter : secondaryInverter ?? inverter;
     const useCombiner = stringCount >= 6 && unitInverter.mpptCount <= 2;
@@ -657,6 +683,13 @@ export function solveElectricalDesign(
   const validations: ValidationItem[] = [...gapNotes];
   const n = (v: number, digits = 0) => v.toLocaleString("id-ID", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+  if (drawn?.lost) validations.push({
+    id: "manual-strings", status: "warn", label: manual ? "String manual tidak lengkap lagi" : "String manual tidak dipakai",
+    detail: manual ? `${n(drawn.lost)} modul di string manual sudah tidak ada di layout, atau inverternya sudah diganti. Lengkapi di denah String.` : "Semua modulnya sudah diganti di layout, atau inverternya sudah diganti. String dibagi otomatis lagi.",
+  });
+  // Drawn by hand, one MPPT can get more strings than it has inputs while the inverter as a whole still has room.
+  const crowded = [...new Set((manual ?? []).filter((x) => manual!.filter((y) => y.inverter === x.inverter && y.mppt === x.mppt).length > Math.max(1, Math.round(unitOf(x.inverter).totalDcInputs / unitOf(x.inverter).mpptCount))).map((x) => `INV-${x.inverter + 1} MPPT ${x.mppt}`))];
+
   // 1. Voc Cold check
   if (stringVocColdV <= maxDcVoltageV) {
     validations.push({
@@ -693,7 +726,7 @@ export function solveElectricalDesign(
 
   // 3. String count vs Inverter DC Inputs
   const maxTotalInputs = totalDcInputsCount;
-  if (totalStrings <= maxTotalInputs && !overfull.length) {
+  if (totalStrings <= maxTotalInputs && !overfull.length && !crowded.length) {
     validations.push({
       id: "mppt-inputs",
       status: "pass",
@@ -705,7 +738,9 @@ export function solveElectricalDesign(
       id: "mppt-inputs",
       status: "fail",
       label: "Jumlah string melebihi input inverter",
-      detail: totalStrings > maxTotalInputs
+      detail: crowded.length && totalStrings <= maxTotalInputs && !overfull.length
+        ? `${crowded.slice(0, 4).join(", ")} mendapat lebih banyak string daripada inputnya. Pindahkan ke MPPT lain.`
+        : totalStrings > maxTotalInputs
         ? `${totalStrings} string, tersedia ${maxTotalInputs} input. Tambah unit inverter atau panjangkan string.`
         : `${overfull.map((g) => `${g.inverterLabel} ${g.stringCount} string`).join(", ")}, melebihi ${inputsAt(overfull[0].inverterIndex)} input per unit. Tambah unit inverter atau panjangkan string.`,
     });
@@ -821,6 +856,7 @@ export function solveElectricalDesign(
     placed,
     stringGroups,
     panelClusterMap: assignments,
+    manualStrings: manual,
     stringCable,
     acCable,
     acCableAuto,

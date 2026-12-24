@@ -54,6 +54,9 @@ pub struct HourlySimRequest {
     /// Roof directions simulated on their own; one plane from `tilt_deg` and `azimuth_deg` when absent.
     #[serde(default)]
     pub planes: Vec<SimPlane>,
+    /// Also return the AC energy of every hour, to set against the load of the building.
+    #[serde(default)]
+    pub include_hourly: bool,
 }
 
 /// Modules that face one way. All planes feed the same inverter power.
@@ -556,6 +559,10 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
     let mut profile_12x24 = [[0.0f64; 24]; 12];
     let mut profile_cnt = [[0u32; 24]; 12];
 
+    // AC energy per hour of a 365-day year; 29 February is left out.
+    let leap = weather.len() > 8760;
+    let mut hourly_ac = vec![0.0f64; if req.include_hourly { 8760 } else { 0 }];
+
     // Waterfall accumulators (kWh)
     let mut tot_ghi = 0.0f64;
     let mut tot_poa = 0.0f64;
@@ -662,6 +669,9 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
             let hi = (w.hour as usize).min(23);
             profile_12x24[mi][hi] += e11;
             profile_cnt[mi][hi] += 1;
+            if let Some(v) = hour_of_year(w.day_of_year, w.hour, leap).and_then(|i| hourly_ac.get_mut(i)) {
+                *v = (e11 * 1000.0).round() / 1000.0;
+            }
         }
     }
 
@@ -755,7 +765,7 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
         0.0
     };
 
-    Ok(Json(json!({
+    let mut out = json!({
         "ok": true,
         "source": format!("{weather_name} ({} jam) + Model Fisika Terbuka IEC 61724", weather.len()),
         "weatherName": weather_name,
@@ -782,7 +792,21 @@ pub async fn run_hourly_sim(Json(req): Json<HourlySimRequest>) -> ApiResult<Json
             "azimuthConvention": "0° = Utara, 180° = Selatan",
             "datasheetOnly": true
         }
-    })))
+    });
+    if req.include_hourly {
+        out["hourlyAcKwh"] = json!(hourly_ac);
+    }
+    Ok(Json(out))
+}
+
+/// Place of an hour in a 365-day year, or None on 29 February of a leap year.
+fn hour_of_year(doy: u32, hour: u32, leap: bool) -> Option<usize> {
+    let day = match (leap, doy) {
+        (true, 60) => return None,
+        (true, d) if d > 60 => d - 2,
+        (_, d) => d - 1,
+    };
+    Some(day as usize * 24 + hour as usize)
 }
 
 #[cfg(test)]
@@ -791,6 +815,16 @@ mod tests {
 
     fn columns() -> WeatherColumns {
         WeatherColumns { name: "x".into(), utc_offset_h: 7.0, instant_h: 0.5, ghi: vec![0.0; 8760], dni: vec![0.0; 8760], dhi: vec![0.0; 8760], temp: vec![27.0; 8760], wind: vec![2.0; 8760] }
+    }
+
+    #[test]
+    fn hours_of_a_leap_year_fall_on_the_same_dates() {
+        assert_eq!(hour_of_year(1, 0, true), Some(0));
+        assert_eq!(hour_of_year(59, 23, true), hour_of_year(59, 23, false));
+        assert_eq!(hour_of_year(60, 5, true), None);
+        assert_eq!(hour_of_year(61, 5, true), hour_of_year(60, 5, false));
+        assert_eq!(hour_of_year(366, 23, true), Some(8759));
+        assert_eq!(hour_of_year(365, 23, false), Some(8759));
     }
 
     #[test]
