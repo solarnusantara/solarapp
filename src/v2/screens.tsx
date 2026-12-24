@@ -31,6 +31,8 @@ export interface ScreenProps {
   go: (m: ModuleId) => void;
   openProject: (p: Project) => void;
   startProject: (p: Project) => void;
+  /** Puts a new project in the list without opening it. */
+  addProject: (p: Project) => void;
   newProject: () => void;
   editProject: (p: Project) => void;
   removeProject: (p: Project) => void;
@@ -41,7 +43,7 @@ export interface ScreenProps {
 /** The v2 screen for a route, or null when the existing module should render inside the v2 frame. */
 export function v2Screen(p: ScreenProps): ReactNode {
   switch (p.active) {
-    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} start={p.startProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
+    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} start={p.startProject} added={p.addProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
     case "tools": return <Tools data={p.data} />;
     case "components": return <CatalogScreen data={p.data} canEdit={p.canEditCatalog} go={p.go} />;
     case "settings": return <SettingsScreen user={p.user} />;

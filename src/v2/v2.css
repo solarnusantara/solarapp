@@ -374,6 +374,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-loss-form .s2-btn{justify-self:start}
 .s2-report{display:grid;gap:16px;justify-content:center;min-width:0}
 .s2-report .rp,.s2-report .dk{box-shadow:0 0 0 1px var(--border)}
+.s2-panel-note{margin:0;padding:0 12px 10px}.sv2 .s2-check{width:16px;height:16px;margin:0;accent-color:var(--text-2)}.s2-compare-notes{padding:10px 12px}
 .s2-quick{padding:16px;display:grid;gap:14px}
 .s2-quick h2{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:600}
 .s2-quick>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
