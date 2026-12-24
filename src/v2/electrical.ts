@@ -1,6 +1,7 @@
 // Per-inverter tables derived from the solved design. A value that needs data nobody entered is null,
 // and its row says which data is missing.
 import { BREAKERS_A, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption } from "../electricalEngine";
+import { cableRun } from "../pv/cableRoute";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
 
@@ -20,7 +21,7 @@ export const acVoltage = (label: string | undefined): number | null => { const m
 export interface MpptRow { mppt: number; strings: number; modules: number; /** Modules in its longest and its shortest string. */ longest: number; shortest: number; impA: number; check: Check }
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
-  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; dcLengthM: number; dcDropPct: number; dcCheck: Check;
+  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; dcLengthM: number; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
   vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
@@ -30,12 +31,14 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
   const s = d.solution;
   if (!s) return [];
   const panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const)));
-  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0 }));
+  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0, tray: 0 }));
   for (const p of d.panels) {
     const i = s.panelClusterMap.get(p.id) ?? 0, pin = s.inverterPins[i];
     if (!pin || !dist[i]) continue;
-    dist[i].sum += (Math.abs(p.x + p.w / 2 - pin.x) + Math.abs(p.y + p.h / 2 - pin.y)) / 1000;
+    const run = cableRun({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, pin, s.trays);
+    dist[i].sum += run.mm / 1000;
     dist[i].n += 1;
+    if (run.tray) dist[i].tray += 1;
   }
   return s.stringGroups.map((g, i) => {
     const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = s.acPanels[panel];
@@ -63,7 +66,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
-      dcLengthM, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
+      dcLengthM, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
       acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };

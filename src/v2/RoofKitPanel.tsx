@@ -33,7 +33,7 @@ export default function RoofKitPanel({ layout, ground, canPropose, onDraw, onSky
       <Section title={ground ? "Perlengkapan lapangan" : "Perlengkapan atap"}>
         <button type="button" className="s2-btn is-wide" disabled={!canPropose} onClick={onPropose}><Sparkles size={14} aria-hidden="true" />Usulkan jalur otomatis</button>
         {proposed ? <><p className="s2-note is-warn">Garis putus-putus adalah usulan. Cocokkan dengan atap sebelum dipakai.</p><button type="button" className="s2-link" onClick={onAccept}>Usulan sudah dicek</button></>
-          : <p className="s2-note">Tray kabel, pipa air dan tali pengaman diletakkan di sisi atas tiap bidang modul. Jenis yang sudah ada tidak diubah.</p>}
+          : <p className="s2-note">Tray kabel, pipa air dan tali pengaman diletakkan di sisi atas tiap bidang modul. Kalau tempatnya kurang dari 1 m, modul di sana dikurangi.</p>}
       </Section>
       {!ground && <Section title="Skylight" end={<button type="button" className="s2-btn" onClick={onSkylight}><Grid2x2 size={14} aria-hidden="true" />Gambar</button>}>
         {sky.length ? <><Row label="Skylight" value={num(sky.length)} /><Row label="Jaring baja pengaman" value={`${num(sky.reduce((n, o) => n + (o.w * o.h) / 1e6, 0), 1)} m²`} /></>

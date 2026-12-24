@@ -9,13 +9,14 @@ import { guessModule } from "./design";
 import { compass, localName, num, shortName } from "./format";
 import { noShadeGapM } from "./ground";
 import { apart, asLine, faces } from "../pv/turned";
-import { LINE_KINDS, type LineKind } from "./roofKit";
+import type { Service } from "../pv/service";
+import { LINE_KINDS, serviceDir, type LineKind } from "./roofKit";
 import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
   tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
-  tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; slopeNorth?: number;
+  tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; service?: Service; rotation?: number; maxKwp?: number; slopeNorth?: number;
 }
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight" }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
@@ -119,7 +120,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   onChange: (key: any, value: unknown) => void; onModule: (id: string) => void; onSize: (x: number, y: number, w: number, h: number) => void;
   /** Number of other segments in the project. */
   others: number; lat: number | null; ground: boolean;
-  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number }) => void;
+  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; service?: Service }) => void;
   /** How far the canvas is turned from north up. */
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
@@ -175,8 +176,9 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <NumberField label="Azimut" unit="°" digits={1} min={0} max={360} value={seg.azimuth} onCommit={(v) => onChange("azimuth", v)} />
           <NumberField label="Celah modul" unit="mm" min={0} value={seg.gap} onCommit={(v) => onChange("gap", v)} />
           <NumberField label="Jarak tepi" unit="mm" min={0} value={seg.setback} onCommit={(v) => onChange("setback", v)} />
+          {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
-        <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.</p>
+        <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
         <div className="s2-form-2">
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
           <NumberField label="Batas daya" unit="kWp" digits={1} min={0.1} value={seg.maxKwp ?? NaN} onCommit={(v) => onPatch({ maxKwp: v })} onClear={() => onPatch({ maxKwp: undefined })} />

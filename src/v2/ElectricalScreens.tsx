@@ -231,7 +231,7 @@ export function CableScreen({ data, go }: Props) {
         <Row label="Batas drop DC" value="1,5 %" />
         <Row label="Batas drop AC" value="2,0 %" />
         <Row label="KHA per ukuran" value="IEC 60364-5-52" />
-        <Row label="Panjang DC" value="Siku, ditambah 4 m" />
+        <Row label="Panjang DC" value={rows.some((r) => r.dcTray) ? "Lewat tray, ditambah 4 m" : "Siku, ditambah 4 m"} />
       </Section>
       <Section title="Total DC"><Row label={s.stringCable.label} value={`${num(dcTotal)} m`} /><p className="s2-note">Kutub plus dan minus, belum termasuk sisa potong.</p></Section>
       <Laying data={data} />

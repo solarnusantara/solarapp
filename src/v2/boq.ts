@@ -30,7 +30,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     add("sync-inv-1", "Inverter", `${s.inverter.manufacturer} ${s.inverter.model}`, `${num(s.inverter.ratedPowerKw)} kW, ${s.inverter.acVoltage}`, "unit", s.inverterCount, d.inverterChosen ? "Listrik, String" : "Saran otomatis, belum dipilih");
     if (s.secondaryInverter && s.secondaryInverterCount) add("sync-inv-2", "Inverter", `${s.secondaryInverter.manufacturer} ${s.secondaryInverter.model}`, `${num(s.secondaryInverter.ratedPowerKw)} kW, ${s.secondaryInverter.acVoltage}`, "unit", s.secondaryInverterCount, "Listrik, String");
     const strings = rows.reduce((n, r) => n + r.strings, 0);
-    add("sync-dc-cable", "Cable", `PV1-F 1×${num(s.stringCable.sizeMm2)} mm²`, "1,5 kV DC", "m", rows.reduce((n, r) => n + 2 * r.strings * r.dcLengthM, 0), `${num(strings)} string × 2 × panjang rata-rata`);
+    add("sync-dc-cable", "Cable", `PV1-F 1×${num(s.stringCable.sizeMm2)} mm²`, "1,5 kV DC", "m", rows.reduce((n, r) => n + 2 * r.strings * r.dcLengthM, 0), `${num(strings)} string × 2 × panjang rata-rata${rows.some((r) => r.dcTray) ? ", lewat tray" : ""}`);
     add("sync-mc4", "Electrical", "Konektor MC4, pasangan", "", "set", 2 * strings, "2 per string");
     const ac = rows.reduce((n, r) => n + r.acLengthM, 0), place = s.placed ? "" : ", posisi panel AC otomatis";
     add("sync-ac-cable", "Cable", `Kabel AC ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`, "0,6/1 kV, inverter ke panel AC", "m", ac, `${num(rows.length)} jalur inverter${place}`);

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2, FileDown, FileUp, Printer, RotateCcw } from "lucide-react";
 import * as api from "./api";
 import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
+import { trayPaths } from "./v2/roofKit";
 import { solveElectricalDesign, recommendInverter, type ElectricalDesignConfig } from "./electricalEngine";
 
 type Lang = "en" | "id";
@@ -273,7 +274,7 @@ export default function BOQ({
         cableAirC: ld.electricalConfig?.cableAirC ?? null,
         acLaying: ld.electricalConfig?.acLaying ?? null,
       };
-      const elec = solveElectricalDesign(panels, moduleWatts, modW, modH, Number(settings.areaWidth) || 50000, Number(settings.areaHeight) || 40000, elecCfg, keepoutsOf(ld));
+      const elec = solveElectricalDesign(panels, moduleWatts, modW, modH, Number(settings.areaWidth) || 50000, Number(settings.areaHeight) || 40000, elecCfg, keepoutsOf(ld), trayPaths(ld));
 
       const synced: Item[] = [
         {

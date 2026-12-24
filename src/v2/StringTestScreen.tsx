@@ -22,7 +22,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
   const module = design.moduleChosen ? design.module : null;
   const info = testInfoOf(layout), readings = readingsOf(layout), earths = earthsOf(layout);
   const rows = useMemo(() => evaluate(strings, readingsOf(layout), module, testInfoOf(layout)), [strings, layout, module]);
-  const [pick, setPick] = useState<string | null>(null), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [pick, setPick] = useState(() => new URLSearchParams(location.search).get("s")), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   // "Berikutnya" also moves along the list, which runs sideways on a phone.
   const here = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (pick) here.current?.scrollIntoView({ block: "nearest", inline: "center" }); }, [pick]);
@@ -35,7 +35,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
   const patch = async (f: (doc: any) => any) => {
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
     const ok = await session.patch(f);
-    setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
+    setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : session.state === "signedout" ? "Tersimpan di perangkat ini. Masuk lagi untuk mengirimnya." : "Tersimpan di perangkat ini. Dikirim sendiri begitu ada sinyal.", bad: session.state === "denied" });
   };
   /** Only this string is written, so somebody filling in another one is never overwritten. */
   const save = (p: Partial<Reading>) => void patch((doc) => {
@@ -60,8 +60,8 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
         {left.length > 0 && <p className="s2-note is-warn">Ada hasil ukur untuk string yang sudah tidak ada di desain: {left.slice(0, 6).join(", ")}{left.length > 6 ? " dan lainnya" : ""}.</p>}
       </Section>
       <Section title="Cetak">
-        <button type="button" className="s2-btn is-wide" onClick={() => printDocument(`Label string ${name}`, LABEL_CSS, labelsHtml(rows, name))}><Tags size={14} aria-hidden="true" />Label string, + dan −</button>
-        <p className="s2-note">Stiker 70 × 37 mm, 24 per lembar A4. Cetak di skala 100%.</p>
+        <button type="button" className="s2-btn is-wide" onClick={() => printDocument(`Label string ${name}`, LABEL_CSS, labelsHtml(rows, name, (s) => `${location.origin}/design/${project?.id ?? ""}/stringtest?s=${encodeURIComponent(s)}`))}><Tags size={14} aria-hidden="true" />Label string, + dan −</button>
+        <p className="s2-note">Stiker 70 × 37 mm, 24 per lembar A4. Cetak di skala 100%. Pindai QR-nya dengan HP untuk langsung mengisi string itu.</p>
         <button type="button" className="s2-btn is-wide" disabled={!reports.string.ready} onClick={() => printDocument(reports.string.title, REPORT_CSS, reports.string.html())}><Printer size={14} aria-hidden="true" />Laporan uji string</button>
         <button type="button" className="s2-btn is-wide" disabled={!reports.earth.ready} onClick={() => printDocument(reports.earth.title, REPORT_CSS, reports.earth.html())}><Printer size={14} aria-hidden="true" />Laporan pembumian</button>
       </Section>
@@ -88,7 +88,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
         </div>
       </aside>
       <Screen label="Uji string" side={side}>
-        <Title sub={`${num(rows.length - n.todo)} dari ${num(rows.length)} string sudah diukur. Bisa diisi dari HP di atap.`}>Uji string</Title>
+        <Title sub={`${num(rows.length - n.todo)} dari ${num(rows.length)} string sudah diukur. Bisa diisi dari HP di atap, juga tanpa sinyal kalau proyeknya pernah dibuka di HP itu.`}>Uji string</Title>
         <Section title={`String ${row.name}`} end={<Mark s={row.state} />}>
           <p className="s2-note">INV-{row.inverter + 1}, MPPT {row.mppt}, label {row.site}, {num(row.modules)} modul.{row.vocStc !== null ? ` Datasheet: Voc ${num(row.vocStc, 1)} V, Isc ${num(row.iscStc, 2)} A pada 1.000 W/m² dan 25 °C.` : ""}</p>
           {!module && <p className="s2-note is-warn">Tipe modul belum dipilih, jadi hasil hanya dibandingkan antar string. <button type="button" className="s2-link" onClick={() => go("layout")}>Pilih di Layout</button></p>}

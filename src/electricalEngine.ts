@@ -1,6 +1,8 @@
 // electricalEngine.ts — Auto-Sizing Inverter, Temperature-Corrected Stringing,
 // K-Means Spatial Placement, and IEC 60228 / SNI PUIL Conductor Sizing Engine.
 
+import { cableRun } from "./pv/cableRoute";
+import type { Pt } from "./v2/draft";
 import { PANEL_MAX_A, groupUnits, median, type AcPanel } from "./pv/acPanels";
 import { freeSpots } from "./pv/freeSpot";
 import { placeEquipment } from "./pv/place";
@@ -173,6 +175,8 @@ export interface ElectricalSolution {
   manualStrings: ManualString[] | null;
   // Conductor & voltage drop
   stringCable: IecCableOption;
+  /** The trays its string cables were measured along. */
+  trays: Pt[][];
   acCable: IecCableOption;
   /** What its breaker and the voltage drop ask for; differs from `acCable` when another size is stored. */
   acCableAuto: IecCableOption;
@@ -441,7 +445,9 @@ export function solveElectricalDesign(
   areaH: number,
   config: ElectricalDesignConfig,
   /** What equipment may not stand on, besides the modules. */
-  keepouts: TurnedBox[] = []
+  keepouts: TurnedBox[] = [],
+  /** Cable trays on the roof: string cables lie in them where they are of use. */
+  trays: Pt[][] = []
 ): ElectricalSolution {
   const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm, config.moduleId);
   const requestedPrimary = AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId);
@@ -606,8 +612,7 @@ export function solveElectricalDesign(
     const cIdx = assignments.get(p.id) ?? 0;
     const pin = inverterPins[cIdx] || inverterPins[0];
     if (!pin) continue;
-    const distM = (Math.abs(p.x + p.w / 2 - pin.x) + Math.abs(p.y + p.h / 2 - pin.y)) / 1000;
-    totalDcDistM += distM;
+    totalDcDistM += cableRun({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, pin, trays).mm / 1000;
     dcRuns += 1;
   }
   const avgPanelToInvM = dcRuns > 0 ? totalDcDistM / dcRuns : 12;
@@ -858,6 +863,7 @@ export function solveElectricalDesign(
     panelClusterMap: assignments,
     manualStrings: manual,
     stringCable,
+    trays,
     acCable,
     acCableAuto,
     acIzA,
