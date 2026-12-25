@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Copy, Factory, FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useAccount } from "./account";
+import AccessPanel from "./AccessPanel";
+import { Copy, Factory, FolderPlus, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import type { Project } from "../api";
 import Compare from "./Compare";
 import { copyProject } from "./copyProject";
@@ -14,9 +16,11 @@ const STATUS: Record<Project["status"], { label: string; tone: Tone }> = {
 
 const MAX = 4;
 
-export default function Home({ projects, loading, open, start, added, create, edit, remove }: {
-  projects: Project[]; loading: boolean; open: (p: Project) => void; /** A project that was just made from the quick form. */ start: (p: Project) => void; /** A project that was made here but is not opened. */ added: (p: Project) => void; create: () => void; edit: (p: Project) => void; remove: (p: Project) => void;
+export default function Home({ projects, loading, open, start, added, create, edit, remove, refresh, me }: {
+  projects: Project[]; loading: boolean; refresh: () => void; me: string; open: (p: Project) => void; /** A project that was just made from the quick form. */ start: (p: Project) => void; /** A project that was made here but is not opened. */ added: (p: Project) => void; create: () => void; edit: (p: Project) => void; remove: (p: Project) => void;
 }) {
+  const account = useAccount(), team = !!account?.org, canWrite = account?.canWrite ?? true;
+  const [sharing, setSharing] = useState<string | null>(null), shared = projects.find((p) => p.id === sharing);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | Project["status"]>("all");
   const [picked, setPicked] = useState<string[]>([]);
@@ -35,7 +39,7 @@ export default function Home({ projects, loading, open, start, added, create, ed
   const copy = (p: Project) => make(p.id, () => copyProject(p, names), (made) => { added(made); setPicked([p.id, made.id]); setNote({ text: `${made.name} dibuat. Ubah desainnya, lalu bandingkan dengan yang asli.` }); });
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return projects.filter((p) => (status === "all" || p.status === status) && (!s || [p.name, p.client_name, p.city, p.address].some((v) => v?.toLowerCase().includes(s))));
+    return projects.filter((p) => (status === "all" || p.status === status) && (!s || [p.name, p.client_name, p.city, p.address, p.owner_name].some((v) => v?.toLowerCase().includes(s))));
   }, [projects, q, status]);
   const by = (s: Project["status"]) => projects.filter((p) => p.status === s).length;
   const filtered = q.trim() !== "" || status !== "all";
@@ -48,7 +52,7 @@ export default function Home({ projects, loading, open, start, added, create, ed
         <Card label="Kapasitas" value={loading ? "-" : num(projects.reduce((a, p) => a + p.capacity, 0), 1)} unit="kWp" note="Jumlah kapasitas di info proyek" />
         <Card label="Perencanaan" value={loading ? "-" : num(by("Planning"))} note="Belum mulai dikerjakan" />
       </div>
-      <QuickForm done={start} />
+      {canWrite && <QuickForm done={start} />}
       <div className="s2-panel">
         <div className="s2-toolbar">
           <label className="s2-search"><Search size={14} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari proyek, klien, kota" aria-label="Cari proyek" /></label>
@@ -67,19 +71,22 @@ export default function Home({ projects, loading, open, start, added, create, ed
             { head: "Proyek", cell: (p) => <button type="button" className="s2-project" onClick={() => open(p)}><b>{p.name}</b><small>{[p.client_name, p.city, `${PROJECT_TYPE[p.type]}, ${(p.connection_type ?? "On-Grid").toLowerCase()}`].filter(Boolean).join(" · ")}</small></button> },
             { head: "Status", width: "140px", cell: (p) => <Status tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Status> },
             { head: "Kapasitas", right: true, width: "130px", cell: (p) => `${num(p.capacity, 1)} kWp` },
+            ...(team ? [{ head: "Akses", width: "150px", cell: (p: Project) => <span className="s2-owner">{p.visibility === "company" ? "Seluruh tim" : "Pribadi"}<small>{p.owner_user_id === me ? "Milik Anda" : p.owner_name}</small></span> }] : []),
             { head: "Diperbarui", width: "140px", cell: (p) => localDate(p.updated) },
-            { head: "Aksi", right: true, width: "132px", cell: (p) => <span className="s2-actions">
-              <button type="button" className="s2-icon" aria-label={`Salin ${p.name}`} disabled={!!busy} onClick={() => void copy(p)}><Copy size={14} /></button>
-              <button type="button" className="s2-icon" aria-label={`Ubah ${p.name}`} onClick={() => edit(p)}><Pencil size={14} /></button>
-              <button type="button" className="s2-icon" aria-label={`Hapus ${p.name}`} onClick={() => remove(p)}><Trash2 size={14} /></button>
+            { head: "Aksi", right: true, width: team ? "168px" : "132px", cell: (p) => <span className="s2-actions">
+              {team && p.can_manage && <button type="button" className="s2-icon" aria-label={`Atur akses ${p.name}`} aria-expanded={sharing === p.id} onClick={() => setSharing(sharing === p.id ? null : p.id)}><Users size={14} /></button>}
+              {canWrite && <button type="button" className="s2-icon" aria-label={`Salin ${p.name}`} disabled={!!busy} onClick={() => void copy(p)}><Copy size={14} /></button>}
+              {canWrite && <button type="button" className="s2-icon" aria-label={`Ubah ${p.name}`} onClick={() => edit(p)}><Pencil size={14} /></button>}
+              {p.can_manage !== false && <button type="button" className="s2-icon" aria-label={`Hapus ${p.name}`} onClick={() => remove(p)}><Trash2 size={14} /></button>}
             </span> },
           ]} />
       </div>
+      {shared && <AccessPanel key={shared.id} project={shared} close={() => setSharing(null)} done={refresh} />}
       {comparing && chosen.length > 1 && <Compare projects={chosen} close={() => setComparing(false)} open={open} />}
-      <div className="s2-next"><Factory size={16} aria-hidden="true" /><span>Baru mencoba? Proyek contoh berisi atap pabrik, bayangan tangki, data beban dan harga. Semua angkanya buatan.</span>
+      {canWrite && <><div className="s2-next"><Factory size={16} aria-hidden="true" /><span>Baru mencoba? Proyek contoh berisi atap pabrik, bayangan tangki, data beban dan harga. Semua angkanya buatan.</span>
         <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("sample", () => createSample(names), start)}>{busy === "sample" ? "Membuat" : "Buat proyek contoh"}</button></div>
       <div className="s2-next"><FolderPlus size={16} aria-hidden="true" /><span>Proyek berikutnya mulai dari lokasi di peta. Kapasitas dihitung setelah layout digambar.</span>
-        <button type="button" className="s2-btn" onClick={create}><Plus size={14} aria-hidden="true" />Proyek baru</button></div>
+        <button type="button" className="s2-btn" onClick={create}><Plus size={14} aria-hidden="true" />Proyek baru</button></div></>}
     </section></div>
   );
 }

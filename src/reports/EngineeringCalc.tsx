@@ -15,7 +15,7 @@ import { exportModeLabel } from "../engine/exportMode";
 import { sigmaEnergy, Z } from "./probability";
 import { conditionSet, engineering, horizonPoints, inverterRatings, iamTable, lossGroups, lossTree, orientations, out, prod, sourceLabel, stringingReports, uncertaintyRows, weatherVariability } from "./model";
 import { mountingPhrase, thermalRows, usersNeedsLabel, wiringLossLabel } from "./labels";
-import { LogoImg, Sheet, SOLAR_NUSANTARA_LOGO, SourceNotice, type ReportProps } from "./parts";
+import { LogoImg, Sheet, makerLogo, SourceNotice, type ReportProps } from "./parts";
 import { SUN_DATES } from "./useReportData";
 
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (<div className="sim-row"><span>{k}</span><span>{v}</span></div>);
@@ -509,7 +509,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
               <tr><td style={{ width: "26%" }}>OWNER</td><td rowSpan={2} style={{ fontSize: 15, lineHeight: 1.9 }}>{text(m?.client || m?.owner_name || name)}<br />PV ROOFTOP – ONGRID <b>({variant})</b></td><td style={{ width: "26%" }}>EPC</td></tr>
               <tr>
                 <td style={{ height: "30mm" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={text(m?.owner_name)} /> : null}</td>
-                <td>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={SOLAR_NUSANTARA_LOGO} alt="logo EPC" /> : <img className="eng-logo" src={SOLAR_NUSANTARA_LOGO} alt="EPC" />}</td>
+                <td>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={makerLogo()} alt="logo EPC" /> : <img className="eng-logo" src={makerLogo()} alt="EPC" />}</td>
               </tr>
             </tbody>
           </table>
@@ -541,7 +541,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
               <tr>
                 <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={text(m?.owner_name)} /> : null}</td>
                 <td style={{ width: "20%" }}>Project name</td><td>{name}</td>
-                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={SOLAR_NUSANTARA_LOGO} alt="logo EPC" /> : <img className="eng-logo" src={SOLAR_NUSANTARA_LOGO} alt="EPC" />}</td>
+                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={makerLogo()} alt="logo EPC" /> : <img className="eng-logo" src={makerLogo()} alt="EPC" />}</td>
               </tr>
               <tr><td>Project address</td><td>{text(m?.project_address || lay?.site?.address)}</td></tr>
               <tr><td>Doc No</td><td>{text(m?.doc_no)}</td></tr>
@@ -562,7 +562,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
           <div style={{ border: "1.5px solid #111", background: "#f2f2f2", minHeight: "45mm", marginTop: "6mm", padding: "2mm 3mm", fontSize: 12, whiteSpace: "pre-wrap" }}>
             <b style={{ textDecoration: "underline" }}>Notes :</b><br />{m?.notes ?? ""}
           </div>
-          <img className="rpt-wm" src={SOLAR_NUSANTARA_LOGO} alt="" />
+          {makerLogo() && <img className="rpt-wm" src={makerLogo()} alt="" />}
         </div>
       </Sheet>
 

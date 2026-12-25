@@ -10,6 +10,7 @@ import { Pen, toDxf } from "./cad/pen";
 import { proposePins, withPins } from "./cad/place";
 import { drawPlan, planView } from "./cad/plan";
 import { drawingSet, type CadSheet } from "./cad/set";
+import { useBrand } from "./account";
 import { num } from "./format";
 import { printDocument } from "./print";
 import { NumberField } from "./LayoutFrame";
@@ -26,7 +27,7 @@ export const PAPER_CSS = `
 export const SheetSvg = ({ sheet }: { sheet: CadSheet }) => (
   <svg className="dw" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${A3.w} ${A3.h}`} role="img" aria-label={`${sheet.no}, ${sheet.title}`}><rect width={A3.w} height={A3.h} fill="#fff" /><Ents ents={sheet.ents} /></svg>
 );
-export const useDrawings = ({ design, layout, project, energy }: StudioData) => useMemo(() => drawingSet({ design, layout, project, energy: !!energy }), [design, layout, project, !!energy]);
+export const useDrawings = ({ design, layout, project, energy }: StudioData) => { const owner = useBrand()?.name; return useMemo(() => drawingSet({ design, layout, project, energy: !!energy, owner }), [design, layout, project, !!energy, owner]); };
 export const printSheets = (title: string, svgs: string[]) => printDocument(title, `@page{size:A3 landscape;margin:0}body{margin:0}section{width:420mm;height:296.5mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg.dw{display:block;width:420mm;height:297mm}${PAPER_CSS}`, svgs.map((s) => `<section>${s}</section>`).join(""));
 export const saveDxf = (s: CadSheet, name: string) => download(`${s.no} ${name}.dxf`, toDxf(s.ents, s.view), "application/dxf");
 

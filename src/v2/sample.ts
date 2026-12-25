@@ -51,7 +51,7 @@ export async function createSample(taken: string[]): Promise<Project> {
     ]);
     if (!ok.every(Boolean)) throw new Error("Isi proyek contoh tidak tersimpan.");
   } catch (e) {
-    await api.deleteProject(p.id).catch(() => {});
+    await api.deleteProject(p.id, true).catch(() => {});
     throw e;
   }
   return p;

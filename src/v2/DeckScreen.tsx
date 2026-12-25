@@ -8,6 +8,7 @@ import { DeckViewContext, SlideView, elementsOf } from "./DeckElements";
 import { EditBar, Handles, elementAt } from "./DeckEditor";
 import { designOnly, mergeEdit, staleEdits, type DeckEdit } from "./deckEdits";
 import { FIXED, DECK_CSS, deckSlides } from "./DeckPages";
+import { useAccount, useBrand } from "./account";
 import { SOURCE, boqCost, deckFacts, deckFlow, deckGaps, deckMeta, projectValue, type DeckMeta, type FlowState } from "./deck";
 import { planOf } from "./drawings";
 import { fileUrl, putFile } from "./files";
@@ -37,7 +38,7 @@ type TextKey = "title" | "place" | "grid" | "tariff" | "mounting" | "contactName
 const SLIDE_W = 1440, SLIDE_H = 810, GAP = 24;
 
 export default function DeckScreen({ data, projects, go }: { data: StudioData; projects: api.Project[]; go: (m: ModuleId) => void }) {
-  const { project, design: d, forReport: e, layout, session } = data, id = project?.id ?? null;
+  const { project, design: d, forReport: e, layout, session } = data, id = project?.id ?? null, brand = useBrand(), account = useAccount();
   const [stored, setStored] = useState<Stored | "failed" | null>(null);
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
@@ -102,7 +103,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const site = sites.find((x) => x.id === deck.picture) ?? sites.find((x) => x.id === wide?.id) ?? sites.find((x) => x.id === "map" || x.id === "view");
   const part = d.ground ? groundParts(layout, d).reduce((p, q) => (q.slopeM > p.slopeM ? q : p)) : null, section = part && sectionOf(part, mountingInputs(layout));
 
-  const slides = deckSlides({ facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null });
+  const slides = deckSlides({ brand, facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null });
   const kept = slides.filter((s) => FIXED.has(s.key) || !deck.hidden.includes(s.key));
   // A string the inverter cannot take must not reach a client as a finished design.
   const unsafe = d.solution.validations.filter((v) => v.status === "fail");
@@ -182,7 +183,8 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const print = () => printDocument(["Proposal", project.name].join(" "), `@page{size:1440px 810px;margin:0}body{margin:0}.dk{break-after:page}.dk:last-child{break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${DECK_CSS}`, sheets.current?.innerHTML ?? "");
   const side = (
     <>
-      <button type="button" className="s2-btn is-primary is-wide" disabled={!read || lost || unsafe.length > 0} onClick={print}><Printer size={14} aria-hidden="true" />{lost ? "Inverter belum terbaca" : unsafe.length ? "Listrik belum lolos" : read ? `Simpan PDF, ${kept.length} halaman` : stored === "failed" ? "Data belum terbaca" : "Menyiapkan"}</button>
+      <button type="button" className="s2-btn is-primary is-wide" disabled={!read || lost || unsafe.length > 0 || (!!brand && !account)} onClick={print}><Printer size={14} aria-hidden="true" />{lost ? "Inverter belum terbaca" : unsafe.length ? "Listrik belum lolos" : read ? `Simpan PDF, ${kept.length} halaman` : stored === "failed" ? "Data belum terbaca" : "Menyiapkan"}</button>
+      {brand && account && (!account.org || !account.org.logo) && <p className="s2-note is-warn">Pengirim di proposal: {brand.name}{account.org ? ", tanpa logo" : ""}. {account.org && !account.canManage ? "Admin perusahaan bisa melengkapinya." : <button type="button" className="s2-link" onClick={() => go("settings")}>Lengkapi data perusahaan</button>}</p>}
       {stored === "failed" && <p className="s2-note is-error">Harga atau ekonomi belum terbaca. <button type="button" className="s2-link" onClick={() => setTick((n) => n + 1)}>Coba lagi</button></p>}
       {lost && <p className="s2-note is-error">Inverter yang dipilih tidak ada di katalog, jadi angka di halaman ini memakai inverter lain. Muat ulang, atau pilih lagi di <button type="button" className="s2-link" onClick={() => go("string")}>Listrik</button>.</p>}
       {unsafe.length > 0 && <p className="s2-note is-error">{unsafe[0].label}: {unsafe[0].detail} PDF bisa disimpan setelah ini diperbaiki di <button type="button" className="s2-link" onClick={() => go("string")}>String</button>.</p>}

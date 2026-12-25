@@ -11,7 +11,7 @@ export const STRIP_X = 304;
 export const TITLE = { x: 230, y: 241, w: 180, h: 46 } as const;
 const OWNER = "PT Tripower Solar Nusantara";
 
-export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string }
+export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string }
 
 export function frame(p: Pen, t: TitleData) {
   const { x0, y0, x1, y1 } = FRAME;
@@ -32,9 +32,10 @@ export function frame(p: Pen, t: TitleData) {
   };
   v(80, 0, h); hz(12, 0, 80); hz(21, 0, 80); hz(28); hz(37, 80, w);
   const lw = 36, k = lw / 100, lx = x + 1.5, ly = y + (12 - LOGO_H * k) / 2;
-  for (const { ink, rings } of LOGO) p.ents.push({ k: "area", l: "LOGO", fill: ink, rings: rings.map((r) => Array.from({ length: r.length / 2 }, (_, i) => ({ x: lx + r[2 * i] * k, y: ly + r[2 * i + 1] * k }))) });
-  p.text(x + 40, y + 4.4, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
-  p.text(x + 40, y + 8.6, OWNER, { h: 2, b: true, w: 39 });
+  const own = t.owner === undefined, ox = own ? 40 : 1.2;
+  if (own) for (const { ink, rings } of LOGO) p.ents.push({ k: "area", l: "LOGO", fill: ink, rings: rings.map((r) => Array.from({ length: r.length / 2 }, (_, i) => ({ x: lx + r[2 * i] * k, y: ly + r[2 * i + 1] * k }))) });
+  p.text(x + ox, y + 4.4, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
+  p.text(x + ox, y + 8.6, t.owner ?? OWNER, { h: 2, b: true, w: 79 - ox });
   cell(0, 12, 80, "Proyek", t.project, 2.2, true);
   p.text(x + 1.2, y + 20.2, t.address, { h: 1.5, w: 77 });
   cell(0, 21, 80, "Klien", t.client, 2.2);
