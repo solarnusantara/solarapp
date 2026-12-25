@@ -47,7 +47,13 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     const next = latest.current = { ...latest.current, ...p };
     setA(next);
     queue.current = queue.current.then(async () => {
-      const ok = await whileSaving(() => api.saveProjectEconomics(id, { ...next, capacityKwp: kwp ?? 0, annualKwh: Math.round(energy?.p50Kwh ?? 0) }));
+      let ok = false;
+      for (const wait of [0, 2, 5, 15]) {
+        if (wait) { setNote({ text: "Belum tersimpan. Mencoba lagi otomatis.", bad: true }); await new Promise((done) => setTimeout(done, wait * 1000)); }
+        if (latest.current !== next) return; // A newer value is waiting behind this one.
+        ok = await whileSaving(async () => !!(await api.saveProjectEconomics(id, { ...next, capacityKwp: kwp ?? 0, annualKwh: Math.round(energy?.p50Kwh ?? 0) })));
+        if (ok) break;
+      }
       if (latest.current === next) setNote(ok ? { text: "Tersimpan" } : { text: "Belum tersimpan. Periksa koneksi atau izin, lalu ubah lagi.", bad: true });
     });
   };

@@ -38,6 +38,7 @@ import { Empty } from "./v2/ui";
 import { ClashBanner } from "./collab/Peers";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
 import { useStudioData } from "./v2/useStudioData";
+import { loadAccount, useAccount } from "./v2/account";
 import { v2Screen } from "./v2/screens";
 import { withTransition } from "./v2/transition";
 import "./v2/v2.css";
@@ -185,7 +186,9 @@ function buildUrlPath(module: ModuleId, project: Project | null, isNew: boolean 
 export default function App() {
   const [lang, setLang] = useState<Lang>("id");
   const [active, setActive] = useState<ModuleId>("dashboard");
-  const [user, setUser] = useState<SonusUser>(() => api.getCurrentUser());
+  const [session, setUser] = useState<SonusUser>(() => api.getCurrentUser());
+  const account = useAccount();
+  const user = useMemo<SonusUser>(() => (account ? { ...session, name: account.user.name, email: account.user.email } : session), [session, account]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProject, setActiveProject] = useState<Project | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
@@ -263,6 +266,7 @@ export default function App() {
   useEffect(() => {
     async function init() {
       const baseUser = api.getCurrentUser();
+      void loadAccount();
       let resolvedUser: SonusUser = baseUser;
       try {
         const studio = await api.fetchStudioMe();
@@ -506,8 +510,8 @@ export default function App() {
 
   async function handleDeleteProject(project: Project) {
     const message = lang === "id"
-      ? `Hapus proyek "${project.name}"? Tindakan ini tidak bisa dibatalkan.`
-      : `Delete project "${project.name}"? This cannot be undone.`;
+      ? `Buang proyek "${project.name}" ke sampah? Bisa dikembalikan dari Pengaturan, Sampah.`
+      : `Move project "${project.name}" to the trash? You can restore it from Settings.`;
 
     if (!window.confirm(message)) return;
     try { await api.deleteProject(project.id); } catch (e) { window.alert(`Proyek "${project.name}" belum terhapus. ${(e as Error).message}`); return; }
@@ -600,7 +604,7 @@ export default function App() {
   const v2 = UI === "v2";
   const studio = useStudioData(v2 ? activeProject : null, active);
   const v2Body = v2 ? v2Screen({
-    active, lang, data: studio, user, canEditCatalog, projects, loading, go: openModule,
+    active, lang, data: studio, user, refreshProjects: () => void api.fetchProjects().then(setProjects), canEditCatalog, projects, loading, go: openModule,
     openProject: (p) => openProject(p), startProject: (p) => { setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]); openProject(p, "proposal"); }, addProject: (p) => setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
     onProject: (u) => { setActiveProject((now) => (now?.id === u.id ? u : now)); setProjects((prev) => prev.map((p) => (p.id === u.id ? u : p))); },
   }) : null;

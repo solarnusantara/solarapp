@@ -37,6 +37,8 @@ export interface ScreenProps {
   newProject: () => void;
   editProject: (p: Project) => void;
   removeProject: (p: Project) => void;
+  /** Reads the list again, after the trash or the team changed it. */
+  refreshProjects: () => void;
   /** The project was changed and stored by a screen. */
   onProject: (p: Project) => void;
 }
@@ -44,10 +46,10 @@ export interface ScreenProps {
 /** The v2 screen for a route, or null when the existing module should render inside the v2 frame. */
 export function v2Screen(p: ScreenProps): ReactNode {
   switch (p.active) {
-    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} start={p.startProject} added={p.addProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} />;
+    case "dashboard": return <Home projects={p.projects} loading={p.loading} open={p.openProject} start={p.startProject} added={p.addProject} create={p.newProject} edit={p.editProject} remove={p.removeProject} refresh={p.refreshProjects} me={p.user.id} />;
     case "tools": return <Tools data={p.data} />;
     case "components": return <CatalogScreen data={p.data} canEdit={p.canEditCatalog} go={p.go} />;
-    case "settings": return <SettingsScreen user={p.user} />;
+    case "settings": return <SettingsScreen user={p.user} refresh={p.refreshProjects} />;
     case "calculator": return <CalculatorScreen data={p.data} onProject={p.onProject} go={p.go} />;
     case "structure": return <LoadScreen data={p.data} go={p.go} />;
     case "energy": return <EnergyScreen data={p.data} go={p.go} />;

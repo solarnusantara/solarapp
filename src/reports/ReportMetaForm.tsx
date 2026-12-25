@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getCurrentUser } from "../api";
 import { engineErrorMessage, putReportMeta, reportAssetUrl, uploadReportAsset, type ReportAssetKind } from "../engine/client";
 import type { ApprovalSlot, ReportMeta } from "../engine/types/local";
-import { LogoImg, SOLAR_NUSANTARA_LOGO } from "./parts";
+import { LogoImg, makerLogo } from "./parts";
 import { mergeMeta, type ReportData } from "./useReportData";
 import "./reports.css";
 
@@ -82,7 +82,7 @@ export default function ReportMetaForm({ data, projectId }: { data: ReportData; 
           <div key={kind}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", marginBottom: 4 }}>{kind === "owner_logo" ? "Logo Owner" : "Logo EPC (default: Solar Nusantara)"}</div>
             <div className="logo-box">
-              <LogoImg className="" src={reportAssetUrl(projectId, kind, bust)} fallbackSrc={kind === "epc_logo" ? SOLAR_NUSANTARA_LOGO : undefined} fallbackText="(belum ada logo)" alt={kind} />
+              <LogoImg className="" src={reportAssetUrl(projectId, kind, bust)} fallbackSrc={kind === "epc_logo" ? makerLogo() : undefined} fallbackText="(belum ada logo)" alt={kind} />
             </div>
             <input type="file" accept="image/png,image/jpeg" onChange={(e) => { void upload(kind, e.target.files?.[0]); e.target.value = ""; }} />
             <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>PNG atau JPEG, maks. 1 MB.</div>

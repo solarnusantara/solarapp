@@ -29,7 +29,7 @@ const MAX_TABLE_H = 130;
 /** Below this a string number on a module cannot be read. */
 const LEGIBLE_MM = 2.4;
 
-export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | null; project: Project | null; /** Whether there is an energy result to hand in. */ energy?: boolean }): DrawingSet | null {
+export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | null; project: Project | null; /** Whether there is an energy result to hand in. */ energy?: boolean; /** See `TitleData.owner`. */ owner?: string }): DrawingSet | null {
   const { layout, project, design: d } = given, proposed = unplaced(d), plan = planOf(d, layout);
   if (!plan) return null;
   const s = d.solution, rows = inverterRows(d), prot = rows.map((_, i) => protection(d, rows, i)!), inputs = mountingInputs(layout), meta = reportMeta(layout), turn = Number((layout?.site as any)?.rotationDeg) || 0;
@@ -243,7 +243,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const sheets = drafts.map((q, i): CadSheet => {
-    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta, date });
+    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta, date, owner: given.owner });
     return { id: q.id, no: q.no, title: q.title, ents: q.pen.ents, view: q.pen.view, scale: q.scale, missing: q.missing };
   });
   return { sheets, blocked, plan, proposed, strings };

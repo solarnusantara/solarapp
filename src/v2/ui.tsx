@@ -131,3 +131,6 @@ export function Menu({ button, label, children, align = "left" }: { button: Reac
     </div>
   );
 }
+
+/** Profile picture, or the first letter of the name. */
+export const Avatar = ({ name, src }: { name: string; src?: string | null }) => (src ? <img className="s2-avatar" src={src} alt="" /> : <span className="s2-avatar">{name.slice(0, 1).toUpperCase()}</span>);

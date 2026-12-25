@@ -63,7 +63,11 @@ export type Project = {
   city?: string;
   lat?: number | null;
   lng?: number | null;
-  visibility?: "internal_org" | "private" | "shared";
+  visibility?: "internal_org" | "private" | "company";
+  org_id?: string | null;
+  owner_name?: string;
+  /** Delete it, hand it over, or decide who sees it. */
+  can_manage?: boolean;
   owner_user_id?: string | null;
   layout_data?: any;
   boq_data?: any;
@@ -75,7 +79,7 @@ function getLocalProjectsKey(): string {
 }
 
 export function getCurrentUser(): SonusUser {
-  const win = window as any;
+  const win = typeof window === "undefined" ? null : (window as any);
   if (win?.SONUS_USER && typeof win.SONUS_USER === "object") {
     return {
       id: win.SONUS_USER.id || "guest",
@@ -124,6 +128,9 @@ function mapRemoteProject(p: any): Project {
     lat: typeof p.lat === "number" ? p.lat : null,
     lng: typeof p.lng === "number" ? p.lng : null,
     visibility: p.visibility,
+    org_id: p.org_id ?? null,
+    owner_name: p.owner_name ?? "",
+    can_manage: p.can_manage,
     owner_user_id: p.owner_user_id ?? null,
     layout_data: p.layout_data,
     boq_data: p.boq_data,
@@ -262,9 +269,10 @@ export async function updateProject(id: string, patch: Partial<Project>): Promis
   return mapped;
 }
 
-/** Throws with the reason when the project is still there. One that is already gone counts as deleted. */
-export async function deleteProject(id: string): Promise<void> {
-  const error = await projectError(() => fetch(`/api/design/projects/${id}`, { method: "DELETE", credentials: "same-origin" }), async (r) => r.ok || r.status === 404);
+/** Moves it to the trash. Throws with the reason when the project is still there; one that is already gone counts as deleted.
+ *  `undo`: a project made a moment ago that could not be filled is removed for good. */
+export async function deleteProject(id: string, undo = false): Promise<void> {
+  const error = await projectError(() => fetch(`/api/design/projects/${id}${undo ? "?undo=true" : ""}`, { method: "DELETE", credentials: "same-origin" }), async (r) => r.ok || r.status === 404);
   if (error) throw new Error(error);
   await saveLocalProjects((await fetchProjects()).filter((p) => p.id !== id));
 }

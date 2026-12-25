@@ -47,7 +47,7 @@ export async function copyProject(p: Project, taken: string[]): Promise<Project>
     if (!(await Promise.all(jobs)).every(Boolean)) throw new Error("Sebagian isi proyek tidak tersimpan.");
   } catch (e) {
     // Only the copy made just now; the original is never written to.
-    const gone = await api.deleteProject(made.id).then(() => true, () => false);
+    const gone = await api.deleteProject(made.id, true).then(() => true, () => false);
     throw new Error(`${(e as Error).message} ${gone ? "Salinannya dibatalkan, coba lagi." : `Salinan "${made.name}" belum lengkap. Hapus, lalu coba lagi.`}`);
   }
   return made;

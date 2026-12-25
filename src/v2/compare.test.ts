@@ -57,7 +57,7 @@ describe("copying a project", () => {
   it("takes a half copy away again", async () => {
     const calls = server("POST /api/design/projects/new/boq");
     await expect(copyProject(project, [])).rejects.toThrow("dibatalkan");
-    expect(calls[calls.length - 1]).toBe("DELETE /api/design/projects/new");
+    expect(calls[calls.length - 1]).toBe("DELETE /api/design/projects/new?undo=true");
   });
 });
 

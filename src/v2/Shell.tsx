@@ -5,7 +5,8 @@ import { PeerAvatars } from "../collab/Peers";
 import { PROJECT_TYPE, dateTime, num } from "./format";
 import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
-import { Menu } from "./ui";
+import { useAccount } from "./account";
+import { Avatar, Menu } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 interface Props {
@@ -32,9 +33,11 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
   const step = project ? stepOf(active) : null;
   const info = stepInfo(data);
   const next = nextStep(active);
+  const me = useAccount();
   const account = (
-    <Menu align="right" label="Akun" button={<span className="s2-avatar">{user.name.slice(0, 1).toUpperCase()}</span>}>
-      <div className="s2-menu-note"><b>{user.name}</b>{user.email}</div>
+    <Menu align="right" label="Akun" button={<Avatar name={user.name} src={me?.user.avatar} />}>
+      <div className="s2-menu-note"><b>{user.name}</b>{user.email}{me?.org && <><br />{me.org.name}</>}</div>
+      <button type="button" onClick={() => go("settings")}>Pengaturan akun</button>
       <form method="post" action="/logout"><button type="submit">Keluar</button></form>
     </Menu>
   );

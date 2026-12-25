@@ -1,3 +1,5 @@
+import { getCurrentUser } from "../api";
+import { brandOf, getAccount } from "../v2/account";
 import { moduleCountMismatch } from "../engine/moduleCount";
 import type { ReactNode } from "react";
 import type { Project } from "../api";
@@ -5,7 +7,9 @@ import type { ReportData } from "./useReportData";
 import "./reports.css";
 
 export const brandUrl = (file: string) => `${import.meta.env.BASE_URL}brand/${file}`;
-export const SOLAR_NUSANTARA_LOGO = brandUrl("solar-nusantara.png");
+const SOLAR_NUSANTARA_LOGO = brandUrl("solar-nusantara.png");
+/** Logo of the company that makes the report; `undefined` when it has none. */
+export const makerLogo = () => { const b = brandOf(getAccount(), getCurrentUser().accountType === "external"); return b ? b.logo ?? undefined : SOLAR_NUSANTARA_LOGO; };
 export const SONUS_ID_LOGO = brandUrl("sonus-id.jpg");
 
 export interface ReportProps {

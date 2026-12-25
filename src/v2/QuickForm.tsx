@@ -28,7 +28,11 @@ export default function QuickForm({ done }: { done: (p: Project) => void }) {
       const client = f.client.trim(), ground = f.type === "Ground-mounted", address = f.city.trim();
       const p = await api.createProject({ name: `PLTS ${ground ? "Ground Mount" : f.type} ${client} ${num(kwp, 0)} kWp`, client_name: client, type: f.type, connection_type: f.connection as Project["connection_type"], capacity: Math.round(kwp! * 10) / 10, status: "Planning", address, city: address, lat: at.lat, lng: at.lng });
       const stored = await api.postWholeLayout(p.id, { ...starterLayout({ at, address, kwp: kwp!, ground, module: MODULES.find((m) => m.id === f.module) ?? FIRST }), projectId: p.id });
-      if (!stored) throw new Error("Proyek dibuat, tapi layout awalnya belum tersimpan. Buka proyeknya dari daftar dan gambar di Layout.");
+      if (!stored) {
+        // Otherwise every new attempt leaves another empty project behind.
+        const gone = await api.deleteProject(p.id, true).then(() => true, () => false);
+        throw new Error(gone ? "Server tidak menyimpan layout, jadi proyeknya dibatalkan. Coba lagi." : `Proyek "${p.name}" dibuat, tapi layout awalnya belum tersimpan. Buka dari daftar proyek, jangan buat lagi.`);
+      }
       if (f.from === "bills" && !(await api.saveProjectCalculator(p.id, bills))) throw new Error("Proyek dan layout tersimpan, tapi tagihan belum. Isi lagi di Kalkulator daya.");
       done(p);
     } catch (e) { setError((e as Error).message); setBusy(false); }
