@@ -20,6 +20,7 @@ import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
 import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
+import { planFit, split } from "./planFit";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
 import { cableList, trayLegs } from "./cables";
@@ -48,8 +49,6 @@ export interface IndexRow { id: string; group: Group; no: string; title: string;
 export interface DrawingSet { sheets: CadSheet[]; /** Left out by the drafter: drawn so they can be looked at, never printed or issued. */ off: CadSheet[]; index: IndexRow[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
 const kitSigns = (kit: Plan["kit"]): Sign[] => (Object.keys(KIT_LAYER) as Array<keyof typeof KIT_LAYER>).filter((k) => kit.some((l) => l.kind === k)).map((k) => ({ l: KIT_LAYER[k], t: LINE_KINDS[k].label }));
 const PLAN = "Gambar tata letak", SCHEME = "Diagram rangkaian";
-/** Rows of a table that fit under the drawing; the rest moves to a sheet of its own. */
-const MAX_TABLE_H = 130;
 /** Below this a string number on a module cannot be read. */
 const LEGIBLE_MM = 2.4;
 
@@ -100,10 +99,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   /** A plan with its table below, strip beside, and scale chosen for the room that is left. */
   const planSheet = (o: { id: string; no: string; title: string; kind: PlanKind; table?: SheetTable | null; signs: Sign[]; notes: string[]; missing: Gap[]; strip?: (p: Pen, y: number) => number; only?: Plan }) => {
     const src = o.only ?? plan, tables = o.table ? split({ ...o.table, rows: o.table.rows.map((r) => r.map((c) => (c === "-" ? "belum ada" : c))) }) : [undefined];
-    const bottom = Math.min(TITLE.y, FRAME.y1 - (tables[0] ? tableH(tables[0]) + 4 : 0));
-    const chainRoom = o.kind === "layout" ? 20 : 8, area = { x: FRAME.x0 + chainRoom, y: FRAME.y0 + chainRoom, w: STRIP_X - 4 - FRAME.x0 - chainRoom - 15, h: bottom - FRAME.y0 - chainRoom - 20 };
-    // A scale somebody chose holds as long as the drawing fits on the sheet.
-    const own = planView(src, o.kind, area), wish = Number((layout?.settings as any)?.sheetScales?.[o.id]), view = wish > own.scale ? planView(src, o.kind, area, wish) : own, p = new Pen(view);
+    const { bottom, own, view } = planFit(src, o.kind, tables[0], Number((layout?.settings as any)?.sheetScales?.[o.id])), p = new Pen(view);
     drawPlan(p, src, o.kind, { north: turn, strings });
     panes(p, bottom);
     scaleBar(p, FRAME.x0 + 6, bottom - 4, view.scale);
@@ -398,14 +394,6 @@ export function spans(n: number[]): string {
 }
 
 /** The first part goes under the drawing, the rest fills sheets of its own. */
-function split(t: SheetTable): SheetTable[] {
-  const room = Math.floor((MAX_TABLE_H - 9) / 4) - 1, full = 54;
-  if (t.rows.length <= room) return [t];
-  const out = [{ ...t, rows: t.rows.slice(0, room) }];
-  for (let i = room; i < t.rows.length; i += full) out.push({ ...t, title: `${t.title}, lanjutan`, rows: t.rows.slice(i, i + full) });
-  return out;
-}
-
 function partOf(plan: Plan, block: number, box: Plan["box"]): Plan {
   // Modules of other blocks keep their place in the list, because strings point at places; `only` says which are drawn.
   const b = plan.blocks[block];

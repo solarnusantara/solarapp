@@ -32,6 +32,7 @@ export interface DrawArgs {
   /** Starts the last tool of the layout screen again. */ repeatTool?: () => void;
   /** Shows the side panel of the drawing tools. */ open?: () => void;
   /** Paper and chosen scale of the plan sheet, which set the size of writing. */ sheet?: SheetWish;
+  /** The scale of the plan sheet itself, from the same calculation as the sheet; null while there is none. */ planScale?: () => number | null;
 }
 
 export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang", zoom: "Perbesar bagian", scale: "Skala", align: "Luruskan 2 titik", break: "Putus", chamfer: "Chamfer", lengthen: "Ubah panjang", wipeout: "Penutup", table: "Tabel", schedule: "Daftar simbol", lasso: "Laso", fence: "Lewat garis" };
@@ -65,7 +66,9 @@ export function useDraw(a: DrawArgs) {
 
   const latest = useRef(a);
   latest.current = a;
-  const anno = useMemo(() => sheetScale(a.world, a.sheet), [a.world.drawObjects, a.world.segments, a.world.obstacles, a.world.walkways, a.sheet?.paper, a.sheet?.scale]);
+  // Worked out only where something is written, since it lays the whole plan out.
+  const written = useMemo(() => Object.values(a.world.drawObjects).some((o) => o.t === "text" || o.t === "leader" || o.t === "dim" || o.t === "table"), [a.world.drawObjects]);
+  const anno = useMemo(() => (written ? a.planScale?.() : null) ?? sheetScale(a.world, a.sheet), [written, a.planScale, a.world.drawObjects, a.world.segments, a.world.obstacles, a.world.walkways, a.sheet?.paper, a.sheet?.scale]);
   const cache = useRef<{ world: World; index: Index } | null>(null);
   /** Built when the pointer first needs it, again only after the drawing or the roof changed. */
   const index = () => { const w = latest.current.world; if (cache.current?.world !== w) cache.current = { world: w, index: new Index(w) }; cache.current.index.under = latest.current.under; cache.current.index.anno = anno; return cache.current.index; };

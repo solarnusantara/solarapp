@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { layoutScale } from "./v2/cad/planFit";
 import * as api from "./api";
 import type { Project, SonusUser } from "./api";
 import PVLayout from "./PVLayout";
@@ -610,6 +611,7 @@ export default function App() {
 
   const v2 = UI === "v2";
   const studio = useStudioData(v2 ? activeProject : null, active);
+  const planScale = useCallback(() => layoutScale(studio.design, studio.layout), [studio.design, studio.layout]);
   const v2Body = v2 ? v2Screen({
     active, lang, data: studio, user, refreshProjects: () => void api.fetchProjects().then(setProjects), canEditCatalog, projects, loading, go: openModule,
     openProject: (p) => openProject(p), startProject: (p) => { setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]); openProject(p, "proposal"); }, addProject: (p) => setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
@@ -975,6 +977,7 @@ export default function App() {
               place={place}
               onNavigateToReport={() => navigateTo("report", activeProject)}
               go={openModule}
+              planScale={planScale}
             />
           ) : active === "layout3d" ? (
             <PVLayout3D
