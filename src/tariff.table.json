@@ -1,0 +1,17 @@
+{
+  "source": "PLN, Penetapan Penyesuaian Tarif Tenaga Listrik (Tariff Adjustment) Oktober - Desember 2026, hlm. 1",
+  "k": {"assumed": 1.5, "min": 1.4, "max": 2},
+  "rows": [
+    {"group": "R-1", "va": [900, 900], "lwbp": 1352},
+    {"group": "R-1", "va": [1300, 2200], "lwbp": 1444.7},
+    {"group": "R-2", "va": [3500, 5500], "lwbp": 1699.53},
+    {"group": "R-3", "va": [6600, null], "lwbp": 1699.53},
+    {"group": "B-2", "va": [6600, 200000], "lwbp": 1444.7},
+    {"group": "B-3", "va": [200001, null], "lwbp": 1035.78, "wbp": "k", "kvarh": 1114.74},
+    {"group": "I-3", "va": [200001, null], "lwbp": 1035.78, "wbp": "k", "kvarh": 1114.74},
+    {"group": "I-4", "va": [30000000, null], "lwbp": 996.74, "wbp": "same", "kvarh": 996.74},
+    {"group": "P-1", "va": [6600, 200000], "lwbp": 1699.53},
+    {"group": "P-2", "va": [200001, null], "lwbp": 1415.01, "wbp": "k", "kvarh": 1522.88},
+    {"group": "P-3", "va": [0, null], "lwbp": 1699.53}
+  ]
+}

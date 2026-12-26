@@ -1,6 +1,7 @@
+import { sourceText } from "../source";
 import { useEffect, useMemo, useState } from "react";
 import { getHourly, getSku, searchComponents } from "../engine/client";
-import { BILL_LEAVES_OUT, DEFAULTS, DEFAULT_SOURCE, GOALS, UPGRADE_MARGIN_PCT, fullYear, lifeText, paybackText, periodText, warningTexts, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, misfits, moneyOf, newBattery, upgradeText, FEES, pickDays, savingOf, siteAc, verdict, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
+import { BILL_LEAVES_OUT, DEFAULTS, DEFAULT_SOURCE, GOALS, UPGRADE_MARGIN_PCT, fullYear, lifeText, paybackText, periodText, warningTexts, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, npvText, onK, misfits, moneyOf, newBattery, upgradeText, FEES, pickDays, savingOf, siteAc, verdict, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
 import { DayChart, FlowPicture, INK, Legend, MonthPeaks, monthName } from "./BatteryCharts";
 import { useBattery } from "./batteryStore";
 import { reveal } from "./reveal";
@@ -25,7 +26,7 @@ export function State({ result: r, go, retry }: { result: BatteryResult; go: (m:
     const first = r.why[0], side = first.startsWith("Inverter"), field = side ? "Sisi AC (PCS sendiri)" : FIELD.find(([k]) => first.startsWith(`Isi ${k}`) || first.startsWith(`Isi batas isi`) && k === "batas isi")?.[1];
     return <div className="s2-next"><span>Langkah berikutnya: {(first.charAt(0).toLowerCase() + first.slice(1)).replace(/\.$/, "")}.</span><button type="button" className="s2-btn" onClick={() => { go("battery"); if (field) void reveal({ at: field }); }}>{side ? "Buka Sambungan" : field ? `Isi ${field.toLowerCase()}` : "Buka Baterai"}</button></div>;
   }
-  const to: Partial<Record<typeof r.on, [ModuleId, string]>> = { calc: ["calc", "Buka Perhitungan"], load: ["battery", "Unggah data beban"] };
+  const to: Partial<Record<typeof r.on, [ModuleId, string]>> = { calc: ["calc", "Buka Perhitungan"], load: ["battery", "Unggah data beban"], pr: ["report", "Buka PR laporan"] };
   const link = to[r.on];
   return <div className="s2-next"><span>Belum bisa dihitung: {r.title}.</span>{link && <button type="button" className="s2-btn" onClick={() => go(link[0])}>{link[1]}</button>}</div>;
 }
@@ -171,6 +172,10 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
           <NumberField label="O&M baterai" unit="Rp/tahun" digits={0} min={0} max={1e12} value={d.omIdr ?? NaN} onCommit={(v) => set({ omIdr: v })} onClear={() => set({ omIdr: null })} />
           <NumberField label="Biaya beban kontrak" unit="Rp/kVA/bln" digits={0} min={0} max={1e8} value={d.demandIdrPerKva ?? NaN} onCommit={(v) => set({ demandIdrPerKva: v })} onClear={() => set({ demandIdrPerKva: null })} />
           <Text label="Sumber biaya beban" value={d.demandSource} hint="kontrak, tanggal" onCommit={(v) => set({ demandSource: v })} />
+          {(d.kFactor != null || (golongan && onK({ tariff: golongan, kva: present ?? 0 }))) && <>
+            <NumberField label="Faktor K tarif WBP" digits={2} min={1.4} max={2} value={d.kFactor ?? NaN} hint="Kosong: dianggap 1,5." onCommit={(v) => set({ kFactor: v })} onClear={() => set({ kFactor: null })} />
+            <Text label="Sumber faktor K" value={d.kSource ?? ""} hint="tagihan atau surat PLN, tanggal" onCommit={(v) => set({ kSource: v })} />
+          </>}
         </div>
       </Fold>
       {d.goal === "peak" && <Fold title="Tambah daya" state={d.upgradeKva ? `rencana ${num(d.upgradeKva)} kVA` : "tidak diisi"}>
@@ -218,14 +223,14 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
       {result.state === "ready" && <>
         <Row label="Umur baterai" value={lifeText(result.row)} />
         <Row label="Balik modal baterai" value={paybackText(result, result.row, !!d.replaceYear)} tone={result.money?.paybackYears != null ? undefined : "warn"} />
-        <Row label="NPV baterai" value={result.money ? rupiah(result.money.npv) : `belum bisa dihitung: ${result.gap}`} tone={result.money ? undefined : "warn"} />
+        <Row label="NPV baterai" value={npvText(result)} tone={result.money ? undefined : "warn"} />
         {!fullYear(result.measured) && <p className="s2-note is-warn">Angka rupiah di sini perkiraan: {periodText(result.measured)}.</p>}
         {warningTexts(result.study.warnings, result.study.base.warnings).map((w) => <p key={w} className="s2-note is-warn">{w}</p>)}
         <p className="s2-note">{BILL_LEAVES_OUT}</p>
       </>}
       </div>
       {load && !load.calendarYear && <NumberField label="Tahun data beban" digits={0} min={2000} max={2100} value={d.loadYear ?? NaN} hint={load.twoYears ? "Berkas memuat dua tahun kalender." : "Berkas diunggah sebelum tahun dicatat."} onCommit={(v) => set({ loadYear: Math.round(v) })} onClear={() => set({ loadYear: null })} />}
-      {d.goal === "peak" && <TariffPlain golongan={golongan} demand={d.demandSource.trim() ? d.demandIdrPerKva : null} />}
+      {d.goal === "peak" && <TariffPlain golongan={golongan} demand={sourceText(d.demandSource) ? d.demandIdrPerKva : null} />}
       {study && <Days d={d} study={study} />}
       {study && <div className="s2-cols"><Results d={d} study={study} assume={assume} choose={(count) => set({ count })} sweep={sweep} measured={load?.measured ?? 0} /></div>}
     </Screen>

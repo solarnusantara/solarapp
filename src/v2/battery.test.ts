@@ -10,12 +10,14 @@ import { sampleLayout } from "./sample";
 const typed = (p: Partial<BatteryDesign> = {}): BatteryDesign => ({ ...newBattery("peak"), target: { mode: "pct", value: 20 }, count: 2, unit: { ...newBattery("peak").unit, name: "Kabinet A", source: "datasheet A", kwh: 100, chargeKw: 40, dischargeKw: 50, acVoltage: 400 }, ...p });
 const layout = (d: BatteryDesign) => ({ settings: { battery: d } });
 const site = siteAc({ model: "INV 100", acVoltage: "400 Vac 3-Ph", type: "String Inverter" });
-const row: StudyRow = { count: 2, simId: "s2", usableKwh: 180, billIdr: 900, selfKwh: 1200, exportKwh: 0, lossKwh: 10, months: [{ month: 1, before: 100, after: 80, target: null, failed: 0 }], failed: [], capacityPct: [], eolYear: null, unservedKwh: 0, backedKwh: 0 };
+const flat = [{ lwbp_rate_idr_per_kwh: null, flat_rate_idr_per_kwh: 1444.7, wbp_rate_idr_per_kwh: null, k_factor_wbp: null, wbp_hours: [], kvarh_price_idr_per_kvarh: null }];
+const rates = [{ lwbp_rate_idr_per_kwh: 1035.78, flat_rate_idr_per_kwh: null, wbp_rate_idr_per_kwh: 1553.67, k_factor_wbp: 1.5, wbp_hours: [17, 18, 19, 20, 21], kvarh_price_idr_per_kvarh: 1114.74 }];
+const row: StudyRow = { kEnds: [{ k: 1.4, battery: 90, pv: 0 }, { k: 2, battery: 130, pv: 0 }], count: 2, simId: "s2", usableKwh: 180, billIdr: 900, selfKwh: 1200, exportKwh: 0, lossKwh: 10, months: [{ month: 1, before: 100, after: 80, target: null, failed: 0 }], failed: [], capacityPct: [], eolYear: null, unservedKwh: 0, backedKwh: 0 };
 const base = { simId: "s0", billIdr: 1000, selfKwh: 1000, exportKwh: 200, savingIdr: 0, pvKwh: 0 };
 const run = { simulation_id: "run1", design_key: "k1" };
 const bill = { tariff: "I-3", kva: 400 };
 const keyOf = (d: BatteryDesign) => studyKey(d, run, "load1", bill, 2025);
-const study = (d: BatteryDesign): Study => ({ key: keyOf(d), ranAt: "", engine: "", minutes: 15, warnings: [], base, rows: [row] });
+const study = (d: BatteryDesign): Study => ({ key: keyOf(d), ranAt: "", engine: "", minutes: 15, warnings: [], base, rows: [row], rates });
 const at = (d: BatteryDesign | null, p: Partial<Situation> = {}): Situation => ({ design: d, site, micro: false, full: true, loadId: "load1", measured: 8760, fileYear: 2025, run, bill, staleRun: null, assume: { escalationPct: 0, discountRatePct: 0, lifetimeYears: 10 },
   cached: d && { key: keyOf(d), study: study(d), step: "", error: "" }, ...p });
 
@@ -154,7 +156,7 @@ describe("the connection that might not be needed", () => {
   const fits: StudyRow = { ...row, months: months(Array(12).fill(150)), eol: months(Array(12).fill(152)) }, ask = { upgradeKva: 260, powerFactor: 0.85, feeBand: "tm" as const, marginPct: 0 };
   const ready = (p: Partial<BatteryDesign>, r: StudyRow, more: Partial<Situation> = {}, minutes = 15) => {
     const d = typed({ ...ask, unit: { ...typed().unit, priceIdr: 1e8 }, ...p });
-    const res = batteryResult(at(d, { bill: { tariff: "I-3", kva: 197 }, assume: { escalationPct: 0, discountRatePct: 10, lifetimeYears: 10 }, cached: { key: studyKey(d, run, "load1", { tariff: "I-3", kva: 197 }, 2025), study: { ...study(d), minutes, rows: [r], loadPeakKw: Array(12).fill(200) }, step: "", error: "" }, ...more }));
+    const res = batteryResult(at(d, { bill: { tariff: "B-2", kva: 197 }, assume: { escalationPct: 0, discountRatePct: 10, lifetimeYears: 10 }, cached: { key: studyKey(d, run, "load1", { tariff: "B-2", kva: 197 }, 2025), study: { ...study(d), minutes, rows: [r], loadPeakKw: Array(12).fill(200), rates: flat }, step: "", error: "" }, ...more }));
     if (res.state !== "ready") throw new Error(res.state);
     return res;
   };
@@ -324,5 +326,29 @@ describe("the year of the load data", () => {
     expect(f.calendarYear).toBeUndefined();
     const slot = (Date.UTC(2025, 5, 7) - Date.UTC(2025, 0, 1)) / 36e5;
     expect(f.hourly[slot]).toBe(weekend(new Date(Date.UTC(2026, 5, 7))));
+  });
+});
+
+describe("money only from checked schedules, K and a manual PR", () => {
+  it("prints no battery money when the engine's schedule differs from the PLN table, at any class", () => {
+    const d = typed(), old = batteryResult(at(d, { cached: { key: keyOf(d), study: { ...study(d), rates: [{ ...rates[0], wbp_rate_idr_per_kwh: 1400 }] }, step: "", error: "" } }));
+    expect(old).toMatchObject({ state: "blocked", on: "tariff" });
+    expect("saving" in old).toBe(false);
+    expect(batteryResult(at(d, { cached: { key: keyOf(d), study: { ...study(d), rates: undefined }, step: "", error: "" } })).state).toBe("blocked");
+  });
+  it("says K is assumed with the range beside the saving, until it is typed with a source", () => {
+    const r = batteryResult(at(typed()));
+    expect(r.state === "ready" && verdict(r)).toMatch(/K 1,5 anggapan, PLN menetapkan 1,4 sampai 2: hemat baterai Rp\s?90 sampai Rp\s?130/);
+    expect(missingBattery(typed({ kFactor: 1.6, kSource: "-" }))).toContain("Isi sumber faktor K");
+    const mine = typed({ kFactor: 1.6, kSource: "tagihan Oktober" });
+    expect(keyOf(mine)).not.toBe(keyOf(typed()));
+    const used = [{ ...rates[0], k_factor_wbp: 1.6, wbp_rate_idr_per_kwh: 1.6 * 1035.78 }];
+    const k = batteryResult(at(mine, { cached: { key: keyOf(mine), study: { ...study(mine), rates: used }, step: "", error: "" } }));
+    expect(k.state === "ready" && verdict(k)).toMatch(/K 1,60? menurut tagihan Oktober/);
+  });
+  it("shows no money while the report PR is set by hand", () => {
+    const r = batteryResult(at(typed(), { manualPr: 50 }));
+    expect(r).toMatchObject({ state: "blocked", on: "pr" });
+    expect(r.state === "blocked" && r.title).toContain("50,0 %");
   });
 });

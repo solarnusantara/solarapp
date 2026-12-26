@@ -45,7 +45,8 @@ describe("report yield", () => {
   it("needs a plausible PR and a reason", () => {
     expect(reportPrError({ mode: "manual", pct: 76, basis: " " })).toContain("dasar");
     expect(reportPrError({ mode: "manual", pct: 7.6, basis: "x" })).toContain("50");
-    expect(reportPrError({ mode: "manual", pct: 76, basis: "x" })).toBeNull();
+    expect(reportPrError({ mode: "manual", pct: 76, basis: "-" })).toContain("dasar");
+    expect(reportPrError({ mode: "manual", pct: 76, basis: "Tim Ops" })).toBeNull();
     expect(parseReportPr({ mode: "manual", pct: 76 })).toEqual(AUTO_PR);
     expect(parseReportPr(undefined)).toEqual(AUTO_PR);
     expect(parseReportPr({ mode: "manual", pct: 76, basis: "Tim Ops" })).toEqual({ mode: "manual", pct: 76, basis: "Tim Ops" });

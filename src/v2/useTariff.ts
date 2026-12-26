@@ -29,7 +29,8 @@ export interface UseTariff {
 }
 export function tariffOf(layout: StudioData["layout"], calc: PowerCalculatorData | null, run: StudioData["engineResult"]): { bill: Bill; pln: PvTariff } {
   const bill = billNow(layout?.engine_inputs as Record<string, unknown> | undefined, calc, run ?? null);
-  return { bill, pln: pvTariff(bill.tariff, bill.kva) };
+  const monthlyKwh = (calc?.months ?? []).map((m) => Number(m.kwhTotal) || Number(m.kwhLwbp) || 0).filter((k) => k > 0);
+  return { bill, pln: { ...pvTariff(bill.tariff, bill.kva), customer: { kva: bill.kva, monthlyKwh } } };
 }
 export function useTariff(project: Project | null | undefined, layout: StudioData["layout"], run: StudioData["engineResult"]): UseTariff {
   const id = project?.id, calc = useCalculator(id);

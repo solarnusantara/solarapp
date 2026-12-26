@@ -125,7 +125,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     </Screen>
   );
 
-  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, share: use?.share, typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
+  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, share: use?.share, loadKwh: data.load?.kwh, typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
   const p90 = e.pValues.find((p) => p.p === 90)?.kwh;
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -252,7 +252,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   pages.push({ title: "Dasar hitungan", body: <>
     <h1>Dasar hitungan</h1>
     <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
-    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 dan ekonomi mengikuti angka yang ditetapkan.</p></>}
+    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 {study.state === "none" ? "dan ekonomi mengikuti angka yang ditetapkan." : "mengikuti angka yang ditetapkan. Uang proyek ber-baterai tidak dicetak, karena mesin hitung belum bisa menghitung tagihan pada PR itu."}</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
     <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
   </> });

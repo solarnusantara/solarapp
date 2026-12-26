@@ -93,7 +93,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
   };
   const use = data.selfUse, battery = useBattery(data);
   const tariff = useTariff(data.project, data.layout, data.engineResult), pln = tariff.pln;
-  const saving = energy && a ? pvSaving({ annualKwh: energy.p50Kwh, share: use?.share, typed: a.tariffIdr, pln, battery: battery.result }) : null;
+  const saving = energy && a ? pvSaving({ annualKwh: energy.p50Kwh, share: use?.share, loadKwh: data.load?.kwh, typed: a.tariffIdr, pln, battery: battery.result }) : null;
   const ok = saving?.state === "ok" ? saving : null, engine = !!ok?.engine, withBattery = battery.result.state !== "none";
   const price = a && ok ? { ...a, tariffIdr: ok.rate } : null;
   const e = useMemo(() => (energy && price ? economics(energy.p50Kwh, price, use?.share) : null), [energy, a, use?.share, ok?.rate]);

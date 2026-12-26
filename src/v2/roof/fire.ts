@@ -1,6 +1,7 @@
 // Fire risk findings from the design. No limit is made up: every number is one the user typed with its source, or a
 // ready-made set copied from a document that was read, with the clause shown. The geometry is rules.ts, the same
 // that placement obeys, so a map, a sheet and a drag on the plan cannot disagree.
+import { sourceText } from "../../source";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { TurnedBox } from "../../pv/turned";
 import type { StudioDesign } from "../design";
@@ -48,7 +49,7 @@ export function presetRules(id: string, now: Rules): Record<string, unknown> {
 /** Where one number comes from: its ready-made set while it still holds that set's value, else what the user wrote. */
 export function sourceOf(r: Rules, key: RuleNumber): string | null {
   const p = PRESETS.find((x) => x.id === r.cited?.[key]);
-  return p && p.values[key] === r[key] ? `${p.title}, ${p.edition}` : r.source?.trim() || null;
+  return p && p.values[key] === r[key] ? `${p.title}, ${p.edition}` : sourceText(r.source) || null;
 }
 export const RULE_NAME: Record<RuleNumber, string> = { edgeM: "tepi atap", pathM: "lebar jalur", maxArrayM: "panjang blok", maxWidthM: "lebar blok", skylightM: "skylight", hatchM: "akses naik", wallM: "dinding api", reachM: "jangkauan dari jalur", fallM: "jalan orang dari tepi", parapetSafeMm: "parapet aman", padEdgeM: "alas dari tepi" };
 /** The number each finding rests on. */
@@ -91,7 +92,7 @@ export function fireReport(layout: SavedLayout | null, d: StudioDesign, extra: {
   else if (!r.hatchM) missing("hatch", "Ruang bebas di akses naik belum ditentukan", "Isi ruang bebas akses.", RULES);
   if (!roofLinesHas(layout, "firewall")) missing("wall", "Dinding api dan sambungan muai belum digambar", "Gambar garisnya di Layout, atau pastikan memang tidak ada.", { to: "layout", press: kit, at: "Dinding api" });
   if (!r.combust) missing("combust", "Penutup atap dan insulasi: bisa terbakar atau tidak belum diketahui", "Tanyakan ke pemilik gedung, lalu isi.", { ...RULES, at: "Penutup dan insulasi" });
-  else if (r.combust === "ya") out.push({ id: "combust", level: "fail", what: "Penutup atau insulasi atap bisa terbakar", rule: `Disarankan bahan tidak terbakar di bawah modul (${ZAG.title}, ${ZAG.edition})${r.combustSource ? `. Data: ${r.combustSource}` : ""}`, fix: "Minta ahli kebakaran menentukan lapisan pelindung atau bahan lain.", boxes: [] });
+  else if (r.combust === "ya") out.push({ id: "combust", level: "fail", what: "Penutup atau insulasi atap bisa terbakar", rule: `Disarankan bahan tidak terbakar di bawah modul (${ZAG.title}, ${ZAG.edition})${sourceText(r.combustSource) ? `. Data: ${r.combustSource}` : ""}`, fix: "Minta ahli kebakaran menentukan lapisan pelindung atau bahan lain.", boxes: [] });
   if (!pins.some((p) => p.kind === "isolator")) missing("isolator", "Pemutus darurat belum ditandai di denah", "Tandai pemutus yang bisa dijangkau petugas.", { to: "cad" });
 
   for (const [id, why] of Object.entries(r.waived ?? {})) {
