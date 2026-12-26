@@ -8,7 +8,8 @@ import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import type { ManualString } from "../electricalEngine";
 import CatalogPicker from "./CatalogPicker";
 import StringEditor, { EditStrings } from "./StringEditor";
-import { cableCounts, checkCounts, countsText } from "./badges";
+import { cableCounts, checkCounts, checksOf, countsText } from "./badges";
+import { verdictLevel, type Level } from "./warnings";
 import { batteryFeeder, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { cableList, scheduleCsv, trayLegs } from "./cad/cables";
 import { IEC_DC_CABLES } from "../electricalEngine";
@@ -17,7 +18,7 @@ import { num } from "./format";
 import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
 import type { ModuleId } from "./steps";
 import GridLink from "./GridLink";
-import { Empty, Row, Screen, Section, Table, Title } from "./ui";
+import { Empty, Fold, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
@@ -170,7 +171,19 @@ function InverterForm({ data }: { data: StudioData }) {
   );
 }
 
-const RANK = { fail: 0, warn: 1, pass: 2 } as const;
+/** Worst first. A check that is over a limit reads as not passing, one that lacks a figure as such. */
+const MARK: Record<Level, Check> = { limit: "error", missing: "need", note: "warn" };
+const RANK: Record<Check, number> = { error: 0, need: 1, warn: 2, ok: 3 };
+
+function StringChecks({ list }: { list: ReturnType<typeof checksOf> }) {
+  const marked = list.map((v) => ({ ...v, mark: v.status === "pass" ? "ok" as const : MARK[verdictLevel(v)] })).sort((a, b) => RANK[a.mark] - RANK[b.mark]);
+  const passed = marked.filter((v) => v.mark === "ok"), open = marked.filter((v) => v.mark !== "ok");
+  const lines = (l: typeof marked) => <ul className="s2-checks">{l.map((v) => <li key={v.id}><CheckMark v={v.mark} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>;
+  return <>
+    {open.length > 0 && lines(open)}
+    {passed.length > 0 && <Fold title="Lolos" state={`${passed.length} pemeriksaan`}>{lines(passed)}</Fold>}
+  </>;
+}
 
 export function StringScreen({ data, go }: Props) {
   const { rows, at, pick, row } = useInverter(data);
@@ -198,7 +211,7 @@ export function StringScreen({ data, go }: Props) {
         </Section>
         <Section title={`Pemeriksaan string, ${s.chosenModulesPerString} modul seri`}>
           {countsText(checkCounts(data.design)) && <p className={`s2-note ${checkCounts(data.design).limit ? "is-error" : "is-warn"}`}>{countsText(checkCounts(data.design))}</p>}
-          <ul className="s2-checks">{[...s.validations].sort((a, b) => RANK[a.status] - RANK[b.status]).map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
+          <StringChecks list={s.validations} />
         </Section>
         <StringRoutePanel data={data} />
         <MlpePanel data={data} fold />
