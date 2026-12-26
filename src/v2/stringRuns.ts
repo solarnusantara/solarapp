@@ -9,7 +9,14 @@ export const DC_EXTRA_M = 4;
 export interface Run extends Route { m: number }
 export interface StringRun extends PvString { plus: Run; minus: Run }
 
+/** Routing every string takes time on a big plant, and one design is asked for it many times. */
+const known = new WeakMap<StudioDesign, StringRun[]>();
 export function stringRuns(d: StudioDesign): StringRun[] {
+  let runs = known.get(d);
+  if (!runs) known.set(d, (runs = route(d)));
+  return runs;
+}
+function route(d: StudioDesign): StringRun[] {
   const s = d.solution;
   if (!s) return [];
   const block: number[] = [];

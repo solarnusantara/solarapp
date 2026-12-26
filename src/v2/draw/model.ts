@@ -37,7 +37,7 @@ export interface Drawing { drawObjects: Record<string, Obj>; drawLayers: Record<
 export const DRAW_KEYS = ["drawObjects", "drawLayers", "drawBlocks"] as const;
 
 /** AutoCAD colour numbers, shown with colours that read on a dark and a light canvas. */
-export const COLORS: Array<[aci: number, name: string, css: string]> = [[7, "Hitam/putih", "var(--text)"], [1, "Merah", "#e5534b"], [2, "Kuning", "#c9a100"], [3, "Hijau", "#3fa34d"], [4, "Sian", "#1f9fb0"], [5, "Biru", "#4a7fe0"], [6, "Magenta", "#c05ac0"], [8, "Abu-abu", "#8b948f"], [30, "Jingga", "#e07b2c"]];
+export const COLORS: Array<[aci: number, name: string, css: string]> = [[7, "Hitam", "var(--text)"], [1, "Merah", "#e5534b"], [2, "Kuning", "#c9a100"], [3, "Hijau", "#3fa34d"], [4, "Sian", "#1f9fb0"], [5, "Biru", "#4a7fe0"], [6, "Magenta", "#c05ac0"], [8, "Abu-abu", "#8b948f"], [30, "Jingga", "#e07b2c"]];
 export const cssOf = (aci: number) => (COLORS.find((c) => c[0] === aci) ?? COLORS[0])[2];
 export const LINE_TYPES: Array<[LineType, string]> = [["solid", "Utuh"], ["dashed", "Putus-putus"], ["dashdot", "Garis titik"], ["dotted", "Titik-titik"]];
 

@@ -70,4 +70,9 @@ describe("cable schedule", () => {
     expect(cableList(d, inverterRows(d))).toEqual({ cables: [], strings: [] });
     expect(trayLegs(d, null, { cables: [], strings: [] })).toEqual([]);
   });
+  it("names the same worst voltage drop in the check, the inverter row and the schedule", () => {
+    const d = deriveDesign(doc(), null), worst = Math.max(...cableList(d, inverterRows(d)).cables.filter((c) => c.kind === "dc").map((c) => c.dropPct!));
+    expect(Math.max(...inverterRows(d).map((r) => r.dcDropPct))).toBeCloseTo(worst, 6);
+    expect(d.solution!.validations.find((v) => v.id === "vdrop")!.detail).toContain(`DC ${worst.toFixed(2).replace(".", ",")} % di string`);
+  });
 });

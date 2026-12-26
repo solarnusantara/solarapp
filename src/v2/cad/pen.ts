@@ -86,8 +86,9 @@ export function dimension(p: Pen, dir: "x" | "y", a: number, b: number, at: numb
     p.line("UKURAN", pt(e - t, at + (dir === "x" ? t : -t)), pt(e + t, at + (dir === "x" ? -t : t)));
   }
   p.line("UKURAN", pt(a, at), pt(b, at));
-  // A value that does not fit between its ticks is turned across the line.
-  if (dir === "x") p.text(tight ? mid + h / 2 : mid, at - 1, v, { h, a: tight ? undefined : "m", rot: tight ? -90 : undefined, l: "UKURAN" });
+  // A value that does not fit between its ticks is turned across the line, and one without room for that stands behind the last tick.
+  if (dir === "x" && b - a < h + 0.6) p.text(b + 1.5, at - 0.6, v, { h, l: "UKURAN", clear: true });
+  else if (dir === "x") p.text(tight ? mid + h / 2 : mid, at - 1, v, { h, a: tight ? undefined : "m", rot: tight ? -90 : undefined, l: "UKURAN" });
   else p.text(tight ? at - 1 : at - 1, tight ? mid + h / 2 : mid, v, { h, a: tight ? "e" : "m", rot: tight ? undefined : -90, l: "UKURAN" });
   for (const e of p.ents.slice(first)) if (e.k === "line") e.part = true; else if (e.k === "text") e.dim = { a: P(a, from), b: P(b, from), at: P(a, at), turn: dir === "x" ? 0 : -90, mm };
 }

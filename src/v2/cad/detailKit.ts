@@ -96,6 +96,7 @@ export function dimText(p: Pen, dir: "x" | "y", a: number, b: number, at: number
   const [lo, hi] = a < b ? [a, b] : [b, a], before = p.ents.length;
   dimension(p, dir, lo, hi, at, from, 0);
   p.ents.splice(before, p.ents.length - before, ...p.ents.slice(before).filter((e) => e.k !== "text"));
+  if (!text) return;
   const mid = (lo + hi) / 2, tight = textW(text, 1.8) > hi - lo;
   if (dir === "x") p.text(tight ? hi + 1.5 : mid, at - 0.9, text, { h: 1.8, a: tight ? undefined : "m", l: "UKURAN", clear: true });
   else p.text(at - 0.9, tight ? lo - 1.5 : mid, text, { h: 1.8, a: tight ? undefined : "m", rot: -90, l: "UKURAN", clear: true });

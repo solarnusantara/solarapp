@@ -256,7 +256,7 @@ export function CableScreen({ data, go }: Props) {
           { head: "Kabel", cell: () => s.stringCable.label }, { head: "KHA", right: true, cell: () => `${num(s.stringCable.ampacityA)} A` },
           { head: "Drop", right: true, cell: (r) => `${num(r.dcDropPct, 2)} %` }, { head: "Status", cell: (r) => <CheckMark v={r.dcCheck} /> },
         ]} />
-        <p className="s2-note">Panjang adalah rata-rata semua kabel ke inverter itu. Drop dihitung dari string terpanjang. Panjang tiap kabel ada di jadwal kabel.</p>
+        <p className="s2-note">Panjang adalah rata-rata semua kabel ke inverter itu. Drop adalah yang terbesar di antara string-nya, dihitung dari tegangan string itu sendiri. Panjang tiap kabel ada di jadwal kabel.</p>
       </Section>
       <Section title="Feeder AC">
         <Table label="Feeder AC" rows={rows} rowKey={(r) => r.label} empty="" cols={[

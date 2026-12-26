@@ -77,7 +77,9 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     chain(p, "x", [...rim, ...straight].flatMap((b) => [b.x, b.x + b.w]), top - 6, top);
     chain(p, "y", [...rim, ...straight].flatMap((b) => [b.y, b.y + b.h]), left - 6, left);
   }
-  dimension(p, "x", p.X(all.x), p.X(all.x + all.w), bottom + 7, bottom, all.w, 2.5);
+  // Below the panel and the inverters too, where the sheet shows them outside the roof.
+  const low = kind === "string" || kind === "cable" || kind === "earth" ? Math.max(bottom, ...[...plan.inverters, ...plan.panels].map((q) => p.Y(q.y) + 4)) : bottom;
+  dimension(p, "x", p.X(all.x), p.X(all.x + all.w), low + 7, low, all.w, 2.5);
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
   // Last, so what the drafter drew lies on top.
   if (kind === "layout" && !o.plain && plan.draw) emit(p, plan.draw);

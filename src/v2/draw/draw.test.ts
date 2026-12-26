@@ -302,6 +302,15 @@ describe("memilih, menempel, dan ukuran", () => {
   });
 });
 
+describe("titik yang diketik", () => {
+  it("menerima 0,0 dan 2,-3 sebagai titik pertama, dan 2,3 sesudahnya sebagai panjang", () => {
+    expect(typedPoint("0,0", null)).toEqual({ x: 0, y: 0 });
+    expect(typedPoint("2,-3", null)).toEqual({ x: 2000, y: 3000 });
+    expect(typedPoint("2,3", { x: 0, y: 0 })).toBeNull();
+    expect(typedPoint("2,-3", { x: 0, y: 0 })).toEqual({ x: 2000, y: 3000 });
+  });
+});
+
 describe("lembar gambar dan kecepatan", () => {
   const s = seg(rectOf({ x: 0, y: 0 }, { x: 20000, y: 10000 }));
   const layout: any = { segments: [{ ...s, panels: fill(s, [], { obstacles: [], walkways: [] }, gen) }], obstacles: [], walkways: [], drawObjects: { t: { id: "t", layer: "0", t: "text", at: { x: 1000, y: 14000 }, text: "Catatan lapangan", h: 2.5 } } };

@@ -3,7 +3,8 @@
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
-import { acVoltage } from "./electrical";
+import { acVoltage, inverterRows } from "./electrical";
+import { num } from "./format";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import { siteOf, type SiteData } from "./siteData";
@@ -175,13 +176,21 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts, trayPaths(layout));
   }
 
-  return {
+  const design: StudioDesign = {
     modules: panels.length, dcKwp, moduleWatts, moduleWidthMm, moduleHeightMm, module, moduleChosen: !!picked, segments, planes,
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
+  // The solver judges the drop from an average string. Here every string is routed, so the check names the worst one,
+  // with the same number as the cable schedule.
+  const worst = inverterRows(design).reduce<{ pct: number; name: string } | null>((a, r) => (r.dcWorst && r.dcDropPct > (a?.pct ?? 0) ? { pct: r.dcDropPct, name: r.dcWorst.name } : a), null);
+  if (design.solution && worst) {
+    const ac = design.solution.acVoltageDropPct, over = worst.pct > 1.5 || (ac ?? 0) > 2;
+    design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" ? { ...v, status: over ? "warn" : "pass", label: over ? "Drop tegangan di atas batas" : ac === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel", detail: `${v.detail.replace(/^DC [\d.,]+ %/, `DC ${num(worst.pct, 2)} % di string ${worst.name}`).replace(/ Perbesar kabel\.$/, "").replace(/\.$/, "")}${over ? ". Perbesar kabel." : ""}` } : v));
+  }
+  return design;
 }
 
 /** The 8,760-hour request, built with the report's rules. null when location or layout is missing. */

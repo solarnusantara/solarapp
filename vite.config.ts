@@ -29,7 +29,7 @@ export default defineConfig(({ command }) => {
           entryFileNames: "solar-studio.js",
           // The page asks for the main file with a version number behind it. A chunk that imports the main file asks without,
           // gets a second copy of the whole app, and that copy draws itself over the first. So what they share stands apart.
-          manualChunks: (id) => (/preload-helper|commonjsHelpers|@babel\/runtime|node_modules\/fflate/.test(id) ? "helpers" : undefined),
+          manualChunks: (id) => (/preload-helper|commonjsHelpers|@babel\/runtime|node_modules\/(fflate|react|scheduler)\/|node_modules\/react-dom\/(index|cjs\/react-dom\.)/.test(id) ? "helpers" : undefined),
           chunkFileNames: "solar-studio-[name]-[hash].js",
           assetFileNames: (assetInfo) => {
             if (assetInfo.name && assetInfo.name.endsWith(".css")) {

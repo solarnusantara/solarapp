@@ -41,7 +41,8 @@ export function typedPoint(text: string, last: Pt | null): Pt | null {
     const base = abs || !last ? { x: 0, y: 0 } : last, r = value(polar[1]) * 1000, a = (value(polar[2]) * Math.PI) / 180;
     return r > 0 && (abs || last) ? { x: Math.round(base.x + r * Math.cos(a)), y: Math.round(base.y - r * Math.sin(a)) + 0 } : null;
   }
-  const parts = s.includes(";") ? s.split(";") : rel || abs || s.includes(".") ? s.split(",") : [];
+  // "2,3" after a first point can be a length of 2.3 m; as a first point it can only be a point.
+  const parts = s.includes(";") ? s.split(";") : rel || abs || !last || s.includes(".") || s.includes(",-") ? s.split(",") : [];
   if (parts.length !== 2 || parts.some((p) => !new RegExp(`^${NUM}$`).test(p))) return null;
   if (rel && !last) return null;
   const base = rel ? last! : { x: 0, y: 0 };
@@ -408,7 +409,7 @@ function typed(s: State, raw: string, toward: Pt | undefined, c: Ctx): Out {
   const p = typedPoint(t, prev);
   if (p && wants(s) === "point") return point(s, p, c);
   if (num !== null && prev && toward && wants(s) === "point" && num > 0) return point(s, alongDir(prev, toward, num * 1000), c);
-  return { state: s, error: prev ? "Tulis titik (@5,0 atau 8<45) atau panjang dalam meter." : "Tulis titik, misalnya 12.5,3 atau 12,5;3." };
+  return { state: s, error: prev ? "Tulis titik (@5,0 atau 8<45) atau panjang dalam meter." : "Tulis titik, misalnya 12.5,3 atau 0,0." };
 }
 
 export function step(s: State, ev: Ev, c: Ctx): Out {

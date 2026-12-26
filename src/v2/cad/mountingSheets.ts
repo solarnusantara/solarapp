@@ -59,9 +59,11 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   });
   const names = ordered.map((l, n) => `R${n + 1} ${Math.round(across(l))}`);
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
-  const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at;
+  const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at, rest = new Set(some.slice(2).map((v, i) => v - some[i + 1]));
   const P = (v: number) => (flat ? p.Y(y1 - v) : p.X(x0 + v)), left = p.X(all.x), bottom = p.Y(all.y + all.h);
-  for (let i = 1; i < some.length; i++) dimText(p, flat ? "y" : "x", P(some[i - 1]), P(some[i]), flat ? left - 6 : bottom + 6, flat ? left : bottom, String(some[i] - some[i - 1]));
+  // Rails too close for a number each: the ticks stay and one text after them names the spacing they share.
+  const close = some.length > 2 && (Math.min(...some.slice(1).map((v, i) => v - some[i])) / scale) < 8;
+  for (let i = 1; i < some.length; i++) dimText(p, flat ? "y" : "x", P(some[i - 1]), P(some[i]), flat ? left - 6 : bottom + 6, flat ? left : bottom, !close || i === 1 ? String(some[i] - some[i - 1]) : i === some.length - 1 ? `R1 sampai R${i}: ${[...rest].sort((a, b) => a - b).join(" dan ")}` : "");
   dimText(p, flat ? "y" : "x", P(0), P(at[at.length - 1]), flat ? left - 13 : bottom + 13, flat ? left : bottom, `R${ordered.length} = ${at[at.length - 1]}`);
   // Along the longest rail: from the edge to its start, the overhang, the spacings, and the other end.
   const long = ordered.reduce((a, l) => (l.r.s1 - l.r.s0 > a.r.s1 - a.r.s0 ? l : a), ordered[0]);

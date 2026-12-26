@@ -22,7 +22,8 @@ export function frame(p: Pen, t: TitleData) {
   const xs = [x0, 60, 110, 160, 210, 260, 310, 360, x1], ys = [y0, 48.5, 98.5, 148.5, 198.5, 248.5, y1];
   xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== 210) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
   ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== 148.5) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEF"[i], { h: 3.2, a: "m" }); } });
-  for (const [a, b] of [[[210, 5], [210, 15]], [[210, 292], [210, 282]], [[15, 148.5], [25, 148.5]], [[415, 148.5], [405, 148.5]]] as const) p.line("BINGKAI", [...a], [...b]);
+  // Centring marks end at the frame: inside it they ran through headings and table rows.
+  for (const [a, b] of [[[210, 5], [210, 10]], [[210, 292], [210, 287]], [[15, 148.5], [20, 148.5]], [[415, 148.5], [410, 148.5]]] as const) p.line("BINGKAI", [...a], [...b]);
   p.text(x1, 296, "A3", { h: 2.5, a: "e" });
 
   const { x, y, w, h } = TITLE, v = (dx: number, a: number, b: number) => p.line("KOP", [x + dx, y + a], [x + dx, y + b]), hz = (dy: number, a = 0, b: number = w) => p.line("KOP", [x + a, y + dy], [x + b, y + dy]);
