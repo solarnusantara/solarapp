@@ -6,10 +6,12 @@ import { ROOF_TYPES, typeSettled, unknownRoofs } from "../pv/roofPlanes";
 import { NumberField } from "./LayoutFrame";
 
 export const roofTypeOf = (doc: any): string => doc?.settings?.survey?.roofType ?? "";
-/** The document with this roof type, or without one. */
+/** The document with this roof type, or without one. Slopes entered for another type of roof no longer hold and are asked again. */
 export function withRoofType(doc: any, type: string): any {
   const { roofType: _old, ...survey } = doc.settings?.survey ?? {};
-  return { ...doc, settings: { ...doc.settings, survey: type ? { ...survey, roofType: type } : survey } };
+  const settings = { ...doc.settings, survey: type ? { ...survey, roofType: type } : survey };
+  if (settings.roofZones?.slopeDeg && type !== roofTypeOf(doc)) { const { slopeDeg: _slopes, ...zones } = settings.roofZones; settings.roofZones = zones; }
+  return { ...doc, settings };
 }
 
 /** The document with the slope of one roof. Same field as Beban struktur. */
@@ -19,7 +21,7 @@ export function withRoofSlope(doc: any, id: string, deg: number): any {
 }
 
 /** The last answer given in a message, per project, so it can be taken back once the message is gone. */
-const given = new Map<string, { before: string; after: string }>();
+const given = new Map<string, { before: string; slopes: Record<string, number>; after: string }>();
 
 function useDoc(projectId: string | null) {
   const session = useLayoutSession(projectId);
@@ -42,7 +44,7 @@ export default function RoofTypeAsk({ projectId, message, className }: { project
   if (!projectId || !session || !doc || !open.length) return null;
   const now = roofTypeOf(doc);
   const pick = async (type: string) => {
-    given.set(projectId, { before: now, after: type });
+    given.set(projectId, { before: now, slopes: doc.settings?.roofZones?.slopeDeg ?? {}, after: type });
     setFailed(!(await session.patch((d: any) => withRoofType(d, type))));
   };
   return (
@@ -68,5 +70,5 @@ export function RoofTypeUndo({ projectId }: { projectId: string | null }) {
   const { session, doc } = useDoc(projectId);
   const last = projectId ? given.get(projectId) : undefined;
   if (!session || !doc || !last?.after || roofTypeOf(doc) !== last.after) return null;
-  return <div className="s2-foot-roof" role="status">Jenis atap: {last.after}. <button type="button" className="s2-link" onClick={() => void session.patch((d: any) => withRoofType(d, last.before))}>Urungkan</button></div>;
+  return <div className="s2-foot-roof" role="status">Jenis atap: {last.after}. <button type="button" className="s2-link" onClick={() => void session.patch((d: any) => Object.entries(last.slopes).reduce((x, [id, deg]) => withRoofSlope(x, id, deg), withRoofType(d, last.before)))}>Urungkan</button></div>;
 }

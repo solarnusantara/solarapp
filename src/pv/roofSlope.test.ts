@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../v2/design";
 import { deadLoad } from "../v2/roof/deadLoad";
 import { strength } from "../v2/roof/strength";
-import { withRoofSlope } from "../v2/RoofTypeAsk";
+import { withRoofSlope, withRoofType } from "../v2/RoofTypeAsk";
 import { roof } from "../v2/roof/strength.fixture";
 import { ROOF_TYPES, roofPlanes, roofSlope, unknownSlopes } from "./roofPlanes";
 
@@ -35,6 +35,13 @@ describe("one slope rule", () => {
       for (const f of s.feet) expect(f.shear! / f.share, why).toBeCloseTo(0.6 * 166.8916 + own * Math.sin(drawn), 2);
     }
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(5);
+  });
+  it("asks again when the roof type changes, and ignores ground racking on a roof", () => {
+    const deck = withRoofSlope(roof({ survey: { roofType: "Dak beton" } }), "a", 0); deck.segments[0].tilt = 35;
+    const tile = withRoofType(deck, "Genteng");
+    expect([roofSlope(tile, tile.segments[0]), roofSlope(withRoofType(deck, "Dak beton"), deck.segments[0])]).toEqual([35, 0]);
+    const left = roof({ survey: { roofType: "Genteng" }, conditions: { rackingType: "ground" } }); left.segments[0].tilt = 35;
+    expect(roofSlope(left, left.segments[0])).toBe(35);
   });
   it("keeps the slope entered for a concrete deck drawn with one", () => {
     const l = roof({ survey: { roofType: "Dak beton" } });

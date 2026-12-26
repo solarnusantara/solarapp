@@ -30,7 +30,9 @@ export function roofSlope(layout: SavedLayout | null, seg: { id?: unknown; tilt?
   const set = (layout?.settings ?? {}) as any, given = set.roofZones?.slopeDeg?.[String(seg.id)];
   if (typeof given === "number" && given >= 0 && given <= 80) return given;
   const tilt = seg.tilt === null || seg.tilt === undefined || seg.tilt === "" ? NaN : Number(seg.tilt);
-  const kind: string = set.survey?.roofType ?? "", racking: string = set.conditions?.rackingType ?? "";
+  const kind: string = set.survey?.roofType ?? "", said: string = set.conditions?.rackingType ?? "";
+  // Left over from a ground project: it says nothing about a roof.
+  const racking = said === "ground" && set.system !== "Ground-mounted" ? "" : said;
   if (tilt <= 0.5 || kind === "Dak beton" || kind === "Tanah" || racking === "ground") return 0;
   // Rows with a pitch of their own stand on frames: the tilt is theirs and says nothing about the roof under them,
   // which on tile or metal still slopes. "Rapat dengan atap" says the gap between rows is only a gap.
