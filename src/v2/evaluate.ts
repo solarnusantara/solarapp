@@ -63,6 +63,7 @@ export function unfair(all: Evaluation[]): string[] {
   if (new Set(ran.map((e) => e.energy!.weather)).size > 1) out.push("Sumber cuacanya berbeda.");
   if (differs((e) => (e.design.coords ? `${e.design.coords.lat.toFixed(3)},${e.design.coords.lng.toFixed(3)}` : ""))) out.push("Lokasinya berbeda.");
   if (differs((e) => e.selfUse !== null)) out.push("Hanya sebagian yang punya data beban, jadi hematnya tidak dihitung dengan cara yang sama.");
+  if (all.some((e) => e.money && !e.load && !e.energy?.exportCutKwh)) out.push("Tanpa data beban, hemat dihitung seolah semua energi dipakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.");
   const terms = (a: Assumptions | null) => a && [a.tariffIdr, a.escalationPct, a.omPct, a.degradationPct, a.discountRatePct, a.lifetimeYears].join();
   if (differs((e) => terms(e.assumptions))) out.push("Tarif atau asumsi ekonominya berbeda.");
   return out;
