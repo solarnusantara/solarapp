@@ -1,0 +1,21 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { dwgToDxf, dxfToDwg } from "./dwg";
+
+const says = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })));
+afterEach(() => vi.unstubAllGlobals());
+describe("DWG lewat server", () => {
+  it("mengirim berkas dan mengembalikan DXF", async () => {
+    says(200, "0\nEOF\n");
+    expect(await dwgToDxf(new Blob(["AC1015"]))).toBe("0\nEOF\n");
+    expect((fetch as any).mock.calls[0][0]).toBe("/api/design/engine/cad/dwg-to-dxf");
+  });
+  it("menjelaskan berkas rusak, sesi habis dan server mati", async () => {
+    says(422, { error: "dwg_conversion_failed", message: "x" }); await expect(dwgToDxf(new Blob(["a"]))).rejects.toThrow("tidak bisa dibaca utuh");
+    says(401, {}); await expect(dwgToDxf(new Blob(["a"]))).rejects.toThrow("Sesi berakhir");
+    says(502, "<html>"); await expect(dxfToDwg("0")).rejects.toThrow("Server tidak menjawab");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); })); await expect(dxfToDwg("0")).rejects.toThrow("Server tidak menjawab");
+  });
+  it("menolak berkas yang terlalu besar sebelum mengirim", async () => { says(200, ""); await expect(dwgToDxf({ size: 21 * 1024 * 1024 } as Blob)).rejects.toThrow("20 MB"); expect(fetch).not.toHaveBeenCalled(); });
+  it("bisa dipilih di kedua tombol buka draft", () => { for (const f of ["../PVLayout.tsx", "./LayoutFrame.tsx"]) expect(readFileSync(new URL(f, import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"); });
+});

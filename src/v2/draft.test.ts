@@ -9,6 +9,16 @@ const box = (x: number, y: number, w: number, h: number) => rectOf({ x, y }, { x
 const none = { obstacles: [], walkways: [] }, gen = generatePanelsForSegment;
 const filled = (s: FieldSegment, others: FieldSegment[] = []) => ({ ...s, panels: fill(s, others, none, gen) });
 
+describe("segmen yang kosong", () => {
+  const a = seg(box(0, 0, 20_000, 10_000));
+  it("terisi lagi begitu muat, kalau tadinya kosong karena tidak muat", () => {
+    const full = filled(a), none0 = follow(full, { ...full, setback: 50_000 }, [full], none, none, gen).segment;
+    expect(none0.panels).toHaveLength(0);
+    expect(follow(none0, { ...none0, setback: 0 }, [none0], none, none, gen).segment.panels).toHaveLength(full.panels.length);
+  });
+  it("tetap kosong kalau orang yang mengosongkannya", () => expect(follow(a, { ...a, gap: 30 }, [a], none, none, gen).segment.panels).toHaveLength(0));
+});
+
 describe("where a click lands", () => {
   const o = { targets: [] as Pt[], tol: 200 };
   it("keeps an edge level when the hand is nearly level, and rounds to a centimetre", () => {

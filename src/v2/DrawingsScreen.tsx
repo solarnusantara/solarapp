@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { CircleCheck, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
+import { dxfToDwg } from "./dwg";
 import type { Plan } from "./drawings";
 import Ents from "./cad/Ents";
 import { A3 } from "./cad/frame";
@@ -31,6 +32,7 @@ export const SheetSvg = ({ sheet }: { sheet: CadSheet }) => (
 );
 export const useDrawings = ({ design, layout, project, energy }: StudioData) => { const owner = useBrand()?.name; return useMemo(() => drawingSet({ design, layout, project, energy: !!energy, owner }), [design, layout, project, !!energy, owner]); };
 export const printSheets = (title: string, svgs: string[]) => printDocument(title, `@page{size:A3 landscape;margin:0}body{margin:0}section{width:420mm;height:296.5mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg.dw{display:block;width:420mm;height:297mm}${PAPER_CSS}`, svgs.map((s) => `<section>${s}</section>`).join(""));
+export const saveDwg = async (s: CadSheet, name: string) => download(`${s.no} ${name}.dwg`, await dxfToDwg(toDxf(s.ents, s.view)), "image/vnd.dwg");
 export const saveDxf = (s: CadSheet, name: string) => download(`${s.no} ${name}.dxf`, toDxf(s.ents, s.view), "application/dxf");
 
 /** Fixes the proposed places of inverters and AC panel, so a change in the layout no longer moves them. */
@@ -66,6 +68,8 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover"), [every, setEvery] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  /** Empty while the server makes the file, otherwise what went wrong. */
+  const [dwg, setDwg] = useState<string | null>(null);
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
   if (!set) return (
@@ -85,7 +89,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <button type="button" className="s2-btn is-wide is-primary" onClick={() => print(true)}><Printer size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
         <button type="button" className="s2-btn is-wide" onClick={() => print(false)}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
         <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
-        <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
+        <button type="button" className="s2-btn is-wide" disabled={dwg === ""} onClick={() => { setDwg(""); void saveDwg(sheet, name).then(() => setDwg(null), (e: Error) => setDwg(e.message)); }}><Download size={14} aria-hidden="true" />{dwg === "" ? "Menyiapkan DWG" : "Lembar ini, DWG"}</button>
+        {dwg && <p className="s2-note is-error" role="alert">{dwg}</p>}
+        <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF dan DWG berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
       </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
       <SimPackage data={data} go={go} />

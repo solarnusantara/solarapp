@@ -1,4 +1,5 @@
 // A draft (photo, scan, screenshot or PDF page) made ready to draw on.
+import { dwgToDxf } from "./dwg";
 import { parseDxf } from "./dxf";
 
 const LONG_SIDE_PX = 3200, MAX_BYTES = 3.8 * 1024 * 1024;
@@ -61,9 +62,9 @@ export function isLineDrawing(rgba: Uint8ClampedArray): boolean {
 }
 
 export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
-  if (/\.dwg$/i.test(file.name)) throw new Error("DWG belum bisa dibuka di sini. Di AutoCAD pilih Save As, DXF, lalu buka file DXF itu.");
-  const dxf = /\.dxf$/i.test(file.name) ? paintDxf(await file.text()) : null;
+  const text = /\.dwg$/i.test(file.name) ? await dwgToDxf(file) : /\.dxf$/i.test(file.name) ? await file.text() : null;
   let r: Awaited<ReturnType<typeof paint>>;
+  const dxf = text === null ? null : paintDxf(text);
   try { r = dxf ?? await paint(file, page); } catch (e) {
     throw new Error((e as Error)?.name === "PasswordException" ? "PDF ini memakai kata sandi. Simpan ulang tanpa kata sandi." : `${file.name} tidak bisa dibuka. Pakai PDF, JPG, atau PNG.`);
   }

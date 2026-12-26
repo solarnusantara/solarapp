@@ -128,7 +128,8 @@ const sameModules = (a: Panel[], b: Panel[]) => a.length === b.length && a.every
  * otherwise stays as it is (`kept`), for the person to refill.
  */
 export function follow(before: FieldSegment, after: FieldSegment, others: FieldSegment[], was: Keepouts, now: Keepouts, generate: Generate): { segment: FieldSegment; kept: boolean } {
-  if (!before.panels.length) return { segment: after, kept: false };
+  // Emptied by a person it stays empty; empty because nothing fitted, it is filled once something fits.
+  if (!before.panels.length && fill(before, others, was, generate).length) return { segment: after, kept: false };
   const d = { x: after.polygon[0].x - before.polygon[0].x, y: after.polygon[0].y - before.polygon[0].y };
   const moved = after.polygon.length === before.polygon.length && after.polygon.every((p, i) => p.x - before.polygon[i].x === d.x && p.y - before.polygon[i].y === d.y);
   const sameShape = moved && SHAPE.every((key) => (before[key] ?? null) === (after[key] ?? null)) && before.service?.mm === after.service?.mm && before.service?.dir === after.service?.dir && roomFor(before) === roomFor(after) && sameScale(before, after), still = sameShape && !d.x && !d.y;
