@@ -16,6 +16,7 @@ import MountingScreen from "./MountingScreen";
 import ReportScreen from "./ReportScreen";
 import SettingsScreen from "./SettingsScreen";
 import StringTestScreen from "./StringTestScreen";
+import AsBuiltScreen from "./AsBuiltScreen";
 import SurveyScreen from "./SurveyScreen";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
@@ -65,6 +66,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "cable": return <CableScreen data={p.data} go={p.go} />;
     case "protection": return <ProtectionScreen data={p.data} go={p.go} />;
     case "stringtest": return <StringTestScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
+    case "asbuilt": return <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
     case "mounting": return <MountingScreen data={p.data} go={p.go} />;
     default: return null;

@@ -15,6 +15,7 @@ export function layoutFor(layout: any, from: string, to: string): any {
   const base = (id: string) => `/api/design/projects/${encodeURIComponent(id)}/files/`;
   const doc = JSON.parse(JSON.stringify(layout).split(base(from)).join(base(to)));
   if (doc.settings) delete doc.settings.approvals;
+  for (const k of ["asBuilt", "asBuiltReasons", "asBuiltPhotos"]) delete doc[k];
   return { ...doc, projectId: to };
 }
 /** "Gudang A, salinan", then "salinan 2" and so on; a copy of a copy does not pile the word up. */
