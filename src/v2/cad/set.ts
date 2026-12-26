@@ -15,6 +15,9 @@ import { reportMeta } from "../report";
 import { loadOf } from "../load";
 import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
+import { banner } from "../roof/banner";
+import { deadLoad, loadWarnings } from "../roof/deadLoad";
+import { zoneLines } from "../roof/zoneCheck";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
 import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
@@ -89,6 +92,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : []),
     ...spacingCheck(d, plan.inverters)];
   checks.push(...findings(layout, plan.supports).map((f) => ({ id: `rule-${f.code}`, label: "Jalur dan jarak tepi", status: "warn", detail: f.text })));
+  checks.push(...[...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)].map((detail, i) => ({ id: `roof-load-${i}`, label: "Beban dan angin di atap", status: "fail", detail })));
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void; group?: Group; own?: boolean; renamed?: boolean; scaleText?: string };
@@ -291,8 +295,8 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     q.lines(24, end + 5, 200, "Nilai batas, tegangan uji dan urutan uji menurut IEC 62446-1. Voc dan Isc ukur dikoreksi ke STC sebelum dibandingkan dengan nilai di TS-001.");
     drafts.push({ id: "system-test", no: "TS-002", title: "Formulir uji sistem", type: "Formulir uji", scale: null, missing: [], pen: q });
   }
-  const load = loadTable(d, layout);
-  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
+  const load = loadTable(d, layout), alarms = [...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)];
+  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes.filter((n) => !n.startsWith("PERINGATAN")), missing: gap.approval, strip: (p, y) => banner(p, y, alarms) });
 
   const list = cableList(d, rows);
   drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy }));

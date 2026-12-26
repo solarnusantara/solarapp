@@ -8,6 +8,9 @@ import type { Plan } from "../drawings";
 import { num } from "../format";
 import type { Gap } from "../siteData";
 import { ZONE_LABEL, ballastPlan, type BallastPlan, type Zone } from "./ballast";
+import { banner } from "./banner";
+import { deadLoad, loadWarnings } from "./deadLoad";
+import { zoneLines } from "./zoneCheck";
 import { LADDER_TYPES, climbM, ladderOf, laddersOf } from "./ladder";
 import { FOOTING, MEMBERS, engineerOf, membersOf } from "./members";
 
@@ -60,7 +63,7 @@ function drawBases(p: Pen, plan: Plan, bases: BallastPlan["bases"], w: Window, k
 }
 
 /** The plan of the ballast; where the counts do not all fit on one sheet, enlarged parts follow it. */
-function ballastSheets(plan: Plan, b: BallastPlan): Draft[] {
+function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] {
   // With a mat, the plan gives up the bottom of the sheet to the section through one base.
   const p = new Pen(), view = plan.view, area = { ...AREA, h: b.pad ? AREA.h - 70 : AREA.h }, k = Math.min(area.w / view.w, area.h / view.h);
   const whole = { x: view.x, y: view.y, w: view.w + 1, h: view.h + 1 };
@@ -91,7 +94,7 @@ function ballastSheets(plan: Plan, b: BallastPlan): Draft[] {
     `Jumlah ${num(b.bases.length)} alas, ${b.blocks === null ? "jumlah blok belum lengkap" : `${num(b.blocks)} blok${b.kg ? `, ${num(b.blocks * b.kg)} kg` : ""}`}.`,
     ...(b.pad ? [`Di bawah tiap alas: ${b.pad}. Jangan menutup jalur air.`] : []),
     APPROVAL,
-  ], missing);
+  ], missing, banner(p, 14, warnings));
   const parts = pages.map((w, i) => {
     const q = new Pen(), left = drawBases(q, plan, b.bases, w, big, AREA, true);
     strip(q, [`Perbesaran bagian bertanda PV-008-${i + 2} di lembar PV-008.`, key + " Angka: jumlah blok di alas itu.", ...(left ? [`${num(left)} alas di lembar ini tidak diberi angka karena terlalu rapat; lihat jumlah per zona di PV-008.`] : [])], []);
@@ -144,5 +147,5 @@ function memberSheet(d: StudioDesign, layout: SavedLayout | null): Draft {
 
 export function extraSheets(d: StudioDesign, layout: SavedLayout | null, plan: Plan): Draft[] {
   const ballast = d.ground ? null : ballastPlan(layout, plan.supports);
-  return [...(ballast ? ballastSheets(plan, ballast) : []), ...(laddersOf(layout).length ? [ladderSheet(layout)] : []), ...(membersOf(layout) ? [memberSheet(d, layout)] : [])];
+  return [...(ballast ? ballastSheets(plan, ballast, [...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)]) : []), ...(laddersOf(layout).length ? [ladderSheet(layout)] : []), ...(membersOf(layout) ? [memberSheet(d, layout)] : [])];
 }

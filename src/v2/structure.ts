@@ -17,7 +17,7 @@ export interface LoadResult {
   line: number | null; momentKnm: number | null; stressMpa: number | null; deflectionMm: number | null; deflectionLimitMm: number | null;
 }
 
-export function roofLoads(a: { modules: number; moduleKg: number | null; areaM2: number; takeoff: Takeoff; mounting: MountingInputs; q: number | null; member: MemberInputs }): LoadResult {
+export function roofLoads(a: { modules: number; moduleKg: number | null; areaM2: number; takeoff: Takeoff; mounting: MountingInputs; q: number | null; member: MemberInputs; /** Everything the purlin carries, ballast and hardware included; null while a part of it is unknown. */ purlinDead?: number | null }): LoadResult {
   const { areaM2, takeoff: t, mounting: m, member: b, q } = a;
   const moduleDead = a.moduleKg === null || !areaM2 ? null : (a.moduleKg * a.modules * G) / 1000 / areaM2;
   const railDead = m.railKgPerM === null || !areaM2 ? null : (m.railKgPerM * t.railM * G) / 1000 / areaM2;
@@ -25,7 +25,8 @@ export function roofLoads(a: { modules: number; moduleKg: number | null; areaM2:
   const totalKn = dead === null ? null : dead * areaM2;
   const per = (v: number | null) => (v === null || !t.supports ? null : v / t.supports);
   const net = totalKn === null || q === null || b.upliftCoef === null ? null : q * b.upliftCoef * areaM2 - 0.9 * totalKn;
-  const line = dead === null || b.purlinSpacingM === null ? null : dead * b.purlinSpacingM;
+  const carried = a.purlinDead === undefined ? dead : a.purlinDead;
+  const line = carried === null || b.purlinSpacingM === null ? null : carried * b.purlinSpacingM;
   const L = b.purlinSpanM;
   const momentKnm = line === null || L === null ? null : (line * L * L) / 8;
   return {
