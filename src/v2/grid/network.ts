@@ -7,10 +7,10 @@ import { num } from "../format";
 import type { Gap } from "../siteData";
 import type { Corner, NetSite, Resolved } from "./inputs";
 import { CABLE_TEMP, C_MAX_MV, X_OHM_PER_M } from "./limits";
+import { MV_VOLTS } from "./supply";
 import { gridZ, rAt, trafoZ, type Z } from "./short";
 
-/** The medium voltage of the utility connection, only used to quote currents on that side. */
-export const MV_VOLTS = 20000;
+export { MV_VOLTS };
 /** IEC 60076-1 preferred ratings, the series of sheet EL-001. */
 export const TRAFO_KVA = [100, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300];
 
@@ -139,8 +139,7 @@ export function buildNetwork(d: StudioDesign, site: NetSite, corner: Corner, acC
       // Read at the terminals, the cable from there to the panel comes on top.
       const t = IEC_AC_CABLES.find((x) => x.label === site.trafoCableMm2), run = corner.terminals && t && site.trafoCableM ? cableFeed("", t, site.trafoCableM, site.trafoCableRuns ?? 1, 0) : null;
       if (corner.terminals && !run) {
-        if (site.iscPoint) flowGaps.push({ text: "Kabel trafo ke LVMDP: ukuran dan panjang", key: t ? "trafoCableM" : "trafoCableMm2" });
-        else assumed.push("Kabel trafo ke LVMDP belum diisi: arus PLN dianggap berlaku di LVMDP.");
+        flowGaps.push({ text: "Kabel trafo ke LVMDP: ukuran dan panjang", key: t ? "trafoCableM" : "trafoCableMm2" });
       }
       const lf = { r: z.r + (run?.r ?? 0), x: z.x + (run?.x ?? 0) }, sc = { r: z.r + (run?.sc.r ?? 0), x: z.x + (run?.sc.x ?? 0) };
       // A transformer known by its kVA alone is still judged for loading.

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { NumberField } from "./LayoutFrame";
 import { setPitch } from "./roof/facts";
-import type { Field, SiteKey } from "./siteData";
+import { lapse, type Field, type SiteKey } from "./siteData";
 import type { StudioData } from "./useStudioData";
 
 export default function SiteFields({ data, fields }: { data: StudioData; fields: Field[] }) {
@@ -12,7 +12,7 @@ export default function SiteFields({ data, fields }: { data: StudioData; fields:
     const ok = await data.session.patch((doc) => {
       const { [key]: _old, ...others } = doc.settings?.siteData ?? {};
       if (key === "purlinPitchMm" && doc.settings?.system !== "Ground-mounted") return setPitch(doc, value);
-      return { ...doc, settings: { ...doc.settings, siteData: value === undefined || value === "" ? others : { ...others, [key]: value } } };
+      return { ...doc, settings: { ...doc.settings, siteData: lapse(doc.settings?.siteData, value === undefined || value === "" ? others : { ...others, [key]: value }) } };
     });
     setError(ok ? null : data.session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Dikirim lagi otomatis.");
   };

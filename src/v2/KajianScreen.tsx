@@ -15,7 +15,7 @@ import { CASES, caseVerdict, day, faultVerdict, studyOf, totalVerdicts, voltVerd
 import { suggestions, type Suggestion } from "./grid/suggest";
 import { VERDICT, atMost, type Basis, type Verdict } from "./grid/verdict";
 import { readLoad, type LoadFile } from "./load";
-import { GROUPS, STUDY_GROUPS, groupsFor, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { GROUPS, STUDY_GROUPS, groupsFor, lapse, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import { useHourlyPv } from "./gridHours";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
@@ -98,7 +98,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     const ok = await data.session.patch((doc) => {
       const next: Record<string, unknown> = { ...doc.settings?.siteData, ...patch };
       for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
-      return { ...doc, settings: { ...doc.settings, siteData: next as SiteData } };
+      return { ...doc, settings: { ...doc.settings, siteData: lapse(doc.settings?.siteData, next) as SiteData } };
     });
     return ok ? null : "Belum tersimpan. Dikirim lagi otomatis.";
   };

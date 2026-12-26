@@ -42,6 +42,25 @@ export function capShare(h: number, z: Z, volts: number, capKvar: number): numbe
   return Math.abs(xc) / den;
 }
 
+/** Where between 0 and 1 an impedance that moves with t lets a capacitor raise an order's current, or its voltage,
+ * the most: the capacitor at either end or the middle of its tolerance. Only peaks inside are returned. */
+export function worstAt(z: (t: number) => Z, volts: number, orders: number[], stepsKvar: number[]): number[] {
+  const found = new Set<number>(), SAMPLES = 48;
+  for (const h of new Set(orders)) for (const kvar of stepsKvar.flatMap((q) => [q * (1 - CAP_TOL), q, q * (1 + CAP_TOL)])) {
+    for (const f of [(a: Z) => capShare(h, a, volts, kvar), (a: Z) => capShare(h, a, volts, kvar) * Math.hypot(a.r, a.x * h)]) {
+      const at = (t: number) => f(z(t));
+      let best = 0;
+      for (let i = 1; i <= SAMPLES; i++) if (at(i / SAMPLES) > at(best / SAMPLES)) best = i;
+      let a = Math.max(0, (best - 1) / SAMPLES), b = Math.min(1, (best + 1) / SAMPLES);
+      for (let i = 0; i < 30; i++) { const m = a + (b - a) / 3, n = b - (b - a) / 3; if (at(m) < at(n)) a = m; else b = n; }
+      const t = (a + b) / 2;
+      // A peak that amplifies; the ends are judged anyway.
+      if (t > 1e-3 && t < 1 - 1e-3 && capShare(h, z(t), volts, kvar) > 1) found.add(Math.round(t * 1e4) / 1e4);
+    }
+  }
+  return [...found];
+}
+
 export const rss = (l: number[]) => Math.sqrt(l.reduce((a, b) => a + b * b, 0));
 /** Orders past their limit, plus the two totals. */
 const overOf = (orders: Order[], tddPct: number | null, thdvPct: number | null) => orders.filter((x) => x.over).length + (tddPct !== null && tddPct > TDD_MAX_PCT ? 1 : 0) + (thdvPct !== null && thdvPct > THDV_MAX_PCT ? 1 : 0);

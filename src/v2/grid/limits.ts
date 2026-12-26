@@ -34,7 +34,7 @@ export const LV_XR_LOW = 1, LV_XR_HIGH = 10;
 /** Two statements of a load this close, kW, are the same whatever their ratio. */
 export const LOAD_SLACK_KW = 2;
 /** A current distortion below this is taken as a fraction typed where percent was meant. */
-export const THD_LEAST_PCT = 0.3;
+export const THD_LEAST_PCT = 1;
 /** Fewest measured hours for a meter file to say anything about peak and daytime load: four weeks. */
 export const MIN_METER_H = 672;
 /** How far a capacitor bank may be from its rating, either way. */

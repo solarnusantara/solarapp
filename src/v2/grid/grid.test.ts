@@ -98,7 +98,7 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", invThdPct: 2.2, harmSource: "Laporan uji", exportKw: 0 };
+const full = { capKvar: 0, sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", invThdPct: 2.2, harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
@@ -244,7 +244,8 @@ describe("what an independent check asked for", () => {
     // The grid's 346 MVA plus what the plant feeds into a fault there.
     expect(high.mvMva).toBeCloseTo(Math.sqrt(3) * 20 * high.sc!.get("mv")!.ik3!, 6);
     expect(high.mvMva!).toBeGreaterThan(Math.sqrt(3) * 200);
-    expect(high.basis.flow.gaps).toEqual([]);
+    // Not called a maximum or a minimum, it is neither.
+    expect(high.basis.flow.gaps.map((g) => g.key)).toEqual(["iscKind"]);
     const wrong = of(flat(360), { iscKa: 30, iscKaAt: lv });
     expect(wrong.basis.fault.gaps.map((g) => g.text).join()).toContain("Bertentangan: arus PLN 30,0 kA");
     expect(of(flat(360), { gridSkMva: 600 }).findings.map((f) => f.check)).toContain("cap");
@@ -502,20 +503,21 @@ describe("two sources of one quantity", () => {
       ...(s.harm?.orders.map((o) => [`order ${o.h}`, orderVerdict(o, s.basis.harm)] as const) ?? []),
       ...Object.entries(totalVerdicts(s)),
     ]);
-    const worse = (both: Study, one: Study) => {
+    // One source nobody called a maximum or minimum is a gap by itself; two of them may then pass, never past a fail.
+    const worse = (both: Study, one: Study, lone = false) => {
       const b = named(one);
-      for (const [name, v] of named(both)) if (b.has(name)) expect(`${name} ${rank[v] <= rank[b.get(name)!]}`).toBe(`${name} true`);
+      for (const [name, v] of named(both)) if (b.has(name)) expect(`${name} ${rank[v] <= rank[b.get(name)!] || (lone && b.get(name) === "belum")}`).toBe(`${name} true`);
     };
     for (let i = 0; i < 60; i++) {
       const limits = { lvmdpIcuKa: U(19, 27), lvmdpIcwKa: U(19, 27), sourcePct: U(100, 105), sourceMinPct: U(92, 99), trafoKva: [400, 630, 1000][i % 3] };
       if (i % 3 === 0) {
         const sk = U(40, 400), ka = (sk * U(0.91, 1.1)) / (Math.sqrt(3) * 20), x = { ...limits, gridSkMva: sk }, y = { ...limits, gridSkMva: undefined, iscKa: ka, iscKaAt: mv };
         const both = of(flat(360), { ...x, iscKa: ka, iscKaAt: mv });
-        worse(both, of(flat(360), x)); worse(both, of(flat(360), y));
+        worse(both, of(flat(360), x)); worse(both, of(flat(360), y), true);
       } else if (i % 3 === 1) {
         // The panel figure and the transformer calculation.
         const said = { iscKa: lvKa * U(0.92, 1.09), iscKaAt: lv }, both = of(flat(360), { ...limits, ...said });
-        worse(both, of(flat(360), limits)); worse(both, of(flat(360), { ...limits, ...said, trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined }));
+        worse(both, of(flat(360), limits)); worse(both, of(flat(360), { ...limits, ...said, trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined }), true);
       } else {
         const typed = { loadPeakKw: U(200, 600), loadNormalKw: U(100, 190), loadDayMinKw: U(20, 90) }, load = meter(typed.loadPeakKw * U(0.91, 1.09), typed.loadNormalKw * U(0.91, 1.09), typed.loadDayMinKw * U(0.91, 1.09));
         const both = metered({ ...limits, ...typed }, load);
@@ -603,7 +605,7 @@ describe("measured data only makes it harsher", () => {
 });
 
 describe("a supply known only from PLN's low voltage current", () => {
-  const only = { trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined, trafoTapPct: undefined, trafoCableM: undefined, trafoCableMm2: undefined, trafoCableRuns: undefined, gridSkMva: undefined, iscKa: 8, iscKaAt: "Di tegangan rendah", sourcePct: 103.5, loadDayMinKw: 0, exportKw: undefined, lvmdpM: 20 };
+  const only = { trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined, trafoTapPct: undefined, trafoCableM: undefined, trafoCableMm2: undefined, trafoCableRuns: undefined, gridSkMva: undefined, iscKa: 8, iscKaAt: "Di tegangan rendah", iscPoint: "LVMDP", sourcePct: 103.5, loadDayMinKw: 0, exportKw: undefined, lvmdpM: 20 };
   const top = (s: Study) => Math.max(...s.cases.flatMap((c) => [...c.range!.values()].map((r) => r.vMax)));
   it("does not borrow the 20 kV ratio: both a low and a high one are judged", () => {
     const s = of(flat(360), { ...only, gridXr: 7 });
@@ -617,7 +619,10 @@ describe("a supply known only from PLN's low voltage current", () => {
   });
   it("takes a current read at the terminals where the cable to the panel is long", () => {
     const base = of(flat(360), { trafoCableM: 80, trafoCableRuns: 2 }), at = +base.sc!.get("tr")!.grid!.toFixed(1);
-    for (const iscPoint of [undefined, "Terminal trafo"]) expect(of(flat(360), { trafoCableM: 80, trafoCableRuns: 2, iscKa: at, iscKaAt: "Di tegangan rendah", iscPoint }).open).toEqual([]);
+    const said = (iscPoint?: string) => of(flat(360), { trafoCableM: 80, trafoCableRuns: 2, iscKa: at, iscKaAt: "Di tegangan rendah", iscPoint }).open;
+    expect(said("Terminal trafo")).toEqual([]);
+    // It fits only one of the two places, so the place is asked.
+    expect(said().map((g) => g.key)).toEqual(["iscPoint"]);
   });
 });
 

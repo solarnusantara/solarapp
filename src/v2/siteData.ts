@@ -48,13 +48,18 @@ const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, a
 /** Choices of the transformer cable, the same list the calculation picks from. */
 const AC_CABLE_NAMES = IEC_AC_CABLES.map((x) => x.label);
 const study = (from = 2) => asked(from), studyOne = (c: SiteContext) => asked(2)(c) && !c.many, studyMany = (c: SiteContext) => asked(2)(c) && c.many;
+/** A statement about a value lapses with the value: the unit of a small spectrum is confirmed for one spectrum. */
+export function lapse(was: Partial<SiteData> | undefined, next: Record<string, unknown>): Record<string, unknown> {
+  if (next.harmSpectrum !== was?.harmSpectrum || next.invThdPct !== was?.invThdPct) delete next.harmUnit;
+  return next;
+}
 /** What the grid study of the Listrik step needs; typed there or on the field data page, once. */
 export const STUDY_GROUPS: Group[] = [
   { id: "net", title: "Jaringan untuk kajian PLN", from: "PLN, pelat nama trafo dan survey", fields: [
-    { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Tidak perlu kalau arus hubung singkat di 20 kV sudah diisi." },
+    { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Dipakai sebagai maksimum dan minimum. Perlu juga kalau arus PLN disebut hanya salah satunya." },
     { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0.1, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
     { key: "iscPoint", label: "Arus PLN di tegangan rendah diukur di", kind: "choice", options: [AT_TERMINALS, AT_LVMDP], when: studyOne, hint: "Belum tahu: keduanya dihitung." },
-    { key: "iscKind", label: "Arus PLN itu nilai", kind: "choice", options: [ISC_MAX, ISC_MIN], when: study(), hint: "Belum tahu: dipakai untuk keduanya." },
+    { key: "iscKind", label: "Arus PLN itu nilai", kind: "choice", options: [ISC_MAX, ISC_MIN], when: study(), hint: "Tanya PLN. Maksimum untuk pemutus, minimum untuk tegangan dan harmonisa." },
     { key: "lvXr", label: "Rasio X/R di titik tegangan rendah", kind: "number", digits: 1, min: 0.1, max: 100, when: studyOne, hint: "Hanya dipakai bersama arus PLN di tegangan rendah. Kosong: dihitung dengan 1 dan 10." },
     { key: "sourcePct", label: "Tegangan sumber tertinggi", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "sourceMinPct", label: "Tegangan sumber terendah", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
@@ -71,7 +76,7 @@ export const STUDY_GROUPS: Group[] = [
     { key: "acdbIcwKa", label: "Ketahanan busbar ACDB (Icw)", kind: "number", unit: "kA", digits: 1, min: 1, max: 200, when: study() },
     { key: "acdbIpkKa", label: "Arus puncak tahan ACDB (Ipk)", kind: "number", unit: "kA", digits: 1, min: 1, max: 500, when: study() },
     { key: "acdbBusA", label: "Kemampuan busbar ACDB", kind: "number", unit: "A", min: 10, max: 10000, when: study() },
-    { key: "capKvar", label: "Kapasitor bank", kind: "number", unit: "kvar", digits: 0, min: 1, max: 100000, when: study(), hint: "Kosong berarti tidak ada." },
+    { key: "capKvar", label: "Kapasitor bank", kind: "number", unit: "kvar", digits: 0, min: 0, max: 100000, when: study(), hint: "Isi 0 kalau tidak ada." },
     { key: "capSteps", label: "Jumlah langkah kapasitor bank", kind: "number", digits: 0, min: 1, max: 24, when: study(), hint: "Langkah yang sama besar. Satu kalau hanya hidup atau mati." }] },
   { id: "beban", title: "Beban pelanggan", from: "meter, tagihan PLN atau pengukuran", fields: [
     { key: "loadPeakKw", label: "Beban puncak", kind: "number", unit: "kW", digits: 1, min: 0.1, max: 200000, when: study() },
@@ -85,7 +90,7 @@ export const STUDY_GROUPS: Group[] = [
     { key: "harmSpectrum", label: "Spektrum arus harmonisa", kind: "text", when: study(), hint: "Persen arus nominal per orde 2 sampai 50, contoh: 3=0,5; 5=1,8; 14-50=0; genap=0. Nol hanya kalau laporan uji menyatakannya." },
     { key: "harmSource", label: "Sumber spektrum", kind: "text", when: study(), hint: "Nomor laporan uji atau nama berkas pabrik." },
     { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dari datasheet. Tidak boleh di bawah jumlah spektrum lebih dari 10 %; kalau lebih besar, spektrum dinaikkan mengikutinya." },
-    { key: "harmUnit", label: "Spektrum di bawah 0,3 %: satuannya sudah dicek", kind: "choice", options: [PERCENT], when: study(), hint: "Hanya kalau totalnya memang sekecil itu dalam persen." },
+    { key: "harmUnit", label: "Spektrum di bawah 1 %: satuannya sudah dicek", kind: "choice", options: [PERCENT], when: study(), hint: "Hanya kalau totalnya memang sekecil itu dalam persen." },
     { key: "rideThrough", label: "Setelan ride-through inverter", kind: "text", when: study(3), hint: "Batas dan waktu tahan tegangan dan frekuensi." }] },
 ];
 export const GROUPS: Group[] = [

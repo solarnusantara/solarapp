@@ -47,7 +47,7 @@ export function dutyOf(d: StudioDesign, panel?: number, volts = 400): Duty | nul
   // The estimate without a study takes the larger of PLN's figure and the transformer's.
   const rough = [site, { ...site, iscKa: undefined }].flatMap((x) => shortCircuit(x, nets?.[0].volts ?? volts) ?? []).sort((a, b) => b.ka - a.ka)[0], firm = !!nets && !checkInputs(nets, r).fault.gaps.length;
   // A current whose side nobody said may be for this one: it counts if it is the larger.
-  const unsaid = site.iscKaAt ? 0 : site.iscKa ?? 0;
+  const unsaid = r.supply.unsidedKa;
   const out: Duty | null = all.length ? { ka: Math.max(unsaid, ...all), firm, from: "Kajian PLN, di busbar ACDB" }
     : rough ? { ka: rough.ka, firm: false, from: rough.from === "PLN" ? "Perkiraan: arus dari PLN" : `Perkiraan di terminal trafo ${num(site.trafoKva)} kVA, uk ${num(site.trafoUkPct, 2)} %` } : null;
   by.set(panel, out);

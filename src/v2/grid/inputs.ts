@@ -3,18 +3,18 @@
 // `checkInputs` collects what is missing or contradicts, and is the only source of the Basis every verdict takes.
 import { beside, num } from "../format";
 import type { LoadChoice } from "../load";
-import { AT_LVMDP, AT_TERMINALS, GROUPS, ISC_LV, ISC_MIN, ISC_MV, PERCENT, STUDY_GROUPS, filled, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { AT_LVMDP, AT_TERMINALS, GROUPS, PERCENT, STUDY_GROUPS, filled, type Gap, type SiteData, type SiteKey } from "../siteData";
 import { parseSpectrum, rss } from "./harmonics";
 import { LOAD_SLACK_KW, LV_XR_HIGH, LV_XR_LOW, MIN_METER_H, THD_LEAST_PCT, pkBand } from "./limits";
-import { MV_VOLTS, type Network } from "./network";
+import type { Network } from "./network";
+import { kaOf, mvaOf, readSupply, type Supply } from "./supply";
 import { shortCircuits } from "./short";
 import { basisOf, type Basis } from "./verdict";
 import type { Extra } from "./study";
 
 /** How far two sources of one quantity may differ before they count as a contradiction, percent. */
 export const AGREE_PCT = 10;
-export const mvaOf = (ka: number) => (Math.sqrt(3) * MV_VOLTS * ka) / 1000;
-export const kaOf = (mva: number) => (mva * 1000) / (Math.sqrt(3) * MV_VOLTS);
+export { kaOf, mvaOf };
 export const labelOf = (key: SiteKey): string => GROUPS.flatMap((g) => g.fields).find((f) => f.key === key)!.label;
 /** A gap for each of these fields nobody filled. */
 export const need = (site: SiteData, ...keys: SiteKey[]): Gap[] => keys.filter((k) => !filled(site, k)).map((k) => ({ text: labelOf(k), key: k }));
@@ -31,12 +31,14 @@ const span = (list: Array<[number | undefined, string]>): Span | undefined => {
 /** One way the network upstream can be: a grid strength with the transformer calculation, or PLN's current itself. */
 export interface Corner { sk: number | null; lvKa: number | null; /** With PLN's current: the ratio there, and whether it was read at the transformer's terminals. */ xr?: number; terminals?: boolean; from: string; readonly [sealed]: true }
 /** What the calculation may read directly. Everything with a second source is left out and arrives as a range. */
-export type NetSite = Omit<SiteData, "gridSkMva" | "iscKa" | "iscKaAt" | "loadPeakKw" | "loadDayMinKw" | "loadNormalKw">;
+export type NetSite = Omit<SiteData, "gridSkMva" | "iscKa" | "iscKaAt" | "iscKind" | "iscPoint" | "lvXr" | "loadPeakKw" | "loadDayMinKw" | "loadNormalKw">;
 export interface Loads { peakKw?: Span; dayMinKw?: Span; dayKw?: Span }
 export interface Resolved {
-  site: SiteData; corners: Corner[]; grid?: Span; lvKa?: number; loads: Loads;
+  site: SiteData; supply: Supply; corners: Corner[]; grid?: Span; lvKa?: number; loads: Loads;
   spectrum: { orders: Map<number, number>; zero: Set<number> };
   /** Stored values nothing may be computed from, the load gaps, and the spectrum gaps. */ bad: Gap[]; loadGaps: Gap[]; spectrumGaps: Gap[];
+  /** Where PLN's low voltage current was read, when somebody said. */ point?: string;
+  /** Whether PLN's low voltage current is judged at more than one X/R. */ xrOpen: boolean;
   /** What had to be assumed about PLN's figure. */ notes: string[];
 }
 
@@ -109,9 +111,9 @@ function loadsFrom(site: SiteData, load: LoadChoice | null | undefined): { loads
 
 export function resolve(raw: SiteData, load?: LoadChoice | null): Resolved {
   const { site, bad } = clean(raw), { loads, gaps: loadGaps } = loadsFrom(site, load), { spectrum, gaps: spectrumGaps } = spectrumOf(site);
-  if (site.iscKa && !site.iscKaAt) bad.push({ text: "Level tegangan arus hubung singkat dari PLN", key: "iscKaAt" });
-  const grid = span([[site.gridSkMva, "daya hubung singkat PLN"], [site.iscKa && site.iscKaAt === ISC_MV ? mvaOf(site.iscKa) : undefined, "arus PLN di 20 kV"]]);
-  const lvKa = site.iscKaAt === ISC_LV ? site.iscKa : undefined;
+  const supply = readSupply(site);
+  if (supply.unsidedKa) bad.push({ text: "Level tegangan arus hubung singkat dari PLN", key: "iscKaAt" });
+  const grid = span(supply.mv.map((c) => [c.value, c.from])), lvKa = supply.lv?.value;
   const corner = (c: Omit<Corner, typeof sealed>) => c as Corner, plain = (sk: number | null, from: string) => corner({ sk, lvKa: null, from });
   const computed = !grid ? [plain(null, "hitungan trafo tanpa data jaringan")]
     : [plain(grid.low, `hitungan trafo dengan ${grid.lowFrom} ${num(grid.low, 0)} MVA`), ...(grid.high > grid.low ? [plain(grid.high, `hitungan trafo dengan ${grid.highFrom} ${num(grid.high, 0)} MVA`)] : [])];
@@ -122,16 +124,16 @@ export function resolve(raw: SiteData, load?: LoadChoice | null): Resolved {
     ...(site.lvXr ? [] : [`Rasio X/R di titik tegangan rendah belum diisi: dihitung dengan ${LV_XR_LOW} dan ${LV_XR_HIGH} (anggapan, bukan dari standar).`]),
     ...(site.iscPoint ? [] : ["Tempat ukur arus PLN belum diisi: dihitung sebagai arus di terminal trafo dan di LVMDP."]),
   ];
-  if (site.iscKa && !site.iscKind) notes.push("Arus PLN tidak disebut maksimum atau minimum: dipakai untuk keduanya.");
   // Without a transformer of its own the connection is only what PLN said about it.
-  return { site, bad, loads, loadGaps, spectrum, spectrumGaps, notes, grid, lvKa, corners: site.trafoUkPct || !said.length ? [...computed, ...said] : said };
+  return { site, supply, point: site.iscPoint, xrOpen: !!lvKa && !site.lvXr, bad, loads, loadGaps, spectrum, spectrumGaps, notes, grid, lvKa, corners: site.trafoUkPct || !said.length ? [...computed, ...said] : said };
 }
 
 /** What the impedances rest on: left out, any of them is an assumption. */
 export function impedanceNeeds(net: Network, r: Resolved): Gap[] {
   const site = r.site;
   // A supply without a transformer of its own is described by the utility's current alone.
-  if (!net.many && !net.nodes.some((n) => n.feed?.kind === "trafo")) return r.lvKa ? [] : need(site, "gridXr");
+  // Read at the transformer's terminals, the cable from there to the panel is part of the connection.
+  if (!net.many && !net.nodes.some((n) => n.feed?.kind === "trafo")) return !r.lvKa ? need(site, "gridXr") : r.corners.some((c) => c.terminals) ? need(site, "trafoCableMm2", "trafoCableM", "trafoCableRuns") : [];
   const strength: Gap[] = r.grid ? [] : [{ text: "Daya hubung singkat jaringan, atau arus hubung singkat PLN di 20 kV", key: "gridSkMva" }];
   return [...strength, ...need(site, "gridXr", ...(net.many ? ["trafoKva" as const] : []), "trafoUkPct", "trafoPkKw", "trafoTapPct", "trafoCableMm2", "trafoCableRuns", net.many ? "trafoLvM" : "trafoCableM")];
 }
@@ -139,20 +141,29 @@ export function impedanceNeeds(net: Network, r: Resolved): Gap[] {
 /** Two statements about the network itself that cannot both be true. */
 function networkClashes(nets: Network[], r: Resolved): Gap[] {
   const out: Gap[] = [], g = r.grid;
-  if (g && apart(g.low, g.high)) out.push(clash("gridSkMva", `${g.lowFrom} ${num(g.low, 0)} MVA dan ${g.highFrom} ${num(g.high, 0)} MVA, selisih lebih dari ${AGREE_PCT} %`));
+  const [a, b] = r.supply.mv;
+  // A figure PLN called the maximum may rightly lie above the other one, and a minimum below it.
+  if (g && a && b && apart(g.low, g.high) && !(b.max && b.value > a.value) && !(b.min && b.value < a.value)) out.push(clash("gridSkMva", `${g.lowFrom} ${num(g.low, 0)} MVA dan ${g.highFrom} ${num(g.high, 0)} MVA, selisih lebih dari ${AGREE_PCT} %`));
   // PLN's current on the low voltage side against what transformer and grid give at the main panel.
-  const calc = nets.filter((n) => !n.corner.lvKa && n.site.trafoUkPct);
+  const calc = nets.filter((n) => !n.corner.lvKa && n.site.trafoUkPct), at_ = r.point;
   if (r.lvKa && calc.length) {
-    const at = calc.flatMap((n) => {
-      const sc = shortCircuits(n.nodes.map((x) => ({ id: x.id, parent: x.parent, max: x.feed?.sc })), n.volts);
-      const kinds = n.many || r.site.iscPoint === AT_TERMINALS ? ["trafo"] : r.site.iscPoint === AT_LVMDP ? ["main"] : ["trafo", "main"];
-      return n.nodes.filter((x) => kinds.includes(x.kind)).flatMap((x) => sc.get(x.id)!.grid ?? []);
+    const ka = r.lvKa, many = calc[0].many;
+    // With the place not said, the figure is held against each of the two, since each is an answer somebody could give.
+    const places = many || at_ === AT_TERMINALS ? ["trafo"] : at_ === AT_LVMDP ? ["main"] : ["trafo", "main"];
+    const wrong = places.flatMap((kind) => {
+      const at = calc.flatMap((n) => {
+        const sc = shortCircuits(n.nodes.map((x) => ({ id: x.id, parent: x.parent, max: x.feed?.sc })), n.volts);
+        return n.nodes.filter((x) => x.kind === kind).flatMap((x) => sc.get(x.id)!.grid ?? []);
+      });
+      const least = Math.min(...at), most = Math.max(...at);
+      // Without the grid strength the transformer figure is only the upper end.
+      // A minimum may rightly lie below what transformer and grid can give.
+      return at.length && (ka > most * (1 + AGREE_PCT / 100) || (g && !r.supply.lv?.min && ka < least * (1 - AGREE_PCT / 100)))
+        ? [`${num(least, 1)}${most - least > 0.05 ? ` sampai ${num(most, 1)}` : ""} kA ${kind === "trafo" ? "di terminal trafo" : "di LVMDP"}`] : [];
     });
-    const least = Math.min(...at), most = Math.max(...at);
-    // Without the grid strength the transformer figure is only the upper end.
-    // A minimum may rightly lie below what transformer and grid can give.
-    if (at.length && (r.lvKa > most * (1 + AGREE_PCT / 100) || (g && r.site.iscKind !== ISC_MIN && r.lvKa < least * (1 - AGREE_PCT / 100))))
-      out.push(clash("iscKa", `arus PLN ${num(r.lvKa, 1)} kA di tegangan rendah, sedangkan trafo dan jaringan memberi ${num(least, 1)}${most - least > 0.05 ? ` sampai ${num(most, 1)}` : ""} kA di sana`));
+    const said = `arus PLN ${num(ka, 1)} kA di tegangan rendah, sedangkan trafo dan jaringan memberi ${wrong.join(" dan ")}`;
+    if (wrong.length === places.length) out.push(clash("iscKa", said));
+    else if (wrong.length) out.push({ text: `Tempat ukur arus PLN: ${said}`, key: "iscPoint" });
   }
   return out;
 }
@@ -170,12 +181,12 @@ export function checkInputs(nets: Network[], r: Resolved, { extra = [], flow = [
     const h = e.harmonicsA, full = h && Array.from({ length: 49 }, (_, i) => h[i + 2]).every((v) => v !== undefined && v >= 0) && rss(Object.values(h)) > 0;
     return full ? [] : [{ text: `Spektrum arus ${e.label}, tiap orde 2 sampai 50` }];
   })];
-  const panels = net.nodes.some((n) => n.kind === "main") ? (["lvmdpIcuKa", "lvmdpIcwKa", "lvmdpIpkKa", "acdbIcuKa", "acdbIcwKa", "acdbIpkKa"] as const) : (["acdbIcuKa", "acdbIcwKa", "acdbIpkKa"] as const);
+  const { duty, least } = r.supply, panels = net.nodes.some((n) => n.kind === "main") ? (["lvmdpIcuKa", "lvmdpIcwKa", "lvmdpIpkKa", "acdbIcuKa", "acdbIcwKa", "acdbIpkKa"] as const) : (["acdbIcuKa", "acdbIcwKa", "acdbIpkKa"] as const);
   return {
     harmMissing,
     rating: need(site, ...panels),
-    flow: basisOf([...shared, ...source, ...r.loadGaps, ...flow, ...need(site, "sourcePct", "sourceMinPct", "invPf", ...(pf !== undefined && pf < 1 ? ["invPfMode" as const] : []), "acdbBusA", ...(net.many ? [] : ["lvmdpBusA" as const])), ...capStep]),
-    fault: basisOf([...shared, ...weak, ...net.scGaps, ...need(site, "invFaultA"), ...(r.corners.every((c) => c.lvKa) && site.iscKind === ISC_MIN ? [{ text: "Arus hubung singkat maksimum dari PLN (yang diisi nilai minimum)", key: "iscKind" as const }] : []), ...extra.filter((e) => e.faultA === undefined).map((e) => ({ text: `Arus hubung singkat ${e.label}` }))]),
-    harm: basisOf([...shared, ...r.loadGaps, ...harmMissing, ...capStep]),
+    flow: basisOf([...shared, ...(least ? [least] : []), ...need(site, "capKvar"), ...source, ...r.loadGaps, ...flow, ...need(site, "sourcePct", "sourceMinPct", "invPf", ...(pf !== undefined && pf < 1 ? ["invPfMode" as const] : []), "acdbBusA", ...(net.many ? [] : ["lvmdpBusA" as const])), ...capStep]),
+    fault: basisOf([...shared, ...weak, ...net.scGaps, ...need(site, "invFaultA"), ...(duty ? [duty] : []), ...extra.filter((e) => e.faultA === undefined).map((e) => ({ text: `Arus hubung singkat ${e.label}` }))]),
+    harm: basisOf([...shared, ...(least ? [least] : []), ...need(site, "capKvar"), ...r.loadGaps, ...harmMissing, ...capStep]),
   };
 }

@@ -7,11 +7,11 @@ import { loadOf, type LoadChoice } from "../load";
 import { STUDY_GROUPS, type Gap, type SiteData, type SiteKey } from "../siteData";
 import { faultsOf, inverterFaultA } from "./fault";
 import { checkInputs, mvaOf, need, orderSpans, resolve, type Loads, type NetSite, type Resolved, type Span } from "./inputs";
-import { stepped, type Harmonics, type Order } from "./harmonics";
-import { CAP_TOL, C_MAX, MIN_METER_H, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./limits";
+import { stepped, worstAt, type HarmonicIn, type Harmonics, type Order } from "./harmonics";
+import { CAP_TOL, C_MAX, C_MAX_MV, LV_XR_HIGH, LV_XR_LOW, MIN_METER_H, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { buildNetwork, networksOf, zTo, type GridNode, type Network } from "./network";
-import type { ScBus } from "./short";
+import { gridZ, type ScBus, type Z } from "./short";
 import { atMost, fingerprint, within, worstOf, type Basis, type Verdict } from "./verdict";
 
 export type CaseId = "puncak" | "siang" | "sepi" | "normal" | "ekspor";
@@ -62,6 +62,34 @@ const ends = (s: Span) => [...new Set([s.low, s.high])];
 const LOAD_GAP = { peakKw: { text: "Beban puncak pelanggan", key: "loadPeakKw" }, dayMinKw: { text: "Beban siang terendah", key: "loadDayMinKw" }, dayKw: { text: "Beban siang normal", key: "loadNormalKw" } } as const;
 
 const SQ3 = Math.sqrt(3);
+const unique = (l: Gap[]) => l.filter((g, i) => l.findIndex((x) => x.text === g.text) === i);
+
+/** A flow, and where X/R is not known also the one at the ratio that moves the voltage furthest: with the size of the
+ * impedance fixed, P·R + Q·X is largest where X/R is that of the power itself. */
+function hardest(o: StudyInput, r: Resolved, net: Network, run: (n: Network) => Flow): Flow[] {
+  const first = run(net);
+  if (!r.xrOpen || !net.corner.lvKa) return [first];
+  const through = net.nodes.filter((n) => n.parent === "mv").map((n) => first.buses.get(n.id)!);
+  const at = through.map((b) => b.q / b.p).filter((k) => k > LV_XR_LOW && k < LV_XR_HIGH);
+  return [first, ...at.flatMap((xr) => buildNetwork(o.design, r.site, { ...net.corner, xr }, o.acCableId) ?? []).map(run)];
+}
+
+/** The network seen for harmonics where a capacitor step resonates hardest, over what is only known as a range: X/R
+ * beside PLN's low voltage current, and the grid strength between two figures. */
+function resonant(nets: Network[], r: Resolved, given: HarmonicIn[], stepsKvar: number[]): Array<{ in: HarmonicIn; from: string }> {
+  const site = r.site, orders = [...given[0].spectrum.keys(), ...(given[0].extraA ?? []).flatMap((e) => Object.keys(e).map(Number))];
+  return nets.flatMap((net, i) => {
+    const { lvKa, sk, xr } = net.corner, at = given[i];
+    if (net.many || !at.z) return [];
+    // The part of the impedance that is not known exactly, as it runs from one end (0) to the other (1).
+    const part = lvKa ? (r.xrOpen && net.pcc === "main" && xr === LV_XR_LOW ? (t: number) => gridZ(net.volts, { ka: lvKa, xr: LV_XR_LOW * (LV_XR_HIGH / LV_XR_LOW) ** t })! : null)
+      : r.grid && r.grid.high > r.grid.low && sk === r.grid.low ? (t: number) => gridZ(net.volts, { mva: r.grid!.low + t * (r.grid!.high - r.grid!.low), xr: site.gridXr, c: C_MAX_MV })! : null;
+    if (!part) return [];
+    const own = part(0), shift = (z: Z, t: number): Z => { const p = part(t); return { r: z.r - own.r + p.r, x: z.x - own.x + p.x }; };
+    const from = lvKa ? `arus PLN ${num(lvKa, 1)} kA dengan X/R di antara ${LV_XR_LOW} dan ${LV_XR_HIGH}` : "daya hubung singkat di antara keduanya";
+    return worstAt(t01 => shift(at.capZ ?? at.z!, t01), at.volts, orders, stepsKvar).map((t) => ({ from, in: { ...at, z: shift(at.z!, t), capZ: at.capZ ? shift(at.capZ, t) : null } }));
+  });
+}
 /** `resolve` has refused any power factor outside its field. */
 export const tanOf = (pf: number) => Math.tan(Math.acos(pf));
 
@@ -164,7 +192,8 @@ const keys = (): SiteKey[] => [...STUDY_GROUPS.flatMap((g) => g.fields.map((f) =
 export function study(o: StudyInput): Study | null {
   const raw = o.site ?? o.design.site, r = resolve(raw, o.load), site = r.site, nets = networksOf(o.design, r, o.acCableId);
   if (!nets) return null;
-  const net = nets[0], loads = r.loads, assumed = [...net.assumed, ...r.notes], pf = site.invPf;
+  const net = nets[0], loads = r.loads, assumed = [...nets.flatMap((n) => n.assumed), ...r.notes], pf = site.invPf;
+  const flowGaps = unique(nets.flatMap((n) => n.flowGaps)), scGaps = unique(nets.flatMap((n) => n.scGaps));
   const pfGap: Gap[] = need(site, "loadPf");
   if (pf === undefined) assumed.push("Faktor daya inverter belum diisi: dihitung cos φ 1,00.");
   else if (pf < 1 && !site.invPfMode) assumed.push("Arah daya reaktif inverter belum dipilih: dianggap menyerap.");
@@ -183,13 +212,13 @@ export function study(o: StudyInput): Study | null {
   for (const k of CASES) {
     const kw = loads[k.load];
     if (k.id === "ekspor" && site.exportKw === undefined) continue;
-    const missing: Gap[] = [...net.flowGaps, ...(kw === undefined ? [LOAD_GAP[k.load]] : []), ...pfGap];
+    const missing: Gap[] = [...flowGaps, ...(kw === undefined ? [LOAD_GAP[k.load]] : []), ...pfGap];
     let flow: Flow | null = null, all: Flow[] = [];
     if (!missing.length) {
       const at = (n: Network, loadKw: number, sourcePct: number, capKvar: number) => solve(n, n.site, { id: k.id, loadKw, loadPf: site.loadPf!, invKw: k.pv ? undefined : 0, limitKw: k.id === "ekspor" ? site.exportKw : undefined, capKvar, sourcePct, extra: o.extra });
       // Shown: the reading that is hardest for the point of the case, low load for a rise and high load for a drop.
       flow = at(net, k.pv ? kw!.low : kw!.high, k.low ? lo : hi, k.low ? 0 : site.capKvar ?? 0);
-      all = [flow, ...nets.flatMap((n) => ends(kw!).flatMap((l) => sources.flatMap((s) => caps.map((q) => at(n, l, s, q)))))];
+      all = [flow, ...nets.flatMap((n) => ends(kw!).flatMap((l) => sources.flatMap((s) => caps.flatMap((q) => hardest(o, r, n, (m) => at(m, l, s, q))))))];
     }
     const result: CaseResult = { id: k.id, label: k.label, short: k.short, flow, range: flow ? rangeOf(all) : null, converged: all.every((f) => f.converged), missing };
     if (flow) flow.overKw = Math.max(...all.map((f) => f.overKw));
@@ -198,7 +227,7 @@ export function study(o: StudyInput): Study | null {
   }
 
   // Fault currents.
-  const scMissing = [...net.scGaps], { sc, mvKa, from } = faultsOf(nets, r, (o.extra ?? []).reduce((a, e) => a + (e.faultA ?? 0), 0));
+  const scMissing = [...scGaps], { sc, mvKa, from } = faultsOf(nets, r, (o.extra ?? []).reduce((a, e) => a + (e.faultA ?? 0), 0));
   if (!inverterFaultA(net, site)) assumed.push("Kontribusi inverter ke arus hubung singkat belum dihitung: isi arus hubung singkat maksimum inverter.");
   else if (new Set(net.rows.map((r) => r.inverter.id)).size > 1) assumed.push("Arus hubung singkat tipe inverter lain diskalakan menurut arus nominalnya.");
   const tn = !!site.earthing?.startsWith("TN");
@@ -220,21 +249,23 @@ export function study(o: StudyInput): Study | null {
   // The lower peak makes the distortion look worst, and so does the smaller of load and plant as the base of TDD.
   const loadA = loads.peakKw !== undefined && site.loadPf ? (loads.peakKw.low * 1000) / (SQ3 * net.volts * site.loadPf) : null, ilA = Math.min(loadA ?? plantA, plantA);
   const extraH = (o.extra ?? []).flatMap((e) => (e.harmonicsA ? [e.harmonicsA] : []));
-  const harmStart: Gap[] = net.flowGaps.filter((g) => g.to);
+  // What is left out of the impedance moves a resonance and lowers a voltage distortion.
+  const harmStart: Gap[] = [...flowGaps];
   if (loadA === null) harmStart.push(...(loads.peakKw === undefined ? [LOAD_GAP.peakKw] : pfGap));
-  // With a capacitor, resonance can be worst at a grid strength between the two that were given.
-  const between = site.capKvar && r.grid && r.grid.high > r.grid.low ? [0.25, 0.5, 0.75].flatMap((f) => buildNetwork(o.design, site, { ...r.corners[0], sk: r.grid!.low + f * (r.grid!.high - r.grid!.low), from: "daya hubung singkat di antara keduanya" }, o.acCableId) ?? []) : [];
-  const seen = [...nets, ...between], atPcc = seen.map((n) => zTo(n, n.pcc)), known = !net.scGaps.length && atPcc.every((z) => Math.hypot(z.r, z.x) > 0);
-  if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "gridSkMva" : net.scGaps[0]?.key ?? "trafoKva" });
+  const atPcc = nets.map((n) => zTo(n, n.pcc)), known = !scGaps.length && atPcc.every((z) => Math.hypot(z.r, z.x) > 0);
+  if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "gridSkMva" : scGaps[0]?.key ?? "trafoKva" });
   // Rounded: a bank has a whole number of steps. Zero or negative is refused by `resolve`.
   const n = Math.round(site.capSteps ?? 1), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
-  const harm = orders.size || extraH.length ? stepped(seen.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null })), steps) : null;
+  const given: HarmonicIn[] = nets.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null }));
+  // With a capacitor, a resonance can be worst between the ends of what is not known exactly.
+  const between = known && steps.length ? resonant(nets, r, given, steps) : [];
+  const harm = orders.size || extraH.length ? stepped([...given, ...between.map((b) => b.in)], steps) : null;
   const thdOnly = !orders.size && site.invThdPct !== undefined ? { thdPct: site.invThdPct } : null;
   // One worst harmonic current, over every capacitor state, against each of the two currents.
   const amps = harm?.tddPct != null ? (harm.tddPct * ilA) / 100 : null, against = (a: number | null) => (amps !== null && a ? (amps / a) * 100 : null);
   const rows = [{ name: "arus beban puncak", a: loadA }, { name: "arus nominal PLTS", a: plantA }].map((x) => ({ name: x.name, label: `Terhadap ${x.name}${x.a === null ? "" : ` ${num(x.a, 0)} A`}`, pct: against(x.a) }));
   const top = rows.reduce((a, r) => ((r.pct ?? -1) > (a.pct ?? -1) ? r : a)), cap = !site.capKvar ? "" : harm?.tddKvar ? `, kapasitor ${num(harm.tddKvar, 0)} kvar` : ", kapasitor mati";
-  const by = nets.length > 1 && harm ? `, ${seen[harm.tddBy].corner.from}` : "";
+  const by = nets.length > 1 && harm ? `, ${harm.tddBy < nets.length ? nets[harm.tddBy].corner.from : between[harm.tddBy - nets.length].from}` : "";
   const tdd: Tdd = { worstPct: top.pct, by: harm?.resonant ? "resonansi" : top.pct === null ? "" : `terhadap ${top.name}${cap}${by}`, rows: rows.map(({ label, pct }) => ({ label, pct })) };
   if (harm) {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");
@@ -256,7 +287,8 @@ export function study(o: StudyInput): Study | null {
   if (zero.size && orders.size) assumed.push(`Orde yang dinyatakan nol atau tidak terukur menurut laporan uji: ${orderSpans([...zero].filter((h) => !orders.has(h)))}.`);
 
   const low = sc && known ? Math.min(...nets.map((x, i) => { const z = atPcc[i]; return (x.volts ** 2 * C_MAX) / Math.hypot(z.r, z.x) / 1000; })) : null;
-  const pccKva = net.pcc === "mv" ? (r.grid ? r.grid.low * 1000 : null) : low;
+  // The short circuit ratio rests on the weakest the network can be, so it needs that figure.
+  const pccKva = r.supply.least ? null : net.pcc === "mv" ? (r.grid ? r.grid.low * 1000 : null) : low;
   const base = { net, nets, site, loads, from, cases, findings, sc, scMissing, mvKa, mvMva, pccKva, harm, harmMissing, thdOnly, ilA, tdd, basis, notCovered, warnings, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
   const key = fingerprint([net.nodes, net.volts, net.pcc, cases.map((c) => [c.id, c.flow, c.range]), sc, harm, base.assumed, keys().map((k) => raw[k] ?? null), loads]);
   const out: Study = { ...base, key, open: [], signed: null, lapsed: false };
@@ -281,7 +313,7 @@ export const studyOf = (design: StudioDesign, layout: SavedLayout | null): Study
 /** Twenty-four hours of one day. The flow shown is at the highest source voltage with the capacitor bank on; `range`
  * covers every reading of the supply, both source voltages and the capacitor, as the cases do. */
 export function day(s: Study, site: SiteData, loadKw: number[], pvKw: number[], extra?: Extra[]): Array<Flow & { range: Map<string, Range> }> | null {
-  if (s.net.flowGaps.length || !site.loadPf) return null;
+  if (s.nets.some((n) => n.flowGaps.length) || !site.loadPf) return null;
   const sources = [...new Set([site.sourcePct ?? 100, site.sourceMinPct ?? 100])], caps = site.capKvar ? [0, site.capKvar * (1 + CAP_TOL)] : [0];
   return loadKw.map((l, h) => {
     const at = (net: Network, sourcePct?: number, capKvar?: number) => solve(net, { ...net.site, ...(site as NetSite) }, { loadKw: l, loadPf: site.loadPf!, invKw: pvKw[h], limitKw: site.exportKw, capKvar, sourcePct, extra });
