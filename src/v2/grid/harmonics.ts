@@ -58,8 +58,9 @@ export function stepped(nets: HarmonicIn[], stepsKvar: number[]): Harmonics {
   const all = nets.flatMap((o, net) => [0, ...stepsKvar].flatMap((kvar) => {
     const x = (o.capZ ?? o.z)?.x, lo = kvar * (1 - CAP_TOL), hi = kvar * (1 + CAP_TOL);
     if (kvar && x) for (const h of LOAD_ORDERS) if (tuned(h, o.volts, x) >= lo / 1.1 && tuned(h, o.volts, x) <= hi * 1.1) near.add(h);
-    // Within the band the current of an order is largest where the bank is tuned to it.
-    const at = !kvar ? [0] : [lo, kvar, hi, ...(x ? [...o.spectrum.keys()].map((h) => tuned(h, o.volts, x)).filter((q) => q >= lo && q <= hi) : [])];
+    // Within the band an order is amplified most where the capacitor's reactance at it is (R² + X²h²) / (X·h).
+    const r = (o.capZ ?? o.z)?.r ?? 0, hs = [...o.spectrum.keys(), ...(o.extraA ?? []).flatMap((e) => Object.keys(e).map(Number))];
+    const at = !kvar ? [0] : [lo, kvar, hi, ...(x ? hs.map((h) => (o.volts ** 2 * x) / (r * r + x * x * h * h) / 1000).filter((q) => q >= lo && q <= hi) : [])];
     return at.map((q) => { tags.push({ net, kvar }); return harmonics({ ...o, capKvar: q || undefined }); });
   }));
   const top = (v: Array<number | null>) => (v.some((x) => x === null) ? null : Math.max(...(v as number[])));

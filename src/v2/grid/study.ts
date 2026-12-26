@@ -10,7 +10,7 @@ import { checkInputs, mvaOf, need, orderSpans, resolve, type Loads, type NetSite
 import { stepped, type Harmonics, type Order } from "./harmonics";
 import { CAP_TOL, C_MAX, MIN_METER_H, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
-import { networksOf, zTo, type GridNode, type Network } from "./network";
+import { buildNetwork, networksOf, zTo, type GridNode, type Network } from "./network";
 import type { ScBus } from "./short";
 import { atMost, fingerprint, within, worstOf, type Basis, type Verdict } from "./verdict";
 
@@ -164,14 +164,14 @@ const keys = (): SiteKey[] => [...STUDY_GROUPS.flatMap((g) => g.fields.map((f) =
 export function study(o: StudyInput): Study | null {
   const raw = o.site ?? o.design.site, r = resolve(raw, o.load), site = r.site, nets = networksOf(o.design, r, o.acCableId);
   if (!nets) return null;
-  const net = nets[0], loads = r.loads, assumed = [...net.assumed], pf = site.invPf;
+  const net = nets[0], loads = r.loads, assumed = [...net.assumed, ...r.notes], pf = site.invPf;
   const pfGap: Gap[] = need(site, "loadPf");
   if (pf === undefined) assumed.push("Faktor daya inverter belum diisi: dihitung cos φ 1,00.");
   else if (pf < 1 && !site.invPfMode) assumed.push("Arah daya reaktif inverter belum dipilih: dianggap menyerap.");
   if (!site.sourcePct || !site.sourceMinPct) assumed.push("Tegangan sumber yang belum diisi dianggap 100 % dari nominal.");
   assumed.push("Tiap kasus dinilai pada tegangan sumber tertinggi dan terendah.", "PLTS penuh = daya AC nominal tiap inverter, paling besar sebesar daya DC-nya.");
   if (o.load && (raw.loadDayMinKw === undefined || raw.loadNormalKw === undefined) && o.load.dayMinKw !== undefined) assumed.push("Beban siang dari data meter: terendah dan rata-rata antara pukul 08.00 dan 16.00.");
-  if (o.load && o.load.measured < MIN_METER_H) assumed.push(`Data meter hanya ${num(o.load.measured, 0)} jam terukur, kurang dari ${num(MIN_METER_H, 0)} jam: bebannya tidak dipakai.`);
+  if (o.load && o.load.measured < MIN_METER_H) assumed.push(`Data meter hanya ${num(o.load.measured, 0)} jam terukur, kurang dari ${num(MIN_METER_H, 0)} jam: hanya dipakai kalau memperberat hasil, tidak mengisi isian kosong.`);
   if (site.capKvar) assumed.push(`Kapasitor bank dinilai mati dan hidup di tiap kasus, ukurannya boleh meleset ${CAP_TOL * 100} % (anggapan, bukan dari standar), sebagai suseptansi tetap.`);
   if (nets.length > 1) assumed.push("Data sumber yang lebih dari satu dihitung semuanya; tiap batas dinilai pada yang paling tidak menguntungkan.");
   for (const [name, s] of [["Beban puncak", loads.peakKw], ["Beban siang terendah", loads.dayMinKw], ["Beban siang normal", loads.dayKw]] as const)
@@ -222,17 +222,19 @@ export function study(o: StudyInput): Study | null {
   const extraH = (o.extra ?? []).flatMap((e) => (e.harmonicsA ? [e.harmonicsA] : []));
   const harmStart: Gap[] = net.flowGaps.filter((g) => g.to);
   if (loadA === null) harmStart.push(...(loads.peakKw === undefined ? [LOAD_GAP.peakKw] : pfGap));
-  const atPcc = nets.map((n) => zTo(n, n.pcc)), known = !net.scGaps.length && atPcc.every((z) => Math.hypot(z.r, z.x) > 0);
+  // With a capacitor, resonance can be worst at a grid strength between the two that were given.
+  const between = site.capKvar && r.grid && r.grid.high > r.grid.low ? [0.25, 0.5, 0.75].flatMap((f) => buildNetwork(o.design, site, { ...r.corners[0], sk: r.grid!.low + f * (r.grid!.high - r.grid!.low), from: "daya hubung singkat di antara keduanya" }, o.acCableId) ?? []) : [];
+  const seen = [...nets, ...between], atPcc = seen.map((n) => zTo(n, n.pcc)), known = !net.scGaps.length && atPcc.every((z) => Math.hypot(z.r, z.x) > 0);
   if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "gridSkMva" : net.scGaps[0]?.key ?? "trafoKva" });
   // Rounded: a bank has a whole number of steps. Zero or negative is refused by `resolve`.
   const n = Math.round(site.capSteps ?? 1), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
-  const harm = orders.size || extraH.length ? stepped(nets.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null })), steps) : null;
+  const harm = orders.size || extraH.length ? stepped(seen.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null })), steps) : null;
   const thdOnly = !orders.size && site.invThdPct !== undefined ? { thdPct: site.invThdPct } : null;
   // One worst harmonic current, over every capacitor state, against each of the two currents.
   const amps = harm?.tddPct != null ? (harm.tddPct * ilA) / 100 : null, against = (a: number | null) => (amps !== null && a ? (amps / a) * 100 : null);
   const rows = [{ name: "arus beban puncak", a: loadA }, { name: "arus nominal PLTS", a: plantA }].map((x) => ({ name: x.name, label: `Terhadap ${x.name}${x.a === null ? "" : ` ${num(x.a, 0)} A`}`, pct: against(x.a) }));
   const top = rows.reduce((a, r) => ((r.pct ?? -1) > (a.pct ?? -1) ? r : a)), cap = !site.capKvar ? "" : harm?.tddKvar ? `, kapasitor ${num(harm.tddKvar, 0)} kvar` : ", kapasitor mati";
-  const by = nets.length > 1 && harm ? `, ${nets[harm.tddBy].corner.from}` : "";
+  const by = nets.length > 1 && harm ? `, ${seen[harm.tddBy].corner.from}` : "";
   const tdd: Tdd = { worstPct: top.pct, by: harm?.resonant ? "resonansi" : top.pct === null ? "" : `terhadap ${top.name}${cap}${by}`, rows: rows.map(({ label, pct }) => ({ label, pct })) };
   if (harm) {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");

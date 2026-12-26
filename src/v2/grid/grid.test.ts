@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../design";
 import { plant } from "../cad/plantFixture";
 import { beside } from "../format";
-import { capShare, harmonics, parseSpectrum } from "./harmonics";
+import { capShare, harmonics, parseSpectrum, stepped } from "./harmonics";
 import { currentLimitPct } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { requirements } from "./require";
@@ -214,7 +214,7 @@ describe("results that cannot lie", () => {
     expect(requirements(s, full, 90, false).filter((r) => r.asked)).toHaveLength(0);
     expect(requirements(s, full, 200, false).filter((r) => r.asked).map((r) => r.id)).toEqual(["short", "flow", "harm", "load", "freq"]);
     expect(requirements(s, full, 600, false).filter((r) => r.asked)).toHaveLength(6);
-    expect(requirements(null, { docShort: "Laporan 1" }, 600, false)[0].state).toBe("siap");
+    expect(requirements(null, { docShort: "Laporan 1" }, 600, false)[0].state).toBe("ahli");
     expect(requirements(s, full, 600, false).find((r) => r.id === "flow")!.state).toBe("ahli");
   });
   it("offers only fixes it has proved by computing them", () => {
@@ -257,7 +257,8 @@ describe("what an independent check asked for", () => {
     const some = of(flat(360), { harmSpectrum: "3=0,5", invThdPct: 6 });
     expect(verdicts(some).harm).not.toContain("lolos");
     expect(some.harmMissing[0].text).toContain("orde 2, 4-50");
-    expect(of(flat(360), { invThdPct: 6 }).harmMissing[0].text).toContain("di bawah THDi");
+    // A datasheet bound above the spectrum is no contradiction: the spectrum is scaled up to it.
+    expect(of(flat(360), { invThdPct: 6 }).harmMissing).toEqual([]);
     expect(of(flat(360), { invThdPct: 0.5 }).harmMissing[0].text).toContain("di atas THDi");
     expect(orderVerdict({ h: 7, amps: 1, pct: 1, limitPct: 4, vPct: 3.1, over: true, resonant: false }, basisOf([]))).toBe("gagal");
   });
@@ -381,7 +382,7 @@ describe("inputs that contradict or are missing", () => {
       [() => ({ iscKa: U(1, 60) }), [...all]],
       [() => ({ loadPeakKw: 100, loadNormalKw: U(120, 900) }), ["flow", "harm"]], [() => ({ loadPeakKw: 100, loadDayMinKw: U(120, 900), loadNormalKw: 100 }), ["flow", "harm"]],
       [() => ({ sourcePct: U(90, 99), sourceMinPct: U(100, 105) }), ["flow"]], [() => ({ invFaultA: ib * U(0.01, 0.95) }), ["fault"]],
-      [() => ({ invThdPct: thd * (R() < 0.5 ? U(0.1, 0.8) : U(1.25, 4)) }), ["harm"]],
+      [() => ({ invThdPct: thd * U(0.1, 0.8) }), ["harm"]],
       [() => ({ harmSpectrum: "5=1,5;7=1,1;2-50=0;5=1" }), ["harm"]], [() => ({ harmSpectrum: "2-50=0" }), ["harm"]], [() => ({ harmSpectrum: "5=1;7=1;11=0,5;13=0,5" }), ["harm"]],
     ];
     for (let i = 0; i < 120; i++) {
@@ -571,5 +572,71 @@ describe("inputs that once passed", () => {
       const after = study({ design: deriveDesign(layout, null) })!;
       for (const c of after.cases) if (caseVerdict(before.cases.find((x) => x.id === c.id)!, before.basis.flow) === "lolos") expect(caseVerdict(c, after.basis.flow)).not.toBe("gagal");
     }
+  });
+});
+
+describe("measured data only makes it harsher", () => {
+  const meter = (peakKw: number, dayKw: number, dayMinKw: number, measured: number) => ({ id: "l", name: "m", stepMin: 60, utcOffsetH: 7, kwh: 1, peakKw, measured, dayKw, dayMinKw });
+  const rank = { gagal: 0, belum: 1, lolos: 2 } as const;
+  const run = (site: object, load?: ReturnType<typeof meter>) => study({ design: deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, ...site } } } as any, null), load })!;
+  const listed = (s: Study) => [...s.cases.map((c) => caseVerdict(c, s.basis.flow)), ...s.cases.flatMap((c) => s.net.nodes.map((n) => voltVerdict(c.range?.get(n.id), s.basis.flow))), ...s.net.nodes.filter((n) => n.kind === "main" || n.kind === "acdb").map((n) => faultVerdict(n, s.sc?.get(n.id), s.basis.fault)), ...Object.values(totalVerdicts(s))];
+  const never = (site: object, load: ReturnType<typeof meter>) => { const a = run(site, load), b = listed(run(site)); listed(a).forEach((v, i) => { if (b[i] !== undefined) expect(rank[v]).toBeLessThanOrEqual(rank[b[i]]); }); };
+  it("never turns a non-pass into a pass when a measurement is added", () => {
+    let seed = 5;
+    const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, U = (a: number, b: number) => a + (b - a) * R();
+    for (let i = 0; i < 50; i++) {
+      // Typed loads that are sometimes impossible by themselves, and a file of any length that says something else.
+      const site = { loadPeakKw: U(100, 700), loadNormalKw: U(20, 700), loadDayMinKw: U(0, 200), sourcePct: U(101, 105), lvmdpM: U(20, 150), trafoKva: [400, 630, 1000][i % 3], trafoPkKw: [4.6, 6.5, 10.5][i % 3], ...(i % 5 === 0 ? { loadDayMinKw: undefined } : {}) };
+      never(site, meter(U(50, 900), U(20, 600), U(0, 200), Math.round(U(168, 671))));
+      if (i % 5) never(site, meter(U(50, 900), U(20, 600), U(0, 200), 8760));
+    }
+  });
+  it("lets a short file disprove the typed load", () => {
+    const s = run({}, meter(700, 180, 30, 671));
+    expect(listed(s)).toContain("gagal");
+    expect(s.loads.peakKw).toMatchObject({ low: 300, high: 700 });
+    expect(run({ loadDayMinKw: 100 }, meter(300, 180, 0, 671)).loads.dayMinKw).toMatchObject({ low: 0, high: 100 });
+  });
+  it("allows small loads a small absolute difference", () => {
+    for (const [typed, read] of [[3, 2], [0, 0.4]]) expect(run({ loadDayMinKw: typed }, meter(300, 180, read, 8760)).basis.flow.gaps).toEqual([]);
+  });
+});
+
+describe("a supply known only from PLN's low voltage current", () => {
+  const only = { trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined, trafoTapPct: undefined, trafoCableM: undefined, trafoCableMm2: undefined, trafoCableRuns: undefined, gridSkMva: undefined, iscKa: 8, iscKaAt: "Di tegangan rendah", sourcePct: 103.5, loadDayMinKw: 0, exportKw: undefined, lvmdpM: 20 };
+  const top = (s: Study) => Math.max(...s.cases.flatMap((c) => [...c.range!.values()].map((r) => r.vMax)));
+  it("does not borrow the 20 kV ratio: both a low and a high one are judged", () => {
+    const s = of(flat(360), { ...only, gridXr: 7 });
+    expect(top(s)).toBeGreaterThan(105);
+    expect(verdicts(s).flow).toContain("gagal");
+    expect(s.assumed.join()).toContain("dihitung dengan 1 dan 10");
+    expect(top(of(flat(360), { ...only, lvXr: 2 }))).toBeGreaterThan(105);
+  });
+  it("does not take a minimum for the breaking duty", () => {
+    expect(of(flat(360), { ...only, iscKind: "Minimum" }).basis.fault.gaps.map((g) => g.key)).toContain("iscKind");
+  });
+  it("takes a current read at the terminals where the cable to the panel is long", () => {
+    const base = of(flat(360), { trafoCableM: 80, trafoCableRuns: 2 }), at = +base.sc!.get("tr")!.grid!.toFixed(1);
+    for (const iscPoint of [undefined, "Terminal trafo"]) expect(of(flat(360), { trafoCableM: 80, trafoCableRuns: 2, iscKa: at, iscKaAt: "Di tegangan rendah", iscPoint }).open).toEqual([]);
+  });
+});
+
+describe("figures that are unusual and real", () => {
+  it.each([[25, 4, 0.425], [25, 4, 0.8], [50, 4, 1.35], [100, 4, 2.7], [630, 4, 6.5], [1000, 5, 10.5], [3150, 6, 23], [30000, 12.5, 130], [60000, 12.5, 220]])("takes %i kVA at uk %f with %f kW", (trafoKva, trafoUkPct, trafoPkKw) => {
+    expect(of(flat(360), { trafoKva, trafoUkPct, trafoPkKw }).open.filter((g) => g.key === "trafoPkKw")).toEqual([]);
+  });
+  it("questions 12 kW on 630 kVA", () => expect(of(flat(360), { trafoPkKw: 12 }).open.map((g) => g.key)).toContain("trafoPkKw"));
+  it("takes a spectrum of 0,27 % once its unit is confirmed", () => {
+    const site = { harmSpectrum: "5=0,2;7=0,15;11=0,1;2-50=0", invThdPct: 0.27 };
+    expect(of(flat(360), site).basis.harm.gaps.map((g) => g.key)).toContain("harmUnit");
+    expect(of(flat(360), { ...site, harmUnit: "Ya, memang persen" }).basis.harm.gaps).toEqual([]);
+  });
+});
+
+describe("a capacitor anywhere in its band", () => {
+  it("finds the worst point on a resistive network, which is not where it is tuned", () => {
+    const o = { spectrum: new Map([[5, 1]]), ratedA: [500], ilA: 500, volts: 400, z: { r: 0.004, x: 0.008 } }, kvar = (400 ** 2 / (25 * 0.008)) / 1000;
+    const worst = stepped([o], [kvar]).orders[0].amps;
+    for (let f = 0.9; f <= 1.1; f += 0.001) expect(worst).toBeGreaterThanOrEqual(harmonics({ ...o, capKvar: kvar * f }).orders[0].amps - 1e-9);
   });
 });

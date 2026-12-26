@@ -108,11 +108,11 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
   const open = (list: Gap[]) => (list.length ? [`${VERDICT.belum} lolos. Yang kurang atau masih dianggap: ${list.map((g) => g.text).join("; ")}.`] : []);
 
   // Short circuit ----------------------------------------------------------------------------------
-  const scGaps = gaps("fault"), scHead = { id: "grid-short", no: "EL-008", title: "Analisis hubung singkat", type: "Perhitungan", missing: scGaps };
+  const scGaps = [...gaps("fault"), ...s.open.filter((x) => /I(cu|cw|pk)Ka$/.test(x.key ?? ""))], scHead = { id: "grid-short", no: "EL-008", title: "Analisis hubung singkat", type: "Perhitungan", missing: scGaps };
   drawing(scHead, { fault: true }, attached("docShort"), (p, y) => notes(p, y, "Cara hitung", [
     "IEC 60909: I\"k3 = c·Un / (√3·|Zk|), c = 1,05 (sumber 20 kV 1,10); satu fase minimum dengan c = 0,95 dan penghantar pada suhu akhir gangguan.",
     "Inverter sebagai sumber arus sebesar arus gangguan datasheetnya, ditambahkan di tiap titik tegangan rendah.",
-    "Trafo: uk dari data isian, dengan koreksi K_T atas reaktansi per unit. Puncak: ip = κ·√2·I\"k.", ...open([...scGaps, ...s.open.filter((x) => /I(cu|cw|pk)Ka$/.test(x.key ?? ""))]), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."]), ...s.notCovered.filter((x) => !/spektrum|Beban trafo/.test(x))]));
+    "Trafo: uk dari data isian, dengan koreksi K_T atas reaktansi per unit. Puncak: ip = κ·√2·I\"k.", ...open(scGaps), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."]), ...s.notCovered.filter((x) => !/spektrum|Beban trafo/.test(x))]));
   const ka = (v: number | null | undefined, d = 2, ...limits: Array<number | undefined>) => (v == null ? "-" : beside(v, d, ...limits));
   out.push(...paged({ ...scHead, id: "grid-short-t", no: "EL-008-T", title: "Hubung singkat per titik", missing: [] }, {
     title: "Arus hubung singkat per titik (kA)", widths: [0.19, 0.08, 0.09, 0.08, 0.08, 0.08, 0.07, 0.07, 0.07, 0.19], head: ["Titik", "|Zk| (mΩ)", "I\"k3", "Inverter", "I\"k1 min", "Puncak ip", "Icu", "Icw", "Ipk", "Hasil"],

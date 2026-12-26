@@ -20,7 +20,8 @@ export function requirements(study: Study | null, site: SiteData, dcKwp: number,
     const stale = doc && study && site.docFor?.[key!] !== study.key ? key : undefined;
     // An attached study does not stand over data that contradicts itself.
     const clash = doc ? study?.open.find((g) => g.clash) : undefined;
-    const base = !doc ? own() : clash ? need(clash) : stale ? { state: "ahli" as const, note: `Lampiran ${doc} belum dipastikan untuk desain yang sekarang.` } : { state: "siap" as const, note: `Kajian terlampir: ${doc}` };
+    // Without a study there is no design to hold the attached one against.
+    const base = !doc ? own() : !study ? { state: "ahli" as const, note: `Lampiran ${doc} belum bisa dicocokkan: desain belum bisa dihitung.` } : clash ? need(clash) : stale ? { state: "ahli" as const, note: `Lampiran ${doc} belum dipastikan untuk desain yang sekarang.` } : { state: "siap" as const, note: `Kajian terlampir: ${doc}` };
     // Nothing that is past a limit is ready, whoever signed it.
     return { id, label, from, asked: cls >= from, fails, stale, ...base, ...(fails && base.state === "siap" ? { state: "batas" as const } : {}) };
   };

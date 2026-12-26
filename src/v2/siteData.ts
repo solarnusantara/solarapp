@@ -21,7 +21,7 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   iscKaAt?: string; trafoPkKw?: number; trafoTapPct?: number; sourcePct?: number; sourceMinPct?: number; capSteps?: number; lvmdpIpkKa?: number; acdbIpkKa?: number; gridSkMva?: number; gridXr?: number; trafoCableM?: number; trafoCableMm2?: string; trafoCableRuns?: number; trafoLvM?: number;
   loadPeakKw?: number; loadDayMinKw?: number; loadNormalKw?: number; loadPf?: number;
   lvmdpIcuKa?: number; lvmdpIcwKa?: number; acdbBusA?: number; acdbIcuKa?: number; acdbIcwKa?: number;
-  invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; capKvar?: number; rideThrough?: string;
+  invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; harmUnit?: string; lvXr?: number; iscPoint?: string; iscKind?: string; capKvar?: number; rideThrough?: string;
   /** An engineer's sign-off; it holds only while the study still computes to `key`. */
   engSign?: { name: string; no: string; at: string; key: string };
   /** The study key each attached study was recorded for; it lapses when the design moves on. */ docFor?: Partial<Record<"docShort" | "docFlow" | "docHarmonics" | "docStability", string>>;
@@ -34,6 +34,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId; /** Two thing
 
 /** Where the utility's fault current was read. */
 export const ISC_MV = "Di 20 kV", ISC_LV = "Di tegangan rendah";
+export const AT_TERMINALS = "Terminal trafo", AT_LVMDP = "LVMDP", ISC_MAX = "Maksimum", ISC_MIN = "Minimum", PERCENT = "Ya, memang persen";
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
@@ -48,6 +49,9 @@ export const STUDY_GROUPS: Group[] = [
   { id: "net", title: "Jaringan untuk kajian PLN", from: "PLN, pelat nama trafo dan survey", fields: [
     { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Tidak perlu kalau arus hubung singkat di 20 kV sudah diisi." },
     { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0.1, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
+    { key: "iscPoint", label: "Arus PLN di tegangan rendah diukur di", kind: "choice", options: [AT_TERMINALS, AT_LVMDP], when: studyOne, hint: "Belum tahu: keduanya dihitung." },
+    { key: "iscKind", label: "Arus PLN itu nilai", kind: "choice", options: [ISC_MAX, ISC_MIN], when: study(), hint: "Belum tahu: dipakai untuk keduanya." },
+    { key: "lvXr", label: "Rasio X/R di titik tegangan rendah", kind: "number", digits: 1, min: 0.1, max: 100, when: studyOne, hint: "Hanya dipakai bersama arus PLN di tegangan rendah. Kosong: dihitung dengan 1 dan 10." },
     { key: "sourcePct", label: "Tegangan sumber tertinggi", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "sourceMinPct", label: "Tegangan sumber terendah", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "trafoPkKw", label: "Rugi beban trafo (Pk)", kind: "number", unit: "kW", digits: 2, min: 0.1, max: 500, when: study(), hint: "Di pelat nama atau lembar uji trafo." },
@@ -76,7 +80,8 @@ export const STUDY_GROUPS: Group[] = [
     { key: "invPfMode", label: "Arah daya reaktif", kind: "choice", options: ["Menyerap daya reaktif", "Memberi daya reaktif"], when: study(), hint: "Menyerap menurunkan tegangan." },
     { key: "harmSpectrum", label: "Spektrum arus harmonisa", kind: "text", when: study(), hint: "Persen arus nominal per orde 2 sampai 50, contoh: 3=0,5; 5=1,8; 14-50=0; genap=0. Nol hanya kalau laporan uji menyatakannya." },
     { key: "harmSource", label: "Sumber spektrum", kind: "text", when: study(), hint: "Nomor laporan uji atau nama berkas pabrik." },
-    { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dari datasheet. Harus cocok dengan jumlah spektrum, selisih paling besar 10 %." },
+    { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dari datasheet. Tidak boleh di bawah jumlah spektrum lebih dari 10 %; kalau lebih besar, spektrum dinaikkan mengikutinya." },
+    { key: "harmUnit", label: "Spektrum di bawah 0,3 %: satuannya sudah dicek", kind: "choice", options: [PERCENT], when: study(), hint: "Hanya kalau totalnya memang sekecil itu dalam persen." },
     { key: "rideThrough", label: "Setelan ride-through inverter", kind: "text", when: study(3), hint: "Batas dan waktu tahan tegangan dan frekuensi." }] },
 ];
 export const GROUPS: Group[] = [

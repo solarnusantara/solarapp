@@ -67,9 +67,10 @@ export function buildNetwork(d: StudioDesign, site: NetSite, corner: Corner, acC
   const sk = corner.lvKa ? null : corner.sk, xr = site.gridXr;
   const grid: Feed = { kind: "grid", name: "Jaringan", detail: sk ? `${num(sk, 0)} MVA dari PLN` : "Impedansi belum diisi", r: 0, x: 0, sc: ZERO() };
   if (sk) {
-    const lf = gridZ(volts, { mva: sk, xr, c: 1 })!;
+    // The stated power holds with the voltage factor, so the impedance behind it does too.
+    const lf = gridZ(volts, { mva: sk, xr, c: C_MAX_MV })!, low = gridZ(volts, { mva: sk, xr, c: 1 })!;
     // Behind a delta winding an earth fault sees the grid twice in three: no zero sequence gets through.
-    Object.assign(grid, { r: lf.r, x: lf.x, sc: gridZ(volts, { mva: sk, xr, c: C_MAX_MV })!, loop: c((lf.r * 2) / 3, (lf.x * 2) / 3) });
+    Object.assign(grid, { r: lf.r, x: lf.x, sc: lf, loop: c((low.r * 2) / 3, (low.x * 2) / 3) });
     if (xr === undefined) assumed.push("X/R jaringan belum diisi: impedansi jaringan dianggap seluruhnya reaktansi.");
   }
   const pk = site.trafoPkKw, uk = site.trafoUkPct, tap = site.trafoTapPct ?? 0;
@@ -81,8 +82,8 @@ export function buildNetwork(d: StudioDesign, site: NetSite, corner: Corner, acC
   /** The transformer replaced by the impedance PLN's current amounts to, keeping its tap and rating. */
   const said = (f: Feed): Feed => {
     if (!corner.lvKa) return f;
-    const lf = gridZ(volts, { ka: corner.lvKa, xr, c: 1 })!;
-    return { ...f, r: lf.r, x: lf.x, sc: gridZ(volts, { ka: corner.lvKa, xr })!, loop: undefined };
+    const z = gridZ(volts, { ka: corner.lvKa, xr: corner.xr })!;
+    return { ...f, r: z.r, x: z.x, sc: z, loop: undefined };
   };
   const trafoNotes = () => {
     if (!pk) assumed.push("Rugi beban trafo (Pk) belum diisi: resistansi trafo tidak dihitung, uk dianggap seluruhnya reaktansi.");
@@ -132,12 +133,19 @@ export function buildNetwork(d: StudioDesign, site: NetSite, corner: Corner, acC
       // Left out, the voltage would look better than it is; the fault current only larger.
       if (!(t && m)) { flowGaps.push({ text: "Kabel trafo ke LVMDP: ukuran dan panjang", key: t ? "trafoCableM" : "trafoCableMm2" }); assumed.push("Kabel trafo ke LVMDP belum diisi: arus hubung singkat dihitung tanpa kabel itu, lebih besar dari sebenarnya."); }
       // PLN's figure is for the main panel, so the cable before it adds no impedance in that reading.
-      nodes.push({ id: "main", parent: "tr", kind: "main", label: "LVMDP", ...mainBus, feed: lvKa ? { ...f, r: 0, x: 0, sc: ZERO(), loop: undefined } : f });
+      nodes.push({ id: "main", parent: "tr", kind: "main", label: "LVMDP", ...mainBus, feed: lvKa && !corner.terminals ? { ...f, r: 0, x: 0, sc: ZERO(), loop: undefined } : f });
     } else {
-      const lf = lvKa ? gridZ(volts, { ka: lvKa, xr, c: 1 })! : ZERO(), sc = lvKa ? gridZ(volts, { ka: lvKa, xr })! : ZERO();
+      const z = lvKa ? gridZ(volts, { ka: lvKa, xr: corner.xr })! : ZERO();
+      // Read at the terminals, the cable from there to the panel comes on top.
+      const t = IEC_AC_CABLES.find((x) => x.label === site.trafoCableMm2), run = corner.terminals && t && site.trafoCableM ? cableFeed("", t, site.trafoCableM, site.trafoCableRuns ?? 1, 0) : null;
+      if (corner.terminals && !run) {
+        if (site.iscPoint) flowGaps.push({ text: "Kabel trafo ke LVMDP: ukuran dan panjang", key: t ? "trafoCableM" : "trafoCableMm2" });
+        else assumed.push("Kabel trafo ke LVMDP belum diisi: arus PLN dianggap berlaku di LVMDP.");
+      }
+      const lf = { r: z.r + (run?.r ?? 0), x: z.x + (run?.x ?? 0) }, sc = { r: z.r + (run?.sc.r ?? 0), x: z.x + (run?.sc.x ?? 0) };
       // A transformer known by its kVA alone is still judged for loading.
       nodes.push({ id: "main", parent: "mv", kind: "main", label: "LVMDP", ...mainBus, feed: { ...(site.trafoKva ? { kind: "trafo" as const, kva: site.trafoKva, name: "Trafo" } : { kind: "grid" as const, name: "Sambungan PLN" }), detail: lvKa ? `Arus hubung singkat ${num(lvKa, 1)} kA` : "Data belum ada", r: lf.r, x: lf.x, sc } });
-      if (plnOnly) assumed.push(`Tanpa data trafo: impedansi sumber diambil dari arus hubung singkat PLN${xr === undefined ? ", dianggap seluruhnya reaktansi" : ""}.`);
+      if (plnOnly) assumed.push("Tanpa data trafo: impedansi sumber diambil dari arus hubung singkat PLN.");
       else { const g: Gap = { text: "Data trafo, atau arus hubung singkat dari PLN", key: site.trafoKva ? "trafoUkPct" : "trafoKva" }; flowGaps.push(g); scGaps.push(g); }
     }
     const first = rows[0], m = site.lvmdpM ?? mainRouteM(d);

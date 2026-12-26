@@ -3,9 +3,9 @@
 // `checkInputs` collects what is missing or contradicts, and is the only source of the Basis every verdict takes.
 import { beside, num } from "../format";
 import type { LoadChoice } from "../load";
-import { GROUPS, ISC_LV, ISC_MV, STUDY_GROUPS, filled, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { AT_LVMDP, AT_TERMINALS, GROUPS, ISC_LV, ISC_MIN, ISC_MV, PERCENT, STUDY_GROUPS, filled, type Gap, type SiteData, type SiteKey } from "../siteData";
 import { parseSpectrum, rss } from "./harmonics";
-import { MIN_METER_H, PK_PCT_MAX, PK_PCT_MIN, THD_LEAST_PCT } from "./limits";
+import { LOAD_SLACK_KW, LV_XR_HIGH, LV_XR_LOW, MIN_METER_H, THD_LEAST_PCT, pkBand } from "./limits";
 import { MV_VOLTS, type Network } from "./network";
 import { shortCircuits } from "./short";
 import { basisOf, type Basis } from "./verdict";
@@ -29,7 +29,7 @@ const span = (list: Array<[number | undefined, string]>): Span | undefined => {
   return l.length ? ({ low: l[0][0], lowFrom: l[0][1], high: l.at(-1)![0], highFrom: l.at(-1)![1] } as Span) : undefined;
 };
 /** One way the network upstream can be: a grid strength with the transformer calculation, or PLN's current itself. */
-export interface Corner { sk: number | null; lvKa: number | null; from: string; readonly [sealed]: true }
+export interface Corner { sk: number | null; lvKa: number | null; /** With PLN's current: the ratio there, and whether it was read at the transformer's terminals. */ xr?: number; terminals?: boolean; from: string; readonly [sealed]: true }
 /** What the calculation may read directly. Everything with a second source is left out and arrives as a range. */
 export type NetSite = Omit<SiteData, "gridSkMva" | "iscKa" | "iscKaAt" | "loadPeakKw" | "loadDayMinKw" | "loadNormalKw">;
 export interface Loads { peakKw?: Span; dayMinKw?: Span; dayKw?: Span }
@@ -37,6 +37,7 @@ export interface Resolved {
   site: SiteData; corners: Corner[]; grid?: Span; lvKa?: number; loads: Loads;
   spectrum: { orders: Map<number, number>; zero: Set<number> };
   /** Stored values nothing may be computed from, the load gaps, and the spectrum gaps. */ bad: Gap[]; loadGaps: Gap[]; spectrumGaps: Gap[];
+  /** What had to be assumed about PLN's figure. */ notes: string[];
 }
 
 const CHECKED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "lvmdpBusA", "lvmdpM", "exportKw", ...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key))];
@@ -51,8 +52,8 @@ function clean(raw: SiteData): { site: SiteData; bad: Gap[] } {
   }
   const { trafoPkKw: pk, trafoKva: kva, trafoUkPct: uk } = site as SiteData;
   if (pk && kva) {
-    const pct = (pk / kva) * 100;
-    if (pct < PK_PCT_MIN || pct > PK_PCT_MAX || (uk && pct >= uk)) refuse("trafoPkKw", `rugi beban ${num(pk, 2)} kW adalah ${beside(pct, 2, PK_PCT_MIN, PK_PCT_MAX)} % dari ${num(kva, 0)} kVA${uk && pct >= uk ? `, tidak mungkin di bawah uk ${num(uk, 2)} %` : `, di luar ${num(PK_PCT_MIN, 1)} sampai ${num(PK_PCT_MAX, 1)} % yang wajar`}`);
+    const pct = (pk / kva) * 100, [, low, high] = pkBand(kva);
+    if (pct < low || pct > high || (uk && pct >= uk)) refuse("trafoPkKw", `rugi beban ${num(pk, 2)} kW adalah ${beside(pct, 2, low, high)} % dari ${num(kva, 0)} kVA${uk && pct >= uk ? `, tidak mungkin di bawah uk ${num(uk, 2)} %` : `, di luar ${num(low, 2)} sampai ${num(high, 2)} % yang wajar untuk ukuran ini (perkiraan sonus.studio): cek pelat namanya`}`);
   }
   return { site: site as SiteData, bad };
 }
@@ -69,8 +70,9 @@ function spectrumOf(site: SiteData): { spectrum: Resolved["spectrum"]; gaps: Gap
   if (left.length) gaps.push(gap(`Spektrum belum memuat orde ${spans(left)} (tulis nilainya, atau mis. 14-50=0 kalau laporan uji menyatakan nol)`));
   if (!sum) gaps.push(gap("Spektrum seluruhnya nol"));
   else if (thd === undefined) gaps.push(...need(site, "invThdPct"));
-  else if (Math.min(sum, thd) < THD_LEAST_PCT) gaps.push(clash("harmSpectrum", `jumlah spektrum ${num(sum, 3)} % dan THDi ${num(thd, 3)} %: di bawah ${num(THD_LEAST_PCT, 1)} % tidak wajar, mungkin ditulis sebagai pecahan, bukan persen`));
-  else if (Math.abs(sum - thd) > Math.max(0.1, (thd * AGREE_PCT) / 100)) gaps.push(clash("harmSpectrum", `jumlah spektrum ${beside(sum, 2, thd)} % ${sum < thd ? "di bawah" : "di atas"} THDi ${num(thd, 2)} %`));
+  else if (Math.max(sum, thd) < THD_LEAST_PCT && site.harmUnit !== PERCENT) gaps.push({ ...clash("harmUnit", `jumlah spektrum ${num(sum, 3)} % dan THDi ${num(thd, 3)} %: sekecil itu mungkin ditulis sebagai pecahan, bukan persen. Kalau memang persen, nyatakan di isian satuan`), key: "harmUnit" });
+  // A datasheet THDi is often an upper bound, so only a spectrum above it contradicts it.
+  else if (sum - thd > Math.max(0.1, (thd * AGREE_PCT) / 100)) gaps.push(clash("harmSpectrum", `jumlah spektrum ${beside(sum, 2, thd)} % di atas THDi ${num(thd, 2)} %`));
   if (!site.harmSource) gaps.push({ text: "Sumber spektrum harmonisa", key: "harmSource" });
   // The larger of the two totals is the one judged.
   const scale = sum && thd !== undefined && thd > sum ? thd / sum : 1;
@@ -78,18 +80,27 @@ function spectrumOf(site: SiteData): { spectrum: Resolved["spectrum"]; gaps: Gap
 }
 
 function loadsFrom(site: SiteData, load: LoadChoice | null | undefined): { loads: Loads; gaps: Gap[] } {
-  const meter = load && load.measured >= MIN_METER_H ? load : null, gaps: Gap[] = [];
+  const long = !!load && load.measured >= MIN_METER_H, meter = long ? load : null, short = long ? null : load, gaps: Gap[] = [];
+  const far = (a: number, b: number) => apart(a, b) && Math.abs(a - b) > LOAD_SLACK_KW;
   const one = (key: "loadPeakKw" | "loadDayMinKw" | "loadNormalKw", read: number | undefined) => {
     const typed = site[key];
-    if (typed !== undefined && read !== undefined && apart(typed, read)) gaps.push(clash(key, `${labelOf(key).toLowerCase()} isian ${num(typed, 0)} kW dan data meter ${num(read, 0)} kW, selisih lebih dari ${AGREE_PCT} %`));
+    if (typed !== undefined && read !== undefined && far(typed, read)) gaps.push(clash(key, `${labelOf(key).toLowerCase()} isian ${num(typed, 0)} kW dan data meter ${num(read, 0)} kW, selisih lebih dari ${AGREE_PCT} %`));
     return span([[typed, "isian"], [read, "data meter"]]);
   };
-  let peakKw = one("loadPeakKw", meter?.peakKw);
-  const dayMinKw = one("loadDayMinKw", meter?.dayMinKw), dayKw = one("loadNormalKw", meter?.dayKw);
-  if (load && !meter && [site.loadPeakKw, site.loadDayMinKw, site.loadNormalKw].includes(undefined)) gaps.push({ text: `Data meter baru ${num(load.measured, 0)} jam terukur, paling sedikit ${num(MIN_METER_H, 0)} jam (4 minggu); atau isi bebannya`, key: "loadPeakKw" });
-  const over = (a?: Span, b?: Span) => !!a && !!b && a.high > b.high * (1 + AGREE_PCT / 100);
+  let peakKw = one("loadPeakKw", meter?.peakKw), dayMinKw = one("loadDayMinKw", meter?.dayMinKw), dayKw = one("loadNormalKw", meter?.dayKw);
+  if (short && [site.loadPeakKw, site.loadDayMinKw, site.loadNormalKw].includes(undefined)) gaps.push({ text: `Data meter baru ${num(short.measured, 0)} jam terukur, paling sedikit ${num(MIN_METER_H, 0)} jam (4 minggu); atau isi bebannya`, key: "loadPeakKw" });
+  const over = (a?: Span, b?: Span) => !!a && !!b && a.high > b.high * (1 + AGREE_PCT / 100) && a.high - b.high > LOAD_SLACK_KW;
   if (over(dayKw, peakKw) || over(dayMinKw, peakKw)) gaps.push(clash("loadPeakKw", `beban siang lebih besar dari beban puncak ${num(peakKw!.high, 0)} kW`));
   if (over(dayMinKw, dayKw)) gaps.push(clash("loadDayMinKw", "beban siang terendah lebih besar dari beban siang normal"));
+  // A file too short to stand alone only widens what was typed: it never fills an empty field, and it cannot settle a
+  // contradiction, so it is added after those were looked for.
+  const widen = (s: Span | undefined, read: number | undefined, way: 1 | -1 | 0) => {
+    if (!s || read === undefined || (way && (read - (way > 0 ? s.high : s.low)) * way <= 0)) return s;
+    return span([[s.low, s.lowFrom], [s.high, s.highFrom], [read, "data meter yang belum 4 minggu"]]);
+  };
+  peakKw = widen(peakKw, short?.peakKw, 1);
+  dayMinKw = widen(dayMinKw, short?.dayMinKw, -1);
+  dayKw = widen(dayKw, short?.dayKw, 0);
   // A daytime load above the peak is the peak then.
   const top = Math.max(dayKw?.high ?? 0, dayMinKw?.high ?? 0);
   if (peakKw && top > peakKw.high) peakKw = span([[peakKw.low, peakKw.lowFrom], [top, "beban siang"]]);
@@ -101,20 +112,26 @@ export function resolve(raw: SiteData, load?: LoadChoice | null): Resolved {
   if (site.iscKa && !site.iscKaAt) bad.push({ text: "Level tegangan arus hubung singkat dari PLN", key: "iscKaAt" });
   const grid = span([[site.gridSkMva, "daya hubung singkat PLN"], [site.iscKa && site.iscKaAt === ISC_MV ? mvaOf(site.iscKa) : undefined, "arus PLN di 20 kV"]]);
   const lvKa = site.iscKaAt === ISC_LV ? site.iscKa : undefined;
-  const corner = (sk: number | null, ka: number | null, from: string) => ({ sk, lvKa: ka, from }) as Corner;
-  const computed = !grid ? [corner(null, null, "hitungan trafo tanpa data jaringan")]
-    : [corner(grid.low, null, `hitungan trafo dengan ${grid.lowFrom} ${num(grid.low, 0)} MVA`), ...(grid.high > grid.low ? [corner(grid.high, null, `hitungan trafo dengan ${grid.highFrom} ${num(grid.high, 0)} MVA`)] : [])];
-  const said = lvKa ? [corner(grid?.low ?? null, lvKa, `arus PLN ${num(lvKa, 1)} kA di tegangan rendah`)] : [];
+  const corner = (c: Omit<Corner, typeof sealed>) => c as Corner, plain = (sk: number | null, from: string) => corner({ sk, lvKa: null, from });
+  const computed = !grid ? [plain(null, "hitungan trafo tanpa data jaringan")]
+    : [plain(grid.low, `hitungan trafo dengan ${grid.lowFrom} ${num(grid.low, 0)} MVA`), ...(grid.high > grid.low ? [plain(grid.high, `hitungan trafo dengan ${grid.highFrom} ${num(grid.high, 0)} MVA`)] : [])];
+  // PLN's current with every ratio and every place it may have been read.
+  const xrs = site.lvXr ? [site.lvXr] : [LV_XR_LOW, LV_XR_HIGH], places = site.iscPoint ? [site.iscPoint === AT_TERMINALS] : [false, true];
+  const said = lvKa ? places.flatMap((terminals) => xrs.map((xr) => corner({ sk: grid?.low ?? null, lvKa, xr, terminals, from: `arus PLN ${num(lvKa, 1)} kA ${terminals ? "di terminal trafo" : "di LVMDP"}, X/R ${num(xr, 1)}` }))) : [];
+  const notes = !lvKa ? [] : [
+    ...(site.lvXr ? [] : [`Rasio X/R di titik tegangan rendah belum diisi: dihitung dengan ${LV_XR_LOW} dan ${LV_XR_HIGH} (anggapan, bukan dari standar).`]),
+    ...(site.iscPoint ? [] : ["Tempat ukur arus PLN belum diisi: dihitung sebagai arus di terminal trafo dan di LVMDP."]),
+  ];
+  if (site.iscKa && !site.iscKind) notes.push("Arus PLN tidak disebut maksimum atau minimum: dipakai untuk keduanya.");
   // Without a transformer of its own the connection is only what PLN said about it.
-  const trafo = !!(site.trafoKva && site.trafoUkPct) || !!site.trafoUkPct;
-  return { site, bad, loads, loadGaps, spectrum, spectrumGaps, grid, lvKa, corners: trafo || !said.length ? [...computed, ...said] : said };
+  return { site, bad, loads, loadGaps, spectrum, spectrumGaps, notes, grid, lvKa, corners: site.trafoUkPct || !said.length ? [...computed, ...said] : said };
 }
 
 /** What the impedances rest on: left out, any of them is an assumption. */
 export function impedanceNeeds(net: Network, r: Resolved): Gap[] {
   const site = r.site;
   // A supply without a transformer of its own is described by the utility's current alone.
-  if (!net.many && !net.nodes.some((n) => n.feed?.kind === "trafo")) return need(site, "gridXr");
+  if (!net.many && !net.nodes.some((n) => n.feed?.kind === "trafo")) return r.lvKa ? [] : need(site, "gridXr");
   const strength: Gap[] = r.grid ? [] : [{ text: "Daya hubung singkat jaringan, atau arus hubung singkat PLN di 20 kV", key: "gridSkMva" }];
   return [...strength, ...need(site, "gridXr", ...(net.many ? ["trafoKva" as const] : []), "trafoUkPct", "trafoPkKw", "trafoTapPct", "trafoCableMm2", "trafoCableRuns", net.many ? "trafoLvM" : "trafoCableM")];
 }
@@ -128,12 +145,14 @@ function networkClashes(nets: Network[], r: Resolved): Gap[] {
   if (r.lvKa && calc.length) {
     const at = calc.flatMap((n) => {
       const sc = shortCircuits(n.nodes.map((x) => ({ id: x.id, parent: x.parent, max: x.feed?.sc })), n.volts);
-      return n.nodes.filter((x) => x.kind === (n.many ? "trafo" : "main")).flatMap((x) => sc.get(x.id)!.grid ?? []);
+      const kinds = n.many || r.site.iscPoint === AT_TERMINALS ? ["trafo"] : r.site.iscPoint === AT_LVMDP ? ["main"] : ["trafo", "main"];
+      return n.nodes.filter((x) => kinds.includes(x.kind)).flatMap((x) => sc.get(x.id)!.grid ?? []);
     });
     const least = Math.min(...at), most = Math.max(...at);
     // Without the grid strength the transformer figure is only the upper end.
-    if (at.length && (r.lvKa > most * (1 + AGREE_PCT / 100) || (g && r.lvKa < least * (1 - AGREE_PCT / 100))))
-      out.push(clash("iscKa", `arus PLN ${num(r.lvKa, 1)} kA di tegangan rendah, sedangkan trafo dan jaringan memberi ${num(least, 1)}${most - least > 0.05 ? ` sampai ${num(most, 1)}` : ""} kA di panel induk`));
+    // A minimum may rightly lie below what transformer and grid can give.
+    if (at.length && (r.lvKa > most * (1 + AGREE_PCT / 100) || (g && r.site.iscKind !== ISC_MIN && r.lvKa < least * (1 - AGREE_PCT / 100))))
+      out.push(clash("iscKa", `arus PLN ${num(r.lvKa, 1)} kA di tegangan rendah, sedangkan trafo dan jaringan memberi ${num(least, 1)}${most - least > 0.05 ? ` sampai ${num(most, 1)}` : ""} kA di sana`));
   }
   return out;
 }
@@ -156,7 +175,7 @@ export function checkInputs(nets: Network[], r: Resolved, { extra = [], flow = [
     harmMissing,
     rating: need(site, ...panels),
     flow: basisOf([...shared, ...source, ...r.loadGaps, ...flow, ...need(site, "sourcePct", "sourceMinPct", "invPf", ...(pf !== undefined && pf < 1 ? ["invPfMode" as const] : []), "acdbBusA", ...(net.many ? [] : ["lvmdpBusA" as const])), ...capStep]),
-    fault: basisOf([...shared, ...weak, ...net.scGaps, ...need(site, "invFaultA"), ...extra.filter((e) => e.faultA === undefined).map((e) => ({ text: `Arus hubung singkat ${e.label}` }))]),
+    fault: basisOf([...shared, ...weak, ...net.scGaps, ...need(site, "invFaultA"), ...(r.corners.every((c) => c.lvKa) && site.iscKind === ISC_MIN ? [{ text: "Arus hubung singkat maksimum dari PLN (yang diisi nilai minimum)", key: "iscKind" as const }] : []), ...extra.filter((e) => e.faultA === undefined).map((e) => ({ text: `Arus hubung singkat ${e.label}` }))]),
     harm: basisOf([...shared, ...r.loadGaps, ...harmMissing, ...capStep]),
   };
 }
