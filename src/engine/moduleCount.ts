@@ -24,8 +24,9 @@ export interface ModuleCountCheck { layout: number; helio: number; message: stri
 export function moduleCountMismatch(layoutModules: number, r: EngineResultSummary | null | undefined): ModuleCountCheck | null {
   const helio = helioModuleCount(r);
   if (helio === null || !(layoutModules > 0) || helio === layoutModules) return null;
+  const what = helio < layoutModules ? `memakai ${id(helio)} dari ${id(layoutModules)} modul` : `menghitung ${id(helio)} modul, padahal layout sekarang ${id(layoutModules)} modul`;
   const why = helio < layoutModules
-    ? "hasil dihitung dari layout yang lebih lama atau modul dihapus/dibuang saat regenerasi. Jalankan Hitung (SolarApp Engine) ulang."
-    : "layout sekarang punya lebih sedikit modul dari saat hasil ini dihitung. Jalankan Hitung (SolarApp Engine) ulang.";
-  return { layout: layoutModules, helio, message: `SolarApp Engine memakai ${id(helio)} dari ${id(layoutModules)} modul: ${why}` };
+    ? "hasil dihitung dari layout yang lebih lama atau modul dihapus/dibuang saat regenerasi."
+    : "layout berkurang sejak hasil ini dihitung.";
+  return { layout: layoutModules, helio, message: `SolarApp Engine ${what}: ${why} Jalankan Hitung (SolarApp Engine) ulang.` };
 }
