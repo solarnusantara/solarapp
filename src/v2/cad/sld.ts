@@ -5,6 +5,7 @@ import { peSizeMm2, serviceText, type InverterRow, type Protection, type Service
 import { num } from "../format";
 import { BUILT_IN, breaking, type SiteData } from "../siteData";
 import type { Pen } from "./pen";
+import { lightning } from "../lightning";
 import { stringsText, type StringPlan } from "./strings";
 
 export const PER_SHEET = 5;
@@ -56,7 +57,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     say(53, `QD${n} isolator DC${where(site.dcIsolator)}`, `Ue ≥ ${dcPeak}`);
     p.line("KABEL_DC", [x, 59], [x, 79]);
     p.line("KABEL_DC", [x, 63], [x - 7, 63], [x - 7, 65]); SYMBOL.spd(p, x - 7, 68, known(site.dcSpd)); p.line("PE", [x - 7, 71], [x - 7, 74]); SYMBOL.earth(p, x - 7, 76);
-    say(66, `FD${n} SPD DC ${site.dcSpd?.split(", ")[1] ?? "tipe II"}${where(site.dcSpd)}`, `Ucpv ≥ ${dcPeak}`);
+    say(66, `FD${n} SPD DC ${site.dcSpd?.split(", ")[1] ?? `tipe ${lightning(site).spd}`}${where(site.dcSpd)}`, `Ucpv ≥ ${dcPeak}`);
     SYMBOL.inverter(p, x, 86, r.threePhase);
     say(82, r.label, r.inverter.model, `${num(r.inverter.ratedPowerKw, r.inverter.ratedPowerKw % 1 ? 1 : 0)} kW, ${r.mppt.length} dari ${r.inverter.mpptCount} MPPT`, `Iac ${num(r.ibA, 1)} A`);
     p.line("KABEL_AC", [x, 93], [x, 131]);
@@ -83,7 +84,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   const sx = Math.max(X0 + step * (shown.length - 0.5) - 6, c + 70), sw = Math.min(40, X1 - sx - 5);
   p.line("KABEL_AC", [sx, BUS], [sx, 155]); SYMBOL.fuse(p, sx, 159); p.line("SIMBOL", [sx, 163], [sx, 167]); SYMBOL.spd(p, sx, 170); p.line("PE", [sx, 173], [sx, PE_BAR]);
   p.text(sx + 3.5, 159.5, "Fuse menurut datasheet SPD", { w: sw });
-  p.text(sx + 3.5, 169.5, "FA1 SPD AC tipe II", { b: true, w: sw }); p.text(sx + 3.5, 172.5, `Uc ${num(inc.spdUc)} V`, { w: sw });
+  p.text(sx + 3.5, 169.5, `FA1 SPD AC tipe ${lightning(site).spd}`, { b: true, w: sw }); p.text(sx + 3.5, 172.5, `Uc ${num(inc.spdUc)} V`, { w: sw });
   p.line("KABEL_AC", [c, BUS], [c, 161]); SYMBOL.breaker(p, c, 166); p.line("KABEL_AC", [c, 171], [c, y], [c + 14, y]);
   p.text(c + 5, 165, `QA0 incomer ${num(inc.incomerA)} A`, { b: true, w: cw }); p.text(c + 5, 168, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, { w: cw }); p.text(c + 5, 171, icu, { w: cw });
   p.line("PE", [X0 + 9, PE_BAR], [X0 + 9, 222]); SYMBOL.earth(p, X0 + 9, 225);

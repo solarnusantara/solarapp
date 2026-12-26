@@ -9,6 +9,7 @@ import type { StudioDesign } from "./design";
 import { num } from "./format";
 import { shortCircuit } from "./siteData";
 import { EARTH_MAX_OHM } from "./earth";
+import { lightning } from "./lightning";
 
 export { BREAKERS_A };
 export type Check = "ok" | "warn" | "error" | "need";
@@ -143,6 +144,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const u0 = r.threePhase ? r.vac / Math.sqrt(3) : r.vac;
   const spdUc = nextUp([275, 320, 385, 440, 480, 600], 1.1 * u0);
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
+  const spd = lightning(d.site).spd, weakDc = spd === "I+II" && !!d.site.dcSpd && !d.site.dcSpd.includes("I+II");
   const site = d.site, isc3 = shortCircuit(site, r.vac), busA = (site.lvmdpMainA ?? 0) + (incomerA ?? 0);
   return {
     mccbA, incomerA, spdUc,
@@ -152,7 +154,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
         check: needsFuse === null ? "need" : !needsFuse || fuseFits ? "ok" : "error",
         source: maxFuse === null ? "IEC 62548; isi fuse maks modul di Data lapangan" : `IEC 62548; fuse maks modul ${maxFuse} A` },
       { item: "Isolator DC", rule: "Ue ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcIsolator ?? null, check: site.dcIsolator ? "ok" : "need", source: site.dcIsolator ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
-      { item: "SPD DC tipe II", rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: site.dcSpd ? "ok" : "need", source: site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
+      { item: `SPD DC tipe ${spd}`, rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: weakDc ? "warn" : site.dcSpd ? "ok" : "need", source: weakDc ? "Penangkal petir terlalu dekat atau belum terbukti: perlu tipe I+II" : site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
     ],
     ac: [
       { item: "MCCB per inverter", rule: "In ≥ 1,25 × Ib", value: 1.25 * r.ibA, unit: "A", digits: 1, picked: mccbA ? `${mccbA} A` : null, check: mccbA ? "ok" : "error", source: r.ibFromDatasheet ? "Ib dari datasheet; deret IEC 60947" : "Ib dari daya nominal; deret IEC 60947" },
@@ -163,7 +165,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
       ...(s.acPanels.length > 1 ? [] : [{ item: "Busbar LVMDP", rule: "In busbar ≥ In utama + In incomer ACDB", value: site.lvmdpMainA && incomerA ? busA : null, unit: "A", digits: 0, picked: site.lvmdpBusA ? `${num(site.lvmdpBusA)} A` : null,
         check: !site.lvmdpMainA || !site.lvmdpBusA || !incomerA ? "need" as const : site.lvmdpBusA >= busA ? "ok" as const : "warn" as const,
         source: !site.lvmdpMainA || !site.lvmdpBusA ? "Isi di Data lapangan, dari survey" : site.lvmdpBusA >= busA ? "Dua sumber bekerja bersama" : "Dua sumber bekerja bersama bisa melebihi busbar. Pindahkan titik sambung atau perkecil pemutus utama" }]),
-      { item: "SPD AC tipe II", rule: "Uc ≥ 1,1 × U0", value: 1.1 * u0, unit: "V", digits: 0, picked: spdUc ? `${spdUc} V` : null, check: spdUc ? "ok" : "error", source: `U0 ${Math.round(u0)} V` },
+      { item: `SPD AC tipe ${spd}`, rule: "Uc ≥ 1,1 × U0", value: 1.1 * u0, unit: "V", digits: 0, picked: spdUc ? `${spdUc} V` : null, check: spdUc ? "ok" : "error", source: `U0 ${Math.round(u0)} V` },
     ],
     earth: [
       { item: "Konduktor PE feeder", rule: s.acCable.sizeMm2 > 35 ? "S > 35 mm²: S/2" : s.acCable.sizeMm2 > 16 ? "16 < S ≤ 35 mm²: 16 mm²" : "S ≤ 16 mm²: S", value: s.acCable.sizeMm2 > 35 ? s.acCable.sizeMm2 / 2 : Math.min(16, s.acCable.sizeMm2), unit: "mm²", digits: 1, picked: `${peSizeMm2(s.acCable.sizeMm2)} mm²`, check: "ok", source: "IEC 60364-5-54" },

@@ -4,8 +4,9 @@ import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
 import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
+import { LPS_GROUP, type LightningSite } from "./lightning";
 
-export interface SiteData extends MountSite {
+export interface SiteData extends MountSite, LightningSite {
   trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
@@ -70,6 +71,7 @@ export const GROUPS: Group[] = [
   { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+  LPS_GROUP,
   ...MOUNT_GROUPS,
 ];
 export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);

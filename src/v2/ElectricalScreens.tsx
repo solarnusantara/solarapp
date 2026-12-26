@@ -20,6 +20,8 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
+import LightningPanel from "./LightningPanel";
+import { lightning } from "./lightning";
 import InverterSpacing from "./InverterSpacing";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
@@ -310,6 +312,7 @@ export function ProtectionScreen({ data, go }: Props) {
         <ProtectionTable title="Sisi DC" rows={p.dc} />
         <ProtectionTable title="Sisi AC" rows={p.ac} />
         <ProtectionTable title="Grounding" rows={p.earth} />
+        <LightningPanel data={data} />
         <EngineReport id={data.engineDesignId} render={(id) => <ProtectionPanel designId={id} />} />
       </Screen>
     </div>

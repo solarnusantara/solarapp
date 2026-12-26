@@ -1,3 +1,4 @@
+import { lightning } from "./lightning";
 // The figures printed on the cable, grounding and structure sheets. A value nobody supplied is null and
 // prints as "-" with the data it needs; nothing here fills a gap with a typical number.
 import type { SavedLayout } from "../engine/layoutStore";
@@ -42,6 +43,7 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
   const t = takeoffOf(d.ground, d.roofPanels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
   const known = rows.length ? rows.reduce((a, x) => a + x.acLengthM, 0) : null;
   const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
+  const lps = lightning(d.site);
   return {
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
     rows: [
@@ -53,7 +55,8 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
     notes: [
       `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL), dibuktikan dengan pengukuran di lapangan.`,
       ...(r !== null && r > EARTH_MAX_OHM ? [`Satu batang belum cukup: ${num(r, 1)} Ω. Jumlah dan jarak batang ditentukan ahli grounding.`] : []),
-      `${d.site.electrode ? `Elektroda: ${d.site.electrode}.` : "Letak elektroda belum ditentukan."} ${d.site.peRoute ? `PE dari ${rail}: ${d.site.peRoute.toLowerCase().replace("dc", "DC")}.` : `Jalur PE dari ${rail} belum ditentukan.`} Penangkal petir tidak termasuk lembar ini.`,
+      `${d.site.electrode ? `Elektroda: ${d.site.electrode}.` : "Letak elektroda belum ditentukan."} ${d.site.peRoute ? `PE dari ${rail}: ${d.site.peRoute.toLowerCase().replace("dc", "DC")}.` : `Jalur PE dari ${rail} belum ditentukan.`} ${lps.state === "unknown" ? "Penangkal petir tidak termasuk lembar ini." : ""}`.trim(),
+      ...lps.notes,
       ...(d.site.earthing ? [`Sistem pembumian di titik sambung ${d.site.earthing}.`] : []),
     ],
   };

@@ -5,6 +5,7 @@ import type { ElectricalSolution } from "../../electricalEngine";
 import { num } from "../format";
 import type { SiteData } from "../siteData";
 import type { Layer, Pen } from "./pen";
+import { lightning } from "../lightning";
 import { SYMBOL, tag } from "./sld";
 
 /** Branches drawn on the sheet of one panel. The others are wired the same way and are listed in EL-001. */
@@ -65,5 +66,5 @@ export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, s
     joint(p, u, busY(k)); p.line("KABEL_AC", [u, busY(k)], [u, y - 6]); if (k < phases) SYMBOL.fuse(p, u, y - 2); else p.line("KABEL_AC", [u, y - 6], [u, y + 2]); p.line("SIMBOL", [u, y + 2], [u, y + 5]); SYMBOL.spd(p, u, y + 8); p.line("PE", [u, y + 11], [u, y + 16]); p.text(u + 2.4, y + 9, n, { h: 1.6 });
   });
   const end = sx + (names.length - 1) * 12 + 10; p.line("PE", [sx, peY + 30], [end, peY + 30], [end, peY]); joint(p, end, peY);
-  p.text(end + 3, peY + 13, "FA1 SPD AC tipe II", { b: true }); p.text(end + 3, peY + 16.4, `Uc ${num(inc.spdUc)} V`); p.text(end + 3, peY + 19.8, "Fuse fase menurut datasheet SPD");
+  p.text(end + 3, peY + 13, `FA1 SPD AC tipe ${lightning(site).spd}`, { b: true }); p.text(end + 3, peY + 16.4, `Uc ${num(inc.spdUc)} V`); p.text(end + 3, peY + 19.8, "Fuse fase menurut datasheet SPD");
 }

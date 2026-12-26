@@ -5,6 +5,7 @@ import { inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
 import { BUILT_IN } from "./siteData";
+import { lightning } from "./lightning";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
@@ -43,7 +44,8 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     rows.forEach((_, i) => { const p = protection(d, rows, i); p0 ??= p; if (p?.mccbA) breakers.set(p.mccbA, (breakers.get(p.mccbA) ?? 0) + 1); if (p?.incomerA && !seen.has(rows[i].panel)) { seen.add(rows[i].panel); incomers.set(p.incomerA, (incomers.get(p.incomerA) ?? 0) + 1); } });
     for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
     for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
-    if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
+    const spd = lightning(d.site).spd;
+    if (p0?.spdUc) add("sync-spd-ac", "Electrical", `SPD AC tipe ${spd}`, `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
     if (p0?.spdUc) add("sync-spd-fuse", "Electrical", "Fuse untuk SPD AC", "Sesuai datasheet SPD", "pcs", s.acPanels.length * (rows[0].threePhase ? 3 : 1), "Diagram satu garis, satu tiap fase");
     // String fuses, where the module cannot take the current of the strings beside it.
     const fuses = new Map<string, number>();
@@ -52,7 +54,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     // What the single line diagram draws besides: listed unless the inverter has it built in.
     const separate = (v: string | undefined) => !v?.startsWith(BUILT_IN), open = (v: string | undefined) => (v ? "" : ", bawaan inverter atau terpisah belum dipastikan");
     if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
-    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", "SPD DC tipe II", `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
+    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
     const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
     // The cable to the service panel, once its length and size are known; several in parallel count one each.
