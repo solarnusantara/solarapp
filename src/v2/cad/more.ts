@@ -3,7 +3,7 @@
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { corners, spin } from "../../pv/turned";
-import { designLines, CATEGORY } from "../boq";
+import { counted, designLines, CATEGORY } from "../boq";
 import type { StudioDesign } from "../design";
 import { ATTACH_KINDS, attachmentsOf, equipmentOf, noteOf, NOTE_KEYS, type NoteKey } from "../docsData";
 import { fitScale, type Plan } from "../drawings";
@@ -203,7 +203,7 @@ function signSheets(c: MoreInput): MoreSheet[] {
 
 // Materials ----------------------------------------------------------------------------------------
 function materialSheets(c: MoreInput): MoreSheet[] {
-  const lines = designLines(c.design, c.layout);
+  const lines = counted(designLines(c.design, c.layout));
   return paged({ id: "bom", no: "BQ-001", title: "Daftar material", type: "Daftar" }, { title: "Daftar material", widths: [0.04, 0.1, 0.3, 0.19, 0.08, 0.06, 0.23], head: ["No", "Kategori", "Uraian", "Spesifikasi", "Jumlah", "Satuan", "Asal jumlah"],
     rows: lines.map((l, i) => [String(i + 1), CATEGORY[l.category] ?? l.category, l.description, l.specification, l.quantity === null ? "belum ada" : num(l.quantity), l.unit, l.from]) },
     (p, y) => p.lines(FRAME.x0 + 4, y, 300, "Jumlah dari desain, belum termasuk sisa potong kecuali disebut. Harga ada di BoQ."), 2);

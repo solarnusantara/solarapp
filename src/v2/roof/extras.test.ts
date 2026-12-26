@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment } from "../../PVLayout";
-import { designLines } from "../boq";
+import { boqCsv, boqTotals, counted, designLines, mergeBoq, toStored } from "../boq";
 import { drawingSet } from "../cad/set";
 import { deriveDesign } from "../design";
 import { planOf } from "../drawings";
 import { ruleWarnings } from "./warn";
+import { loadNotes } from "../mountingParts";
+import { zonesRequest } from "../roofZones.data";
 import { ballastPlan } from "./ballast";
 import { ladderOf, laddersOf, onEdge, putLadder } from "./ladder";
-import { applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
-import { readVendorBom, vendorGeometry } from "./vendor";
+import { SPAN_EXAMPLE, applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
+import { bomExample, readVendorBom, vendorGeometry } from "./vendor";
 
 const polygon = [{ x: 0, y: 0 }, { x: 14000, y: 0 }, { x: 14000, y: 9000 }, { x: 0, y: 9000 }];
 const seg: any = { id: "a", name: "A", polygon, orientation: "landscape", tilt: 10, azimuth: 0, gap: 20, setback: 500, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true };
@@ -83,6 +85,18 @@ describe("racking vendor round trip", () => {
     const l = doc({ vendorBom: got.bom });
     expect(lines(l).find((x) => x.id === "sync-vendor-0")).toMatchObject({ description: "Rel 4 m", quantity: 24, from: "BOM V" });
   });
+  it("takes over our estimated mounting lines without counting them twice, and gives them back", () => {
+    const got = readVendorBom(JSON.stringify(bom), "b.json", g) as any, plain = doc(), withBom = doc({ vendorBom: got.bom });
+    const price = (l: any, stored: any[]) => mergeBoq(lines(l), stored), priced = toStored(price(plain, []).map((r) => ({ ...r, unitPrice: 1000 })));
+    const rows = price(withBom, priced), rail = rows.find((r) => r.id === "sync-mt-rail")!;
+    expect(rail.replaced).toBe(true);
+    expect(counted(rows).some((r) => r.id.startsWith("sync-mt-") && r.category === "Mounting")).toBe(false);
+    expect(boqTotals(rows).goods).toBe(boqTotals(counted(rows)).goods);
+    expect(boqCsv(rows)).not.toContain(rail.description);
+    const saved = toStored(rows);
+    expect(saved.find((r) => r.id === "sync-mt-rail")).toMatchObject({ quantity: 0, unitPrice: 1000 });
+    expect(price(plain, saved).find((r) => r.id === "sync-mt-rail")).toMatchObject({ unitPrice: 1000, quantity: price(plain, []).find((r) => r.id === "sync-mt-rail")!.quantity });
+  });
   it("refuses a bill for another drawing and marks one that has gone stale", () => {
     expect(readVendorBom(JSON.stringify({ ...bom, moduleCount: g.moduleCount - 1 }), "b", g)).toHaveProperty("error");
     expect(readVendorBom(JSON.stringify({ ...bom, geometryId: "x" }), "b", g)).toHaveProperty("error");
@@ -105,5 +119,57 @@ describe("equipment fence", () => {
     const l = doc({}, { roofLines: { f: { kind: "fence", points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 2000 }] } } });
     expect(setOf(l).sheets.find((s) => s.no === "PV-001")!.ents.some((e) => e.l === "PAGAR")).toBe(true);
     expect(lines(l).find((x) => x.id === "sync-kit-fence")).toMatchObject({ quantity: 6, unit: "m" });
+  });
+});
+
+describe("one ballast truth", () => {
+  const sure = doc({ ...ballasted.settings, mounting: { supportSpacingM: 1.5, railKgPerM: 1 }, roofZones: { ...ballasted.settings.roofZones, friction: 0.6, safety: 1.5, ballastSource: "M", blocks: { a: 999 } } });
+  const bill = (l: any) => lines(l).find((x) => x.id === "sync-ballast")?.quantity;
+  it("gives the wind check, the dead load note and the bill the same number", () => {
+    const d = deriveDesign(sure, null), sum = bill(sure)!;
+    const s = zonesRequest(sure, d)!.scene.structural.segments[0];
+    expect(s.ballast!.block_count).toBe(sum);
+    expect(loadNotes(d, sure, 30).join(" ")).toContain(`pemberat ${(sum * 20).toLocaleString("id-ID")} kg`);
+  });
+  it("still loads the roof when sliding cannot be checked, and is not understated while the count is open", () => {
+    const loose = doc({ ...sure.settings, roofZones: { edgeM: 1.5, ballastKg: 20 } });
+    const s = zonesRequest(loose, deriveDesign(loose, null))!.scene.structural.segments[0], bare = zonesRequest(doc({ mounting: sure.settings.mounting }), deriveDesign(loose, null))!.scene.structural.segments[0];
+    expect(s.ballast).toBeNull();
+    expect(s.racking_mass_kg!.value - bare.racking_mass_kg!.value).toBeCloseTo(bill(loose)! * 20);
+    const open = doc({ ...loose.settings, ballast: { per: { interior: 2 } } });
+    expect(zonesRequest(open, deriveDesign(open, null))!.scene.structural.segments[0].racking_mass_kg).toBeNull();
+  });
+  it("keeps a project that typed blocks per segment", () => {
+    const typed = doc({ roofZones: { ballastKg: 20, blocks: { a: 40 } } });
+    expect(bill(typed)).toBe(40);
+  });
+});
+
+describe("example tables", () => {
+  it("are read back once filled in", () => {
+    const span = SPAN_EXAMPLE.replace(";tengah;", "40;tengah;1,2").replace(";tepi;", "40;tepi;1,0").replace(";sudut;", "40;sudut;0,8");
+    expect((parseSpanCsv(span, "x") as any).table.rows).toHaveLength(3);
+    const g = { geometryId: "00ff00ff00ff00ff", moduleCount: 12 };
+    const got = readVendorBom(`${bomExample(g)}R1;Rel 4 m;btg;24\r\n`, "PT Rel.csv", g) as any;
+    expect(got.bom).toMatchObject({ vendor: "PT Rel", rows: [{ code: "R1", description: "Rel 4 m", unit: "btg", quantity: 24 }] });
+    expect(readVendorBom(`${bomExample(g)}R1;Rel;btg;\r\n`, "a.csv", g)).toHaveProperty("error");
+  });
+});
+
+describe("ballast plan of a large roof", () => {
+  const big: any = { ...seg, polygon: [{ x: 0, y: 0 }, { x: 110000, y: 0 }, { x: 110000, y: 80000 }, { x: 0, y: 80000 }], panels: [] };
+  big.panels = generatePanelsForSegment(big).map((p, i) => ({ ...p, id: i + 1 }));
+  const l = doc(ballasted.settings, { segments: [big] });
+  it("gives every base its own count on enlarged continuation sheets, or says how many have none", () => {
+    const bases = ballastPlan(l, planOf(deriveDesign(l, null), l)!.supports)!.bases.length;
+    expect(bases).toBeGreaterThan(600);
+    const t0 = performance.now(), sheets = setOf(l).sheets.filter((s) => s.no.startsWith("PV-008"));
+    expect(performance.now() - t0).toBeLessThan(15000);
+    const counts = sheets.slice(1).flatMap((s) => s.ents.filter((e) => e.k === "text" && e.l === "FONDASI")).length;
+    const unlabelled = sheets.slice(1).reduce((n, s) => n + Number(/(\d[\d.]*) alas di lembar ini tidak diberi angka/.exec(text(l, s.no)!)?.[1].replace(/\./g, "") ?? 0), 0);
+    expect(sheets.length).toBeGreaterThan(1);
+    expect(counts + unlabelled).toBe(bases);
+    expect(counts / bases).toBeGreaterThan(0.95);
+    expect(text(l, "PV-008")).toContain("PV-008-2");
   });
 });

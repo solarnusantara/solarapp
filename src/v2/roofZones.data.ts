@@ -1,5 +1,6 @@
 // Wind per roof zone, clamps and ballast, worked out by the engine. This gathers the input and adds nothing:
 // a coefficient or a capacity nobody gave with its source stays out, and the engine then says what is missing.
+import { roofBlocks } from "./roof/blocks";
 import { layoutToScene } from "../engine/sceneAdapter";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
@@ -35,15 +36,21 @@ export function zonesRequest(layout: SavedLayout | null, d: StudioDesign) {
   const used = new Set(scene.modules.map((x) => x.field_segment_id)), zone = (k: Zone) => { const c = z.coef[k]; return typeof c?.uplift === "number" && typeof c.down === "number" && typeof c.shear === "number" ? { uplift: c.uplift, down: c.down, shear: c.shear } : null; };
   const [interior, edge, corner] = [zone("interior"), zone("edge"), zone("corner")], up = sourced(z.clampUpliftN, z.clampSource), side = sourced(z.clampShearN, z.clampSource);
   const friction = sourced(z.friction, z.ballastSource), safety = sourced(z.safety, z.ballastSource);
+  const ballasted = roofBlocks(layout, d);
   const segments = scene.field_segments.filter((f) => used.has(f.id)).map((f) => {
-    const s = segs.get(f.id)!, panels = onRoof(s.panels, s), t = takeoffOf(false, panels, m), area = panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, blocks = z.blocks[f.id];
+    const s = segs.get(f.id)!, panels = onRoof(s.panels, s), t = takeoffOf(false, panels, m), area = panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, blocks = ballasted?.perSeg[f.id];
+    const held = friction && safety && blocks ? { block_count: blocks, tributary_area_m2: area / blocks, provided_mass_per_block_kg: z.ballastKg, friction_coefficient: friction, safety_factor: safety } : null;
+    // The blocks load the roof whether or not their sliding can be checked. Without that check their weight goes in with the rails;
+    // with blocks of unknown number or weight the dead load is left uncomputed rather than too low.
+    const rails = m.railKgPerM === null ? null : t.railM * m.railKgPerM;
+    const loose = held || !ballasted || blocks === 0 ? 0 : blocks && z.ballastKg ? blocks * z.ballastKg : ballasted.fromPlan ? null : 0;
     return {
       field_segment_id: f.id, module_area_m2: area, purlin_spacing_m: null, building_height_m: m.heightM, exposure: m.exposure ? m.exposure.toLowerCase() : null,
       allowable_added_load_kg_m2: sourced(surveyOf(layout).capacityKnM2 === undefined ? null : surveyOf(layout).capacityKnM2! * KG_PER_KN, z.capacitySource),
-      module_mass_kg: null, racking_mass_kg: m.railKgPerM === null ? null : { value: t.railM * m.railKgPerM, source: `Rel ${t.railM.toFixed(1)} m x ${m.railKgPerM} kg/m` },
+      module_mass_kg: null, racking_mass_kg: rails === null || loose === null ? null : { value: rails + loose, source: `Rel ${t.railM.toFixed(1)} m x ${m.railKgPerM} kg/m${loose ? ` ditambah ${blocks} blok x ${z.ballastKg} kg` : ""}` },
       wind_pressure: interior && edge && corner && z.edgeM ? { edge_width_m: z.edgeM, interior, edge, corner, source: z.coefSource.trim() } : null,
       attachments: up && side ? { count: t.supports, uplift_capacity_n: up, shear_capacity_n: side } : null,
-      ballast: friction && safety && blocks ? { block_count: blocks, tributary_area_m2: area / blocks, provided_mass_per_block_kg: z.ballastKg, friction_coefficient: friction, safety_factor: safety } : null,
+      ballast: held,
     };
   });
   const sds = sourced(z.sds, z.seismicSource), rp = sourced(z.rp, z.seismicSource), ip = sourced(z.ip, z.seismicSource);

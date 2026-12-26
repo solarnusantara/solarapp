@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment } from "../../PVLayout";
-import { deriveDesign } from "../design";
+import { buildSimRequest, deriveDesign } from "../design";
 import { shadingOf } from "../shading";
 import { canShade, moduleLoss, parapetsOf, rackTables, rowShade } from "./shade";
 import { parapetEnds } from "../cad/mountingSheets";
@@ -69,5 +69,21 @@ describe("building heights on the roof section", () => {
     expect(parapetsOf(lay({ ...seg, parapets: [800, null] }))).toHaveLength(4);
     expect(buildingOf({ settings: { survey: { heightM: 4 } } } as any).eaveM).toBe(4);
     expect(buildingOf(null)).toEqual({ eaveM: undefined, ridgeM: undefined, gutterM: undefined });
+  });
+});
+
+describe("row shade in energy", () => {
+  // The hourly simulator gets planes with a tilt and a bearing and no positions (backend/src/sim.rs), so it cannot shade one row by another itself.
+  it("enters the request once, in place of the assumed percentage", () => {
+    const l = lay(rack()), d = deriveDesign(l, null), s = shadingOf(l, d);
+    expect(s.state).toBe("ok");
+    const req = buildSimRequest(d, {} as any, s.state === "ok" ? s.planes : null)!;
+    expect(req.shadingPct).toBe(0);
+    expect(req.planes![0].diffuseShade!).toBeGreaterThan(0);
+    expect(Math.max(...req.planes![0].beamShade!.flat())).toBeGreaterThan(0);
+  });
+  it("leaves flush roofs as they were", () => {
+    const l = lay(rack({ rowSpacing: undefined, slopeNorth: 0 }));
+    expect(shadingOf(l, deriveDesign(l, null)).state).toBe("none");
   });
 });

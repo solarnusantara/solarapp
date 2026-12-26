@@ -7,6 +7,7 @@ import { takeoffOf } from "./ground";
 import { mountingInputs, type Takeoff } from "./mounting";
 import { roofKitOf, roofLinesOf, lengthM, pointsAlong } from "./roofKit";
 import { zoneInputs } from "./roofZones.data";
+import { roofBlocks } from "./roof/blocks";
 
 export interface PartLine { id: string; category: string; description: string; specification: string; unit: string; quantity: number | null; from: string }
 
@@ -50,7 +51,7 @@ const G = 9.80665;
 export function loadNotes(d: StudioDesign, layout: SavedLayout | null, moduleKg: number | null): string[] {
   const i = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, i), s = d.site, z = zoneInputs(layout), out: string[] = [];
   const clamps = s.clampKg ? s.clampKg * (t.midClamps + t.endClamps) : null, supports = s.supportKg && t.supports ? s.supportKg * t.supports : null;
-  const ballast = z.ballastKg ? z.ballastKg * Object.values(z.blocks).reduce<number>((n, b) => n + (b ?? 0), 0) : 0;
+  const ballast = z.ballastKg ? z.ballastKg * (roofBlocks(layout, d)?.total ?? 0) : 0;
   const extra = (clamps ?? 0) + (supports ?? 0) + ballast;
   if (extra) {
     const parts = [clamps === null ? null : `clamp ${num(clamps)} kg`, supports === null ? null : `dudukan ${num(supports)} kg`, ballast ? `pemberat ${num(ballast)} kg` : null].filter(Boolean).join(", ");

@@ -24,16 +24,37 @@ export const vendorBomOf = (l: SavedLayout | null | undefined): VendorBom | null
   return b && typeof b.vendor === "string" && typeof b.geometryId === "string" && Array.isArray(b.rows) && b.rows.every((r: any) => r && typeof r.description === "string" && r.quantity >= 0) ? b : null;
 };
 
+const HEAD = ["Kode", "Uraian", "Satuan", "Jumlah"] as const;
+/** The sheet to send with the geometry: the maker fills the rows, and leaves the two lines on top as they are. */
+export const bomExample = (g: { geometryId: string; moduleCount: number }) =>
+  `\uFEFFKode geometri;${g.geometryId}\r\nJumlah modul;${g.moduleCount}\r\nNama vendor;\r\n\r\n${HEAD.join(";")}\r\n`;
+
+/** The same content from the example table. */
+function fromTable(text: string): any {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/), sep = lines.some((l) => l.includes(";")) ? ";" : ",";
+  const rows = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, "")));
+  const top = (name: string) => rows.find((r) => r[0]?.toLowerCase() === name)?.[1] ?? "";
+  const head = rows.findIndex((r) => r.some((c) => c.toLowerCase() === "uraian") && r.some((c) => c.toLowerCase() === "jumlah"));
+  if (head < 0) return null;
+  const at = (name: string) => rows[head].findIndex((c) => c.toLowerCase() === name.toLowerCase()), [code, desc, unit, qty] = HEAD.map(at);
+  return {
+    geometryId: top("kode geometri"), moduleCount: Number(top("jumlah modul")), vendor: top("nama vendor") || undefined,
+    rows: rows.slice(head + 1).filter((r) => r.some(Boolean)).map((r) => ({ code: r[code] ?? "", description: r[desc], unit: r[unit] || "pcs", quantity: r[qty] ? Number(sep === ";" ? r[qty].replace(",", ".") : r[qty]) : NaN })),
+  };
+}
+
 /**
- * JSON: {geometryId, moduleCount, vendor, rows: [{code, description, unit, quantity}]}.
+ * The example table as CSV, or the same fields as JSON.
  * A bill made for another drawing is refused: its quantities would be for modules that are not there.
  */
 export function readVendorBom(text: string, fileName: string, current: { geometryId: string; moduleCount: number }): { bom: VendorBom } | { error: string } {
   let v: any;
-  try { v = JSON.parse(text); } catch { return { error: "Berkasnya bukan JSON. Minta vendor mengirim BOM dengan format yang sama." }; }
-  if (v?.moduleCount !== current.moduleCount) return { error: `BOM untuk ${v?.moduleCount ?? "?"} modul, di layout ada ${current.moduleCount}. Unduh geometri lagi dan kirim ke vendor.` };
-  if (v.geometryId !== current.geometryId) return { error: "BOM dibuat dari geometri yang berbeda. Unduh geometri lagi dan kirim ke vendor." };
+  try { v = JSON.parse(text); } catch { v = fromTable(text); }
+  if (!v) return { error: "Berkasnya tidak dikenali. Kirim contoh tabel BOM ke vendor, lalu unggah yang sudah diisi." };
+  if (!v.geometryId || !v.moduleCount) return { error: "Kode geometri atau jumlah modul tidak ada. Kirim contoh tabel BOM yang baru diunduh ke vendor." };
+  if (v.moduleCount !== current.moduleCount) return { error: `BOM ini untuk ${v.moduleCount} modul, di layout ada ${current.moduleCount}. Unduh geometri lagi dan kirim ke vendor.` };
+  if (v.geometryId !== current.geometryId) return { error: "BOM dibuat dari gambar yang berbeda. Unduh geometri lagi dan kirim ke vendor." };
   const rows = Array.isArray(v.rows) ? v.rows : [];
-  if (!rows.length || !rows.every((r: any) => r && typeof r.description === "string" && r.description.trim() && Number.isFinite(r.quantity) && r.quantity >= 0)) return { error: "Setiap baris perlu description dan quantity berupa angka." };
-  return { bom: { vendor: String(v.vendor ?? fileName), geometryId: v.geometryId, rows: rows.map((r: any) => ({ code: String(r.code ?? ""), description: r.description.trim(), unit: String(r.unit ?? "pcs"), quantity: r.quantity })) } };
+  if (!rows.length || !rows.every((r: any) => r && typeof r.description === "string" && r.description.trim() && Number.isFinite(r.quantity) && r.quantity >= 0)) return { error: "Setiap baris perlu uraian dan jumlah berupa angka." };
+  return { bom: { vendor: String(v.vendor ?? fileName.replace(/\.[a-z]+$/i, "")), geometryId: v.geometryId, rows: rows.map((r: any) => ({ code: String(r.code ?? ""), description: r.description.trim(), unit: String(r.unit ?? "pcs"), quantity: r.quantity })) } };
 }

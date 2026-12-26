@@ -3,6 +3,7 @@
 import type { Project } from "../api";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { BoqRow } from "./boq";
+import { counted } from "./boq";
 import { editsOf, type DeckEdits } from "./deckEdits";
 import type { StudioDesign } from "./design";
 import type { Energy } from "./energy";
@@ -38,7 +39,8 @@ export function deckMeta(layout: SavedLayout | null): DeckMeta {
 
 export type ValueSource = "manual" | "boq" | "capex";
 export interface BoqCost { cost: number; /** Lines without a quantity or a price. */ open: number; lines: number }
-export function boqCost(rows: BoqRow[]): BoqCost {
+export function boqCost(all: BoqRow[]): BoqCost {
+  const rows = counted(all);
   const cost = rows.reduce((n, r) => n + (r.quantity ?? 0) * (r.unitPrice || 0) * (1 + (r.riskPct ?? 0) / 100), 0);
   return { cost, open: rows.filter((r) => r.quantity === null || (r.quantity > 0 && !(r.unitPrice > 0))).length, lines: rows.length };
 }

@@ -218,7 +218,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <Row label="Paling teduh" value={`${num(Math.max(0, ...Array.from(shade.lost)) * 100, 1)} %`} />
           <Row label="Modul di atas batas" value={num(over)} />
           <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button>
-          <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Baris miring belum masuk hitungan energi.</p></>}
+          <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Simulasi energi per jam memakai bayangan yang sama, kecuali rugi bayangan diisi sendiri di kondisi rugi.</p></>}
       </Section>}
       {!starter && <><Section title="Area segmen">
         <div className="s2-form-2">

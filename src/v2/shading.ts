@@ -3,7 +3,7 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { surveyOf } from "./survey";
-import { parapetShade, parapetsOf } from "./roof/shade";
+import { buildingShade, parapetsOf, rackTables, rowShade } from "./roof/shade";
 import { spin } from "../pv/turned";
 
 interface Rect { x: number; y: number; w: number; h: number }
@@ -125,15 +125,16 @@ let last: { key: string; value: Shading } | null = null;
 
 export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading {
   const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [];
-  const walls = parapetsOf(layout);
-  if ((!drawn.length && !walls.length) || !d.coords || !d.planes.length) return { state: "none" };
+  // The hourly simulator only knows the tilt and bearing of a plane, so rows in front of rows are worked out here too.
+  const walls = parapetsOf(layout), tables = rackTables(layout, d.ground), rows = rowShade(tables) !== undefined;
+  if ((!drawn.length && !walls.length && !rows) || !d.coords || !d.planes.length) return { state: "none" };
   const { missing, obstacles } = shadeSources(layout, d.ground);
   if (missing.length) return { state: "need", missing };
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
   // Every save makes a new document; the answer only changes with what goes into it.
   let sig = 0;
   for (const p of d.planes) for (const m of p.panels) sig = (sig * 31 + m.x * 7 + m.y * 13 + m.w + m.h + (m.rot ?? 0)) % 2147483647;
-  const key = JSON.stringify([obstacles, walls, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
-  if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north, parapetShade(walls))) } };
+  const key = JSON.stringify([obstacles, walls, rows && tables, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
+  if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north, buildingShade(walls, tables))) } };
   return last.value;
 }

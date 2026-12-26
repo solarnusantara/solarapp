@@ -32,7 +32,8 @@ import { useRoofChecks } from "./v2/roof/useRoofChecks";
 import { laddersOf, putLadder } from "./v2/roof/ladder";
 import RoofMarks from "./v2/roof/RoofMarks";
 import VariantTabs from "./v2/roof/VariantTabs";
-import { addVariant, doVariant, removeVariant, switchVariant, undoVariant } from "./v2/roof/variants";
+import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
+import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
@@ -111,7 +112,7 @@ import {
   solveElectricalDesign,
   type ElectricalDesignConfig,
 } from "./electricalEngine";
-import { pushSnapshot, redoIndex, undoIndex } from "./pv/history";
+import { pushSnapshot } from "./pv/history";
 import {
   deleteObstacle, deleteWalkway, sameKeepout, toKeepoutViews,
   updateObstacleRect, updateWalkwayRect, isValidRect,
@@ -469,7 +470,7 @@ function loadSaved(userId: string, projectId: string | null): any {
   return null;
 }
 
-interface HistoryEntry {
+interface HistoryEntry extends Stepped {
   segments: FieldSegment[];
   obstacles: Obstacle[];
   walkways: Walkway[];
@@ -667,9 +668,15 @@ export default function PVLayout({
     if (has("walkways")) setWalkways((prev) => part("walkways", prev));
     // Undo steps get the change too; otherwise undoing our own edit would also undo theirs.
     if (has("roofLines")) linesRef.current = part("roofLines", linesRef.current);
-    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || has("overlays") || DRAW_KEYS.some(has)) {
+    // A variant switch replaces the drawing; earlier steps keep what they were. One somebody else made starts the steps afresh.
+    if (has("variantId")) {
+      const doc = session?.doc as any;
+      if (!ownStep.current && doc) { setHistory([entryOf(doc)]); setHistoryIndex(0); }
+    } else if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || has("overlays") || DRAW_KEYS.some(has)) {
+      const here = variantKey(session?.doc as any);
       setHistory((prev) => prev.map((h) => ({
-        segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines),
+        ...h, obstacles: part("obstacles", h.obstacles),
+        ...((h.variant ?? here) === here && { segments: part("segments", h.segments), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines) }),
         overlays: has("overlays") ? (part("overlays", h.overlays) as unknown[]).map(normalizeOverlay).filter((o): o is Overlay => !!o) : h.overlays,
         drawing: DRAW_KEYS.some(has) ? (Object.fromEntries(DRAW_KEYS.map((k) => [k, part(k, h.drawing[k])])) as unknown as Drawing) : h.drawing,
       })));
@@ -989,6 +996,9 @@ export default function PVLayout({
     overlays,
   }]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  /** True while a change to the variants made here is being sent, so it is not mistaken for somebody else's. */
+  const ownStep = useRef(false);
+  const sendStep = (change: (d: any) => any) => { ownStep.current = true; void session?.patch(change); ownStep.current = false; };
 
   // Kept only in the shared document; the ref is what the next step of the history gets.
   const roofLines: RoofLines = (sharedDoc as any)?.roofLines ?? NO_LINES, linesRef = useRef(roofLines);
@@ -1035,10 +1045,21 @@ export default function PVLayout({
   const loaded = sharedDoc !== null;
   useEffect(() => {
     if (!loaded) return;
-    setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing, overlays }]);
+    setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing, overlays, variant: variantKey(sharedDoc as any) }]);
     setHistoryIndex(0);
-    // Another variant is another drawing: its steps start here, and Ctrl+Z at the start goes back to the one before.
-  }, [loaded, (sharedDoc as any)?.variantId]);
+  }, [loaded]);
+
+  const entryOf = (doc: any): HistoryEntry => ({
+    segments: doc.segments ?? [], obstacles: doc.obstacles ?? [], walkways: doc.walkways ?? [], roofLines: doc.roofLines ?? NO_LINES, drawing: readDrawing(doc),
+    overlays: overlaysRef.current, variant: variantKey(doc),
+  });
+  /** A switch, a new variant or a removal: one step of the history, taken back by `back`. */
+  const variantStep = (change: (d: any) => any, back: (d: any) => any) => {
+    if (!session?.doc) return;
+    sendStep(change);
+    const next = pushSnapshot(history, historyIndex, { ...entryOf(session.doc), step: { back, forth: change } });
+    setHistory(next.entries); setHistoryIndex(next.index); setSelectedIds(new Set()); setSelectedKeepout(null);
+  };
 
   /** What the next step of the history gets; a slider being dragged changes the list without one. */
   const overlaysRef = useRef(overlays), seenOverlays = useRef(overlays);
@@ -1163,8 +1184,8 @@ export default function PVLayout({
 
   /** `merge` replaces the last step, so one command is one step of undo. */
   const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[], merge = false) => {
-    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current, overlays: overlaysRef.current };
-    const next = pushSnapshot(history, merge && historyIndex > 0 ? historyIndex - 1 : historyIndex, nextEntry);
+    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current, overlays: overlaysRef.current, variant: variantKey(sharedDoc as any) };
+    const next = pushSnapshot(history, merge && historyIndex > 0 && !history[historyIndex]?.step ? historyIndex - 1 : historyIndex, nextEntry);
     setHistory(next.entries);
     setHistoryIndex(next.index);
   };
@@ -1188,17 +1209,17 @@ export default function PVLayout({
   };
 
   const handleUndo = () => {
-    const targetIndex = undoIndex(history, historyIndex);
-    if (targetIndex === null) { undoVariant(session); return; }
-    restoreHistoryEntry(history[targetIndex]);
-    setHistoryIndex(targetIndex);
+    const to = undoAt(history, historyIndex);
+    if (!to) return;
+    if (to.change) sendStep(to.change); else restoreHistoryEntry(to.restore!);
+    setHistoryIndex(to.index);
   };
 
   const handleRedo = () => {
-    const targetIndex = redoIndex(history, historyIndex);
-    if (targetIndex === null) return;
-    restoreHistoryEntry(history[targetIndex]);
-    setHistoryIndex(targetIndex);
+    const to = redoAt(history, historyIndex);
+    if (!to) return;
+    if (to.change) sendStep(to.change); else restoreHistoryEntry(to.restore!);
+    setHistoryIndex(to.index);
   };
 
   // --- Drawing, v2 -------------------------------------------------------------------------------
@@ -1432,7 +1453,7 @@ export default function PVLayout({
         { label: "Luruskan gambar acuan 2 titik", names: ["luruskanacuan", "alignref"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "align"); } },
         { label: "Pindahkan gambar acuan", names: ["pindahacuan"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "move"); } }] : []),
       ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
-      ...(session ? [{ label: "Varian layout baru (new variant)", names: ["varian", "variant"], run: () => { const from = (session.doc as any)?.variantId ?? "v0", id = Date.now(); void doVariant(session, (d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`)); setNotice("Varian baru dibuat. Ganti di tab kiri atas."); } }] : []),
+      ...(session ? [{ label: "Varian layout baru (new variant)", names: ["varian", "variant"], run: () => { const from = (session.doc as any)?.variantId ?? "v0", id = Date.now(); variantStep((d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`)); setNotice("Varian baru dibuat. Ganti di tab kiri atas."); } }] : []),
       { label: "Periksa jalur, pemberat, tangga (walkway rule, ballast, ladder)", names: ["aturan", "pemberat", "ballast", "tangga", "ladder"], run: () => { pickTool("select"); setActiveStep(6); } },
       { label: "Matikan modul terpilih (omit)", names: ["matikan", "omit"], run: () => { if (!selectedIds.size) return "Pilih modulnya dulu di gambar."; omitPicked(); } },
       { label: "Nyalakan semua modul (restore)", names: ["nyalakan", "restore"], run: () => { if (!offModules(segments).length) return "Tidak ada modul yang dimatikan."; store(restoreModules(segments)); } },
@@ -1547,7 +1568,7 @@ export default function PVLayout({
   };
   /** Stores the first underlay together with the canvas it has resized. */
   const storeFirst = (all: Overlay[], next: FieldSegment[], nextSettings: typeof settings) => {
-    const was: HistoryEntry = { segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current };
+    const was: HistoryEntry = { variant: variantKey(sharedDoc as any), segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current };
     overlaysRef.current = all;
     setSettings(nextSettings); setSegments(next); setOverlays(all);
     setHistory([was, { ...was, overlays: all }]); setHistoryIndex(1);
@@ -1617,7 +1638,7 @@ export default function PVLayout({
     const pic = pictureAt(at, key), mm = Math.round(pic.spanM * 1000);
     const next = [{ ...segments[0], polygon: starterPolygon(mm, mm) }];
     setSettings({ ...settings, areaWidth: mm, areaHeight: mm }); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current, variant: variantKey(sharedDoc as any) }]); setHistoryIndex(0);
     setSite({ address: projectName || "", ...site, coordinates: at, polygonCorners: rectOf({ x: 0, y: 0 }, { x: mm, y: mm }), rotationDeg: 0, imageSpanM: pic.spanM, imageCenterMm: { x: mm / 2, y: mm / 2 } });
     setBackgroundImage(pic.src); suggested.current = pic.src;
   };
@@ -1707,7 +1728,7 @@ export default function PVLayout({
       if (dead) items.push(["Nyalakan modul ini", () => store(restoreModules(segments, new Set([dead.id])))]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) {
         const i = seg.id === activeSegment?.id && shade ? seg.panels.findIndex((p) => p.id === t.module) : -1, lost = i >= 0 ? shade!.lost[i] : undefined;
-        items.push([`Matikan modul ini${lost === undefined ? "" : `, teduh ${(lost * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })} %`}`, () => omitPicked(new Set([t.module!]))]);
+        items.push([`Matikan modul ini${lost === undefined || Math.round(lost * 1000) === 0 ? "" : `, teduh ${(lost * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })} %`}`, () => omitPicked(new Set([t.module!]))]);
       }
       if (selectedIds.size > 1) items.push([`Matikan ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, () => omitPicked()]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
@@ -3257,7 +3278,7 @@ export default function PVLayout({
           pane={pane}
           layers={layers as unknown as Record<string, boolean>}
           zoom={zoom}
-          canUndo={historyIndex > 0 || !!(sharedDoc as any)?.variants}
+          canUndo={historyIndex > 0}
           canRedo={historyIndex < history.length - 1}
           hasImage={!!backgroundImage}
           notice={notice}
@@ -3321,7 +3342,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{v2 && <VariantTabs session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+          overlay={<>{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
             <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
