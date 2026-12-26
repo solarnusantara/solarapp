@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment } from "../../PVLayout";
-import { designLines } from "../boq";
+import { boqCsv, boqTotals, counted, designLines, mergeBoq, toStored } from "../boq";
 import { drawingSet } from "../cad/set";
 import { deriveDesign } from "../design";
 import { planOf } from "../drawings";
@@ -84,6 +84,18 @@ describe("racking vendor round trip", () => {
     const got = readVendorBom(JSON.stringify(bom), "b.json", g) as any;
     const l = doc({ vendorBom: got.bom });
     expect(lines(l).find((x) => x.id === "sync-vendor-0")).toMatchObject({ description: "Rel 4 m", quantity: 24, from: "BOM V" });
+  });
+  it("takes over our estimated mounting lines without counting them twice, and gives them back", () => {
+    const got = readVendorBom(JSON.stringify(bom), "b.json", g) as any, plain = doc(), withBom = doc({ vendorBom: got.bom });
+    const price = (l: any, stored: any[]) => mergeBoq(lines(l), stored), priced = toStored(price(plain, []).map((r) => ({ ...r, unitPrice: 1000 })));
+    const rows = price(withBom, priced), rail = rows.find((r) => r.id === "sync-mt-rail")!;
+    expect(rail.replaced).toBe(true);
+    expect(counted(rows).some((r) => r.id.startsWith("sync-mt-") && r.category === "Mounting")).toBe(false);
+    expect(boqTotals(rows).goods).toBe(boqTotals(counted(rows)).goods);
+    expect(boqCsv(rows)).not.toContain(rail.description);
+    const saved = toStored(rows);
+    expect(saved.find((r) => r.id === "sync-mt-rail")).toMatchObject({ quantity: 0, unitPrice: 1000 });
+    expect(price(plain, saved).find((r) => r.id === "sync-mt-rail")).toMatchObject({ unitPrice: 1000, quantity: price(plain, []).find((r) => r.id === "sync-mt-rail")!.quantity });
   });
   it("refuses a bill for another drawing and marks one that has gone stale", () => {
     expect(readVendorBom(JSON.stringify({ ...bom, moduleCount: g.moduleCount - 1 }), "b", g)).toHaveProperty("error");

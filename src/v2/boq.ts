@@ -13,10 +13,11 @@ import { partsTables } from "./mountingRows";
 import { mountingParts } from "./mountingParts";
 import { ASSUMED, kitLines, supportFor } from "./roofKit";
 import { extraLines } from "./roof/boq";
+import { vendorBomOf } from "./roof/vendor";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
-export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean }
+export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean; /** An estimate the vendor's bill has taken over. */ replaced?: boolean }
 
 export const CATEGORY: Record<string, string> = {
   "PV Module": "Modul PV", Inverter: "Inverter", Cable: "Kabel", Electrical: "Proteksi", Mounting: "Mounting", Structure: "Struktur", "Cable Tray": "Tray kabel",
@@ -25,6 +26,8 @@ export const CATEGORY: Record<string, string> = {
 export const UNITS = ["pcs", "unit", "m", "m²", "btg", "kg", "set", "lot", "titik", "blok", "paket", "roll", "box"];
 
 type Line = Omit<BoqRow, "unitPrice" | "riskPct" | "auto">;
+/** Our estimate of the mounting gives way to the racking maker's bill: shown on request, never counted. */
+export const counted = <T extends { replaced?: boolean }>(rows: T[]): T[] => rows.filter((r) => !r.replaced);
 export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[] {
   if (!d.modules) return [];
   const out: Line[] = [];
@@ -100,7 +103,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
-  return out;
+  return vendorBomOf(layout) ? out.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") ? { ...l, replaced: true } : l)) : out;
 }
 
 /** Microinverters and what connects them; there is no DC cable, isolator or DC surge protection. */
@@ -137,10 +140,12 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
   return [...auto, ...own];
 }
 
-export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, quantity, ...r }) => ({ ...r, quantity: quantity ?? 0 }));
+// A replaced line keeps its price for the day the bill is taken off, with no quantity so nothing that reads the list counts it.
+export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, replaced, quantity, ...r }) => ({ ...r, quantity: replaced ? 0 : quantity ?? 0 }));
 
 export interface BoqTotals { goods: number; risk: number; beforeTax: number; priced: number; counted: number }
-export function boqTotals(rows: Array<{ quantity: number | null; unitPrice: number; riskPct?: number }>): BoqTotals {
+export function boqTotals(all: Array<{ quantity: number | null; unitPrice: number; riskPct?: number; replaced?: boolean }>): BoqTotals {
+  const rows = counted(all);
   let goods = 0, risk = 0;
   for (const r of rows) { const v = n0(r.quantity) * n0(r.unitPrice); goods += v; risk += (v * n0(r.riskPct)) / 100; }
   return { goods, risk, beforeTax: goods + risk, priced: rows.filter((r) => n0(r.unitPrice) > 0).length, counted: rows.filter((r) => n0(r.quantity) > 0).length };
@@ -149,6 +154,6 @@ export function boqTotals(rows: Array<{ quantity: number | null; unitPrice: numb
 export function boqCsv(rows: BoqRow[]): string {
   // A leading = + - @ would run as a formula in a spreadsheet.
   const q = (v: unknown) => { const t = String(v ?? ""); const s = typeof v === "string" && /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const body = rows.map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
+  const body = counted(rows).map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
   return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Sumber harga", "Cadangan (%)", "Jumlah (Rp)"], ...body].map((l) => l.map(q).join(",")).join("\n");
 }

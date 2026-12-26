@@ -2,7 +2,7 @@ import { whileSaving } from "../collab/busy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2 } from "lucide-react";
 import * as api from "../api";
-import { CATEGORY, UNITS, boqCsv, boqTotals, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
+import { CATEGORY, UNITS, boqCsv, boqTotals, counted, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
 import { download } from "./download";
 import { num, rupiah } from "./format";
 import { fetchQuotes, quoteText, suggestions, wantedPrices, type Quote } from "./prices";
@@ -12,6 +12,7 @@ import { readBoq } from "./stored";
 import type { ModuleId } from "./steps";
 import { Cell, Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import "./roof/roof.css";
 
 const PPN = 11;
 
@@ -30,7 +31,9 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
     return () => { live = false; };
   }, [id, tick]);
   const lines = useMemo(() => designLines(data.design, data.layout), [data.design, data.layout]);
-  const rows = useMemo(() => mergeBoq(lines, stored ?? []), [lines, stored]);
+  const all = useMemo(() => mergeBoq(lines, stored ?? []), [lines, stored]);
+  const rows = useMemo(() => counted(all), [all]), old = all.length - rows.length;
+  const [showOld, setShowOld] = useState(false);
 
   const wanted = useMemo(() => JSON.stringify(wantedPrices(data.design, rows)), [data.design, rows]);
   const [quotes, setQuotes] = useState<Quote[] | null | "wait" | "failed">("wait");
@@ -75,7 +78,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
   const open = rows.filter((r) => !r.unitPrice && offers.has(r.id)).length;
   const t = boqTotals(rows), kwp = data.design.dcKwp;
   const cats = [...new Set(rows.map((r) => r.category))];
-  const shown = cat ? rows.filter((r) => r.category === cat) : rows;
+  const shown = (showOld ? all : rows).filter((r) => !cat || r.category === cat);
   const risks = [...new Set(rows.map((r) => r.riskPct ?? 0))];
   const total = (r: BoqRow) => (r.quantity && r.unitPrice ? r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100) : null);
   const side = (
@@ -112,20 +115,21 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
         <Title sub="Kuantitas dihitung dari desain. Ubah desain, BoQ ikut berubah." end={
           <div className="s2-actions"><button type="button" className="s2-btn" onClick={addLine}><Plus size={14} aria-hidden="true" />Tambah item</button><button type="button" className="s2-btn" onClick={() => download(`BoQ ${data.project?.name ?? ""}.csv`, boqCsv(rows))}><Download size={14} aria-hidden="true" />Unduh CSV</button></div>
         }>Bill of Quantities</Title>
+        {old > 0 && <p className="s2-note">{num(old)} baris perkiraan mounting diganti BOM vendor. <button type="button" className="s2-link" aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}>{showOld ? "Sembunyikan perkiraan awal" : "Lihat perkiraan awal"}</button> <button type="button" className="s2-link" onClick={() => void data.session?.patch((d: any) => { const { vendorBom: _gone, ...settings } = d.settings ?? {}; return { ...d, settings }; })}>Lepas BOM vendor</button></p>}
         <div className="s2-table-wrap">
           <table className="s2-table s2-boq" aria-label="Bill of Quantities">
             <colgroup><col style={{ width: "30%" }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "19%" }} /><col style={{ width: "15%" }} /><col style={{ width: "5%" }} /></colgroup>
             <thead><tr><th scope="col">Uraian</th><th scope="col" className="r">Qty</th><th scope="col">Asal kuantitas</th><th scope="col" className="r">Harga satuan (Rp)</th><th scope="col" className="r">Jumlah</th><th scope="col"><span className="s2-sr">Hapus</span></th></tr></thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={r.replaced ? "is-replaced" : undefined}>
                   <td>{r.auto ? <>{r.description}{r.specification && <small>{r.specification}</small>}</> : (
                     <><Cell label="Uraian" value={r.description} onCommit={(v) => patch(r.id, { description: v })} />
                       <select className="s2-cell" aria-label={`Kategori ${r.description}`} value={r.category} onChange={(e) => patch(r.id, { category: e.target.value })}>{Object.entries(CATEGORY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></>
                   )}</td>
                   <td className="r">{r.auto && r.quantity === null ? <button type="button" className="s2-link" title={r.from} onClick={() => go("site")}>Isi data</button> : r.auto ? <b>{num(r.quantity)}</b> : <Cell money label={`Qty ${r.description}`} value={num(r.quantity, (r.quantity ?? 0) % 1 ? 2 : 0)} onCommit={(v) => patch(r.id, { quantity: money(v) })} />}
                     {r.auto ? <small>{r.unit}</small> : <select className="s2-cell r" aria-label={`Satuan ${r.description}`} value={r.unit} onChange={(e) => patch(r.id, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>}</td>
-                  <td className={r.quantity === null ? "is-need" : "is-soft"}>{r.from}</td>
+                  <td className={r.quantity === null ? "is-need" : "is-soft"}>{r.replaced ? "Perkiraan awal, diganti BOM vendor. Tidak dijumlah." : r.from}</td>
                   <td className="r"><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v), priceFrom: undefined })} />
                     {offers.has(r.id) ? (
                       <select className="s2-cell r" aria-label={`Penawaran ${r.description}`} value="" onChange={(e) => { const q = offers.get(r.id)!.quotes[Number(e.target.value)]; patch(r.id, { unitPrice: q.price, priceFrom: quoteText(q) }); }}>
@@ -133,7 +137,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
                         {offers.get(r.id)!.quotes.map((q, i) => <option key={i} value={i}>{num(q.price)}, {quoteText(q)}, {q.product}</option>)}
                       </select>
                     ) : r.priceFrom && <small>{r.priceFrom}</small>}</td>
-                  <td className="r">{num(total(r))}</td>
+                  <td className="r">{r.replaced ? "-" : num(total(r))}</td>
                   <td className="r">{!r.auto && <button type="button" className="s2-icon" aria-label={`Hapus ${r.description}`} onClick={() => change((x) => x.filter((y) => y.id !== r.id))}><Trash2 size={14} /></button>}</td>
                 </tr>
               ))}

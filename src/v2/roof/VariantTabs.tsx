@@ -4,7 +4,7 @@ import { Columns3, MoreHorizontal, Plus, Star, X } from "lucide-react";
 import type { Project } from "../../api";
 import type { LayoutSession } from "../../collab/session";
 import type { SavedLayout } from "../../engine/layoutStore";
-import { designLines, type BoqRow } from "../boq";
+import { counted, designLines, type BoqRow } from "../boq";
 import { evaluate, type Evaluation } from "../evaluate";
 import { num } from "../format";
 import { Menu, Table } from "../ui";
@@ -88,7 +88,7 @@ function VariantCompare({ doc, project, close }: { doc: Record<string, any>; pro
     void (async () => {
       for (const v of all) {
         const layout = layoutOf(doc, v.id) as SavedLayout;
-        const got = await evaluate(project, layout).then((e) => ({ e, boq: designLines(e.design, layout).map((l) => ({ ...l, unitPrice: 0, auto: true })) }), (err: Error) => err.message);
+        const got = await evaluate(project, layout).then((e) => ({ e, boq: counted(designLines(e.design, layout)).map((l) => ({ ...l, unitPrice: 0, auto: true })) }), (err: Error) => err.message);
         if (!live) return;
         setSides((s) => ({ ...s, [v.id]: got }));
       }
