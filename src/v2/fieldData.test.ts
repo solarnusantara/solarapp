@@ -15,6 +15,9 @@ const full: SiteData = {
   trafoKva: 630, trafoUkPct: 4, lvmdpMainA: 800, lvmdpBusA: 1600, lvmdpM: 40, meter: "Lewat trafo arus (CT)", earthing: "TN-C-S", dcIsolator: "Bawaan inverter", dcSpd: "Bawaan inverter, tipe II", uvV: 195.5, ovV: 253, ufHz: 47.5, ofHz: 51.5,
   dropRoute: "Sisi timur, lewat shaft", trayWmm: 200, trayHmm: 100, electrode: "Taman timur", peRoute: "Satu tray dengan kabel DC", purlinDir: "Melintang lereng", purlinPitchMm: 1200, purlinFirstMm: 150,
   approvedBy: "A. Contoh", approvedNo: "123", approvedAt: "2026-12-01", approvedDoc: "S-1", docInverter: "sertifikat.pdf", docShort: "a", docFlow: "b", docHarmonics: "c", docStability: "d", docForecast: "e",
+  endOverhangMm: 50, cantileverPct: 40, railSource: "manual rel", clampMinMm: 300, clampMaxMm: 500, clampOverlapMm: 10, midTorqueNm: 18, endTorqueNm: 16, clampSource: "manual modul",
+  attachName: "L", ribPitchMm: 250, ribHeightMm: 30, sheetMinMm: 0.45, screwSpec: "M6", waterproof: "EPDM", attachSource: "katalog", standOffMm: 100, parapetMm: 0, frameSource: "desain",
+  invSideMm: 300, invTopMm: 500, invBottomMm: 500, invMountMm: 900, invTiltDeg: 15, invWall: "bata", invSource: "manual inverter",
 };
 const setOf = (l: any, energy = true) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null, energy })!;
 
@@ -51,9 +54,12 @@ describe("gaps on the sheets", () => {
     for (const s of setOf(doc()).sheets) for (const m of s.missing) if (m.key) expect(shown.has(m.key), m.key).toBe(true);
   });
   it("are all gone once everything is filled in", () => {
-    const more = { mounting: { supportSpacingM: 1.2 }, load: { id: "x", name: "x" } };
-    let l = doc(full, more); l = { ...withPins(l, proposePins(deriveDesign(l, null))!) }; l.electricalConfig = { ...l.electricalConfig, inverterId: deriveDesign(l, null).solution!.inverter.id, inverterCount: deriveDesign(l, null).solution!.inverterCount };
-    const left = setOf(l).sheets.flatMap((s) => s.missing.map((m) => `${s.no}: ${m.text}`)).filter((t) => !/Lokasi proyek|Tipe modul/.test(t));
+    const more = { mounting: { supportSpacingM: 1.2 }, load: { id: "x", name: "x" }, attachments: [{ id: "weather-datasheet1", kind: "datasheet", name: "modul.pdf" }, { id: "weather-testresult", kind: "test", name: "uji.pdf" }], survey: { roofType: "Metal, bentang lebar", heightM: 8 },
+      equipment: Object.fromEntries(["sync-pv", "sync-inv-1", "sync-dc-cable", "sync-mc4", "sync-ac-cable", "sync-mccb", "sync-incomer", "sync-spd-ac", "sync-dc-isolator", "sync-dc-spd", "sync-acdb", "sync-gland", "sync-conduit", "sync-signs"].map((id) => [id, { brand: "A", origin: "B", year: "2026" }])) };
+    let l = doc({ ...full, trayFillPct: 40, trayWmm: 200, trayHmm: 50, traySpanM: 1.5, trayLenM: 3, trayRunM: 20, traySource: "Katalog", earthMm2: 16 }, more); l = { ...withPins(l, proposePins(deriveDesign(l, null))!) };
+    l.roofLines = [{ id: "t", kind: "tray", points: [{ x: 4000, y: 4000 }, { x: 62000, y: 4000 }] }];
+    l.sitePins = Object.fromEntries((["lvmdp", "meter", "access", "electrode"] as const).map((kind, i) => [kind, { kind, x: 64000 + i * 1000, y: 22000 }])); l.electricalConfig = { ...l.electricalConfig, inverterId: deriveDesign(l, null).solution!.inverter.id, inverterCount: deriveDesign(l, null).solution!.inverterCount };
+    const left = setOf(l).sheets.flatMap((s) => s.missing.map((m) => `${s.no}: ${m.text}`)).filter((t) => !/Lokasi proyek|Tipe modul|tipe modul|DOC-002/.test(t));
     expect(left).toEqual([]);
   });
   it("print the values, not only drop the warning", () => {

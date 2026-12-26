@@ -1,0 +1,12 @@
+.iv-switch{display:flex;flex-wrap:wrap;gap:6px;padding:0 8px}
+.iv-sheets{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.iv-form{display:grid;gap:12px;max-width:560px}
+.iv-block{display:grid;gap:8px;padding:12px;border:1px solid var(--warn);border-radius:8px}
+.iv-block ul{margin:0;padding-left:18px;max-height:220px;overflow:auto}
+.iv-key{display:inline-flex;align-items:center;gap:6px;margin-right:16px}
+.iv-key i{width:28px;height:12px;background:#fff;border-radius:2px;position:relative}
+.iv-key i::after{content:"";position:absolute;left:3px;right:3px;top:5px;border-top:2px solid #0072b2}
+.iv-key.is-old i::after{border-top:2px dashed #d55e00}
+.iv-same{opacity:.35}
+.rl-reply{margin:0;padding-left:12px;border-left:2px solid var(--border);overflow-wrap:anywhere}.rl-reply small{opacity:.75}
+.rl-assign{display:grid;gap:8px}

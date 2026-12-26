@@ -32,6 +32,9 @@ export interface ObstacleLike extends RectLike {
   heightM?: number;
   visible?: boolean;
   type?: "skylight";
+  shape?: "circle" | "polygon";
+  pts?: Array<{ u: number; v: number }>;
+  clearMm?: number;
 }
 
 export interface KeepoutView extends KeepoutRef, RectLike {
@@ -40,6 +43,9 @@ export interface KeepoutView extends KeepoutRef, RectLike {
   visible: boolean;
   heightM?: number;
   type?: "skylight";
+  shape?: "circle" | "polygon";
+  pts?: Array<{ u: number; v: number }>;
+  clearMm?: number;
 }
 
 export const keepoutKey = (ref: KeepoutRef): string => `${ref.kind}:${ref.id}`;
@@ -72,6 +78,9 @@ export function toKeepoutViews(walkways: readonly WalkwayLike[], obstacles: read
       visible: o.visible !== false,
       ...(typeof o.heightM === "number" && Number.isFinite(o.heightM) ? { heightM: o.heightM } : {}),
       ...(o.type && { type: o.type }),
+      ...(o.shape && { shape: o.shape }),
+      ...(o.pts && { pts: o.pts }),
+      ...(o.clearMm && { clearMm: o.clearMm }),
     });
   }
   return views;
@@ -115,7 +124,7 @@ export function updateWalkwayRect<T extends WalkwayLike>(
 export function updateObstacleRect<T extends ObstacleLike>(
   obstacles: readonly T[],
   id: number,
-  patch: Partial<Pick<ObstacleLike, "x" | "y" | "w" | "h" | "label" | "heightM" | "visible" | "type">>,
+  patch: Partial<Pick<ObstacleLike, "x" | "y" | "w" | "h" | "label" | "heightM" | "visible" | "type" | "shape" | "pts" | "clearMm">>,
 ): T[] {
   return obstacles.map((o) => (o.id === id ? { ...o, ...patch } : o));
 }

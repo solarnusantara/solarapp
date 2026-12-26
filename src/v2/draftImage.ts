@@ -1,6 +1,7 @@
 // A draft (photo, scan, screenshot or PDF page) made ready to draw on.
 import { dwgToDxf } from "./dwg";
 import { parseDxf } from "./dxf";
+import { dxfFrom } from "./dxfText";
 
 const LONG_SIDE_PX = 3200, MAX_BYTES = 3.8 * 1024 * 1024;
 
@@ -51,10 +52,18 @@ function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w
   // y points up in CAD and down on the canvas.
   for (const p of d.paths) p.pts.forEach(([x, y], i) => { const px = (x - d.box.x + pad) * k, py = (d.box.y + d.box.h + pad - y) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); });
   g.stroke();
+  g.fillStyle = "#000";
+  for (const t of d.texts) {
+    // Below three pixels it is only a smudge.
+    const px = (t.h * k) / 0.7;
+    if (px < 3) continue;
+    g.save(); g.translate((t.x - d.box.x + pad) * k, (d.box.y + d.box.h + pad - t.y) * k); g.rotate(-t.rot * Math.PI / 180);
+    g.font = `${px}px "DM Sans",Arial,sans-serif`; g.textAlign = t.ax === 0.5 ? "center" : t.ax ? "right" : "left"; g.fillText(t.t, 0, t.ay * t.h * k); g.restore();
+  }
   const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
   return {
     c, pages: 1, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
-    note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek DXF tidak ditampilkan: ${left}.`].filter(Boolean).join(" ") || undefined,
+    note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek tidak ditampilkan: ${left}.`, d.absent.length && `Gambar ini merujuk berkas lain yang tidak ikut: ${d.absent.slice(0, 5).join(", ")}${d.absent.length > 5 ? ` dan ${d.absent.length - 5} lagi` : ""}. Di CAD, gabungkan dulu (bind), lalu unggah lagi.`].filter(Boolean).join(" ") || undefined,
   };
 }
 
@@ -90,7 +99,7 @@ export function isLineDrawing(rgba: Uint8ClampedArray): boolean {
 }
 
 export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
-  const text = /\.dwg$/i.test(file.name) ? await dwgToDxf(file) : /\.dxf$/i.test(file.name) ? await file.text() : null;
+  const text = /\.dwg$/i.test(file.name) ? await dwgToDxf(file) : /\.dxf$/i.test(file.name) ? dxfFrom(await file.arrayBuffer()) : null;
   let r: Awaited<ReturnType<typeof paint>>;
   const dxf = text === null ? null : paintDxf(text);
   try { r = dxf ?? await paint(file, page); } catch (e) {

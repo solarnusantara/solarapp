@@ -1,7 +1,8 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
+import { emit, extentOf } from "../draw/emit";
 import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
 import { STRIP_X, heading } from "./frame";
 import type { StringPlan } from "./strings";
@@ -13,7 +14,13 @@ interface Area { x: number; y: number; w: number; h: number }
 /** Grey, not a hue: which inverter a module belongs to is also in its string number. */
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
-const extent = (plan: Plan, kind: PlanKind) => (kind === "layout" && plan.site ? around([plan.view, ...plan.site.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]) : plan.view);
+/** Which placed things belong on which plan. */
+const PINNED: Partial<Record<PlanKind, string[]>> = { cable: ["lvmdp", "meter", "trafo", "isolator"], earth: ["electrode", "airTerminal", "downLead"] };
+const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
+function extent(plan: Plan, kind: PlanKind) {
+  const free = kind === "layout" && plan.draw ? extentOf(plan.draw) : null, more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
+  return more.length || free ? around([plan.view, ...more, ...(free ? [free] : [])]) : plan.view;
+}
 
 export function planView(plan: Plan, kind: PlanKind, area: Area, scale?: number): View {
   const v = extent(plan, kind), s = scale ?? fitScale(v, area);
@@ -27,12 +34,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   // After the modules: an outline under them would seem to stop where two areas meet.
   for (const b of plan.blocks) if (b.outline.length > 2) p.mLine("SEGMEN", b.outline, true);
   for (const k of plan.keepouts) {
-    p.mBox(k.path ? "JALUR_JALAN" : "PENGHALANG", k);
-    if (!k.path) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
+    if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
+    if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
   if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
+  if (kind === "mounting") for (const l of plan.purlins) p.mLine("FONDASI", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
   if (kind === "mounting" || kind === "earth") for (const l of plan.rails) p.mLine("REL", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
   if (kind === "mounting") {
     for (const s of plan.splices) { const x = p.X(s.x), y = p.Y(s.y), u = -Math.sin(s.along) * 0.8, v = Math.cos(s.along) * 0.8; p.line("REL", [x - u, y - v], [x + u, y + v]); }
@@ -46,11 +54,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   // And the number on the height dimension keeps its place.
   { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
-  if (units) equipment(p, [...plan.inverters, ...plan.panels], taken, crowded ? 1.8 : 2.5);
+  const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
+  if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
+  if (units) equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
-    // The number stands at the longer leg, where equipment does not cover it.
-    const [a, b, z] = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
-    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(z.y - b.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: b.x + 1, y: b.y + (z.y - b.y) * f - 1.2 }));
+    // The number stands at the longest leg, where equipment does not cover it.
+    const pts = c.points.map(p.at), long = pts.slice(1).reduce((best, q, i) => (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) > Math.hypot(pts[best + 1].x - pts[best].x, pts[best + 1].y - pts[best].y) ? i : best), 0), a = pts[long], b = pts[long + 1], t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
+    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2 }));
     const spot = at.find((q) => free({ ...q, w, h: 2.6 }, taken)) ?? at[0];
     taken.push({ ...spot, w, h: 2.6 });
     p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
@@ -67,8 +77,12 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     chain(p, "x", [...rim, ...straight].flatMap((b) => [b.x, b.x + b.w]), top - 6, top);
     chain(p, "y", [...rim, ...straight].flatMap((b) => [b.y, b.y + b.h]), left - 6, left);
   }
-  dimension(p, "x", p.X(all.x), p.X(all.x + all.w), bottom + 7, bottom, all.w, 2.5);
+  // Below the panel and the inverters too, where the sheet shows them outside the roof.
+  const low = kind === "string" || kind === "cable" || kind === "earth" ? Math.max(bottom, ...[...plan.inverters, ...plan.panels].map((q) => p.Y(q.y) + 4)) : bottom;
+  dimension(p, "x", p.X(all.x), p.X(all.x + all.w), low + 7, low, all.w, 2.5);
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
+  // Last, so what the drafter drew lies on top.
+  if (kind === "layout" && !o.plain && plan.draw) emit(p, plan.draw);
 }
 
 interface Room { x: number; y: number; w: number; h: number }
@@ -81,7 +95,7 @@ function keepoutNames(p: Pen, plan: Plan, north: number) {
     return { x: Math.min(x, ex) - 4, y: Math.min(y, ey) - 4, w: Math.abs(ex - x) + 8, h: Math.abs(ey - y) + 8 };
   });
   for (const k of plan.keepouts) {
-    const f = fitText(`${k.label} ${Math.round(k.w)} × ${Math.round(k.h)}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
+    const f = fitText(`${k.label} ${k.shape === "circle" ? `Ø ${Math.round(Math.max(k.w, k.h))}` : `${Math.round(k.w)} × ${Math.round(k.h)}`}${k.clearMm ? `, bebas ${Math.round(k.clearMm)}` : ""}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
     const x0 = p.X(k.x), x1 = p.X(k.x + k.w), y0 = p.Y(k.y), y1 = p.Y(k.y + k.h), mid = (x0 + x1 - w) / 2;
     const spots = [[mid, y0 - 1 - h], [mid, y1 + 1], [x1 + 1, (y0 + y1 - h) / 2], [x0 - 1 - w, (y0 + y1 - h) / 2], [x0, y0 - 1 - h], [x1 - w, y0 - 1 - h], [x0, y1 + 1], [x1 - w, y1 + 1]].map(([x, y]) => ({ x, y, w, h }));
     const r = spots.find((s) => free(s, taken)) ?? spots[0];
@@ -134,7 +148,7 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
 }
 
 /** Four modules at a larger scale: module size, joint, and on the mounting sheet the rails. */
-export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string }): number {
+export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string; offset?: number | null }): number {
   const gap = b.gap ?? 0, W = 2 * b.moduleW + gap, H = 2 * b.moduleH + gap, scale = [25, 50, 75, 100, 125, 150].find((s) => W / s <= 74 && H / s <= 42) ?? 200;
   y = heading(p, y, `${o.title}, skala 1:${scale}`);
   const x0 = STRIP_X + 14, y0 = y + 8, w = b.moduleW / scale, h = b.moduleH / scale, g = gap / scale;
@@ -143,10 +157,10 @@ export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null
   dimension(p, "y", y0, y0 + h, x0 - 4, x0, b.moduleH); dimension(p, "y", y0 + h + g, y0 + 2 * h + g, x0 - 4, x0, b.moduleH);
   const right = x0 + 2 * w + g, low = y0 + 2 * h + g;
   if (o.rails) {
-    const long = o.rails === "x", side = long ? b.moduleH : b.moduleW, s = side / scale;
-    for (const k of [0, 1]) for (const f of [0.25, 0.75]) { const at = (long ? y0 : x0) + k * (s + g) + f * s; if (long) p.line("REL", [x0 - 1.5, at], [right + 1.5, at]); else p.line("REL", [at, y0 - 1.5], [at, low + 1.5]); }
-    if (long) { dimension(p, "y", y0, y0 + s * 0.25, right + 5, right, side * 0.25); dimension(p, "y", y0 + s * 0.25, y0 + s * 0.75, right + 5, right, side * 0.5); }
-    else { dimension(p, "x", x0, x0 + s * 0.25, low + 5, low, side * 0.25); dimension(p, "x", x0 + s * 0.25, x0 + s * 0.75, low + 5, low, side * 0.5); }
+    const long = o.rails === "x", side = long ? b.moduleH : b.moduleW, s = side / scale, q = o.offset && o.offset < side / 2 ? o.offset / side : 0.25;
+    for (const k of [0, 1]) for (const f of [q, 1 - q]) { const at = (long ? y0 : x0) + k * (s + g) + f * s; if (long) p.line("REL", [x0 - 1.5, at], [right + 1.5, at]); else p.line("REL", [at, y0 - 1.5], [at, low + 1.5]); }
+    if (long) { dimension(p, "y", y0, y0 + s * q, right + 5, right, side * q); dimension(p, "y", y0 + s * q, y0 + s * (1 - q), right + 5, right, side * (1 - 2 * q)); }
+    else { dimension(p, "x", x0, x0 + s * q, low + 5, low, side * q); dimension(p, "x", x0 + s * q, x0 + s * (1 - q), low + 5, low, side * (1 - 2 * q)); }
   }
   // The joint is too narrow to stand between ticks, so it gets a leader.
   if (b.gap !== null) { p.line("UKURAN", [x0 + w + g / 2, y0 + h + g / 2], [right + 6, y0 + h * 0.6], [right + 8, y0 + h * 0.6]); p.text(right + 8.6, y0 + h * 0.6 + 0.8, `celah ${num(b.gap)}`, { h: 1.8 }); }

@@ -7,6 +7,7 @@ import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { filled, groupsFor, shortCircuit, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
+import { surveyOf } from "./survey";
 import { TextField } from "./SurveyScreen";
 import { Row, Screen, Section, Status, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -15,12 +16,12 @@ import type { StudioData } from "./useStudioData";
 let wanted: SiteKey | null = null;
 
 /** What a sheet still lacks. Each line opens the place where it is settled. */
-export function GapList({ gaps, go }: { gaps: Gap[]; go: (m: ModuleId) => void }) {
+export function GapList({ gaps, go, onHere, title = "Data yang belum ada" }: { gaps: Gap[]; go: (m: ModuleId) => void; /** Where a gap that is filled on this very screen leads. */ onHere?: (g: Gap) => void; title?: string }) {
   if (!gaps.length) return null;
   return (
-    <Section title="Data yang belum ada">
-      {gaps.map((g) => g.to === "cad" ? <p key={g.text} className="s2-note">{g.text}.</p> : (
-        <button key={g.text} type="button" className="s2-gap" onClick={() => { if (g.key) wanted = g.key; go(g.key ? "site" : g.to!); }}>
+    <Section title={title}>
+      {gaps.map((g) => g.to === "cad" && !onHere ? <p key={g.text} className="s2-note">{g.text}.</p> : (
+        <button key={g.text} type="button" className="s2-gap" onClick={() => { if (g.key) wanted = g.key; if (g.to === "cad") onHere!(g); else go(g.key ? "site" : g.to!); }}>
           {g.key ? <Clock size={14} className="s2-dim" aria-hidden="true" /> : <TriangleAlert size={14} className="is-warn" aria-hidden="true" />}<span>{g.text}</span><ArrowRight size={14} aria-hidden="true" />
         </button>
       ))}
@@ -32,7 +33,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const rows = useMemo(() => inverterRows(d), [d]), p = useMemo(() => protection(d, rows, 0), [d, rows]), many = (d.solution?.acPanels.length ?? 1) > 1;
-  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0) }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
+  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
   useEffect(() => {
     if (!wanted) return;
     const at = page.current?.querySelector<HTMLElement>(`[data-key="${wanted}"]`); wanted = null;

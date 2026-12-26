@@ -3,12 +3,14 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
+import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
 
-export interface SiteData {
+export interface SiteData extends MountSite {
   trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
   dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
+  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number;
   purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
@@ -22,7 +24,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
-export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number }
+export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string }
 export interface Group { id: string; title: string; from: string; fields: Field[] }
 const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
 export const GROUPS: Group[] = [
@@ -37,8 +39,10 @@ export const GROUPS: Group[] = [
     { key: "lvmdpBusA", label: "Kemampuan busbar LVMDP", kind: "number", unit: "A", min: 6, max: 10000, when: one },
     { key: "lvmdpM", label: "Panjang kabel ACDB ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 5000, when: one, hint: "Sepanjang jalurnya, termasuk naik dan turun." },
     { key: "meter", label: "Meter", kind: "choice", options: ["Langsung, 1 fase", "Langsung, 3 fase", "Lewat trafo arus (CT)", "Tegangan menengah (CT dan PT)"] },
-    { key: "earthing", label: "Sistem pembumian", kind: "choice", options: ["TN-C-S", "TN-S", "TT", "IT"] }] },
+    { key: "earthing", label: "Sistem pembumian", kind: "choice", options: ["TN-C-S", "TN-S", "TT", "IT"] },
+    { key: "exportKw", label: "Batas ekspor ke jaringan", kind: "number", unit: "kW", digits: 1, min: 0, max: 100000, hint: "Dari persetujuan PLN. 0 berarti tidak boleh ekspor." }] },
   { id: "inverter", title: "Inverter", from: "datasheet dan setelan pabrik", fields: [
+    { key: "moduleMaxFuseA", label: "Fuse seri maksimum modul", kind: "number", unit: "A", min: 5, max: 80, hint: "Hanya kalau data modul tidak memuatnya." },
     { key: "dcIsolator", label: "Isolator DC", kind: "choice", options: [BUILT_IN, SEPARATE] },
     { key: "dcSpd", label: "SPD DC", kind: "choice", options: [`${BUILT_IN}, tipe II`, `${BUILT_IN}, tipe I+II`, `${SEPARATE}, tipe II`, `${SEPARATE}, tipe I+II`] },
     { key: "uvV", label: "Batas tegangan bawah", kind: "number", unit: "V", digits: 1, min: 50, max: 1000 }, { key: "ovV", label: "Batas tegangan atas", kind: "number", unit: "V", digits: 1, min: 50, max: 1500 },
@@ -46,16 +50,27 @@ export const GROUPS: Group[] = [
     { key: "docInverter", label: "Datasheet dan sertifikat anti-islanding", kind: "text", hint: "Nama berkas atau nomor sertifikat yang dilampirkan." }] },
   { id: "route", title: "Jalur kabel dan pembumian", from: "survey lapangan", fields: [
     { key: "dropRoute", label: "Jalur turun dari atap", kind: "text" }, { key: "trayWmm", label: "Lebar tray", kind: "number", unit: "mm", min: 25, max: 2000 }, { key: "trayHmm", label: "Tinggi tray", kind: "number", unit: "mm", min: 15, max: 500 },
-    { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] }] },
+    { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] },
+    { key: "trayFillPct", label: "Batas isi tray", kind: "number", unit: "%", min: 1, max: 100, hint: "Luas kabel dibanding luas penampang tray. Ikuti standar atau konsultan Anda." },
+    { key: "outsideTray", label: "Kabel di luar tray", kind: "choice", options: ["Dalam konduit PVC", "Dalam konduit baja", "Dalam konduit fleksibel", "Tanam langsung"] },
+    { key: "conduit", label: "Ukuran konduit", kind: "text" },
+    { key: "dcExtraM", label: "Tambahan naik turun per kabel DC", kind: "number", unit: "m", digits: 1, min: 0, max: 100, hint: "Kosong berarti 4 m." },
+    { key: "dcOdMm", label: "Diameter luar kabel DC", kind: "number", unit: "mm", digits: 1, min: 2, max: 60, hint: "Hanya kalau merek yang dibeli berbeda." },
+    { key: "acOdMm", label: "Diameter luar kabel AC", kind: "number", unit: "mm", digits: 1, min: 4, max: 150, hint: "Hanya kalau merek yang dibeli berbeda." },
+    { key: "peOdMm", label: "Diameter luar kabel PE", kind: "number", unit: "mm", digits: 1, min: 2, max: 60 }] },
+  { id: "earth", title: "Elektroda bumi", from: "pengukuran dan perancang", fields: [
+    { key: "earthMm2", label: "Penampang penghantar ke elektroda", kind: "number", unit: "mm²", digits: 1, min: 1.5, max: 300 },
+    { key: "earthOhm", label: "Tahanan bumi hasil ukur", kind: "number", unit: "Ω", digits: 2, min: 0, max: 1000 }] },
   { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [
     { key: "purlinDir", label: "Arah gording atap", kind: "choice", options: [PURLIN.across, PURLIN.along], when: roof },
-    { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof },
+    { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof, hint: "Gording melintang: dari tepi bawah atap. Searah lereng: dari tepi kiri dilihat dari bawah." },
     { key: "frame", label: "Profil rangka", kind: "text", when: (c) => c.ground }, { key: "foundation", label: "Ukuran fondasi dan nomor uji tanah", kind: "text", when: (c) => c.ground }] },
   { id: "approval", title: "Persetujuan struktur", from: "ahli struktur berlisensi", fields: [
     { key: "approvedBy", label: "Nama", kind: "text" }, { key: "approvedNo", label: "Nomor lisensi", kind: "text" }, { key: "approvedAt", label: "Tanggal", kind: "date" }, { key: "approvedDoc", label: "Nomor surat atau laporan", kind: "text" }] },
   { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+  ...MOUNT_GROUPS,
 ];
 export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);
 export const filled = (s: SiteData, k: SiteKey): boolean => s[k] !== undefined && s[k] !== null && s[k] !== "";

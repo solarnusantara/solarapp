@@ -4,26 +4,19 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { peSizeMm2, protection, serviceCable, serviceText, type InverterRow } from "./electrical";
 import { approvalText } from "./siteData";
+import { EARTH_MAX_OHM, groundingInputs, rodOhm } from "./earth";
+export { EARTH_MAX_OHM, groundingInputs, rodOhm, type GroundingInputs } from "./earth";
 import { num } from "./format";
 import { letter } from "./drawings";
 import { onRoof } from "../pv/slope";
 import { FOUNDATIONS, groundParts, groundTakeoff, takeoffOf } from "./ground";
+import { loadNotes } from "./mountingParts";
 import { mountingInputs, velocityPressure } from "./mounting";
 import { surveyOf } from "./survey";
 
 export interface SheetTable { title: string; head: string[]; widths: number[]; rows: string[][]; notes: string[] }
 const G = 9.80665;
 const AREA_W = 290;
-
-/** Grounding data a person has to measure or decide. */
-export interface GroundingInputs { soilOhmM: number | null; rodM: number | null; rodMm: number | null }
-export const groundingInputs = (l: SavedLayout | null): GroundingInputs => ({ soilOhmM: null, rodM: null, rodMm: null, ...((l?.settings as any)?.grounding ?? {}) });
-export const EARTH_MAX_OHM = 5;
-/** Resistance to earth of one vertical rod in even soil (Dwight; IEEE 142 table 4-5). */
-export function rodOhm(g: GroundingInputs): number | null {
-  if (!g.soilOhmM || !g.rodM || !g.rodMm) return null;
-  return (g.soilOhmM / (2 * Math.PI * g.rodM)) * (Math.log((8 * g.rodM) / (g.rodMm / 1000)) - 1);
-}
 
 /** Weight of one module, or null when it is unknown or more than one type is drawn. */
 export function moduleKg(layout: SavedLayout | null, d: StudioDesign): { kg: number | null; oneType: boolean } {
@@ -53,7 +46,7 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
     rows: [
       [`Bonding ${rail} ke PE`, "Tembaga 6 mm²", `${num(t.rails)} titik`, `IEC 62548, satu titik tiap jalur ${rail}`],
-      [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices)} pcs`, `Satu tiap sambungan ${rail}`],
+      [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices + t.breaks)} pcs`, `Satu tiap sambungan ${rail}`],
       ["PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
       ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
     ],
@@ -109,6 +102,7 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
       ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
       ...(inputs.railKgPerM ? [] : [`Berat ${d.ground ? "gording" : "rel"} belum diisi di Struktur dan mounting, jadi beban mati belum lengkap.`]),
       d.ground ? "Rangka, tiang, clamp, angin dan beban pekerja belum termasuk. Fondasi diputuskan ahli struktur." : "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
+      ...loadNotes(d, layout, kg),
       ...((t) => (t ? [t] : []))(approvalText(d.site)),
     ],
   };

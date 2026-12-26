@@ -13,14 +13,14 @@ export const ZONES = [["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudu
 export const FORCES = [["uplift", "Hisap"], ["down", "Tekan"], ["shear", "Geser"]] as const;
 type Zone = (typeof ZONES)[number][0]; type Force = (typeof FORCES)[number][0];
 export interface ZoneInputs {
-  edgeM: number | null; coef: Partial<Record<Zone, Partial<Record<Force, number | null>>>>; coefSource: string;
+  edgeM: number | null; edgeSpacingM: number | null; cornerSpacingM: number | null; spacingSource: string; coef: Partial<Record<Zone, Partial<Record<Force, number | null>>>>; coefSource: string;
   windSource: string; capacitySource: string;
   clampUpliftN: number | null; clampShearN: number | null; clampSource: string;
   ballastKg: number | null; friction: number | null; safety: number | null; ballastSource: string; blocks: Record<string, number | null>;
   sds: number | null; rp: number | null; ip: number | null; seismicSource: string;
   engineer: string; engineerNo: string;
 }
-const EMPTY: ZoneInputs = { edgeM: null, coef: {}, coefSource: "", windSource: "", capacitySource: "", clampUpliftN: null, clampShearN: null, clampSource: "", ballastKg: null, friction: null, safety: null, ballastSource: "", blocks: {}, sds: null, rp: null, ip: null, seismicSource: "", engineer: "", engineerNo: "" };
+const EMPTY: ZoneInputs = { edgeM: null, edgeSpacingM: null, cornerSpacingM: null, spacingSource: "", coef: {}, coefSource: "", windSource: "", capacitySource: "", clampUpliftN: null, clampShearN: null, clampSource: "", ballastKg: null, friction: null, safety: null, ballastSource: "", blocks: {}, sds: null, rp: null, ip: null, seismicSource: "", engineer: "", engineerNo: "" };
 export const zoneInputs = (l: SavedLayout | null): ZoneInputs => ({ ...EMPTY, ...((l?.settings as any)?.roofZones ?? {}) });
 
 /** Kilograms-force per square metre in a kN/m². */

@@ -8,7 +8,10 @@ import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import type { ManualString } from "../electricalEngine";
 import CatalogPicker from "./CatalogPicker";
 import StringEditor, { EditStrings } from "./StringEditor";
-import { cableCsv, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
+import { inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
+import { cableList, scheduleCsv, trayLegs } from "./cad/cables";
+import { IEC_DC_CABLES } from "../electricalEngine";
+import { DC_EXTRA_M } from "./stringRuns";
 import { num } from "./format";
 import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
 import type { ModuleId } from "./steps";
@@ -224,6 +227,7 @@ export function CableScreen({ data, go }: Props) {
   const s = data.design.solution;
   if (!s || !rows.length) return <NoLayout go={go} title="Kabel" />;
   const dcTotal = rows.reduce((a, r) => a + r.strings * r.dcLengthM * 2, 0);
+  const list = cableList(data.design, rows), legs = trayLegs(data.design, data.layout ?? null, list).filter((t) => t.dc + t.ac + t.pe > 0);
   const safe = (data.project?.name ?? "proyek").replace(/[^\w-]+/g, "-");
   return (
     <Screen label="Kabel" side={<>
@@ -231,17 +235,20 @@ export function CableScreen({ data, go }: Props) {
         <Row label="ρ tembaga 70 °C" value="0,0217 Ω·mm²/m" />
         <Row label="Batas drop DC" value="1,5 %" />
         <Row label="Batas drop AC" value="2,0 %" />
+        <label className="s2-field"><span>Penampang kabel string</span><select className="s2-input" value={s.stringCable.id} onChange={(e) => void data.saveElectrical({ stringCableId: e.target.value })}>{IEC_DC_CABLES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
         <Row label="KHA per ukuran" value="IEC 60364-5-52" />
-        <Row label="Panjang DC" value={rows.some((r) => r.dcTray) ? "Lewat tray, ditambah 4 m" : "Siku, ditambah 4 m"} />
+        <Row label="Panjang DC" value={`${rows.some((r) => r.dcTray) ? "Lewat tray" : "Siku"}, ditambah ${num(data.design.site.dcExtraM ?? DC_EXTRA_M)} m`} />
       </Section>
       <Section title="Total DC"><Row label={s.stringCable.label} value={`${num(dcTotal)} m`} /><p className="s2-note">Kutub plus dan minus, belum termasuk sisa potong.</p></Section>
       <Laying data={data} />
-      <Section title="Belum dihitung">
-        <Row label="Isi tray" value="Perlu data" tone="warn" />
-        <button type="button" className="s2-link" onClick={() => go("tools")}>Buka Alat cepat</button>
+      <Section title="Tray">
+        {!legs.length ? <p className="s2-note">Belum ada kabel yang lewat tray. Gambar tray di Layout.</p>
+          : legs.map((t) => <Row key={t.name} label={`${t.name}, ${num(t.lengthM, 1)} m, ${num(t.dc + t.ac + t.pe)} kabel`} tone={t.check === "ok" ? undefined : "warn"}
+            value={t.fillPct === null ? "Perlu data" : `${num(t.fillPct)} %${t.check === "warn" ? ", lewat batas" : t.check === "error" ? ", tidak muat" : ""}`} />)}
+        {legs.some((t) => t.check === "need") && <button type="button" className="s2-link" onClick={() => go("site")}>Isi ukuran tray dan batas isinya</button>}
       </Section>
     </>}>
-      <Title sub="Panjang DC dari posisi modul dan inverter di layout." end={<button type="button" className="s2-btn" onClick={() => download(`Jadwal-kabel-${safe}.csv`, cableCsv(data.design, rows), "text/csv;charset=utf-8")}><Download size={14} aria-hidden="true" />Unduh jadwal kabel</button>}>Kabel DC dan AC</Title>
+      <Title sub="Panjang DC dari posisi modul dan inverter di layout." end={<button type="button" className="s2-btn" onClick={() => download(`Jadwal-kabel-${safe}.csv`, scheduleCsv(list), "text/csv;charset=utf-8")}><Download size={14} aria-hidden="true" />Unduh jadwal kabel</button>}>Kabel DC dan AC</Title>
       <Section title="String DC" end={<span className="s2-unit">{num(s.totalStrings)} string</span>}>
         <Table label="Kabel string DC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
           { head: "Tujuan", cell: (r) => r.label }, { head: "String", right: true, cell: (r) => num(r.strings) },
@@ -249,7 +256,7 @@ export function CableScreen({ data, go }: Props) {
           { head: "Kabel", cell: () => s.stringCable.label }, { head: "KHA", right: true, cell: () => `${num(s.stringCable.ampacityA)} A` },
           { head: "Drop", right: true, cell: (r) => `${num(r.dcDropPct, 2)} %` }, { head: "Status", cell: (r) => <CheckMark v={r.dcCheck} /> },
         ]} />
-        <p className="s2-note">Panjang adalah rata-rata semua string ke inverter itu.</p>
+        <p className="s2-note">Panjang adalah rata-rata semua kabel ke inverter itu. Drop adalah yang terbesar di antara string-nya, dihitung dari tegangan string itu sendiri. Panjang tiap kabel ada di jadwal kabel.</p>
       </Section>
       <Section title="Feeder AC">
         <Table label="Feeder AC" rows={rows} rowKey={(r) => r.label} empty="" cols={[

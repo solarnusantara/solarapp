@@ -8,6 +8,9 @@ import {
 export type KeepoutTool = "select" | "keepout" | "walkway";
 
 export interface KeepoutPatch {
+  shape?: "circle" | "polygon";
+  pts?: Array<{ u: number; v: number }>;
+  clearMm?: number;
   x?: number;
   y?: number;
   w?: number;

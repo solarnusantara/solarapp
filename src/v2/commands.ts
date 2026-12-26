@@ -1,7 +1,7 @@
 // Commands typed by name, the way a CAD draughtsman works. Names are the CAD ones next to the words on the buttons.
 import type { Pt } from "./draft";
 
-export interface Command { label: string; /** What can be typed for it; the first is shown. */ names: string[]; /** Example of what follows the name, when it takes something. */ takes?: string; /** Returns why it cannot be done. */ run: (rest: string) => string | void }
+export interface Command { label: string; /** What can be typed for it; the first is shown. */ names: string[]; /** Example of what follows the name, when it takes something. */ takes?: string; /** It also works with nothing after the name, by asking on the canvas. */ bare?: boolean; /** Returns why it cannot be done. */ run: (rest: string) => string | void }
 
 export const splitCommand = (text: string): { name: string; rest: string } => { const m = /^\s*(\S*)\s*(.*?)\s*$/.exec(text)!; return { name: m[1].toLowerCase(), rest: m[2] }; };
 

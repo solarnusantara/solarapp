@@ -8,14 +8,15 @@ import { read, readBoq, readEconomics } from "./stored";
 
 const FILE = /\b(?:photo|weather|load)-[a-z0-9-]{8,64}/g;
 /** Files the layout mentions, wherever it mentions them. */
-export const filesIn = (layout: unknown): string[] => [...new Set(JSON.stringify(layout ?? {}).match(FILE) ?? [])];
+export const filesIn = (layout: unknown): string[] => [...new Set(JSON.stringify(layout ?? {}).match(FILE) ?? [])].filter((id) => !id.startsWith("load-rev-"));
 
 /** The layout for the copy: pictures point at the copy's own files, and nobody has approved it yet. */
 export function layoutFor(layout: any, from: string, to: string): any {
   const base = (id: string) => `/api/design/projects/${encodeURIComponent(id)}/files/`;
   const doc = JSON.parse(JSON.stringify(layout).split(base(from)).join(base(to)));
   if (doc.settings) delete doc.settings.approvals;
-  for (const k of ["asBuilt", "asBuiltReasons", "asBuiltPhotos"]) delete doc[k];
+  // Issued drawings, their registers and the as-built record belong to the original.
+  for (const k of ["asBuilt", "asBuiltReasons", "asBuiltPhotos", "issues", "revClouds", "transmittals", "rfis", "redlines"]) delete doc[k];
   return { ...doc, projectId: to };
 }
 /** "Gudang A, salinan", then "salinan 2" and so on; a copy of a copy does not pile the word up. */

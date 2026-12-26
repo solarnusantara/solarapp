@@ -1,7 +1,12 @@
 // Reads the line work of an ASCII DXF so a roof plan from CAD can lie under the drawing at its true size.
+import { paragraph, singleLine, splinePoints, type DxfText } from "./dxfText";
+
 export interface DxfPath { layer: string; pts: Array<[number, number]> }
 export interface DxfDrawing {
   paths: DxfPath[];
+  texts: DxfText[];
+  /** Drawings this one refers to that did not come with it. */
+  absent: string[];
   /** Millimetres per drawing unit; null when the file does not say. */
   mmPerUnit: number | null;
   box: { x: number; y: number; w: number; h: number };
@@ -13,9 +18,10 @@ type M = [number, number, number, number, number, number];
 
 /** $INSUNITS codes that a building drawing uses. */
 const UNIT_MM: Record<number, number> = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 7: 1e6, 10: 914.4, 14: 100 };
-/** Kinds that carry no roof geometry. */
-const IGNORED = new Set(["TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION", "LEADER", "MULTILEADER", "VIEWPORT", "POINT", "SEQEND", "VERTEX", "IMAGE", "HATCH"]);
-const MAX_DEPTH = 8, MAX_POINTS = 2_000_000;
+/** Kinds that show nothing on the drawing itself. An ATTDEF is only the template of the text beside each insert. */
+const IGNORED = new Set(["ATTDEF", "VIEWPORT", "POINT", "SEQEND", "VERTEX", "WIPEOUT"]);
+const H_ALIGN = [0, 0.5, 1, 0.5, 0.5, 0], DEG = Math.PI / 180;
+const MAX_DEPTH = 8, MAX_POINTS = 2_000_000, MAX_TEXTS = 50_000;
 
 const times = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 const arc = (cx: number, cy: number, r: number, from: number, sweep: number): Array<[number, number]> => {
@@ -37,12 +43,11 @@ function joined(v: Array<{ x: number; y: number; bulge: number }>, closed: boole
 }
 
 export function parseDxf(text: string): DxfDrawing {
-  if (text.startsWith("AutoCAD Binary DXF")) throw new Error("DXF ini berformat biner. Simpan ulang dari CAD sebagai DXF ASCII.");
   const lines = text.split(/\r\n|\r|\n/), pairs: Pair[] = [];
   for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([Number(lines[i]), lines[i + 1].trim()]);
 
   let units = 0, section = "", block = "";
-  const entities: Pair[][] = [], blocks = new Map<string, { base: [number, number]; items: Pair[][] }>(), hidden = new Set<string>();
+  const entities: Pair[][] = [], blocks = new Map<string, { base: [number, number]; items: Pair[][]; xref: boolean }>(), hidden = new Set<string>();
   let current: Pair[] | null = null;
   for (let i = 0; i < pairs.length; i++) {
     const [code, value] = pairs[i];
@@ -67,12 +72,12 @@ export function parseDxf(text: string): DxfDrawing {
         for (let j = i + 1; j < pairs.length && pairs[j][0] !== 0; j++) rec.push(pairs[j]);
         const get = (c: number) => rec.find((p) => p[0] === c)?.[1];
         block = get(2) ?? "";
-        blocks.set(block, { base: [Number(get(10)) || 0, Number(get(20)) || 0], items: [] });
+        blocks.set(block, { base: [Number(get(10)) || 0, Number(get(20)) || 0], items: [], xref: (Number(get(70)) & 4) === 4 });
       } else if (value !== "ENDBLK") blocks.get(block)?.items.push((current = [pairs[i]]));
     } else if (section === "ENTITIES") entities.push((current = [pairs[i]]));
   }
 
-  const paths: DxfPath[] = [], skipped: Record<string, number> = {};
+  const paths: DxfPath[] = [], texts: DxfText[] = [], absent = new Set<string>(), skipped: Record<string, number> = {};
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, total = 0;
   const walk = (items: Pair[][], m: M, depth: number, parent: string) => {
     for (let i = 0; i < items.length; i++) {
@@ -81,6 +86,7 @@ export function parseDxf(text: string): DxfDrawing {
       // The extrusion direction points down on mirrored objects: their x runs the other way.
       const flip = num(230, 1) < 0 ? -1 : 1, at: M = flip < 0 && kind !== "LINE" ? times(m, [-1, 0, 0, 1, 0, 0]) : m;
       let pts: Array<[number, number]> = [];
+      const extra: Array<typeof pts> = [];
       if (kind === "POLYLINE") {
         const v: Array<{ x: number; y: number; bulge: number }> = [];
         while (items[i + 1]?.[0][1] === "VERTEX") {
@@ -100,23 +106,71 @@ export function parseDxf(text: string): DxfDrawing {
         pts = arc(num(10), num(20), num(40), a, (((b - a) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI);
       } else if (kind === "INSERT") {
         const b = blocks.get(e.find((p) => p[0] === 2)?.[1] ?? "");
-        if (!b || depth >= MAX_DEPTH || num(67) === 1 || hidden.has(layer)) continue;
+        if (num(67) === 1 || hidden.has(layer)) continue;
+        if (!b || (b.xref && !b.items.length)) { absent.add(e.find((p) => p[0] === 2)?.[1] ?? "?"); continue; }
+        if (depth >= MAX_DEPTH) continue;
         const r = (num(50) * Math.PI) / 180, sx = num(41, 1), sy = num(42, 1), cols = Math.max(1, num(70, 1)), rows = Math.max(1, num(71, 1));
         for (let c = 0; c < cols; c++) for (let q = 0; q < rows; q++) {
           const place = times([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), num(10), num(20)], [sx, 0, 0, sy, c * num(44) - b.base[0] * sx, q * num(45) - b.base[1] * sy]);
           walk(b.items, times(at, place), depth + 1, layer);
         }
         continue;
+      } else if (kind === "TEXT" || kind === "ATTRIB" || kind === "MTEXT") {
+        const many = kind === "MTEXT", h = num(40);
+        if (num(67) === 1 || hidden.has(layer) || !h || (kind === "ATTRIB" && num(70) & 1)) continue;
+        const across = num(72), up = num(kind === "ATTRIB" ? 74 : 73), moved = !many && (across || up) && e.some((p) => p[0] === 11), attach = num(71, 1) - 1;
+        const [x, y] = moved ? [num(11), num(21)] : [num(10), num(20)], turn = many && e.some((p) => p[0] === 11) ? Math.atan2(num(21), num(11)) : num(50) * DEG;
+        const lines = many ? paragraph(e.filter((p) => p[0] === 3).map((p) => p[1]).join("") + (e.find((p) => p[0] === 1)?.[1] ?? "")) : [singleLine(e.find((p) => p[0] === 1)?.[1] ?? "")];
+        const ax = many ? (attach % 3) / 2 : H_ALIGN[across] ?? 0, step = h * 1.66 * num(44, 1), tall = h + (lines.length - 1) * step, top = many ? [0, tall / 2, tall][Math.floor(attach / 3)] ?? 0 : 0;
+        const k = Math.sqrt(Math.abs(at[0] * at[3] - at[1] * at[2])), dx = Math.cos(turn), dy = Math.sin(turn), way = Math.atan2(at[1] * dx + at[3] * dy, at[0] * dx + at[2] * dy) / DEG;
+        lines.forEach((t, j) => {
+          if (!t) return;
+          // Down from the anchor, square to the direction of writing.
+          const d = many ? top - h - j * step : 0, px = x - dy * d, py = y + dx * d, X = at[0] * px + at[2] * py + at[4], Y = at[1] * px + at[3] * py + at[5];
+          if (![X, Y, h * k, way].every(Number.isFinite) || texts.length >= MAX_TEXTS) return;
+          texts.push({ layer, x: X, y: Y, h: h * k, rot: way, ax, ay: many ? 0 : [0, 0, 0.5, 1][up] ?? 0, t });
+        });
+        continue;
+      } else if (kind === "DIMENSION") {
+        // The CAD program keeps a drawn copy of every dimension in a block of its own.
+        const b = blocks.get(e.find((p) => p[0] === 2)?.[1] ?? "");
+        if (!b) skipped[kind] = (skipped[kind] ?? 0) + 1; else if (depth < MAX_DEPTH && num(67) !== 1 && !hidden.has(layer)) walk(b.items, m, depth + 1, layer);
+        continue;
+      } else if (kind === "LEADER") {
+        for (const [c, s] of e) { if (c === 10) pts.push([Number(s), 0]); else if (c === 20 && pts.length) pts[pts.length - 1][1] = Number(s); }
+      } else if (kind === "ELLIPSE") {
+        const a = num(41), b = num(42, 2 * Math.PI), sweep = b - a || 2 * Math.PI, mx = num(11), my = num(21), q = num(40, 1), n = Math.max(12, Math.ceil(Math.abs(sweep) / (Math.PI / 36)));
+        pts = Array.from({ length: n + 1 }, (_, j) => { const t = a + (sweep * j) / n; return [num(10) + mx * Math.cos(t) - my * q * Math.sin(t), num(20) + my * Math.cos(t) + mx * q * Math.sin(t)]; });
+      } else if (kind === "SPLINE") {
+        const all = (c: number) => e.filter((p) => p[0] === c).map((p) => Number(p[1])), y = all(20), fy = all(21), ctrl = all(10).map((x, j): [number, number] => [x, y[j] ?? 0]);
+        pts = ctrl.length ? splinePoints(num(71, 3), all(40), ctrl, all(41)) : all(11).map((x, j): [number, number] => [x, fy[j] ?? 0]);
+        if (pts.length < 2) skipped[kind] = (skipped[kind] ?? 0) + 1;
+      } else if (kind === "SOLID" || kind === "TRACE" || kind === "3DFACE") {
+        const c = [10, 11, kind === "3DFACE" ? 12 : 13, kind === "3DFACE" ? 13 : 12].filter((g) => e.some((p) => p[0] === g)).map((g): [number, number] => [num(g), num(g + 10)]);
+        pts = [...c, c[0]];
+      } else if (kind === "HATCH") {
+        // Its edge says where the filled area is; the pattern itself would only hide the lines under it.
+        let ring: Array<{ x: number; y: number; bulge: number }> = [], poly = false, on = false;
+        const rings: Array<typeof ring> = [], done = () => { if (ring.length > 2) rings.push(ring); ring = []; };
+        for (const [c, s] of e) {
+          if (c === 92) { done(); poly = (Number(s) & 2) === 2; on = true; } else if (c === 97 || c === 75) { done(); on = false; }
+          else if (on && poly && c === 10) ring.push({ x: Number(s), y: 0, bulge: 0 }); else if (on && poly && c === 20 && ring.length) ring[ring.length - 1].y = Number(s); else if (on && poly && c === 42 && ring.length) ring[ring.length - 1].bulge = Number(s);
+        }
+        done();
+        if (!rings.length) { skipped[kind] = (skipped[kind] ?? 0) + 1; continue; }
+        pts = joined(rings[0], true); rings.slice(1).forEach((q) => extra.push(joined(q, true)));
       } else { skipped[kind] = (skipped[kind] ?? 0) + 1; continue; }
       if (num(67) === 1 || hidden.has(layer) || pts.length < 2) continue;
-      const real = pts.map(([x, y]): [number, number] => [at[0] * x + at[2] * y + at[4], at[1] * x + at[3] * y + at[5]]);
-      if (!real.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) continue;
-      if ((total += real.length) > MAX_POINTS) throw new Error("Gambar DXF ini terlalu rinci. Simpan hanya layer atapnya, lalu coba lagi.");
-      for (const [x, y] of real) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-      paths.push({ layer, pts: real });
+      for (const one of [pts, ...extra]) {
+        const real = one.map(([x, y]): [number, number] => [at[0] * x + at[2] * y + at[4], at[1] * x + at[3] * y + at[5]]);
+        if (!real.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) continue;
+        if ((total += real.length) > MAX_POINTS) throw new Error("Gambar DXF ini terlalu rinci. Simpan hanya layer atapnya, lalu coba lagi.");
+        for (const [x, y] of real) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+        paths.push({ layer, pts: real });
+      }
     }
   };
   walk(entities, [1, 0, 0, 1, 0, 0], 0, "");
   if (!paths.length || !(x1 - x0 > 0 && y1 - y0 > 0)) throw new Error("Tidak ada garis yang bisa dibaca di DXF ini.");
-  return { paths, mmPerUnit: UNIT_MM[units] ?? null, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, skipped };
+  return { paths, texts, absent: [...absent], mmPerUnit: UNIT_MM[units] ?? null, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, skipped };
 }

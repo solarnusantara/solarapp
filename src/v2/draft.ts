@@ -4,6 +4,7 @@ import type { FieldSegment, Obstacle, Panel, Walkway } from "../PVLayout";
 import type { Overlay } from "../pv/overlayModel";
 import { planScale } from "../pv/slope";
 import { overlap, type TurnedBox } from "../pv/turned";
+import { blocks } from "../pv/shape";
 
 export interface Pt { x: number; y: number }
 export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "mid" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
@@ -136,14 +137,14 @@ export function follow(before: FieldSegment, after: FieldSegment, others: FieldS
   if (!before.panels.length && fill(before, others, was, generate).length) return { segment: after, kept: false };
   const d = { x: after.polygon[0].x - before.polygon[0].x, y: after.polygon[0].y - before.polygon[0].y };
   const moved = after.polygon.length === before.polygon.length && after.polygon.every((p, i) => p.x - before.polygon[i].x === d.x && p.y - before.polygon[i].y === d.y);
-  const sameShape = moved && SHAPE.every((key) => (before[key] ?? null) === (after[key] ?? null)) && before.service?.mm === after.service?.mm && before.service?.dir === after.service?.dir && roomFor(before) === roomFor(after) && sameScale(before, after), still = sameShape && !d.x && !d.y;
+  const sameShape = moved && SHAPE.every((key) => (before[key] ?? null) === (after[key] ?? null)) && before.service?.mm === after.service?.mm && before.service?.dir === after.service?.dir && String(before.edgeSetbacks ?? "") === String(after.edgeSetbacks ?? "") && roomFor(before) === roomFor(after) && sameScale(before, after), still = sameShape && !d.x && !d.y;
   const sameKeep = was.obstacles === now.obstacles && was.walkways === now.walkways;
   if (still && sameKeep) return { segment: after, kept: false };
   if (isUntouched(before, others, was, generate)) return { segment: { ...after, panels: fill(after, others, now, generate) }, kept: false };
   if (!sameShape) return { segment: after, kept: true };
   // Moved onto another segment, the modules that would lie on top of its modules go too.
   const block: TurnedBox[] = [...now.obstacles, ...now.walkways, ...(still ? [] : others.filter((o) => o.id !== after.id && o.visible !== false).flatMap((o) => o.panels))];
-  const panels = before.panels.map((p) => (still ? p : { ...p, x: p.x + d.x, y: p.y + d.y })).filter((p) => !block.some((b) => hits(p, b)));
+  const panels = before.panels.map((p) => (still ? p : { ...p, x: p.x + d.x, y: p.y + d.y })).filter((p) => !block.some((b) => blocks(b, p, 1)));
   return { segment: { ...after, panels: still && panels.length === before.panels.length ? before.panels : panels }, kept: false };
 }
 /** Moves segments together. What moves along is no obstacle, so nothing is lost where one lands on the old place of another. */

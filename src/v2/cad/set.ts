@@ -12,18 +12,23 @@ import { reportMeta } from "../report";
 import { loadOf } from "../load";
 import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
+import { bookOf, sigOf } from "../issue/model";
+import { cloudEnts } from "../issue/marks";
 import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
+import { cableList, trayLegs } from "./cables";
+import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
+import { mountingSheets } from "./mountingSheets";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 
-export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
+export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
 export interface DrawingSet { sheets: CadSheet[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
 const kitSigns = (kit: Plan["kit"]): Sign[] => (Object.keys(KIT_LAYER) as Array<keyof typeof KIT_LAYER>).filter((k) => kit.some((l) => l.kind === k)).map((k) => ({ l: KIT_LAYER[k], t: LINE_KINDS[k].label }));
 const PLAN = "Gambar tata letak", SCHEME = "Diagram rangkaian";
@@ -51,7 +56,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : [])];
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
-  type Draft = Omit<CadSheet, "ents" | "view"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void };
+  type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void };
   const drafts: Draft[] = [];
   const blocked: DrawingSet["blocked"] = [];
 
@@ -60,7 +65,8 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const src = o.only ?? plan, tables = o.table ? split({ ...o.table, rows: o.table.rows.map((r) => r.map((c) => (c === "-" ? "belum ada" : c))) }) : [undefined];
     const bottom = Math.min(TITLE.y, FRAME.y1 - (tables[0] ? tableH(tables[0]) + 4 : 0));
     const chainRoom = o.kind === "layout" ? 20 : 8, area = { x: FRAME.x0 + chainRoom, y: FRAME.y0 + chainRoom, w: STRIP_X - 4 - FRAME.x0 - chainRoom - 15, h: bottom - FRAME.y0 - chainRoom - 20 };
-    const view = planView(src, o.kind, area), p = new Pen(view);
+    // A scale somebody chose holds as long as the drawing fits on the sheet.
+    const own = planView(src, o.kind, area), wish = Number((layout?.settings as any)?.sheetScales?.[o.id]), view = wish > own.scale ? planView(src, o.kind, area, wish) : own, p = new Pen(view);
     drawPlan(p, src, o.kind, { north: turn, strings });
     panes(p, bottom);
     scaleBar(p, FRAME.x0 + 6, bottom - 4, view.scale);
@@ -71,7 +77,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     if (o.strip) y = o.strip(p, y);
     y = notes(p, y, "Catatan", ["Ukuran dalam mm, kecuali disebut lain. Jangan mengukur dari kertas.", ...o.notes]);
     if (o.missing.length) notes(p, y, "Data yang belum ada", o.missing.map((m) => m.text));
-    drafts.push({ id: o.id, no: o.no, title: o.title, type: PLAN, scale: view.scale, missing: o.missing, pen: p });
+    drafts.push({ id: o.id, no: o.no, title: o.title, type: PLAN, scale: view.scale, fit: own.scale, missing: o.missing, pen: p });
     tables.slice(1).forEach((t, i) => { const q = new Pen(); table(q, FRAME.x0 + 4, FRAME.y0 + 4, 382, t!); drafts.push({ id: `${o.id}-${i + 2}`, no: `${o.no}-${i + 2}`, title: `${o.title}, tabel lanjutan`, type: "Tabel", scale: null, missing: [], pen: q }); });
   };
 
@@ -96,7 +102,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   planSheet({
     id: "layout", no: "PV-001", title: "Tata letak modul", kind: "layout",
     table: { title: "Blok modul", widths: [0.07, 0.09, 0.12, 0.12, 0.13, 0.23, 0.11, 0.13], head: ["Blok", "Modul", "kWp", "Kemiringan", "Azimut", "Ukuran modul (mm)", "Celah (mm)", "Tepi bebas (mm)"], notes: [],
-      rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
+      rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), b.setbackRange ? `${num(b.setbackRange[0])} sampai ${num(b.setbackRange[1])}` : num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
     signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
     notes: [
       ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
@@ -141,16 +147,18 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   planSheet({
     id: "mounting", no: "PV-003", title: d.ground ? "Rencana gording dan tiang" : "Rencana rel", kind: "mounting",
     table: mountTable(d, layout, plan, count),
-    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
+    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
     notes: [
-      `Dua ${rail} per baris pada seperempat sisi modul. Zona clamp yang diizinkan ada di manual modul.`,
+      inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
+      ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
+      ...takeoffOf(d.ground, d.roofPanels, inputs).issues.map((x) => x.text),
       ...(!d.ground && kinds.includes(true) ? ["Rel searah lereng memotong gording atap, jadi dudukan bisa jatuh di tiap gording."] : []),
       ...(!d.ground && kinds.includes(false) ? ["Rel melintang lereng sejajar gording atap. Beban satu rel jatuh ke satu gording, jadi letak gording harus dicek dulu."] : []),
       ...(d.ground ? (d.site.frame ? [`Profil rangka: ${d.site.frame}.`] : []) : gap.purlin.length ? [] : [`Gording atap ${d.site.purlinDir!.toLowerCase()}, tiap ${num(d.site.purlinPitchMm)} mm, yang pertama ${num(d.site.purlinFirstMm)} mm dari tepi.`]),
       "Jarak dudukan dan pengencang ditetapkan ahli struktur.",
     ],
     missing: d.ground ? [...(plan.posts.length ? [] : [{ text: "Jarak dan jumlah tiang, dari ahli struktur", to: "mounting" as const }]), ...gap.frame] : [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...gap.purlin],
-    strip: (p, y) => { const b = plan.blocks[0]; return b ? detail(p, y, b, { rails: d.ground ? "x" : b.moduleW <= b.moduleH ? "x" : "y", title: `Detail ${rail} blok ${b.name}` }) : y; },
+    strip: (p, y) => { const b = plan.blocks[0]; return b ? detail(p, y, b, { rails: d.ground ? "x" : b.moduleW <= b.moduleH ? "x" : "y", title: `Detail ${rail} blok ${b.name}`, offset: inputs.railOffsetMm }) : y; },
   });
 
   if (d.ground) {
@@ -168,6 +176,8 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       drafts.push({ id: "section", no: "PV-004", title: "Potongan meja", type: "Potongan", scale, missing, pen: p });
     }
   }
+
+  drafts.push(...mountingSheets(d, layout, plan));
 
   // EL-001, five inverters a sheet. More than one AC panel: an overview first, then every panel by itself.
   if (s && strings && rows.length) {
@@ -244,13 +254,17 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const load = loadTable(d, layout);
   planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
 
+  const list = cableList(d, rows);
+  drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy }));
+  // Numbers stay in their series; the list reads in order.
+  const rank = ["GN", "PV", "CV", "EL", "SG", "TS", "ST", "BQ", "DOC"];
+  drafts.sort((a, b) => rank.indexOf(a.no.split("-")[0]) - rank.indexOf(b.no.split("-")[0]));
+
   // The cover comes first and lists what follows, so it is made last.
   const cover = new Pen(), mark = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos" } as Record<string, string>;
   const all = [{ no: "GN-001", title: "Daftar gambar dan data sistem", scale: null as number | null }, ...drafts], half = 134;
-  let y = table(cover, 24, 14, half, { title: "Daftar gambar", widths: [0.18, 0.44, 0.13, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: all.slice(0, 64).map((q) => [q.no, q.title, q.scale ? `1:${num(q.scale)}` : "-", meta.rev || "0", date]) });
-  if (all.length > 64) cover.text(24, y + 3.5, `${all.length - 64} lembar berikutnya memakai nomor lanjutan.`);
   const x2 = 24 + half + 8;
-  y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
+  let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
     ["Proyek", project?.name ?? "belum diisi"], ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
     ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : "belum ada"],
     ["String", strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : "belum ada"]] });
@@ -258,13 +272,22 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
   if (gaps.size) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, 24).map(([a, b]) => [a, b.join(", ")]) });
+  if (gaps.size > 24) cover.text(x2, y + 3.5, `${gaps.size - 24} data lain disebut di lembar masing-masing.`);
+  // The list is drawn last: with issued revisions each row carries that sheet's own letter.
+  const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigOf(q.pen.ents))]));
+  const coverSig = sigOf([...cover.ents, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);
+  if (states) states.set("cover", book!("cover", coverSig));
+  const listEnd = table(cover, 24, 14, half, { title: "Daftar gambar", widths: [0.18, 0.44, 0.13, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: all.slice(0, 64).map((q, i) => { const r = states?.get(i ? drafts[i - 1].id : "cover"); return [q.no, q.title, q.scale ? `1:${num(q.scale)}` : "-", r ? r.rev : meta.rev || "0", r ? r.date : date]; }) });
+  if (all.length > 64) cover.text(24, listEnd + 3.5, `${all.length - 64} lembar berikutnya memakai nomor lanjutan.`);
   cover.lines(TITLE.x, 232, 176, s ? "Standar acuan dan dasar desain ada di GN-002." : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
   drafts.unshift({ id: "cover", no: "GN-001", title: "Daftar gambar dan data sistem", type: "Daftar", scale: null, missing: [], pen: cover });
 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const sheets = drafts.map((q, i): CadSheet => {
-    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta, date, owner: given.owner });
-    return { id: q.id, no: q.no, title: q.title, ents: q.pen.ents, view: q.pen.view, scale: q.scale, missing: q.missing };
+    const body = q.pen.ents.length, r = states?.get(q.id);
+    for (const c of r?.clouds ?? []) q.pen.ents.push(...cloudEnts(c.box, c.label));
+    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta: r ? { ...meta, rev: r.rev, status: r.status as typeof meta.status } : meta, date: r?.date ?? date, owner: given.owner, history: r?.history });
+    return { id: q.id, no: q.no, title: q.title, body, sig: q.id === "cover" ? coverSig : undefined, ents: q.pen.ents, view: q.pen.view, scale: q.scale, fit: q.fit, missing: q.missing };
   });
   return { sheets, blocked, plan, proposed, strings };
 }

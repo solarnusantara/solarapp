@@ -2,10 +2,13 @@
 // and its row says which data is missing.
 import { BREAKERS_A, IEC_AC_CABLES, acFactors, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption, type StringSlot } from "../electricalEngine";
 import { cableRun } from "../pv/cableRoute";
+import { stringRuns } from "./stringRuns";
+import { firstPin } from "./pins";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
 import { shortCircuit } from "./siteData";
+import { EARTH_MAX_OHM } from "./earth";
 
 export { BREAKERS_A };
 export type Check = "ok" | "warn" | "error" | "need";
@@ -23,7 +26,7 @@ export const acVoltage = (label: string | undefined): number | null => { const m
 export interface MpptRow { mppt: number; strings: number; modules: number; /** Modules in its longest and its shortest string. */ longest: number; shortest: number; impA: number; check: Check }
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
-  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; slots: StringSlot[]; dcLengthM: number; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
+  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; slots: StringSlot[]; dcLengthM: number; /** The string that loses the most: its name, the length of one of its two cables, and its own voltage. A short string loses more of it. */ dcWorst: { name: string; m: number; volts: number } | null; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
   vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
@@ -33,14 +36,14 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
   const s = d.solution;
   if (!s) return [];
   const panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const)));
-  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0, tray: 0 }));
-  for (const p of d.panels) {
-    const i = s.panelClusterMap.get(p.id) ?? 0, pin = s.inverterPins[i];
-    if (!pin || !dist[i]) continue;
-    const run = cableRun({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, pin, s.trays);
-    dist[i].sum += run.mm / 1000;
-    dist[i].n += 1;
-    if (run.tray) dist[i].tray += 1;
+  // Half of plus and minus together, so that 2 × strings × this is the cable that is really needed.
+  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0, tray: 0, drop: 0, worst: null as InverterRow["dcWorst"] }));
+  for (const x of stringRuns(d)) {
+    const one = (x.plus.m + x.minus.m) / 2, to = dist[x.inverter];
+    to.sum += one; to.n += 1;
+    const volts = (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString, drop = calcDcVoltageDropPct(one, s.moduleSpec.imp, volts, s.stringCable);
+    if (drop > to.drop) { to.drop = drop; to.worst = { name: x.name, m: one, volts }; }
+    if (x.plus.tray || x.minus.tray) to.tray += 1;
   }
   return s.stringGroups.map((g, i) => {
     const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = s.acPanels[panel];
@@ -56,17 +59,18 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
       const here = g.slots.filter((x) => x.mppt === k + 1).map((x) => x.modules);
       return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * s.moduleSpec.imp, check: here.length > inputs ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
-    const dcLengthM = dist[i].n ? Math.max(5, dist[i].sum / dist[i].n + 4) : 0;
-    const dcDropPct = calcDcVoltageDropPct(dcLengthM, s.moduleSpec.imp, s.stringVmpNomV, s.stringCable);
+    const dcLengthM = dist[i].n ? dist[i].sum / dist[i].n : 0;
+    // The drop of the string that loses the most, not of the average one.
+    const { drop: dcDropPct, worst: dcWorst } = dist[i];
     const threePhase = !inv.acVoltage.includes("1-Ph"), vac = acVoltage(inv.acVoltage) ?? (threePhase ? 400 : 230);
     const ibFromDatasheet = !!inv.maxAcCurrentA;
     const ibA = inv.maxAcCurrentA || (inv.ratedPowerKw * 1000) / ((threePhase ? Math.sqrt(3) : 1) * vac * POWER_FACTOR);
-    const acLengthM = Math.max(5, (Math.abs(pin.x - mdp.x) + Math.abs(pin.y - mdp.y)) / 1000 + 5);
+    const acLengthM = Math.max(5, cableRun(pin, mdp, s.trays).mm / 1000 + 5);
     const acDropPct = acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt, slots: g.slots,
-      dcLengthM, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
+      dcLengthM, dcWorst, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
       acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };
@@ -94,11 +98,16 @@ export function unequalMppts(d: StudioDesign): string[] {
   return (d.solution?.manualStrings ? inverterRows(d) : []).flatMap((r) => r.mppt.filter((m) => m.longest !== m.shortest).map((m) => `${r.label} MPPT ${m.mppt} (${m.shortest} dan ${m.longest} modul)`));
 }
 
+/** AC panel to the main panel along the drawing, when the main panel was given a place. */
+export function mainRouteM(d: StudioDesign): number | null {
+  const to = d.pins && firstPin(d.pins, "lvmdp"), from = d.solution?.acPanels[0];
+  return to && from && d.solution!.acPanels.length === 1 ? Math.max(5, cableRun(from, to, d.solution!.trays).mm / 1000 + 5) : null;
+}
 export interface ServiceCable { runs: number; cable: IecCableOption; izA: number; lengthM: number; dropPct: number }
 export const MAX_RUNS = 8;
 /** AC panel to the main panel: the fewest parallel cables, then the thinnest, that carry the incomer and stay within 2 %. */
 export function serviceCable(d: StudioDesign, rows: InverterRow[], incomerA: number | null): ServiceCable | null {
-  const m = d.site.lvmdpM, r = rows[0];
+  const m = d.site.lvmdpM ?? mainRouteM(d), r = rows[0];
   if (!m || !incomerA || !r || !d.config) return null;
   const amps = rows.reduce((a, x) => a + x.ibA, 0);
   for (let runs = 1; runs <= MAX_RUNS; runs++) for (const cable of IEC_AC_CABLES) {
@@ -112,10 +121,18 @@ export const serviceText = (c: ServiceCable): string => `${c.runs > 1 ? `${c.run
 export interface ProtectionRow { item: string; rule: string; value: number | null; unit: string; digits: number; picked: string | null; check: Check; source: string }
 export interface Protection { dc: ProtectionRow[]; ac: ProtectionRow[]; earth: ProtectionRow[]; mccbA: number | null; incomerA: number | null; spdUc: number | null }
 
+/** Measured resistance when there is one, otherwise the estimate from the soil data. */
+function earthRow(d: StudioDesign): ProtectionRow {
+  const measured = d.site.earthOhm ?? null, value = measured ?? d.rodOhm ?? null;
+  return { item: "Elektroda bumi", rule: "R < 5 Ω", value, unit: "Ω", digits: 1, picked: value === null ? null : measured === null ? "Perkiraan 1 batang" : "Hasil ukur",
+    check: value === null ? "need" : value < EARTH_MAX_OHM ? (measured === null ? "warn" : "ok") : "error",
+    source: value === null ? "Isi hasil ukur di Data lapangan, atau data tanah di lembar EL-003" : measured === null ? "Hitungan tanah seragam. Buktikan dengan pengukuran" : "PUIL, hasil ukur di lapangan" };
+}
+
 export function protection(d: StudioDesign, rows: InverterRow[], index: number): Protection | null {
   const s = d.solution, r = rows[index];
   if (!s || !r) return null;
-  const isc = s.moduleSpec.isc, maxFuse = s.moduleSpec.maxSeriesFuse ?? null;
+  const isc = s.moduleSpec.isc, maxFuse = s.moduleSpec.maxSeriesFuse ?? d.site.moduleMaxFuseA ?? null;
   const parallel = Math.max(0, ...r.mppt.map((m) => m.strings));
   const reverse = Math.max(0, parallel - 1) * 1.25 * isc;
   const needsFuse = maxFuse === null ? null : reverse > maxFuse;
@@ -133,7 +150,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
       { item: "Fuse string", rule: "(Np − 1) × 1,25 × Isc ≤ fuse maks modul", value: reverse, unit: "A", digits: 1,
         picked: needsFuse === null ? null : needsFuse ? (fuseFits ? `gPV ${fuse} A` : null) : "Tidak perlu",
         check: needsFuse === null ? "need" : !needsFuse || fuseFits ? "ok" : "error",
-        source: maxFuse === null ? "IEC 62548; fuse maks tidak ada di data modul" : `IEC 62548; fuse maks modul ${maxFuse} A` },
+        source: maxFuse === null ? "IEC 62548; isi fuse maks modul di Data lapangan" : `IEC 62548; fuse maks modul ${maxFuse} A` },
       { item: "Isolator DC", rule: "Ue ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcIsolator ?? null, check: site.dcIsolator ? "ok" : "need", source: site.dcIsolator ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
       { item: "SPD DC tipe II", rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: site.dcSpd ? "ok" : "need", source: site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
     ],
@@ -151,16 +168,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
     earth: [
       { item: "Konduktor PE feeder", rule: s.acCable.sizeMm2 > 35 ? "S > 35 mm²: S/2" : s.acCable.sizeMm2 > 16 ? "16 < S ≤ 35 mm²: 16 mm²" : "S ≤ 16 mm²: S", value: s.acCable.sizeMm2 > 35 ? s.acCable.sizeMm2 / 2 : Math.min(16, s.acCable.sizeMm2), unit: "mm²", digits: 1, picked: `${peSizeMm2(s.acCable.sizeMm2)} mm²`, check: "ok", source: "IEC 60364-5-54" },
       { item: "Bonding rangka", rule: "Tembaga minimum", value: 6, unit: "mm²", digits: 0, picked: "6 mm²", check: "ok", source: "IEC 62548" },
-      { item: "Elektroda bumi", rule: "R < 5 Ω", value: null, unit: "Ω", digits: 1, picked: null, check: "need", source: "PUIL, diukur saat commissioning" },
+      earthRow(d),
     ],
   };
-}
-
-export function cableCsv(d: StudioDesign, rows: InverterRow[]): string {
-  const s = d.solution!;
-  const n = (v: number | null, k = 1) => (v === null ? "" : v.toFixed(k));
-  const lines = [["Ruas", "Jumlah", "Panjang satu arah (m)", "Arus (A)", "Kabel", "KHA (A)", "Drop tegangan (%)"],
-    ...rows.map((r) => [`String DC ke ${r.label}`, String(r.strings), n(r.dcLengthM), n(s.moduleSpec.imp, 2), s.stringCable.label, String(s.stringCable.ampacityA), n(r.dcDropPct, 2)]),
-    ...rows.map((r) => [`${r.label} ke ACDB`, "1", n(r.acLengthM), n(r.ibA), s.acCable.label, n(s.acIzA, 0), n(r.acDropPct, 2)])];
-  return "\uFEFF" + lines.map((l) => l.map((x) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join(",")).join("\n");
 }

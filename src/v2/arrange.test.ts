@@ -1,3 +1,4 @@
+import { parseDxf } from "./dxf";
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment as gen, type FieldSegment } from "../PVLayout";
 import { apart, corners, covers, faces, levelled, lineOf, outline, overlap, placed, spin, type TurnedBox } from "../pv/turned";
@@ -79,7 +80,8 @@ describe("turned modules", () => {
     const p = placed({ id: 1, x: 0, y: 0, w: 2000, h: 1000 }, 30);
     expect(outline(p).match(/L/g)).toHaveLength(3);
     const dxf = layoutDxf({ site: null, areas: [], modules: [p], obstacles: [], walkways: [] } as any);
-    for (const q of corners(p)) expect(dxf).toContain(String(Math.round(q.x)).slice(0, 4));
+    const drawn = parseDxf(dxf).paths[0].pts;
+    corners(p).forEach((q, i) => { expect(drawn[i][0]).toBeCloseTo(q.x, 2); expect(drawn[i][1]).toBeCloseTo(-q.y, 2); });
   });
   it("faces across the rows", () => { expect(faces(0, 0)).toEqual([0, 180]); expect(faces(30, 10)).toEqual([20, 200]); expect(apart(350, 10)).toBe(20); });
 });
