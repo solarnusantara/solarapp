@@ -62,7 +62,9 @@ export function Selection({ draw }: { draw: Draw }) {
         {styles("text").length > 0 && <label className="s2-field">Gaya teks<select className="s2-select" value={one(writing.map((x) => x.style ?? "")) ?? "?"} onChange={(e) => change({ style: e.target.value || undefined })}>
           <option value="?" disabled>Beberapa</option><option value="">Tanpa gaya</option>{styles("text").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select></label>}
-        <NumberField label="Tinggi huruf di kertas" unit="mm" digits={1} min={1} max={20} value={textHeight(writing[0], world)} onCommit={(h) => change({ h, style: undefined })} />
+        {writing[0].t === "text" && writing[0].rh && !writing[0].style
+          ? <NumberField label="Tinggi huruf di atap" unit="mm" digits={0} min={1} max={100000} value={writing[0].rh} onCommit={(rh) => change({ rh, style: undefined })} />
+          : <NumberField label="Tinggi huruf di kertas" unit="mm" digits={1} min={1} max={20} value={textHeight(writing[0], world, draw.anno)} onCommit={(h) => change({ h, rh: undefined, style: undefined })} />}
       </>}
 
       {dims && <>

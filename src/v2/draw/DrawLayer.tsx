@@ -107,7 +107,7 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
       // A whole array of copies is shown as far as it can be seen to be selected.
       if (++count > 3000) break;
       const o = r.k === "o" ? world.drawObjects[r.id] : null;
-      if (o?.t === "text") out += d([o.at, { x: o.at.x + o.text.length * textHeight(o, world) * draw.anno * 0.8, y: o.at.y }]);
+      if (o?.t === "text") out += d([o.at, { x: o.at.x + o.text.length * textHeight(o, world, draw.anno) * draw.anno * 0.8, y: o.at.y }]);
       else out += curvesOf(world, r).map(curveD).join("");
     }
     return out;

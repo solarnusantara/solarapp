@@ -19,7 +19,7 @@ export function sheetScale(w: World, wish: SheetWish = {}): number {
   if (!(x1 > x0 || y1 > y0)) return wish.scale ?? 100;
   // The room PV-001 leaves for the plan: inside the frame, above the table of blocks, left of the legend.
   const paper = PAPERS[wish.paper ?? "A3"] ?? PAPERS.A3, blocks = w.segments.filter((s) => s.panels?.length).length;
-  const table = tableH({ title: "", head: [], widths: [], notes: [], rows: Array.from({ length: Math.min(blocks + 1, 54) }, () => []) });
+  const table = tableH({ title: "", head: [], widths: [], rows: Array.from({ length: Math.min(blocks + 1, 54) }, () => []) }, 202);
   const bottom = Math.min(paper.h - 56, paper.h - 10 - (blocks ? table + 4 : 0));
   const own = fitScale({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, { w: paper.w - 116 - 4 - 20 - 20 - 15, h: Math.max(20, bottom - 10 - 20 - 20) });
   return Math.max(own, wish.scale ?? 0);

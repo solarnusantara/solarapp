@@ -1,13 +1,12 @@
 // One detail on a sheet: drawn in real millimetres with y up, placed in its own box at a standard scale.
 // Line weights: cut roof and concrete 0,5 (SEGMEN), parts 0,35 (RANGKA), hatching, leaders and dimensions 0,18.
-import { STRIP_X, TITLE } from "./frame";
+import { STRIP_X, TITLE, saidScale, upScale } from "./frame";
 import { dimension, textW, wrapText, Pen, type Layer } from "./pen";
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Item { n: number; text: string }
 type XY = [number, number];
 
-const SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 75, 100, 150, 200, 250, 500];
 /** Room around the drawing for dimensions (left, below) and item balloons (right). */
 const LEFT = 20, RIGHT = 16, TOP = 11;
 
@@ -28,13 +27,14 @@ export class Detail {
     this.listH = lines * 3 + (labels.length ? 3 : 0);
     const under = 5 + (o.dimsBelow ?? 2) * 5.5, w = box.w - LEFT - RIGHT, h = box.h - TOP - under - this.listH;
     const need = Math.max(real.w / w, real.h / h);
-    this.scale = o.scale ?? SCALES.find((s) => s >= need) ?? Math.ceil(need / 500) * 500;
+    // The largest standard scale of the printed sheet that fits.
+    this.scale = o.scale ?? upScale(need);
     this.x0 = box.x + LEFT + (w - real.w / this.scale) / 2;
     this.bottom = box.y + TOP + (h + real.h / this.scale) / 2;
     this.y1 = this.bottom;
     p.box("KOP_TIPIS", box.x, box.y, box.w, box.h);
     p.text(box.x + 3, box.y + 5, title.toUpperCase(), { h: 2.2, b: true, w: box.w - 32 });
-    p.text(box.x + box.w - 3, box.y + 5, `Skala 1:${String(this.scale).replace(".", ",")}`, { h: 1.8, a: "e" });
+    p.text(box.x + box.w - 3, box.y + 5, `Skala 1:${saidScale(this.scale)}`, { h: 1.8, a: "e" });
   }
   X = (x: number) => this.x0 + (x - this.real.x) / this.scale;
   Y = (y: number) => this.y1 - (y - this.real.y) / this.scale;
@@ -61,17 +61,32 @@ export class Detail {
   }
   /** Horizontal dimension under the drawing; each level is one row lower. */
   dimX(a: number, b: number, from: number, text: string, level = 0) {
-    const at = this.bottom + 5.5 + level * 5.5;
-    this.below = Math.max(this.below, level + 1);
-    this.dim("x", this.X(a), this.X(b), at, this.Y(from), text);
+    this.below = Math.max(this.below, level + this.clear(level, (l) => this.dim("x", this.X(a), this.X(b), this.bottom + 5.5 + l * 5.5, this.Y(from), text)) + 1);
   }
   /** Vertical dimension left of the drawing; each level is one column further out. */
   dimY(a: number, b: number, from: number, text: string, level = 0) {
-    const at = Math.min(this.X(this.real.x), this.X(from)) - 5 - level * 6;
-    this.left = Math.max(this.left, level + 1);
-    this.dim("y", this.Y(b), this.Y(a), Math.max(this.box.x + 4.5, at), this.X(from), text);
+    const near = Math.min(this.X(this.real.x), this.X(from)) - 5;
+    this.left = Math.max(this.left, level + this.clear(level, (l) => this.dim("y", this.Y(b), this.Y(a), Math.max(this.box.x + 4.5, near - l * 6), this.X(from), text)) + 1);
   }
-  private dim(dir: "x" | "y", a: number, b: number, at: number, from: number, text: string) { dimText(this.p, dir, a, b, at, from, text); }
+  private dim(dir: "x" | "y", a: number, b: number, at: number, from: number, text: string) {
+    // A value too long for its span is written past one end; where that leaves the box, it is centred instead.
+    dimText(this.p, dir, a, b, at, from, text, dir === "y" && Math.min(a, b) - 1.5 - textW(text, 1.8) < this.box.y + 7);
+  }
+  private values: Array<[number, number, number, number]> = [];
+  /** A value that would lie on an earlier one moves its dimension a level out. Returns how many levels it moved. */
+  private clear(level: number, draw: (level: number) => void): number {
+    const from = this.p.ents.length;
+    for (let up = 0; ; up++) {
+      draw(level + up);
+      const e = this.p.ents.slice(from).find((x) => x.k === "text");
+      if (e?.k !== "text") return up;
+      // The box the lettering takes, turned or not.
+      const w = textW(e.t, e.h), back = e.a === "m" ? w / 2 : e.a === "e" ? w : 0;
+      const r: [number, number, number, number] = e.rot ? [e.x - e.h, e.y - w + back, e.x, e.y + back] : [e.x - back, e.y - e.h, e.x - back + w, e.y];
+      if (up === 2 || !this.values.some((o) => r[0] < o[2] && o[0] < r[2] && r[1] < o[3] && o[1] < r[3])) { this.values.push(r); return up; }
+      this.p.ents.length = from;
+    }
+  }
   /** A numbered part; its balloon goes to the right side and the text to the list under the drawing. */
   item(x: number, y: number) { this.items.push({ text: this.labels[this.items.length] ?? "", to: [this.X(x), this.Y(y)] }); }
   note(x: number, y: number, t: string, a?: "m" | "e") { this.p.text(this.X(x), this.Y(y), t, { h: 1.8, a, clear: true }); }
@@ -96,12 +111,12 @@ export class Detail {
 }
 
 /** The dimension of the other sheets, with a text of our own: a sum of equal spacings, or a size nobody gave yet. */
-export function dimText(p: Pen, dir: "x" | "y", a: number, b: number, at: number, from: number, text: string) {
+export function dimText(p: Pen, dir: "x" | "y", a: number, b: number, at: number, from: number, text: string, centred = false) {
   const [lo, hi] = a < b ? [a, b] : [b, a], before = p.ents.length;
   dimension(p, dir, lo, hi, at, from, 0);
   p.ents.splice(before, p.ents.length - before, ...p.ents.slice(before).filter((e) => e.k !== "text"));
   if (!text) return;
-  const mid = (lo + hi) / 2, tight = textW(text, 1.8) > hi - lo;
+  const mid = (lo + hi) / 2, tight = !centred && textW(text, 1.8) > hi - lo;
   if (dir === "x") p.text(tight ? hi + 1.5 : mid, at - 0.9, text, { h: 1.8, a: tight ? undefined : "m", l: "UKURAN", clear: true });
   else p.text(at - 0.9, tight ? lo - 1.5 : mid, text, { h: 1.8, a: tight ? undefined : "m", rot: -90, l: "UKURAN", clear: true });
 }

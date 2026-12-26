@@ -40,7 +40,7 @@ export type CadTag =
 export type Ent = { cad?: CadTag; /** What it stands for in the design, so a click on the sheet finds it on the roof. Never exported. */ ref?: string; /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** A colour of its own, an AutoCAD number. */ aci?: number; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number; /** Line width in mm of paper instead of the layer's (the width of the box for an image); `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
   /** A raster picture. `rings` are its outlines, 0 to 1 within the box, for the CAD file, which holds no picture. */
   | { k: "image"; l: Layer; x: number; y: number; w: number; h: number; data: string; name?: string; rings?: number[][] }
-  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
+  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Parts the panes of a sheet; dropped when the sheet is cut into pages. */ divider?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
   | { k: "area"; l: Layer; rings: Pt[][]; fill: string; /** A mask: CAD keeps it as a wipeout. */ wipe?: true }
   | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim });
@@ -53,16 +53,26 @@ export interface Pane { x0: number; y0: number; x1: number; y1: number; scale: n
 export const PAPER_VIEW: View = { scale: 1, px: 0, py: 0, mx: 0, my: 0 };
 
 /** Paper width of a line of text with capitals `h` high. Measured generously, so nothing runs out of its cell. */
-export const textW = (t: string, h: number) => t.length * h * 0.8;
+export const textW = (t: string, h: number, bold?: boolean) => t.length * h * (bold ? 0.9 : 0.8);
 export function wrapText(t: string, w: number, h: number): string[] {
   const out: string[] = [];
   for (const word of t.split(" ")) { const last = out.at(-1); if (last === undefined || textW(`${last} ${word}`, h) > w) out.push(word); else out[out.length - 1] = `${last} ${word}`; }
   return out;
 }
+/** No lettering is composed smaller than this, in mm of an A3 sheet; larger paper prints it larger. */
+export const MIN_TEXT = 1.8;
+/** The width a line really takes in the drawing font, for deciding whether it has to shrink or wrap. */
+export const tightW = (t: string, h: number, bold?: boolean) => t.length * h * (bold ? 0.83 : 0.73);
+/** All of a text in lines no wider than `w`; a word longer than the line is broken. */
+export function wrapCell(t: string, w: number, h: number, bold?: boolean): string[] {
+  const n = Math.max(1, Math.floor(w / tightW("x", h, bold))), out: string[] = [];
+  for (const word of t.split(" ").flatMap((s) => s.match(new RegExp(`.{1,${n}}`, "g")) ?? [""])) { const last = out.at(-1); if (last === undefined || `${last} ${word}`.length > n) out.push(word); else out[out.length - 1] = `${last} ${word}`; }
+  return out;
+}
 /** Smaller letters first, then dots: a cut text must look cut. */
-export function fitText(t: string, w: number, h: number): { t: string; h: number } {
-  const small = Math.max(1.4, Math.min(h, (h * w) / Math.max(textW(t, h), 0.01)));
-  const n = Math.floor(w / (small * 0.8));
+export function fitText(t: string, w: number, h: number, bold?: boolean): { t: string; h: number } {
+  const small = Math.max(MIN_TEXT, Math.min(h, (h * w) / Math.max(tightW(t, h, bold), 0.01)));
+  const n = Math.floor(w / tightW("x", small, bold) + 1e-6);
   return { h: small, t: t.length > n ? `${t.slice(0, Math.max(1, n - 2))}..` : t };
 }
 
@@ -78,7 +88,7 @@ export class Pen {
   circle(l: Layer, x: number, y: number, r: number, fill?: string) { this.ents.push({ k: "circle", l, x, y, r, fill }); }
   text(x: number, y: number, t: string, o: { h?: number; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; l?: Layer; w?: number } = {}) {
     if (!t) return;
-    const f = o.w ? fitText(t, o.w, o.h ?? 1.8) : { t, h: o.h ?? 1.8 };
+    const f = o.w ? fitText(t, o.w, o.h ?? MIN_TEXT, o.b) : { t, h: Math.max(MIN_TEXT, o.h ?? MIN_TEXT) };
     this.ents.push({ k: "text", l: o.l ?? "TEKS", x, y, h: f.h, t: f.t, a: o.a, rot: o.rot, b: o.b, clear: o.clear });
   }
   /** Lines of text, returns the y below them. */
@@ -110,11 +120,11 @@ export function dimension(p: Pen, dir: "x" | "y", a: number, b: number, at: numb
   for (const e of p.ents.slice(first)) if (e.k === "line") e.part = true; else if (e.k === "text") e.dim = { a: P(a, from), b: P(b, from), at: P(a, at), turn: dir === "x" ? 0 : -90, mm };
 }
 
-/** A chain of dimensions between edges; edges closer than 2 mm on paper cannot carry a value and are joined. Returns whether it was drawn. */
+/** A chain of dimensions between edges; edges closer than 2,5 mm on paper cannot carry a value of their own and are joined. Returns whether it was drawn. */
 export function chain(p: Pen, dir: "x" | "y", edges: number[], at: number, from: number): boolean {
   const on = dir === "x" ? p.X : p.Y, out: number[] = [];
   const sorted = [...edges].sort((a, b) => a - b), last = sorted.at(-1)!;
-  for (const e of sorted) if (!out.length || on(e) - on(out[out.length - 1]) >= 2) out.push(e);
+  for (const e of sorted) if (!out.length || on(e) - on(out[out.length - 1]) >= 2.5) out.push(e);
   if (out.length > 1 && last - out[out.length - 1] > 1) out[out.length - 1] = last;
   if (out.length < 3 || out.length > 24) return false;
   for (let i = 1; i < out.length; i++) dimension(p, dir, on(out[i - 1]), on(out[i]), at, from, out[i] - out[i - 1]);

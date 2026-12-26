@@ -34,8 +34,6 @@ it("gives the canvas the very scale that PV-001 is drawn at, on every paper and 
   for (const [mw, extra] of [[0.1, {}], [2, {}], [2, { paper: "A1" }], [2, { paper: "A4" }], [0.1, { settings: { sheetScales: { layout: 2000 } } }]] as const) {
     const base = plant(mw), layout = { ...base, ...extra, settings: { ...(base as any).settings, ...(extra as any).settings } } as any, d = deriveDesign(layout, null);
     const sheet = drawingSet({ design: d, layout, project: null })!.sheets.find((x) => x.id === "layout")!;
-    // A4 is the A3 sheet made smaller, writing and all, so the canvas keeps the proportion of A3.
-    const onA3 = (extra as any).paper === "A4" ? drawingSet({ design: d, layout: { ...layout, paper: "A3" }, project: null })!.sheets.find((x) => x.id === "layout")!.scale : sheet.scale;
-    expect(layoutScale(d, layout), `${mw} MW ${JSON.stringify(extra)}`).toBe(onA3);
+    expect(layoutScale(d, layout), `${mw} MW ${JSON.stringify(extra)}`).toBe(sheet.scale);
   }
 }, 60000);

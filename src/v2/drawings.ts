@@ -16,6 +16,7 @@ import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
 import { extentOf, worldOf } from "./draw/emit";
 import { emitCad } from "./cad/emitCad";
 import type { World } from "./draw/model";
+import { splitSite, type SiteKind } from "./siteMap";
 import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "./roofKit";
 
 export type Rect = TurnedBox;
@@ -65,10 +66,12 @@ export interface Plan {
   only?: number;
   /** Free drawing of the drafter: lines, notes, dimensions. */
   draw?: World;
+  /** Streets, neighbouring buildings and the way in, for the site sheet. */
+  surroundings?: ReturnType<typeof splitSite>["around"];
 }
 
 /** Paper scales a drawing may have. */
-export const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 7500, 10000];
+export const SCALES = [1, 2, 5, 10, 20, 25, 40, 50, 75, 100, 125, 150, 200, 250, 400, 500, 750, 1000, 1250, 2000, 2500, 5000, 10000];
 
 /** Block letters as on a roof plan: A to Z, then AA. */
 export const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
@@ -118,7 +121,8 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
   const purlins = d.ground ? [] : [...new Set(inputs.roofs?.values() ?? [])].flatMap((f) => purlinLines(f).map(([a, b]) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
-  return { eaves: eavesOf(layout), off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  const { roof: draw, around: surroundings } = splitSite(worldOf(layout));
+  return { eaves: eavesOf(layout), off: offModules((layout?.segments ?? []) as any), draw, surroundings, purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {

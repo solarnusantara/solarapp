@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../v2/design";
 import { deadLoad } from "../v2/roof/deadLoad";
 import { strength } from "../v2/roof/strength";
+import { withRoofSlope } from "../v2/RoofTypeAsk";
 import { roof } from "../v2/roof/strength.fixture";
 import { ROOF_TYPES, roofPlanes, roofSlope, unknownSlopes } from "./roofPlanes";
 
@@ -41,5 +42,16 @@ describe("one slope rule", () => {
     l.settings.roofZones = { ...l.settings.roofZones, slopeDeg: { a: 8 } };
     expect(roofSlope(l, l.segments[0])).toBe(8);
     expect(roofPlanes(l, false)).toHaveLength(1);
+  });
+  it.each(["Genteng", "Metal, bentang lebar", "Metal, standing seam", "Carport"])("asks for the slope of %s under racks or spaced rows, and never takes it as level", (roofType) => {
+    const on = (more: object, seg: object = {}) => { const l = roof({ survey: { capacityKnM2: 1, roofType }, ...more }); Object.assign(l.segments[0], { tilt: 35 }, seg); return l; };
+    for (const l of [on({}, { rowSpacing: 500 }), on({ conditions: { rackingType: "tilted" } })]) {
+      expect(roofSlope(l, l.segments[0])).toBeNull();
+      expect(strength(deriveDesign(l, null), l).modules.some((m) => m.state === "ok")).toBe(false);
+      const told = withRoofSlope(l, "a", 35);
+      expect([unknownSlopes(told, false), roofSlope(told, told.segments[0])]).toEqual([[], 35]);
+    }
+    const gap = on({ conditions: { rackingType: "flush" } }, { rowSpacing: 500 });
+    expect(roofSlope(gap, gap.segments[0])).toBe(35);
   });
 });

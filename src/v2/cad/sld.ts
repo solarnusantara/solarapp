@@ -4,7 +4,7 @@ import type { ElectricalSolution } from "../../electricalEngine";
 import { dcPeakV, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
 import { BUILT_IN, breaking, type SiteData } from "../siteData";
-import type { Pen } from "./pen";
+import { wrapCell, type Pen } from "./pen";
 import { lightning } from "../lightning";
 import type { Join } from "../joins";
 import { stringsText, type StringPlan } from "./strings";
@@ -50,7 +50,8 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   shown.forEach((r, i) => {
     const from = p.ents.length;
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
-    const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3, q, { h: 1.8, w, b: !k }));
+    // A line longer than the column takes a second one.
+    const say = (y: number, ...t: string[]) => t.flatMap((q, k) => wrapCell(q, w, 1.8, !k).map((l) => [l, !k] as const)).forEach(([q, b], k) => p.text(tx, y + k * 3, q, { h: 1.8, b }));
     SYMBOL.array(p, x, 24);
     if (opt) { SYMBOL.optimiser(p, x, 39); p.text(x - 5, 40, `OP${opt.per ? ` 1:${opt.per}` : ""}`, { h: 1.8, a: "e" }); }
     say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`, ...(opt ? [opt.per ? `${num(mine.reduce((a, q) => a + Math.ceil(q.at.length / opt.per!), 0))} optimiser 1:${opt.per}` : "optimiser, jumlah belum ada"] : []));
@@ -91,7 +92,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   // Surge protection hangs between the busbar and earth, never the electrode on a phase.
   const sx = Math.max(X0 + step * (shown.length - 0.5) - 6, c + 70), sw = Math.min(40, X1 - sx - 5);
   p.line("KABEL_AC", [sx, BUS], [sx, 155]); SYMBOL.fuse(p, sx, 159); p.line("SIMBOL", [sx, 163], [sx, 167]); SYMBOL.spd(p, sx, 170); p.line("PE", [sx, 173], [sx, PE_BAR]);
-  p.text(sx + 3.5, 159.5, "Fuse menurut datasheet SPD", { w: sw });
+  wrapCell("Fuse menurut datasheet SPD", sw, 1.8).forEach((l, i, all) => p.text(sx + 3.5, 159.5 - (all.length - 1 - i) * 2.6, l));
   p.text(sx + 3.5, 169.5, `FA1 SPD AC tipe ${lightning(site).spd}`, { b: true, w: sw }); p.text(sx + 3.5, 172.5, `Uc ${num(inc.spdUc)} V`, { w: sw });
   p.line("KABEL_AC", [c, BUS], [c, 161]); SYMBOL.breaker(p, c, 166); p.line("KABEL_AC", [c, 171], [c, y], [c + 14, y]);
   p.text(c + 5, 165, `QA0 incomer ${num(inc.incomerA)} A`, { b: true, w: cw }); p.text(c + 5, 168, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, { w: cw }); p.text(c + 5, 171, icu, { w: cw });

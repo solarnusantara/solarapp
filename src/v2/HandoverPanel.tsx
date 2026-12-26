@@ -100,6 +100,7 @@ export function SignTexts({ data, signs }: { data: StudioData; signs: Sign[] }) 
     <Section title="Tulisan label dan rambu">
       {signs.map((s, i) => <TextField key={s.id} label={`${i + 1}. ${s.where}`} value={s.text} onCommit={(v) => void save("signs", s.id, v || undefined)} />)}
       <p className="s2-note">Kosongkan untuk kembali ke usulan.</p>
+      {signs.some((s) => s.id === "optimiser" || s.id === "rsd") && <p className="s2-note">Label optimiser dan rapid shutdown tidak diusulkan: salin dari manual pabrik. Isi &quot;tidak ada&quot; bila fungsinya tidak dipakai.</p>}
       {note}
     </Section>
   );
