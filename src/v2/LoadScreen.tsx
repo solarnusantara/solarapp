@@ -24,6 +24,8 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   const mounting = mountingInputs(layout);
   const member: MemberInputs = { ...DEFAULT_MEMBER, ...((layout?.settings as any)?.member ?? {}) };
   const t = useMemo(() => takeoffOf(d.ground, d.roofPanels, mounting), [d.ground, d.roofPanels, JSON.stringify(mounting)]);
+  // Purlins of a roof are worked by the one strength check, so this screen, the map and the sheets agree.
+  const found = useMemo(() => strength(d, layout), [d, layout]), purlin = found.purlin;
   if (!d.modules) return (
     <Screen label="Beban struktur"><Title>Beban struktur</Title>
       <Empty title="Belum ada modul" body="Beban dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
@@ -33,8 +35,6 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   const { kg, oneType } = moduleKg(layout, d), zi = zoneInputs(layout), flat = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
   // The pressure the zone checks use: with the topographic factor once it is confirmed.
   const wind = flat && { ...flat, q: flat.q * (d.ground ? 1 : zi.kzt ?? 1) };
-  // Purlins of a roof are worked by the one strength check, so this screen, the map and the sheets agree.
-  const found = useMemo(() => strength(d, layout), [d, layout]), purlin = found.purlin;
   const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
   // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
