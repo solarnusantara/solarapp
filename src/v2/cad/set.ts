@@ -142,7 +142,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   planSheet({
     id: "mounting", no: "PV-003", title: d.ground ? "Rencana gording dan tiang" : "Rencana rel", kind: "mounting",
     table: mountTable(d, layout, plan, count),
-    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
+    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
     notes: [
       inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
       ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),

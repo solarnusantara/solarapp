@@ -5,42 +5,42 @@ import { NumberField } from "./LayoutFrame";
 import { PAPER_CSS } from "./DrawingsScreen";
 import { fitScale } from "./drawings";
 import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
-import { mountingInputs, type Box, type MountingInputs, type Run } from "./mounting";
+import { mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import type { ModuleId } from "./steps";
-import { around, outline, placed, spin } from "../pv/turned";
+import { around, outline } from "../pv/turned";
+import { onRoof } from "../pv/slope";
 import { Card, Empty, Screen, Section, Status, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 const NO_POSTS: Array<{ x: number; y: number }> = [];
 
-/** Plan of one segment. A single path per kind keeps a large segment cheap to draw. */
-function Plan({ runs, name, posts, rail }: { runs: Run[]; name: string; posts: Array<{ x: number; y: number }>; rail: string }) {
-  const { modules, rails, clamps, box, unit } = useMemo(() => {
-    let modules = "", rails = "", clamps = "";
-    const b = around(runs.flatMap((r) => r.panels.map((p) => placed(p, r.rot ?? 0)))), x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
-    for (const r of runs) {
-      const line = (ax: number, ay: number, bx: number, by: number) => { const p = spin({ x: ax, y: ay }, r.rot ?? 0), q = spin({ x: bx, y: by }, r.rot ?? 0); return `M${p.x} ${p.y}L${q.x} ${q.y}`; };
-      for (const p of r.panels) modules += outline(placed(p, r.rot ?? 0));
-      for (const f of [0.25, 0.75]) {
-        const c = r.at + r.depth * f, over = 150;
-        rails += r.along === "x" ? line(r.from - over, c, r.to + over, c) : line(c, r.from - over, c, r.to + over);
-        for (const p of r.panels.slice(1)) clamps += r.along === "x" ? line(p.x - 90, c, p.x + 70, c) : line(c, p.y - 90, c, p.y + 70);
-      }
+/** Plan of one segment, from the same rails as the quantities. A single path per kind keeps a large segment cheap to draw. */
+function Plan({ panels, real, inputs, ground, name, posts, rail }: { panels: Box[]; real: Box[]; inputs: MountingInputs; ground: boolean; name: string; posts: Array<{ x: number; y: number }>; rail: string }) {
+  const { modules, rails, clamps, supports, box, unit } = useMemo(() => {
+    let modules = "", rails = "", clamps = "", supports = "";
+    const b = around(panels), x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+    for (const p of panels) modules += outline(p);
+    for (const r of railLayout(runsOf(ground, real), inputs).rails) {
+      const at = (v: number) => { const q = toPlan(r.roof, pointOn(r, v), r.rot ?? 0); return `${q.x} ${q.y}`; };
+      rails += `M${at(r.s0)}L${at(r.s1)}`;
+      for (const v of r.mids) clamps += `M${at(v - 80)}L${at(v + 80)}`;
+      for (const v of r.ends) clamps += `M${at(v)}h0`;
+      if (!ground) for (const v of r.supports ?? []) supports += `M${at(v)}h0`;
     }
     const pad = Math.max(x1 - x0, y1 - y0) * 0.03;
-    return { modules, rails, clamps, box: [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad], unit: Math.max(x1 - x0, y1 - y0) / 400 };
-  }, [runs]);
+    return { modules, rails, clamps, supports, box: [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad], unit: Math.max(x1 - x0, y1 - y0) / 400 };
+  }, [panels, real, inputs, ground]);
   return (
     <figure className="s2-mount-plan">
-      <svg viewBox={box.join(" ")} role="img" aria-label={`${name}, tampak atas dengan ${rail.toLowerCase()} dan mid clamp`}>
+      <svg viewBox={box.join(" ")} role="img" aria-label={`${name}, tampak atas dengan ${rail.toLowerCase()}, clamp dan dudukan`}>
         <path d={modules} fill="#1f3a6b" stroke="#6f9be8" strokeWidth={unit * 0.6} />
         <path d={rails} stroke="var(--bar)" strokeWidth={unit * 1.3} />
-        <path d={clamps} stroke="#fff" strokeWidth={unit * 3} />
-        <path d={posts.map((p) => `M${p.x} ${p.y}h0`).join("")} stroke="var(--warn)" strokeWidth={unit * 6} strokeLinecap="round" />
+        <path d={clamps} stroke="#fff" strokeWidth={unit * 3} strokeLinecap="round" />
+        <path d={supports + posts.map((p) => `M${p.x} ${p.y}h0`).join("")} stroke="var(--warn)" strokeWidth={unit * (posts.length ? 6 : 3.5)} strokeLinecap="round" />
       </svg>
-      <figcaption><span><i style={{ background: "var(--bar)" }} />{rail}, 2 per baris</span><span><i style={{ background: "#fff" }} />Mid clamp</span>{posts.length > 0 && <span><i style={{ background: "var(--warn)" }} />Tiang</span>}</figcaption>
+      <figcaption><span><i style={{ background: "var(--bar)" }} />{rail}, 2 per baris</span><span><i style={{ background: "#fff" }} />Clamp</span>{(posts.length > 0 || supports !== "") && <span><i style={{ background: "var(--warn)" }} />{posts.length ? "Tiang" : "Dudukan"}</span>}</figcaption>
     </figure>
   );
 }
@@ -56,7 +56,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
   const { design, layout, session } = data, ground = design.ground;
   const inputs = useMemo(() => mountingInputs(layout), [layout]);
   const parts = useMemo(() => (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length)
-    .map((s) => ({ id: s.id, name: s.name, runs: runsOf(ground, s.panels as Box[]) })), [layout?.segments, ground]);
+    .map((s) => ({ id: s.id, name: s.name, panels: s.panels as Box[], real: onRoof(s.panels as Box[], s), runs: runsOf(ground, s.panels as Box[]) })), [layout?.segments, ground]);
   const whole = useMemo(() => runsOf(ground, design.panels), [ground, design.panels]);
   const [pick, setPick] = useState<string | null>(null);
   if (!design.modules) return (
@@ -64,7 +64,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
       <Empty title="Belum ada modul" body="Rel dan clamp dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
     </Screen>
   );
-  const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", runs: whole };
+  const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", panels: design.panels as Box[], real: design.roofPanels as Box[], runs: whole };
   const t = takeoffOf(ground, design.roofPanels, inputs), { quantities, loads } = mountingRows(design, layout);
   const part = ground ? groundParts(layout, design).find((p) => p.id === shown.id) ?? null : null;
   const g = ground ? groundTakeoff(partsTables(layout, design), inputs) : null, section = part && sectionOf(part, inputs);
@@ -90,7 +90,14 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label={ground ? "Panjang batang gording" : "Panjang batang rel"} unit="m" digits={2} min={1} max={12} value={inputs.railStockM} onCommit={(v) => set({ railStockM: v })} />
         <NumberField label="Cadangan potongan" unit="%" digits={1} min={0} max={50} value={inputs.wastePct} onCommit={(v) => set({ wastePct: v })} />
         {!ground && <NumberField label="Jarak dudukan" unit="m" digits={2} min={0.2} max={5} value={inputs.supportSpacingM ?? NaN} onCommit={(v) => set({ supportSpacingM: v })} onClear={() => set({ supportSpacingM: null })} />}
+        <NumberField label="Jarak rel dari ujung modul" unit="mm" min={1} max={2000} value={inputs.railOffsetMm ?? NaN} onCommit={(v) => set({ railOffsetMm: v })} onClear={() => set({ railOffsetMm: null })} />
+        <p className="s2-note">Kosong: seperempat sisi modul.</p>
+        {!ground && <label className="s2-check"><input type="checkbox" className="s2-check" checked={!!inputs.stagger} onChange={(e) => set({ stagger: e.target.checked })} />Dudukan dua rel dibuat selang-seling</label>}
         <NumberField label={ground ? "Berat gording" : "Berat rel"} unit="kg/m" digits={2} min={0.1} max={20} value={inputs.railKgPerM ?? NaN} onCommit={(v) => set({ railKgPerM: v })} onClear={() => set({ railKgPerM: null })} />
+      </Section>
+      <Section title="Aturan pabrik dan lapangan">
+        <p className="s2-note">Ujung rel, kantilever, sambungan muai, zona clamp{ground ? "" : " dan letak gording"} diisi di Data lapangan.</p>
+        <button type="button" className="s2-btn is-wide" onClick={() => go("site")}>Buka Data lapangan</button>
       </Section>
       <Section title="Angin">
         <NumberField label="Kecepatan angin dasar" unit="m/s" digits={1} min={10} max={100} value={inputs.windMs ?? NaN} onCommit={(v) => set({ windMs: v })} onClear={() => set({ windMs: null })} />
@@ -112,12 +119,15 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         <Card label={ground ? "Gording" : "Rel"} value={num(t.railM)} unit="m" note={`${num(t.bars)} batang ${num(inputs.railStockM, 2)} m`} />
         <Card label="Clamp" value={num(t.midClamps + t.endClamps)} unit="pcs" note={`${num(t.midClamps)} mid, ${num(t.endClamps)} end`} />
 {g ? <><Card label="Meja" value={num(g.tables)} unit="meja" note={`Paling banyak ${num(g.mostRows)} baris modul`} /><Card label="Tiang" value={g.posts === null ? "-" : num(g.posts)} unit="pcs" note={g.posts === null ? "Isi jarak dan jumlah tiang" : `${num(g.frames)} rangka`} /></>
-          : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Tiap ${num(inputs.supportSpacingM, 2)} m`} />}
+          : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Paling jauh ${num(inputs.supportSpacingM, 2)} m`} />}
       </div>
       <Section title="Tampak atas" end={parts.length > 1 && <select className="s2-select" aria-label="Segmen" value={shown.id} onChange={(e) => setPick(e.target.value)}>{parts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}>
-        <Plan runs={shown.runs} name={shown.name} rail={ground ? "Gording" : "Rel"} posts={ground ? postPoints(groundTables(shown.runs), inputs) : NO_POSTS} />
+        <Plan panels={shown.panels} real={shown.real} inputs={inputs} ground={ground} name={shown.name} rail={ground ? "Gording" : "Rel"} posts={ground ? postPoints(groundTables(shown.runs), inputs) : NO_POSTS} />
         {g && g.mostRows > 4 && <p className="s2-note is-warn">Ada meja dengan {num(g.mostRows)} baris modul. Atur baris per meja dan jarak antar meja di Layout. <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>}
       </Section>
+      {t.issues.length > 0 && <Section title="Perlu dicek">
+        {t.issues.map((x) => <p key={x.code} className={`s2-note ${x.level === "fail" ? "is-error" : "is-warn"}`}>{x.text}</p>)}
+      </Section>}
       {part && <Section title="Tampak samping">
         {section ? <div className="s2-paper"><style>{PAPER_CSS}</style><svg className="dw" viewBox="0 0 250 100" role="img" aria-label={`Potongan meja ${shown.name}`}><rect width={250} height={100} style={{ fill: "#fff" }} /><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 240, h: 92 })} area={{ x: 5, y: 4, w: 240, h: 92 }} /></svg></div>
           : <p className="s2-note">Isi jarak bebas ke tanah untuk melihat potongan meja.</p>}

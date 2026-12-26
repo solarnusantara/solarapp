@@ -70,7 +70,7 @@ function attachment(p: Pen, box: Box, c: Ctx) {
     d.poly("RANGKA", [[a - 22, H - 8], [a - 22, H + 24], [a + 22, H + 24], [a + 22, H - 8], [a + 10, H - 8], [a + 10, H + 10], [a - 10, H + 10], [a - 10, H - 8]], "#fff");
     d.line("RANGKA", [a - 36, H + 2], [a - 9, H + 2]); d.rect("RANGKA", a - 42, H - 4, 8, 12, "#fff");
     railAndModule(d, a + 4, H + 24, frame);
-    d.item(b - 60, 0); d.item(a + 18, H); d.item(a - 40, H + 2); d.item(a + 22, H + 40); d.item(a + 80, H + 64 + frame / 2); d.item(a - 9, H + 6);
+    d.item(b - 8, 0); d.item(a + 18, H); d.item(a - 40, H + 2); d.item(a + 22, H + 40); d.item(a + 80, H + 64 + frame / 2); d.item(a - 9, H + 6);
     d.dimX(a, b, -40, `lipatan ${mmText(s.seamPitchMm)}`); d.dimY(0, H, -40, mmText(s.seamHeightMm)); d.dimY(0, H + 64, -40, mmText(s.standOffMm), 1);
     d.end();
   } else if (kind === "tile") {
@@ -99,7 +99,7 @@ function attachment(p: Pen, box: Box, c: Ctx) {
     d.rect("RANGKA", x - 15, 15, 30, 40, "#fff");
     railAndModule(d, x, 55, frame);
     d.item(40, -t + 20); d.item(60, 3); d.item(edge + plate * 0.82, -depth / 2); d.item(edge + plate - 8, 10); d.item(x + 15, 35); d.item(x + 20, 75); d.item(x + 80, 95 + frame / 2);
-    d.dimX(edge, edge + plate, -t, `pelat ${mmText(s.basePlateMm)}`); d.dimX(0, x, -t, `tepi dak ≥ ${mmText(s.edgeMinMm)}`, 1); d.dimY(-depth, 0, edge + plate * 0.18, `tanam ${mmText(s.anchorDepthMm)}`);
+    d.dimX(edge, edge + plate, -t, `pelat ${mmText(s.basePlateMm)}`, 1); d.dimX(0, edge + plate * 0.18, -t, `tepi dak ≥ ${mmText(s.edgeMinMm)}`); d.dimY(-depth, 0, edge + plate * 0.18, `tanam ${mmText(s.anchorDepthMm)}`);
     d.end();
   } else {
     p.box("KOP_TIPIS", box.x, box.y, box.w, box.h);
@@ -131,7 +131,7 @@ function clamp(p: Pen, box: Box, c: Ctx, mid: boolean) {
   d.rect("RANGKA", bolt - 6, t + 4, 12, 6, "#fff"); d.line("RANGKA", [bolt, t + 4], [bolt, -8]); d.rect("RANGKA", bolt - 7, -10, 14, 5, "#111");
   d.item(left + 25, -25); d.item(left + 10, t / 2); d.item(mid ? gap / 2 + lap - 1 : -lap + 1, t + 2); d.item(bolt, -7);
   d.dimY(0, t, left, mmText(c.thick));
-  if (mid) { d.dimX(-gap / 2, gap / 2, -40, `celah ${mmText(c.plan.blocks[0]?.gap)}`); d.dimX(gap / 2, gap / 2 + lap, -40, `tutup ${mmText(s.clampOverlapMm)}`, 1); }
+  if (mid) { d.dimX(-gap / 2, gap / 2, -40, `celah ${mmText(c.plan.blocks[0]?.gap)}`, 1); d.dimX(gap / 2, gap / 2 + lap, -40, `tutup ${mmText(s.clampOverlapMm)}`); }
   else { d.dimX(0, over, -40, `lebih ${mmText(s.endOverhangMm)}`); d.dimX(-lap, 0, -40, `tutup ${mmText(s.clampOverlapMm)}`, 1); }
   d.end();
 }

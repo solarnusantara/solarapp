@@ -5,8 +5,9 @@ import type { StudioDesign } from "../design";
 import { fitScale, type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone } from "../mounting";
+import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines } from "../mounting";
 import { needs } from "../mountingSite";
+import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
 import { APPROVAL, attachSheet, inverterSheet, sheet, source, strip, supportSheets, type Draft } from "./details";
@@ -41,6 +42,8 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   const view: View = { scale, px: area.x + (area.w - all.w / scale) / 2, py: area.y + (area.h - all.h / scale) / 2, mx: all.x, my: all.y }, p = new Pen(view);
   if (roof) p.mLine("SEGMEN", roof, true);
   for (const m of mods) p.mBox("PV_MODUL", m);
+  const purlins = frame && !d.ground ? purlinLines(frame) : [];
+  for (const l of purlins) p.mLine("FONDASI", l.map((q) => turn(toReal(frame!, spin(q, -frame!.rot)))));
   /** Distance across the rails: up from the eave, or right from the left edge. */
   const across = (l: (typeof lines)[number]) => (flat ? y1 - l.a.y : l.a.x - x0);
   /** Distance along a rail, same references. */
@@ -91,7 +94,9 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   ];
   strip(p, [
     `Ukur jarak rel dari ${flat ? (roof ? "tepi bawah atap (lisplang)" : "sisi bawah array") : roof ? "tepi kiri atap, dilihat dari bawah" : "sisi kiri array"}. Tandai dulu di atap, baru pasang.`,
-    ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain ada di DXF lembar ini.`] : []),
+    ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain tidak muat di tabel, dudukannya belum tercetak.`] : []),
+    ...(purlins.length ? ["Garis putus-putus adalah gording atap."] : []),
+    ...takeoffOf(d.ground, panels, inputs).issues.map((x) => x.text),
     ...(names.length <= 60 ? [`Jarak tiap rel: ${names.join(", ")}.`] : [`${names.length} rel. Jarak tiap rel dibaca dari DXF lembar ini.`]),
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
@@ -100,7 +105,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
 }
 
 /** Edge and corner strips hatched on the roofs, with what each zone holds. */
-function zoneSheet(d: StudioDesign, inputs: MountingInputs, plan: Plan): Draft | null {
+function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
   const frames = [...new Set(inputs.roofs?.values() ?? [])].filter((f) => f.zones && f.plan.length);
   const t = frames.length ? takeoffOf(false, d.roofPanels, inputs) : null;
   if (!t?.zones) return null;
@@ -138,7 +143,7 @@ function zoneSheet(d: StudioDesign, inputs: MountingInputs, plan: Plan): Draft |
   p.circle("DUDUKAN", STRIP_X + 6, 183, 0.8, "#fff"); p.text(STRIP_X + 15, 183.8, "Dudukan");
   scaleBar(p, 26, 191, scale);
   const missing: Gap[] = [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...(z.spacingM.edge && z.spacingM.corner ? [] : [{ text: "Jarak dudukan zona tepi dan sudut, dari ahli struktur", to: "mounting" as const }])];
-  strip(p, ["Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
+  strip(p, [source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
   return sheet("wind-zones", "ST-002", "Zona angin atap dan dudukan", p, missing, "Gambar tata letak");
 }
 function holds(poly: Pt[], p: Pt): boolean {
@@ -170,7 +175,7 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   const top = hh + L * Math.sin(t) + Math.max(par, stand + thick + (lean ? (rows[0][1] - rows[0][0]) * Math.sin((lean * Math.PI) / 180) : 0)) + 300, W = L * Math.cos(t);
   const p = new Pen();
   const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${b.name}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
-    ["Muka tanah", "Dinding bangunan", `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(d.site.parapetMm)}`] : [])], { dimsBelow: 3 });
+    ["Muka tanah", "Dinding bangunan", survey.roofType === "Dak beton" ? "Pelat dak beton" : `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(d.site.parapetMm)}`] : [])], { dimsBelow: 3 });
   det.line("TANAH", [-600, 0], [W + 600, 0]);
   for (const s of [0, W]) det.rect("RANGKA", s - (s ? 150 : 0), 0, 150, s ? hh + L * Math.sin(t) - 150 : hh - 150);
   det.poly("SEGMEN", [pt(eave), pt(ridge), pt(ridge, -150), pt(eave, -150)], "#fff");
@@ -232,6 +237,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
   if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx)];
   return out.filter((x): x is Draft => !!x);
 }

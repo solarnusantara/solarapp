@@ -61,6 +61,21 @@ export function mountingInputs(layout: SavedLayout | null): MountingInputs {
 export const toPlan = (r: RoofFrame | undefined, q: P, rot = r?.rot ?? 0): P => spin(r ? { x: r.o.x + r.f.x * (q.x - r.o.x), y: r.o.y + r.f.y * (q.y - r.o.y) } : q, rot);
 export const toReal = (r: RoofFrame, q: P): P => ({ x: r.o.x + (q.x - r.o.x) / r.f.x, y: r.o.y + (q.y - r.o.y) / r.f.y });
 
+/** Purlins as they are seen from above, cut to the roof edge. */
+export function purlinLines(r: RoofFrame): Array<[P, P]> {
+  if (!r.purlins) return [];
+  const { axis, at } = r.purlins, other = axis === "x" ? "y" : "x", real = r.plan.map((q) => toReal(r, q)), out: Array<[P, P]> = [];
+  for (const v of at) {
+    // The half-open test counts a corner once; the nudge keeps a purlin on the very edge.
+    const lo = Math.min(...real.map((q) => q[axis])), hi = Math.max(...real.map((q) => q[axis])), c = Math.min(Math.max(v, lo + 0.01), hi - 0.01), hit: number[] = [];
+    real.forEach((a, i) => { const b = real[(i + 1) % real.length]; if ((a[axis] <= c) !== (b[axis] <= c)) hit.push(a[other] + ((c - a[axis]) / (b[axis] - a[axis])) * (b[other] - a[other])); });
+    hit.sort((a, b) => a - b);
+    const end = (w: number) => toPlan(r, axis === "x" ? { x: v, y: w } : { x: w, y: v });
+    for (let i = 0; i + 1 < hit.length; i += 2) out.push([end(hit[i]), end(hit[i + 1])]);
+  }
+  return out;
+}
+
 /** Purlins and zones per module; only segments that have something of either to say, or a slope to draw on. */
 export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
   const out = new Map<number, RoofFrame>(), set = (layout?.settings ?? {}) as any, site = set.siteData ?? {}, zones = set.roofZones ?? {};
@@ -167,7 +182,7 @@ export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; bre
       const now = parts[parts.length - 1];
       if (i.maxRailM && now.length && hi(p) + over - start > i.maxRailM * 1000 + EPS) {
         start = (hi(now[now.length - 1]) + lo(p)) / 2 + (i.breakGapMm ?? 0) / 2;
-        parts.push([p]); breaks++;
+        parts.push([p]); breaks += RAILS;
         const joint = lo(p) - hi(now[now.length - 1]);
         if (joint < 2 * over + (i.breakGapMm ?? 0) - EPS) flag("break-gap", joint);
       } else now.push(p);
@@ -272,7 +287,7 @@ function supportsOf(r: Rail, i: MountingInputs, purlins: RoofFrame["purlins"], f
 
 export interface Takeoff {
   modules: number; runs: number; rails: number; railM: number; bars: number; splices: number; midClamps: number; endClamps: number; supports: number | null;
-  /** Expansion breaks, over all rails. */
+  /** Expansion breaks, over all rails: each adds a rail end pair and a bonding jumper. */
   breaks: number; issues: Issue[];
   /** Clamps and supports by wind zone, once the edge width is known. */
   zones: Record<Zone, { clamps: number; supports: number; modules: number }> | null;

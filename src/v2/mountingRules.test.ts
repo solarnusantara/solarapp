@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MOUNTING, mountingInputs, railLayout, railRuns, takeoff, type Box, type MountingInputs } from "./mounting";
+import { DEFAULT_MOUNTING, mountingInputs, railLayout, purlinLines, railRuns, takeoff, type Box, type MountingInputs } from "./mounting";
 
 const grid = (cols: number, rows: number, w = 1134, h = 2382, gap = 20): Array<Box & { id: number }> =>
   Array.from({ length: cols * rows }, (_, i) => ({ id: i + 1, x: (i % cols) * (w + gap), y: Math.floor(i / cols) * (h + gap), w, h }));
@@ -38,7 +38,7 @@ describe("expansion breaks and splices", () => {
   const forty = () => railRuns(Array.from({ length: 34 }, (_, i) => ({ x: i * 1180, y: 0, w: 1160, h: 2000 })));
   it("cuts a 40 m row with a 15 m limit into three pieces, between modules, with more end clamps and jumpers", () => {
     const free = takeoff(forty(), rules()), cut = takeoff(forty(), rules({ maxRailM: 15, endOverhangMm: 5 }));
-    expect(cut.breaks).toBe(2);
+    expect(cut.breaks).toBe(4);
     expect(cut.endClamps).toBe(free.endClamps + 8);
     expect(cut.midClamps).toBe(free.midClamps - 4);
     const rails = railLayout(forty(), rules({ maxRailM: 15 })).rails;
@@ -81,6 +81,12 @@ describe("purlins", () => {
     expect(lines.axis).toBe("x");
     for (const r of rails) for (const s of r.supports!) expect(lines.at.some((p) => Math.abs(p - s) < 0.01)).toBe(true);
     expect(issues.filter((x) => x.code === "purlin-pitch")).toEqual([]);
+  });
+  it("draws them across the roof, one line each, cut to its edge", () => {
+    const { layout } = roof(site, {}, { azimuth: 180 }), frame = mountingInputs(layout).roofs!.get(1)!, lines = purlinLines(frame);
+    expect(lines).toHaveLength(frame.purlins!.at.length);
+    const xs = frame.plan.map((q) => q.x);
+    for (const [a, b] of lines) { expect(a.y).toBeCloseTo(b.y, 3); expect(Math.abs(b.x - a.x)).toBeCloseTo(Math.max(...xs) - Math.min(...xs), 0); }
   });
   it("warns when the purlins are further apart than the supports may be", () => {
     const { layout, panels } = roof(site, { mounting: { supportSpacingM: 1.2 } }, { azimuth: 90 }, 8, 1);

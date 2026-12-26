@@ -6,6 +6,7 @@ import { num } from "./format";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
+import { mountingParts } from "./mountingParts";
 import { ASSUMED, kitLines, supportFor } from "./roofKit";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
@@ -56,6 +57,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     add("sync-mt-end", "Mounting", "End clamp", "", "pcs", t.endClamps, "Struktur dan mounting");
     const hold = supportFor(layout);
     if (!g) add("sync-mt-support", "Mounting", hold.name, hold.spec, "pcs", t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports, t.supports === null ? `Asumsi tiap ${num(ASSUMED.supportM, 1)} m, isi di Struktur` : `Tiap ${num(m.supportSpacingM, 2)} m`);
+    for (const l of mountingParts(d, layout, t, g ? g.posts : t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   }
   for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   add("sync-earth", "Grounding", "Elektroda bumi", "", "set", null, "Desain grounding belum ada");
