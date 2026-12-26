@@ -95,11 +95,14 @@ const both = (a?: Blocker, b?: Blocker): Blocker | undefined => (!a || !b ? a ??
   return !f || !g ? f ?? g : (x, y) => f(x, y) || g(x, y);
 });
 
+/** What shades besides drawn obstacles: parapets, and the row in front. */
+export const buildingShade = (walls: Parapet[], tables: Table[]): Blocker | undefined => both(parapetShade(walls), rowShade(tables));
+
 /** Whether anything here can shade a module at all. */
 export const canShade = (layout: SavedLayout | null, ground: boolean, obstacles: Obstacle[]): boolean =>
   obstacles.some((o) => o.heightM > 0) || parapetsOf(layout).length > 0 || rowShade(rackTables(layout, ground)) !== undefined;
 
 /** Part of a year's direct sun each of these modules loses, 0 to 1, under a clear sky. */
 export function moduleLoss(layout: SavedLayout | null, ground: boolean, panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }>, obstacles: Obstacle[], lat: number, north: number): Float64Array {
-  return moduleShade(panels, obstacles, lat, north, both(parapetShade(parapetsOf(layout)), rowShade(rackTables(layout, ground))));
+  return moduleShade(panels, obstacles, lat, north, buildingShade(parapetsOf(layout), rackTables(layout, ground)));
 }

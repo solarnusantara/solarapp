@@ -5,6 +5,8 @@ import { drawingSet } from "../cad/set";
 import { deriveDesign } from "../design";
 import { planOf } from "../drawings";
 import { ruleWarnings } from "./warn";
+import { loadNotes } from "../mountingParts";
+import { zonesRequest } from "../roofZones.data";
 import { ballastPlan } from "./ballast";
 import { ladderOf, laddersOf, onEdge, putLadder } from "./ladder";
 import { applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
@@ -105,5 +107,28 @@ describe("equipment fence", () => {
     const l = doc({}, { roofLines: { f: { kind: "fence", points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 2000 }] } } });
     expect(setOf(l).sheets.find((s) => s.no === "PV-001")!.ents.some((e) => e.l === "PAGAR")).toBe(true);
     expect(lines(l).find((x) => x.id === "sync-kit-fence")).toMatchObject({ quantity: 6, unit: "m" });
+  });
+});
+
+describe("one ballast truth", () => {
+  const sure = doc({ ...ballasted.settings, mounting: { supportSpacingM: 1.5, railKgPerM: 1 }, roofZones: { ...ballasted.settings.roofZones, friction: 0.6, safety: 1.5, ballastSource: "M", blocks: { a: 999 } } });
+  const bill = (l: any) => lines(l).find((x) => x.id === "sync-ballast")?.quantity;
+  it("gives the wind check, the dead load note and the bill the same number", () => {
+    const d = deriveDesign(sure, null), sum = bill(sure)!;
+    const s = zonesRequest(sure, d)!.scene.structural.segments[0];
+    expect(s.ballast!.block_count).toBe(sum);
+    expect(loadNotes(d, sure, 30).join(" ")).toContain(`pemberat ${(sum * 20).toLocaleString("id-ID")} kg`);
+  });
+  it("still loads the roof when sliding cannot be checked, and is not understated while the count is open", () => {
+    const loose = doc({ ...sure.settings, roofZones: { edgeM: 1.5, ballastKg: 20 } });
+    const s = zonesRequest(loose, deriveDesign(loose, null))!.scene.structural.segments[0], bare = zonesRequest(doc({ mounting: sure.settings.mounting }), deriveDesign(loose, null))!.scene.structural.segments[0];
+    expect(s.ballast).toBeNull();
+    expect(s.racking_mass_kg!.value - bare.racking_mass_kg!.value).toBeCloseTo(bill(loose)! * 20);
+    const open = doc({ ...loose.settings, ballast: { per: { interior: 2 } } });
+    expect(zonesRequest(open, deriveDesign(open, null))!.scene.structural.segments[0].racking_mass_kg).toBeNull();
+  });
+  it("keeps a project that typed blocks per segment", () => {
+    const typed = doc({ roofZones: { ballastKg: 20, blocks: { a: 40 } } });
+    expect(bill(typed)).toBe(40);
   });
 });

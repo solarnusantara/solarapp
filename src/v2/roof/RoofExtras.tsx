@@ -41,7 +41,7 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
           <NumberField label="Berat per blok" unit="kg" digits={1} min={1} max={200} value={z.ballastKg ?? NaN} onCommit={(v) => put("roofZones", { ballastKg: v })} onClear={() => put("roofZones", { ballastKg: null })} />
         </div>
         <TextField label="Alas pelindung membran" value={b?.pad ?? ""} onCommit={(v) => put("ballast", { pad: v })} />
-        {plan ? <><Row label="Alas" value={num(plan.bases.length)} /><Row label="Blok" value={plan.blocks === null ? "belum lengkap" : num(plan.blocks)} />{plan.missing.map((m) => <p key={m} className="s2-note is-warn">{m}.</p>)}<p className="s2-note">Masuk BoQ. Denahnya di Gambar, lembar PV-008.</p></>
+        {plan ? <><Row label="Alas" value={num(plan.bases.length)} /><Row label="Blok" value={plan.blocks === null ? "belum lengkap" : num(plan.blocks)} />{plan.missing.map((m) => <p key={m} className="s2-note is-warn">{m}.</p>)}<p className="s2-note">Jumlah ini dipakai di BoQ, cek angin dan beban. Denahnya di Gambar, lembar PV-008.</p></>
           : <p className="s2-note">Isi jumlah blok dari ahli struktur. Posisi alas mengikuti dudukan di Struktur dan mounting.</p>}
       </Fold>}
       <Fold title="Tangga akses" state={ladders.length ? `${ladders.length} di denah` : "Belum ada"}>

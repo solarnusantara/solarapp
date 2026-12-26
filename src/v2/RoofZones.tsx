@@ -7,7 +7,8 @@ import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { FORCES, ZONES, clampMark, zoneInputs, zoneNotes, zonesRequest, type ZoneInputs, type ZonesAnswer } from "./roofZones.data";
 import type { ModuleId } from "./steps";
-import { Cell, Section, Table } from "./ui";
+import { Cell, Row, Section, Table } from "./ui";
+import { roofBlocks } from "./roof/blocks";
 import type { StudioData } from "./useStudioData";
 
 const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
@@ -26,6 +27,7 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
     }, 500);
     return () => { window.clearTimeout(wait); stop.abort(); };
   }, [body, again]);
+  const ballast = useMemo(() => roofBlocks(layout, design), [layout, design]);
   if (!request) return null;
   const set = (p: Partial<ZoneInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, roofZones: { ...doc.settings?.roofZones, ...p } } }));
   const n = (key: "edgeM" | "edgeSpacingM" | "cornerSpacingM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
@@ -51,7 +53,7 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
           <p className="s2-note">Koefisien tekanan bersih, positif, dari ahli struktur menurut SNI 1727:2020. Kecepatan angin, tinggi dan eksposur ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p></div>
         <div><h3>Klem dan atap</h3>{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{t("clampSource", "Sumber kapasitas klem")}{t("capacitySource", "Sumber kapasitas atap")}
           <p className="s2-note">Satu klem per dudukan. Jumlahnya dari jarak dudukan. Kapasitas atap diisi di <button type="button" className="s2-link" onClick={() => go("survey")}>Survey</button>.</p>{t("engineer", "Ahli struktur")}{t("engineerNo", "Nomor registrasi")}</div>
-        <div><h3>Ballast, kalau dipakai</h3>{request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={1} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
+        <div><h3>Ballast, kalau dipakai</h3>{ballast?.fromPlan ? <>{request.scene.field_segments.map((f) => <Row key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} value={ballast.perSeg[f.id] == null ? "belum lengkap" : num(ballast.perSeg[f.id]!)} />)}<p className="s2-note">Dari blok per alas di Layout, Perlengkapan atap. Sama dengan BoQ.</p></> : request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={1} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
           {n("ballastKg", "Berat per blok", "kg", 1, 0.1, 5000)}<div className="s2-form-2">{n("friction", "Koefisien gesek", "", 2, 0.01, 1.5)}{n("safety", "Faktor aman", "", 2, 1, 5)}</div>{t("ballastSource", "Sumber data ballast")}
           <div className="rz-three">{n("sds", "SDS", "g", 3, 0.001, 3)}{n("rp", "Rp", "", 2, 0.5, 12)}{n("ip", "Ip", "", 2, 1, 1.5)}</div>{t("seismicSource", "Sumber data gempa")}</div>
       </div>}
