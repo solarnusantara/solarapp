@@ -15,7 +15,7 @@ import { noShadeGapM } from "./ground";
 import { apart, asLine, faces } from "../pv/turned";
 import type { Service } from "../pv/service";
 import { LINE_KINDS, serviceDir, type LineKind } from "./roofKit";
-import { Menu, Row, Section } from "./ui";
+import { Fold, Menu, Row, Section } from "./ui";
 import { MAPS, type MapKind } from "./roof/mapState";
 
 export interface SegmentLike {
@@ -151,12 +151,34 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   const sunGap = lat === null || !seg.tilt ? null : noShadeGapM(lat, seg.azimuth, slopeM * Math.sin((seg.tilt * Math.PI) / 180)) - slopeM * (1 - Math.cos((seg.tilt * Math.PI) / 180));
   const guess = chosen || manual ? null : guessModule(seg.moduleWatts, seg.moduleWidth, seg.moduleHeight);
   const m = { x: bounds.x / 1000, y: bounds.y / 1000, w: bounds.w / 1000, h: bounds.h / 1000 };
+  const rowsAway = !starter && seg.tilt > 0 && Math.min(...faces(seg.rotation ?? 0, north).map((f) => apart(f, seg.azimuth))) > 1;
+  const shortfall = seg.maxKwp !== undefined && n > 0 && n < Math.floor((seg.maxKwp * 1000) / seg.moduleWatts + 1e-9);
+  const eaten = !starter && !n && seg.setback * 2 >= Math.min(bounds.w, bounds.h);
+  const hidden = !starter && n > 0 ? shade?.missing ?? [] : [], shaded = !starter && n > 0 && !!shade && !shade.missing.length && over > 0;
+  const rowState = [
+    !ground && seg.service && `jalur servis ${num(seg.service.mm / 1000, 2)} m`,
+    !!seg.rotation && `putar ${num(seg.rotation, 2)}°`,
+    seg.maxKwp !== undefined && `batas ${num(seg.maxKwp, 1)} kWp`,
+    seg.colSpacing !== undefined && `celah ${num(seg.colSpacing / 1000, 2)} m tiap ${num(seg.groupCols ?? 2)} modul`,
+    seg.tableRows !== undefined && `${num(seg.tableRows)} baris per meja`,
+    seg.rowSpacing !== undefined && `jarak meja ${num(seg.rowSpacing / 1000, 2)} m`,
+  ].filter(Boolean).join(", ") || "rapat, tanpa batas daya";
+  const worst = `${num(Math.max(0, ...Array.from(shade?.lost ?? [])) * 100, 1)} %`;
+  const shadeState = !n ? "belum ada modul" : lat === null ? "lokasi belum diisi" : !shade ? "tidak ada yang membayangi" : shade.missing.length ? `${num(shade.missing.length)} tinggi belum diisi`
+    : `batas ${num(limit, 1)} %, paling teduh ${worst}, ${num(over)} di atas batas`;
   return (
-    <>
+    <div className="lf-seg">
       {starter ? <h2 className="s2-obj-new">Segmen baru</h2> : <div className="s2-obj-title">
         <input key={seg.id + seg.name} defaultValue={shortName(seg.name)} aria-label="Nama segmen" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== shortName(seg.name)) onChange("name", v); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
         <button type="button" className="s2-icon" onClick={onToggle} aria-label={seg.visible ? "Sembunyikan segmen" : "Tampilkan segmen"}>{seg.visible ? <Eye size={16} /> : <EyeOff size={16} />}</button>
         <button type="button" className="s2-icon" onClick={onRemove} aria-label="Hapus segmen"><Trash2 size={16} /></button>
+      </div>}
+      {(hidden.length > 0 || shaded || rowsAway || shortfall || eaten) && <div className="lf-warn">
+        {hidden.length > 0 && <p className="s2-note is-warn">Bayangan belum bisa dihitung. Isi dulu tinggi: {hidden.slice(0, 3).join(", ")}{hidden.length > 3 && ` dan ${hidden.length - 3} lainnya`}.</p>}
+        {shaded && <><p className="s2-note is-warn">{num(over)} modul teduh di atas batas {num(limit, 1)} %. <button type="button" className="s2-link" onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button></p></>}
+        {rowsAway && <p className="s2-note is-warn">Baris digambar menghadap {faces(seg.rotation ?? 0, north).map((f) => `${num(f)}°`).join(" atau ")}, bukan azimut {num(seg.azimuth)}°. <button type="button" className="s2-link" onClick={() => onPatch({ rotation: asLine(seg.azimuth + north) || undefined })}>Putar baris mengikuti azimut</button></p>}
+        {shortfall && <p className="s2-note is-warn">Terpasang {num((n * seg.moduleWatts) / 1000, 1)} kWp dari batas {num(seg.maxKwp!, 1)} kWp.</p>}
+        {eaten && <p className="s2-note is-warn">Jarak tepi {num(seg.setback)} mm menghabiskan seluruh segmen, jadi tidak ada tempat untuk modul.</p>}
       </div>}
       <Section title="Modul">
         <CatalogPicker kind="module" label="Tipe modul" value={picked ? `${picked.manufacturer} ${picked.model}` : manual ? "Daya dan ukuran diisi sendiri" : ""} onPick={onModule}>
@@ -182,21 +204,32 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         </div>
         <div className="s2-form-2">
           <NumberField label="Kemiringan" unit="°" digits={1} min={0} max={90} value={seg.tilt} onCommit={(v) => onChange("tilt", v)} />
-          <NumberField label="Azimut" unit="°" digits={1} min={0} max={360} value={seg.azimuth} onCommit={(v) => onChange("azimuth", v)} />
+          <NumberField label="Azimut (0° utara)" unit="°" digits={1} min={0} max={360} value={seg.azimuth} onCommit={(v) => onChange("azimuth", v)} />
           <NumberField label="Celah modul" unit="mm" min={0} max={5000} value={seg.gap} onCommit={(v) => onChange("gap", v)} />
           <NumberField label="Jarak tepi" unit="mm" min={0} value={seg.setback} onCommit={(v) => onChange("setback", v)} />
-          {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
-        {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
-        {extra}
-        <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
+        <button type="button" className="s2-btn is-wide" onClick={onFill}><Grid3x3 size={14} aria-hidden="true" />{n ? "Isi ulang modul" : starter ? "Isi seluruh kanvas" : "Isi dengan modul"}</button>
+        {(others > 0 || n > 0) && <div className="lf-links">
+          {others > 0 && <button type="button" className="s2-link" onClick={onFillAll}>Isi semua segmen</button>}
+          {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
+          {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
+        </div>}
+      </Section>
+      {!starter && <div className="lf-sum" role="group" aria-label="Segmen ini">
+        <p><span>Segmen ini</span><b>{num(n)} modul · {num((n * seg.moduleWatts) / 1000, 1)} kWp · {num((n * seg.moduleWidth * seg.moduleHeight) / 1e6, 1)} m²</b></p>
+        {omitted > 0 && <><Row label="Dimatikan, tidak dihitung" value={num(omitted)} /><button type="button" className="s2-link" onClick={onRestore}>Nyalakan lagi</button></>}
+      </div>}
+      {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
+      {extra}
+      <Fold title="Baris dan meja" warn={rowsAway || shortfall} state={rowState}>
         <div className="s2-form-2">
+          {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
           <NumberField label="Batas daya" unit="kWp" digits={1} min={0.1} value={seg.maxKwp ?? NaN} onCommit={(v) => onPatch({ maxKwp: v })} onClear={() => onPatch({ maxKwp: undefined })} />
         </div>
-        {!starter && seg.tilt > 0 && Math.min(...faces(seg.rotation ?? 0, north).map((f) => apart(f, seg.azimuth))) > 1 && <p className="s2-note is-warn">Baris digambar menghadap {faces(seg.rotation ?? 0, north).map((f) => `${num(f)}°`).join(" atau ")}, bukan azimut {num(seg.azimuth)}°. <button type="button" className="s2-link" onClick={() => onPatch({ rotation: asLine(seg.azimuth + north) || undefined })}>Putar baris mengikuti azimut</button></p>}
+        <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.</p>
+        {!ground && <p className="s2-note">Jalur servis: sisi atas atap yang dibiarkan tanpa modul.</p>}
         {!starter && <p className="s2-note">Untuk menyejajarkan dengan atap, klik kanan tepi segmen.</p>}
-        {seg.maxKwp !== undefined && n > 0 && n < Math.floor((seg.maxKwp * 1000) / seg.moduleWatts + 1e-9) && <p className="s2-note is-warn">Terpasang {num((n * seg.moduleWatts) / 1000, 1)} kWp dari batas {num(seg.maxKwp, 1)} kWp.</p>}
         <div className="s2-form-2">
           <NumberField label="Celah tiap" unit="modul" min={1} max={50} value={seg.groupCols ?? NaN} onCommit={(v) => onPatch({ groupCols: Math.round(v), colSpacing: seg.colSpacing ?? PATH_MM })} onClear={() => onPatch(NO_PATH)} />
           <NumberField label="Lebar celah" unit="m" digits={2} min={0.05} max={30} value={seg.colSpacing === undefined ? NaN : seg.colSpacing / 1000} onCommit={(v) => onPatch({ colSpacing: Math.round(v * 1000), groupCols: seg.groupCols ?? 2 })} onClear={() => onPatch(NO_PATH)} />
@@ -209,21 +242,16 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         </div>
         {!starter && <RowPitch seg={seg as any} lat={lat} onApply={(mm) => onPatch({ rowSpacing: mm })} />}
         <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
-        {!starter && !n && seg.setback * 2 >= Math.min(bounds.w, bounds.h) && <p className="s2-note is-warn">Jarak tepi {num(seg.setback)} mm menghabiskan seluruh segmen, jadi tidak ada tempat untuk modul.</p>}
-        <button type="button" className="s2-btn is-wide" onClick={onFill}><Grid3x3 size={14} aria-hidden="true" />{n ? "Isi ulang modul" : starter ? "Isi seluruh kanvas" : "Isi dengan modul"}</button>
-        {others > 0 && <button type="button" className="s2-btn is-wide" onClick={onFillAll}>Isi semua segmen</button>}
-        {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
-        {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
-      </Section>
-      {!starter && n > 0 && shade && <Section title="Bayangan per modul">
-        {shade.missing.length ? <p className="s2-note">Isi dulu tinggi: {shade.missing.slice(0, 3).join(", ")}{shade.missing.length > 3 && ` dan ${shade.missing.length - 3} lainnya`}.</p> : <>
+      </Fold>
+      {!starter && <Fold title="Bayangan per modul" warn={hidden.length > 0 || shaded} state={shadeState}>
+        {!n ? <p className="s2-note">Isi modul dulu.</p> : !shade ? <p className="s2-note">{lat === null ? "Isi lokasi proyek dulu." : "Belum ada benda yang membayangi segmen ini."}</p> : shade.missing.length ? <p className="s2-note">Belum bisa dihitung. Tinggi yang kurang disebut di atas.</p> : <>
           <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
-          <Row label="Paling teduh" value={`${num(Math.max(0, ...Array.from(shade.lost)) * 100, 1)} %`} />
+          <Row label="Paling teduh" value={worst} />
           <Row label="Modul di atas batas" value={num(over)} />
-          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button>
+          {!over && <button type="button" className="s2-btn is-wide" disabled>Matikan 0 modul</button>}
           <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Simulasi energi per jam memakai bayangan yang sama, kecuali rugi bayangan diisi sendiri di kondisi rugi.</p></>}
-      </Section>}
-      {!starter && <><Section title="Area segmen">
+      </Fold>}
+      {!starter && <Fold title="Area segmen" state={boxy ? `${num(m.w, 1)} × ${num(m.h, 1)} m` : `posisi ${num(m.x, 1)}; ${num(m.y, 1)} m`}>
         <div className="s2-form-2">
           {boxy && <>
           <NumberField label="Panjang" unit="m" digits={2} min={0} value={m.w} onCommit={(v) => onSize(m.x, m.y, v, m.h)} />
@@ -232,14 +260,8 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <NumberField label="Posisi Y" unit="m" digits={2} value={m.y} onCommit={(v) => onMove(m.x, v)} />
         </div>
         {onFitMap && <button type="button" className="s2-link" onClick={onFitMap}>Samakan dengan area peta</button>}
-      </Section>
-      <Section title="Segmen ini">
-        <Row label="Modul" value={num(n)} />
-        {omitted > 0 && <><Row label="Dimatikan, tidak dihitung" value={num(omitted)} /><button type="button" className="s2-link" onClick={onRestore}>Nyalakan lagi</button></>}
-        <Row label="Kapasitas DC" value={`${num((n * seg.moduleWatts) / 1000, 1)} kWp`} />
-        <Row label="Luas modul" value={`${num((n * seg.moduleWidth * seg.moduleHeight) / 1e6, 1)} m²`} />
-      </Section></>}
-    </>
+      </Fold>}
+    </div>
   );
 }
 
@@ -312,7 +334,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
         </Group>
         <Group title="Jalur jalan" note={walkways.length ? String(walkways.length) : "belum ada"}>{walkways.map(keepoutRow)}</Group>
         <Group title="Penghalang" note={obstacles.length ? String(obstacles.length) : "belum ada"}>{obstacles.map(keepoutRow)}</Group>
-        <Group title="Lokasi" note={p.coords ? "" : "perlu data"}>
+        <Group title="Lokasi" note={p.coords ? "" : "koordinat belum diisi"}>
           <button type="button" onClick={p.onMap}><span>Luas kanvas</span><i>{num(p.areaM2)} m²</i></button>
           {p.coords && <button type="button" onClick={p.onMap}><span>Koordinat</span><i>{p.coords}</i></button>}
         </Group>
