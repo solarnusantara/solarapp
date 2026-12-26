@@ -107,6 +107,16 @@ describe("shared session", () => {
     a.close(); b.close();
   });
 
+  it("gives a screen that opens later the document as it is now", async () => {
+    fakeServer(base());
+    const a = new LayoutSession("p");
+    await a.open();
+    void edit(a, (d) => { d.segments[0].tilt = 33; });
+    expect((await a.open())?.segments[0].tilt).toBe(33);
+    await tick();
+    a.close();
+  });
+
   it("does not send back what it received, even when saving with an older view", async () => {
     const server = fakeServer(base());
     const a = new LayoutSession("p"), b = new LayoutSession("p");
