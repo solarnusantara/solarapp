@@ -1,5 +1,5 @@
 import { firstPin } from "./pins";
-import { REPLACED, isMicro, isOptimiser, microDesign, optimised, overall, type Micro } from "./mlpe";
+import { REPLACED, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
@@ -204,6 +204,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     s.optimiser = { model: o.model, per: o.per, units: o.units, iOut: o.iOut, vString: o.vString };
     s.validations = [...s.validations.filter((v) => !REPLACED.includes(v.id)), ...o.checks];
     const rows = inverterRows(design), pct = Math.max(0, ...rows.map((r) => r.dcDropPct));
+    s.validations.push(...optLimits(rows, rows.map((r) => r.inverter), design.site));
     s.validations.push(Number.isFinite(pct) && rows.length ? { id: "opt-drop", status: pct > 1.5 || (s.acVoltageDropPct ?? 0) > 2 ? "warn" : "pass", label: "Drop tegangan kabel dengan optimiser", detail: `DC ${num(pct, 2)} % paling besar, batas 1,5 %` }
       : { id: "opt-drop", status: "warn", label: "Drop tegangan DC belum bisa dihitung", detail: "Isi arus keluaran dan tegangan kerja string, dari datasheet optimiser." });
     s.overallStatus = overall(s.validations);

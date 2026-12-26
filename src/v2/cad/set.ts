@@ -295,7 +295,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
 
   const list = cableList(d, rows);
-  drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy }));
+  drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy, drawn: drafts.map((q) => q.no) }));
   // Numbers stay in their series; the list reads in order.
   const rank = ["GN", "PV", "CV", "EL", "SG", "TS", "ST", "BQ", "DOC"];
   drafts.sort((a, b) => rank.indexOf(a.no.split("-")[0]) - rank.indexOf(b.no.split("-")[0]));

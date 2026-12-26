@@ -22,8 +22,8 @@ describe("optimisers", () => {
     for (const site of [{ mlpe: "Optimiser" }, opt]) {
       const s = deriveDesign(layout(site), null).solution!, ids = s.validations.map((v) => v.id);
       expect(ids).not.toContain("voc-cold"); expect(ids).not.toContain("vmp-mppt");
-      expect(s.validations.find((v) => v.id === "opt-voltage")!.status).toBe("warn");
-      expect(s.overallStatus).not.toBe("pass");
+      expect(s.validations.find((v) => v.id === "opt-vstring")!.status).toBe(site === opt ? "pass" : "warn");
+      if (site !== opt) expect(s.overallStatus).not.toBe("pass");
     }
   });
   it("names what is missing and invents no drop or count", () => {
@@ -44,6 +44,15 @@ describe("optimisers", () => {
     expect(protection(d, rows, 0)!.dc[1].value).toBe(d.solution!.inverter.maxDcVoltageV);
     expect(d.solution!.validations.find((v) => v.id === "opt-module")!.status).toBe("pass");
     expect(deriveDesign(layout({ ...opt, optInVmax: 60 }), null).solution!.validations.find((v) => v.id === "opt-module")!.status).toBe("fail");
+  });
+});
+
+describe("optimiser limits", () => {
+  it("fails a current the MPPT cannot take, and marks the row", () => {
+    const d = deriveDesign(layout({ ...opt, optOutImax: 40 }), null), rows = inverterRows(d);
+    expect(d.solution!.validations.find((v) => v.id === "opt-current")!.status).toBe("fail");
+    expect(rows.some((r) => r.mppt.some((m) => m.check === "error"))).toBe(true);
+    expect(inverterRows(deriveDesign(layout({ mlpe: "Optimiser", optPer: 2 }), null))[0].mppt[0].check).toBe("need");
   });
 });
 

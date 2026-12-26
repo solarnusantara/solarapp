@@ -236,7 +236,7 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
                 <table className="prd-table">
                   <thead><tr><th>Component</th><th>Type</th><th>Specs</th></tr></thead>
                   <tbody>
-                    {Object.entries(inverters).map(([k, v]) => <tr key={k}><td>{k}</td><td>Inverters</td><td>{v.n} ({n(v.kw, 2)} kW)</td></tr>)}
+                    {Object.entries(inverters).map(([k, v]) => <tr key={k}><td>{k}</td><td>Inverters</td><td>{k.includes("Lump Sum") ? `Digabung jadi satu di perhitungan, ${n(v.kw, 2)} kW` : `${v.n} (${n(v.kw, 2)} kW)`}</td></tr>)}
                     {Object.keys(inverters).length === 0 && <tr><td>{inv ? `${inv.model} (${inv.manufacturer})` : DASH}</td><td>Inverters</td><td>{DASH}</td></tr>}
                     <tr><td>{mod ? `${mod.manufacturer}, ${mod.model} (${n(mod.nameplate_w, 0)}W)` : DASH}</td><td>Modules</td><td>{isNum(design?.module_count) ? `${n(design.module_count)} (${n(design.dc_kwp, 2)} kW)` : DASH}</td></tr>
                     <tr><td>{wires?.label ?? DASH}</td><td>Strings</td><td>{wires ? `${n(wires.count)} (${n(wires.lengthM, 1)} m)` : DASH}</td></tr>

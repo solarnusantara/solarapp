@@ -5,6 +5,7 @@ import { BREAKERS_A, IEC_AC_CABLES, acFactors, type ElectricalDesignConfig, type
 import { cablePath, type Route } from "../pv/cableRoute";
 import { num } from "./format";
 import { MICRO, OPT, MICRO_GROUP, OPT_GROUP } from "./mlpeSite";
+import type { InverterRow } from "./electrical";
 import type { Gap, SiteData, SiteKey } from "./siteData";
 
 export * from "./mlpeSite";
@@ -31,7 +32,6 @@ export function optimised(s: ElectricalSolution, site: SiteData): Optimised {
     judge("opt-string", "Panjang dan daya string optimiser", [[per, "modul per optimiser"], [site.optMin, "optimiser paling sedikit per string"], [site.optMax, "paling banyak per string"], [site.optStringPmax, "daya maks per string"]], from,
       () => [...(counts.some((c) => c < site.optMin!) ? [`Ada string dengan ${num(Math.min(...counts))} optimiser, paling sedikit ${num(site.optMin!)}`] : []), ...(counts.some((c) => c > site.optMax!) ? [`Ada string dengan ${num(Math.max(...counts))} optimiser, paling banyak ${num(site.optMax!)}`] : []), ...(watts > site.optStringPmax! ? [`String terbesar ${num(watts)} W, batas ${num(site.optStringPmax!)} W`] : [])],
       () => `${num(Math.min(...counts))} sampai ${num(Math.max(...counts))} optimiser per string`),
-    { id: "opt-voltage", status: "warn", label: "Tegangan string tidak diperiksa di sini", detail: "Dengan optimiser, tegangan string diatur optimiser dan inverter, jadi cek Voc dan MPPT biasa tidak berlaku. Cek dengan alat perancangan pembuat optimiser." },
   ];
   return { model: site.optModel?.trim() || null, per, units, iOut: site.optOutImax ?? null, vString: site.optStringV ?? null, checks, missing: missingOf(site, OPT_GROUP) };
 }
@@ -99,3 +99,17 @@ export function microDesign(c: {
 }
 export const isMicro = (s: SiteData) => s.mlpe === MICRO;
 export const isOptimiser = (s: SiteData) => s.mlpe === OPT;
+
+/** The optimiser strings against what the inverter takes: their working voltage, and the current of those sharing an MPPT. */
+export function optLimits(rows: InverterRow[], inverters: ElectricalSolution["inverter"][], site: SiteData): Verdict[] {
+  const from = "datasheet optimiser", v = site.optStringV, i = site.optOutImax;
+  const each = rows.map((r, k) => ({ r, inv: inverters[k], most: Math.max(0, ...r.mppt.map((m) => m.strings)), limit: inverters[k].maxDcCurrentA / Math.max(1, inverters[k].mpptCount) }));
+  return [
+    judge("opt-vstring", "Tegangan string optimiser ke inverter", [[v, "tegangan kerja string dengan optimiser"]], from,
+      () => each.filter(({ inv }) => v! > inv.maxDcVoltageV || v! < inv.mpptVoltageRangeV[0] || v! > inv.mpptVoltageRangeV[1]).map(({ r, inv }) => `${r.label}: ${num(v!)} V di luar ${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V, maks ${num(inv.maxDcVoltageV)} V`),
+      () => `${num(v!)} V, di dalam rentang MPPT inverter. Voc modul tidak dijumlahkan: cek juga dengan alat pembuat optimiser.`),
+    judge("opt-current", "Arus per MPPT dengan optimiser", [[i, "arus keluaran maks"]], from,
+      () => each.filter((x) => x.most * i! > x.limit + 1e-9).map((x) => `${x.r.label}: ${num(x.most)} string × ${num(i!, 1)} A = ${num(x.most * i!, 1)} A, batas ${num(x.limit, 1)} A per MPPT`),
+      () => `Paling besar ${num(Math.max(0, ...each.map((x) => x.most * i!)), 1)} A, batas ${num(Math.min(...each.map((x) => x.limit)), 1)} A per MPPT`),
+  ];
+}

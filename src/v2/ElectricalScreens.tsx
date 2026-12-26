@@ -22,6 +22,7 @@ import "./electrical.css";
 import TagLabels from "./TagLabels";
 import MlpePanel, { MicroResult } from "./MlpePanel";
 import JoinPanel from "./JoinPanel";
+import OptimiserLimits from "./OptimiserLimits";
 import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
 import { lightning } from "./lightning";
@@ -201,8 +202,8 @@ export function StringScreen({ data, go }: Props) {
         <InverterSpacing data={data} go={go} />
       </>}>
         {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <><Plan data={data} at={at} pick={pick} /><p className="s2-legend"><span>■ ujung plus</span><span>○ ujung minus</span><span>Garis: urutan modul dalam string</span></p></>}
-        <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
-          <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
+        <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">{s.optimiser ? "Menurut datasheet optimiser" : `Voc pada ${num(s.tMinC)} °C, Vmp pada sel ${num(s.tMaxCellC)} °C`}</span>}>
+          {s.optimiser ? <OptimiserLimits data={data} row={row} /> : <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
             cols={[
               { head: "MPPT", cell: (r) => `MPPT ${r.mppt}` },
               { head: "String", right: true, cell: (r) => num(r.strings) },
@@ -211,7 +212,7 @@ export function StringScreen({ data, go }: Props) {
               { head: "Vmp min", right: true, cell: (r) => `${num(r.shortest * s.vmpHotPerMod, 1)} V` },
               { head: "Imp", right: true, cell: (r) => `${num(r.impA, 1)} A` },
               { head: "Input", cell: (r) => <CheckMark v={r.check} /> },
-            ]} />
+            ]} />}
           <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
         <JoinPanel data={data} row={row} rows={rows} />

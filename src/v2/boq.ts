@@ -4,7 +4,7 @@ import type { StudioDesign } from "./design";
 import { dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
-import { BUILT_IN } from "./siteData";
+import { breaking, BUILT_IN } from "./siteData";
 import { lightning } from "./lightning";
 import { joinList } from "./joins";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
@@ -51,8 +51,8 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const breakers = new Map<number, number>(), incomers = new Map<number, number>(), seen = new Set<number>();
     let p0 = null as ReturnType<typeof protection>;
     rows.forEach((_, i) => { const p = protection(d, rows, i); p0 ??= p; if (p?.mccbA) breakers.set(p.mccbA, (breakers.get(p.mccbA) ?? 0) + 1); if (p?.incomerA && !seen.has(rows[i].panel)) { seen.add(rows[i].panel); incomers.set(p.incomerA, (incomers.get(p.incomerA) ?? 0) + 1); } });
-    for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
-    for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
+    for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, breaking(d.site, rows[0].vac), "unit", n, "Listrik, Proteksi");
+    for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, breaking(d.site, rows[0].vac), "unit", n, "Listrik, Proteksi");
     const spd = lightning(d.site).spd;
     if (p0?.spdUc) add("sync-spd-ac", "Electrical", `SPD AC tipe ${spd}`, `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
     if (p0?.spdUc) add("sync-spd-fuse", "Electrical", "Fuse untuk SPD AC", "Sesuai datasheet SPD", "pcs", s.acPanels.length * (rows[0].threePhase ? 3 : 1), "Diagram satu garis, satu tiap fase");
@@ -115,8 +115,8 @@ function microLines(d: StudioDesign, add: (id: string, category: string, descrip
   for (const x of b) { if (x.cable && x.runM) sizes.set(x.cable.label, (sizes.get(x.cable.label) ?? 0) + x.runM); if (x.breakerA) breakers.set(x.breakerA, (breakers.get(x.breakerA) ?? 0) + 1); }
   if (!known || b.some((x) => !x.cable)) add("sync-micro-cable-open", "Cable", "Kabel AC cabang ke ACDB", "Penampang menunggu data", "m", null, known ? (m.panel ? "Isi data mikroinverter di layar String" : "Tandai letak panel AC di Gambar") : ask);
   for (const [label, len] of sizes) add(`sync-micro-cable-${label.replace(/\W+/g, "")}`, "Cable", `Kabel AC ${label}`, "Cabang mikroinverter ke ACDB, sudah termasuk PE", "m", len, "Jalur dari unit pertama ke panel AC");
-  for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCB cabang ${num(a)} A`, "Icu perlu data", "unit", n, "Satu tiap cabang");
-  if (m.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(m.incomerA)} A`, "Icu perlu data", "unit", 1, "Fasa terbeban paling besar");
+  for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCB cabang ${num(a)} A`, breaking(d.site, m.vac ?? 0), "unit", n, "Satu tiap cabang");
+  if (m.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(m.incomerA)} A`, breaking(d.site, m.vac ?? 0), "unit", 1, "Fasa terbeban paling besar");
   add("sync-spd-ac", "Electrical", `SPD AC tipe ${lightning(d.site).spd}`, "Uc menurut sistem jaringan", "unit", 1, "Panel AC");
   add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", 1, "Diagram satu garis");
 }
