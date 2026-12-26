@@ -78,6 +78,7 @@ import { ElectricalWiringPanel } from "./pv/ElectricalWiringPanel";
 import { PreliminarySLD, downloadPreliminarySldDxf } from "./PreliminarySLD";
 import {
   recommendInverter,
+  ELECTRICAL_DEFAULTS,
   solveElectricalDesign,
   type ElectricalDesignConfig,
 } from "./electricalEngine";
@@ -239,62 +240,47 @@ function isLayoutRicher(candidate: any, baseline: any): boolean {
 const SEGMENT_PALETTE = ["#3b82f6", "#8b5cf6", "#f97316", "#10b981", "#f43f5e", "#06b6d4", "#eab308"];
 
 /**
- * Insets a polygon by setback distance. Works for convex polygons in mm
+ * Insets a polygon (mm) by the setback. A side the setback uses up completely is dropped, so the
+ * result never turns inside out; nothing left is an empty polygon.
  */
 export function computeInsetPolygon(
   corners: Array<{ x: number; y: number }>,
   setback: number
 ): Array<{ x: number; y: number }> {
   if (!corners || corners.length < 3 || setback <= 0) return corners;
-  const n = corners.length;
-
-  let signedArea = 0;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    signedArea += corners[i].x * corners[j].y - corners[j].x * corners[i].y;
-  }
-  const isClockwiseScreen = signedArea > 0;
-
-  type Line = { a: number; b: number; c: number };
-  const offsetLines: Line[] = [];
-
-  for (let i = 0; i < n; i++) {
-    const p1 = corners[i];
-    const p2 = corners[(i + 1) % n];
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const len = Math.hypot(dx, dy);
-    if (len === 0) continue;
-
-    const nx = isClockwiseScreen ? -dy / len : dy / len;
-    const ny = isClockwiseScreen ? dx / len : -dx / len;
-
-    const px = p1.x + setback * nx;
-    const py = p1.y + setback * ny;
-
-    offsetLines.push({
-      a: nx,
-      b: ny,
-      c: -(nx * px + ny * py),
-    });
-  }
-
-  const insetVertices: Array<{ x: number; y: number }> = [];
-  const m = offsetLines.length;
-  for (let i = 0; i < m; i++) {
-    const l1 = offsetLines[(i - 1 + m) % m];
-    const l2 = offsetLines[i];
-    const det = l1.a * l2.b - l1.b * l2.a;
-    if (Math.abs(det) < 1e-6) {
-      // A point in the middle of a straight edge moves in with that edge.
-      insetVertices.push({ x: Math.round(corners[i].x + setback * l2.a), y: Math.round(corners[i].y + setback * l2.b) });
-    } else {
-      const x = (-l1.c * l2.b - l1.b * (-l2.c)) / det;
-      const y = (l1.a * (-l2.c) - (-l1.c) * l2.a) / det;
-      insetVertices.push({ x: Math.round(x), y: Math.round(y) });
+  let area = 0;
+  corners.forEach((p, i) => { const q = corners[(i + 1) % corners.length]; area += p.x * q.y - q.x * p.y; });
+  const turn = area > 0 ? 1 : -1;
+  // Each side as its first corner, direction and length.
+  let sides = corners.flatMap((p, i) => {
+    const q = corners[(i + 1) % corners.length], len = Math.hypot(q.x - p.x, q.y - p.y);
+    return len === 0 ? [] : [{ p, dx: (q.x - p.x) / len, dy: (q.y - p.y) / len, len }];
+  });
+  while (sides.length >= 3) {
+    const moved = sides.map((s) => ({ ...s, x: s.p.x - setback * turn * s.dy, y: s.p.y + setback * turn * s.dx }));
+    const points: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < moved.length; i++) {
+      const a = moved[(i - 1 + moved.length) % moved.length], b = moved[i], cross = a.dx * b.dy - a.dy * b.dx;
+      if (Math.abs(cross) < 1e-6) {
+        // Two sides facing each other with nothing between them: no room is left.
+        if (a.dx * b.dx + a.dy * b.dy < 0) return [];
+        // A point in the middle of a straight edge moves in with that edge.
+        points.push({ x: b.x, y: b.y });
+      } else {
+        const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / cross;
+        points.push({ x: a.x + t * a.dx, y: a.y + t * a.dy });
+      }
     }
+    // The side that ran out first has the smallest setback at which its length reached zero.
+    let gone = -1, first = Infinity;
+    sides.forEach((s, i) => {
+      const a = points[i], b = points[(i + 1) % points.length], left = (b.x - a.x) * s.dx + (b.y - a.y) * s.dy;
+      if (left < 0 && s.len / (s.len - left) < first) { gone = i; first = s.len / (s.len - left); }
+    });
+    if (gone < 0) return points.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) }));
+    sides = sides.filter((_, i) => i !== gone);
   }
-  return insetVertices.length >= 3 ? insetVertices : corners;
+  return [];
 }
 
 function isPointInPolygon(
@@ -816,12 +802,12 @@ export default function PVLayout({
         inverterCount: saved.electricalConfig.inverterCount || 1,
         secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
         secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
-        stringCableId: saved.electricalConfig.stringCableId || "4-Cu",
+        stringCableId: saved.electricalConfig.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
         acCableId: saved.electricalConfig.acCableId || "",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
         manualStrings: saved.electricalConfig.manualStrings ?? null,
-        tMinC: saved.electricalConfig.tMinC ?? 15,
-        tMaxCellC: saved.electricalConfig.tMaxCellC ?? 65,
+        tMinC: saved.electricalConfig.tMinC ?? ELECTRICAL_DEFAULTS.tMinC,
+        tMaxCellC: saved.electricalConfig.tMaxCellC ?? ELECTRICAL_DEFAULTS.tMaxCellC,
         inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
         mdpPin: saved.electricalConfig.mdpPin ?? null,
         cableAirC: saved.electricalConfig.cableAirC ?? null,
@@ -840,11 +826,9 @@ export default function PVLayout({
       inverterCount: rec.count,
       secondaryInverterId: null,
       secondaryInverterCount: 0,
-      stringCableId: "4-Cu",
+      ...ELECTRICAL_DEFAULTS,
       acCableId: "",
       manualModulesPerString: null,
-      tMinC: 15,
-      tMaxCellC: 65,
       inverterPins: [],
       mdpPin: null,
     };

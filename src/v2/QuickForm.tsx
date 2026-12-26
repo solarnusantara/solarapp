@@ -14,13 +14,15 @@ export default function QuickForm({ done }: { done: (p: Project) => void }) {
   const [f, setF] = useState({ client: PREFILL.client, maps: PREFILL.maps, city: PREFILL.place, type: "Rooftop" as Project["type"], connection: "On-Grid", from: "kwp" as "kwp" | "bills", kwp: "", kwh: "", kva: "", tariff: "", plnId: "", module: FIRST.id });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof typeof f) => (x: { target: { value: string } }) => setF({ ...f, [k]: x.target.value });
+  const set = (k: keyof typeof f) => (x: { target: { value: string } }) => { setError(null); setF({ ...f, [k]: x.target.value }); };
   const bills = billsFrom({ kwh: f.kwh, kva: parseNumber(f.kva) || 0, tariff: f.tariff.trim(), plnId: f.plnId.trim(), client: f.client.trim(), address: f.city.trim() });
-  const kwp = f.from === "kwp" ? parseNumber(f.kwp) || null : kwpFromBills(bills, f.connection), ready = !!f.client.trim() && !!f.maps.trim() && !!kwp && kwp > 0 && kwp <= 20000;
+  const kwp = f.from === "kwp" ? parseNumber(f.kwp) || null : kwpFromBills(bills, f.connection), missing = [!f.client.trim() && "klien", !f.maps.trim() && "lokasi", f.from === "kwp" && !(kwp && kwp > 0) && "target kWp", f.from === "bills" && !kwp && "kWh per bulan"].filter(Boolean);
+  const refused = missing.length ? `Isi dulu: ${missing.join(", ")}.` : kwp! > 20000 ? "Kapasitas paling besar 20.000 kWp." : null;
 
   const start = async (x: FormEvent) => {
     x.preventDefault();
-    if (!ready || busy) return;
+    if (busy) return;
+    if (refused) { setError(refused); return; }
     setBusy(true); setError(null);
     try {
       const at = await findPoint(f.maps);
@@ -49,7 +51,7 @@ export default function QuickForm({ done }: { done: (p: Project) => void }) {
         {f.from === "kwp" ? field("kwp", "Target kWp", "200") : <>{field("kwh", "kWh per bulan, tempel 1 sampai 12 angka", "12.500 13.100 12.900")}{field("kva", "Daya sambung, kVA", "197")}{field("tariff", "Golongan tarif", "I-2/TR")}{field("plnId", "ID pelanggan PLN", "")}</>}
       </div>
       <footer><span className={error ? "is-error" : ""} role="status">{error ?? (f.from === "bills" && kwp ? `Dari tagihan: ${num(kwp, 1)} kWp. ` : "") + (error ? "" : "Layout awal berupa kotak seukuran kapasitas. Sesuaikan dengan atap sebelum dikirim ke klien.")}</span>
-        <button type="submit" className="s2-btn is-primary" disabled={!ready || busy}>{busy ? "Menyiapkan" : "Buat proposal"}</button></footer>
+        <button type="submit" className="s2-btn is-primary" disabled={busy}>{busy ? "Menyiapkan" : "Buat proposal"}</button></footer>
     </form>
   );
 }

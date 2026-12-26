@@ -34,7 +34,7 @@ function engineMessage(status: number, code: string, detail: unknown): string {
     case "engine_unreachable":
       return UNAVAILABLE_MESSAGE;
     case "forbidden":
-      return "Anda tidak punya hak menulis di proyek ini (akun viewer hanya bisa membaca).";
+      return "Akun ini tidak punya izin untuk itu. Minta admin mengubah perannya.";
     case "not_linked":
     case "not_allowed":
       return "Proyek ini belum terhubung ke SolarApp Engine Studio.";

@@ -4,7 +4,7 @@ import { Download, Plus, Trash2, FileDown, FileUp, Printer, RotateCcw } from "lu
 import * as api from "./api";
 import { AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
 import { trayPaths } from "./v2/roofKit";
-import { solveElectricalDesign, recommendInverter, type ElectricalDesignConfig } from "./electricalEngine";
+import { ELECTRICAL_DEFAULTS, solveElectricalDesign, recommendInverter, type ElectricalDesignConfig } from "./electricalEngine";
 
 type Lang = "en" | "id";
 type Item = {
@@ -264,11 +264,11 @@ export default function BOQ({
         inverterCount: Number(ld.electricalConfig?.inverterCount) || 1,
         secondaryInverterId: ld.electricalConfig?.secondaryInverterId ?? null,
         secondaryInverterCount: Number(ld.electricalConfig?.secondaryInverterCount) || 0,
-        stringCableId: ld.electricalConfig?.stringCableId || "6-Cu",
+        stringCableId: ld.electricalConfig?.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
         acCableId: ld.electricalConfig?.acCableId || "",
         manualModulesPerString: ld.electricalConfig?.manualModulesPerString ?? ld.electricalConfig?.modulesPerString ?? null,
-        tMinC: Number(ld.electricalConfig?.tMinC) || 20,
-        tMaxCellC: Number(ld.electricalConfig?.tMaxCellC) || 65,
+        tMinC: Number(ld.electricalConfig?.tMinC) || ELECTRICAL_DEFAULTS.tMinC,
+        tMaxCellC: Number(ld.electricalConfig?.tMaxCellC) || ELECTRICAL_DEFAULTS.tMaxCellC,
         inverterPins: Array.isArray(ld.electricalConfig?.inverterPins) ? ld.electricalConfig.inverterPins : [],
         mdpPin: ld.electricalConfig?.mdpPin ?? null,
         cableAirC: ld.electricalConfig?.cableAirC ?? null,

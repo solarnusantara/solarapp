@@ -68,6 +68,7 @@ import {
   solveElectricalDesign as computeElectricalSolution,
   recommendInverter,
   type ElectricalDesignConfig,
+  ELECTRICAL_DEFAULTS,
 } from "./electricalEngine";
 
 const UI_V2 = readUi() === "v2";
@@ -1616,11 +1617,11 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
       secondaryInverterId: savedElecConfig?.secondaryInverterId ?? null,
       secondaryInverterCount: Number(savedElecConfig?.secondaryInverterCount) || 0,
       moduleId: primarySegment?.moduleId || savedLayout?.settings?.moduleId || savedElecConfig?.moduleId || null,
-      stringCableId: savedElecConfig?.stringCableId || "6-Cu",
+      stringCableId: savedElecConfig?.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
       acCableId: savedElecConfig?.acCableId || "",
       manualModulesPerString: savedElecConfig?.manualModulesPerString ?? (savedElecConfig as any)?.modulesPerString ?? null,
-      tMinC: Number.isFinite(Number(savedElecConfig?.tMinC)) ? Number(savedElecConfig?.tMinC) : 20,
-      tMaxCellC: Number.isFinite(Number(savedElecConfig?.tMaxCellC)) ? Number(savedElecConfig?.tMaxCellC) : 65,
+      tMinC: Number.isFinite(Number(savedElecConfig?.tMinC)) ? Number(savedElecConfig?.tMinC) : ELECTRICAL_DEFAULTS.tMinC,
+      tMaxCellC: Number.isFinite(Number(savedElecConfig?.tMaxCellC)) ? Number(savedElecConfig?.tMaxCellC) : ELECTRICAL_DEFAULTS.tMaxCellC,
       inverterPins: Array.isArray(savedElecConfig?.inverterPins) ? (savedElecConfig?.inverterPins ?? []) : [],
       mdpPin: savedElecConfig?.mdpPin ?? null,
       cableAirC: savedElecConfig?.cableAirC ?? null,

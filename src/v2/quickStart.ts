@@ -12,7 +12,8 @@ import { SIZING_DEFAULTS, sizeSystems, topologyOf } from "./sizing";
 export interface Point { lat: number; lng: number }
 /** A pasted "lat, lng" or a full Google Maps address. A short link has no position in it; the server has to follow that one. */
 export function parsePoint(text: string): Point | null {
-  const s = text.trim(), n = "(-?\\d{1,3}\\.\\d+)";
+  // Written the Indonesian way, as this app shows it: -6,32750, 107,15030.
+  const s = text.trim().replace(/^\(?\s*(-?\d{1,3}),(\d{3,})\s*[,;\s]\s*(-?\d{1,3}),(\d{3,})\s*\)?$/, "$1.$2, $3.$4"), n = "(-?\\d{1,3}\\.\\d+)";
   // !3d!4d is the marked place; @ is only the middle of the window, so it comes last.
   for (const re of [`^\\(?\\s*${n}\\s*[,;\\s]\\s*${n}\\s*\\)?$`, `!3d${n}!4d${n}`, `[?&](?:q|query|ll|destination)=${n}(?:,|%2C)\\+?${n}`, `/search/${n},\\+?${n}`, `@${n},${n}`]) {
     const m = new RegExp(re, "i").exec(s);

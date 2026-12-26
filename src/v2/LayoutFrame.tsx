@@ -174,7 +174,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         <div className="s2-form-2">
           <NumberField label="Kemiringan" unit="°" digits={1} min={0} max={90} value={seg.tilt} onCommit={(v) => onChange("tilt", v)} />
           <NumberField label="Azimut" unit="°" digits={1} min={0} max={360} value={seg.azimuth} onCommit={(v) => onChange("azimuth", v)} />
-          <NumberField label="Celah modul" unit="mm" min={0} value={seg.gap} onCommit={(v) => onChange("gap", v)} />
+          <NumberField label="Celah modul" unit="mm" min={0} max={5000} value={seg.gap} onCommit={(v) => onChange("gap", v)} />
           <NumberField label="Jarak tepi" unit="mm" min={0} value={seg.setback} onCommit={(v) => onChange("setback", v)} />
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
@@ -197,6 +197,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <NumberField label="Jarak antar meja" unit="m" digits={2} min={0} max={30} value={seg.rowSpacing === undefined ? NaN : seg.rowSpacing / 1000} onCommit={(v) => onPatch({ rowSpacing: Math.round(v * 1000) })} onClear={() => onPatch({ rowSpacing: undefined })} />
         </div>
         <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
+        {!starter && !n && seg.setback * 2 >= Math.min(bounds.w, bounds.h) && <p className="s2-note is-warn">Jarak tepi {num(seg.setback)} mm menghabiskan seluruh segmen, jadi tidak ada tempat untuk modul.</p>}
         <button type="button" className="s2-btn is-wide" onClick={onFill}><Grid3x3 size={14} aria-hidden="true" />{n ? "Isi ulang modul" : starter ? "Isi seluruh kanvas" : "Isi dengan modul"}</button>
         {others > 0 && <button type="button" className="s2-btn is-wide" onClick={onFillAll}>Isi semua segmen</button>}
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}

@@ -11,6 +11,7 @@ describe("quick start", () => {
     expect(parsePoint("https://www.google.com/maps?q=-6.3914,108.3467")).toEqual({ lat: -6.3914, lng: 108.3467 });
     expect(parsePoint("https://maps.app.goo.gl/abc")).toBeNull();
     expect(parsePoint("-96.1, 108.2")).toBeNull();
+    for (const s of ["-6,32750, 107,15030", "-6,3275 107,1503", "(-6,3275; 107,1503)"]) expect(parsePoint(s)).toEqual({ lat: -6.3275, lng: 107.1503 });
   });
   it.each([[5, false], [30, false], [200, true], [744, false], [2000, true]])("fills %s kWp with at least that and little more", (kwp, ground) => {
     const l = starterLayout({ at, address: "", kwp, ground, module }), d = deriveDesign(l, null), want = Math.ceil((kwp * 1000) / 620);
