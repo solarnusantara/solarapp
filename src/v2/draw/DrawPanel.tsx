@@ -2,6 +2,7 @@
 import { Eye, EyeOff, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
 import { NumberField } from "../LayoutFrame";
 import { Section } from "../ui";
+import { CadIcon } from "./icons";
 import { SYMBOLS } from "./symbols";
 import { COLORS, cssOf, layersOf, LINE_TYPES, newId, type Layer, type LineType, type Obj, type Pattern } from "./model";
 import { SNAPS } from "./snap";
@@ -9,7 +10,9 @@ import type { Cmd } from "./tools";
 import { NAMES, type Draw } from "./useDraw";
 
 const DRAW: Array<[Cmd, string]> = [["line", "L"], ["pline", "PL"], ["rect", "REC"], ["circle", "C"], ["arc", "A"], ["text", "T"], ["leader", "LE"], ["dim", "DIM"], ["hatch", "H"], ["insert", "I"]];
-const EDIT: Array<[Cmd, string]> = [["move", "M"], ["copy", "CO"], ["rotate", "RO"], ["mirror", "MI"], ["array", "AR"], ["offset", "O"], ["trim", "TR"], ["extend", "EX"], ["fillet", "F"], ["join", "J"], ["stretch", "S"], ["match", "MA"], ["explode", "X"], ["block", "B"], ["area", "AA"], ["erase", "E"]];
+const EDIT: Array<[Cmd, string]> = [["move", "M"], ["copy", "CO"], ["rotate", "RO"], ["mirror", "MI"], ["offset", "O"], ["trim", "TR"], ["extend", "EX"], ["erase", "E"]];
+/** Used less often, one click away. */
+const MORE: Array<[Cmd, string]> = [["array", "AR"], ["fillet", "F"], ["join", "J"], ["stretch", "S"], ["match", "MA"], ["explode", "X"], ["block", "B"], ["area", "AA"], ["zoom", "ZW"]];
 const PATTERNS: Array<[Pattern, string]> = [["miring", "Garis miring"], ["silang", "Garis silang"], ["penuh", "Blok penuh"]];
 
 export function DrawPanel({ draw }: { draw: Draw }) {
@@ -19,11 +22,11 @@ export function DrawPanel({ draw }: { draw: Draw }) {
   const one = sel.length === 1 ? sel[0] : null, o = one?.k === "o" ? world.drawObjects[one.id] : null;
   const objs = sel.filter((r) => r.k === "o").map((r) => world.drawObjects[r.id]).filter(Boolean);
   const change = (patch: Record<string, unknown>) => draw.apply({ objects: Object.fromEntries(objs.map((x) => [x.id, { ...x, ...patch } as Obj])) });
-  const buttons = (list: Array<[Cmd, string]>) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}</div>;
+  const buttons = (list: Array<[Cmd, string]>) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><CadIcon cmd={c} /><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}</div>;
   return (
     <>
       <Section title="Gambar">{buttons(DRAW)}</Section>
-      <Section title="Ubah">{buttons(EDIT)}<p className="s2-note">Ctrl+K untuk mengetik perintah. Enter, Spasi, atau klik kanan menyelesaikan. Esc membatalkan.</p></Section>
+      <Section title="Ubah">{buttons(EDIT)}<details className="s2-draw-more" open={MORE.some(([c]) => c === state?.cmd) || undefined}><summary>Lainnya</summary>{buttons(MORE)}</details><p className="s2-note">Ctrl+K untuk mengetik perintah. Enter, Spasi, atau klik kanan menyelesaikan. Esc membatalkan.</p></Section>
       {sel.length > 0 && <Section title={`Terpilih: ${sel.length}`}>
         {one && <p className="s2-note">{draw.measure(one)}</p>}
         {objs.length > 0 && <label className="s2-field">Lapisan

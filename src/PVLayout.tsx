@@ -142,6 +142,8 @@ export interface FieldSegment {
   visible: boolean;
 }
 
+/** Enough to fill the screen with half a metre of a 200 m roof. */
+const MAX_ZOOM = 400;
 export interface Walkway {
   id: string;
   x: number;
@@ -1267,7 +1269,9 @@ export default function PVLayout({
   };
   const drawWorld = useMemo(() => ({ ...storedDrawing, segments: starter ? [] : segments, obstacles, walkways, modules: layers.pvModules ? allPanels : [], north }), [storedDrawing, starter, segments, obstacles, walkways, allPanels, layers.pvModules, north]);
   const drawTargets = useMemo(() => drawn(drawWorld).flatMap((o): Pt[] => (o.t === "line" ? o.pts : o.t === "circle" ? [o.c] : [])), [storedDrawing]);
+  const zoomTo = useRef<(a: { x: number; y: number }, b: { x: number; y: number }) => void>(() => {});
   const draw = useDraw({
+    zoomTo: (a, b) => zoomTo.current(a, b),
     world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
@@ -2141,6 +2145,11 @@ export default function PVLayout({
 
   const originX = (viewBoxW - siteW * scale) / 2;
   const originY = (viewBoxH - siteH * scale) / 2;
+  zoomTo.current = (a, b) => {
+    const next = Math.min(MAX_ZOOM, Math.max(0.4, 0.92 * Math.min(viewBoxW / (Math.max(1, Math.abs(a.x - b.x)) * scale), viewBoxH / (Math.max(1, Math.abs(a.y - b.y)) * scale))));
+    setZoom(next);
+    setPan({ x: next * (viewBoxW / 2 - originX - ((a.x + b.x) / 2) * scale), y: next * (viewBoxH / 2 - originY - ((a.y + b.y) / 2) * scale) });
+  };
   /** The drawing is fitted into whatever room it gets, so one drawing unit is rarely one screen pixel. */
   // Lines and labels keep one size on screen at any zoom and window size, like a drafting program.
   const [fit, setFit] = useState(1);
@@ -2225,7 +2234,7 @@ export default function PVLayout({
               e.stopPropagation();
               if (touches.current.size !== 2) return;
               const now = twoFingers(), a = new DOMPoint(s.x, s.y).matrixTransform(s.inv), b = new DOMPoint(now.x, now.y).matrixTransform(s.inv);
-              const next = Math.min(8, Math.max(0.4, s.zoom * (now.d / Math.max(1, s.d))));
+              const next = Math.min(MAX_ZOOM, Math.max(0.4, s.zoom * (now.d / Math.max(1, s.d))));
               const about = (from: number, to: number, mid: number, off: number) => to - mid - (next / s.zoom) * (from - mid - off);
               setZoom(next);
               setPan({ x: about(a.x, b.x, viewBoxW / 2, s.pan.x), y: about(a.y, b.y, viewBoxH / 2, s.pan.y) });
@@ -2465,7 +2474,7 @@ export default function PVLayout({
                 const m = svgRef.current?.getScreenCTM();
                 if (!m) return;
                 const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-                const next = Math.min(8, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.0015)));
+                const next = Math.min(MAX_ZOOM, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.0015)));
                 const about = (at: number, mid: number, off: number) => at - mid - (next / zoom) * (at - mid - off);
                 setZoom(next);
                 setPan({ x: about(p.x, viewBoxW / 2, pan.x), y: about(p.y, viewBoxH / 2, pan.y) });
@@ -3102,7 +3111,7 @@ export default function PVLayout({
           onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
           onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}
-          onZoom={(next) => setZoom(Math.min(8, Math.max(0.4, next)))}
+          onZoom={(next) => setZoom(Math.min(MAX_ZOOM, Math.max(0.4, next)))}
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
           onUndo={() => { draw.cancel(); handleUndo(); }}
           onRedo={() => { draw.cancel(); handleRedo(); }}

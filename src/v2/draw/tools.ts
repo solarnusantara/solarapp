@@ -6,7 +6,7 @@ import { allRefs, anchorAt, blockOf, curvesOf, curvesOfObj, dimGeom, insertMove,
 import { layerOf, newId, refKey, type Anchor, type DimMode, type Obj, type Pattern, type Pt, type Ref, type World } from "./model";
 import { erase, moveObj, settled, stretch, transform, type Change, type Generate, type Result } from "./ops";
 
-export type Cmd = "line" | "pline" | "rect" | "circle" | "arc" | "text" | "leader" | "dim" | "hatch" | "insert" | "move" | "copy" | "rotate" | "mirror" | "array" | "offset" | "trim" | "extend" | "fillet" | "join" | "explode" | "match" | "stretch" | "block" | "erase" | "area";
+export type Cmd = "line" | "pline" | "rect" | "circle" | "arc" | "text" | "leader" | "dim" | "hatch" | "insert" | "move" | "copy" | "rotate" | "mirror" | "array" | "offset" | "trim" | "extend" | "fillet" | "join" | "explode" | "match" | "stretch" | "block" | "erase" | "area" | "zoom";
 export interface Ctx { world: World; generate: Generate; layer: string; /** Millimetres of one screen pixel. */ px: number; symbol: string; pattern: Pattern; spacing: number; textH: number; dimMode: DimMode | "linear" }
 export interface State {
   cmd: Cmd; phase: string; sel: Ref[]; pts: Anchor[];
@@ -82,6 +82,7 @@ export function prompt(s: State): string {
     case "line": return n ? "Titik berikutnya, c untuk menutup, Enter selesai" : "Titik pertama (klik, atau ketik 12.5,3)";
     case "pline": return n ? "Titik berikutnya (@5,0 atau 8<45 atau panjang), c menutup, Enter selesai" : "Titik pertama";
     case "rect": return n ? "Sudut seberang, atau ketik 12x6" : "Sudut pertama";
+    case "zoom": return n ? "Sudut seberang" : "Sudut pertama bagian yang diperbesar";
     case "circle": return n ? "Jari-jari (m), atau d 1,2 untuk diameter" : "Pusat lingkaran";
     case "arc": return s.text === "p" ? ["Pusat busur", "Titik awal", "Titik akhir, searah jarum jam"][n] : ["Titik awal (ketik p untuk mulai dari pusat)", "Titik yang dilewati", "Titik akhir"][n];
     case "text": return s.phase === "string" ? "Tulis catatan" : "Tempat catatan";
@@ -307,6 +308,7 @@ function point(s: State, at: Anchor, c: Ctx): Out {
       if (dist(prev, at) < 1) return { state: s };
       return { state: { ...s, pts: [...s.pts, at] }, change: put(add(c, { t: "line", pts: [round(prev), round(at)] })) };
     case "pline": return prev && dist(prev, at) < 1 ? { state: s } : more();
+    case "zoom": return !prev ? more() : dist(prev, at) < 1 ? { state: s } : { state: null, change: { zoom: [plainOf(prev), plain] } };
     case "rect": {
       if (!prev) return more();
       if (Math.abs(at.x - prev.x) < 1 || Math.abs(at.y - prev.y) < 1) return { state: s, error: "Panjang dan lebarnya tidak boleh nol." };
@@ -486,6 +488,7 @@ export function preview(s: State, at: Pt, c: Ctx): { curves: Curve[]; text?: str
   switch (s.cmd) {
     case "line": return { curves: line([prev, at]), text: `${M(dist(prev, at))} m` };
     case "pline": case "leader": return { curves: line([...s.pts, at]), text: `${M(dist(prev, at))} m` };
+    case "zoom": return { curves: line([prev, { x: at.x, y: prev.y }, at, { x: prev.x, y: at.y }], true) };
     case "rect": return { curves: line([prev, { x: at.x, y: prev.y }, at, { x: prev.x, y: at.y }], true), text: `${M(Math.abs(at.x - prev.x))} × ${M(Math.abs(at.y - prev.y))} m` };
     case "circle": return { curves: [{ k: "c", c: prev, r: dist(prev, at), a0: 0, sweep: 360 }], text: `r ${M(dist(prev, at))} m` };
     case "arc": {

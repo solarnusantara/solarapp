@@ -536,7 +536,10 @@ img.s2-avatar{display:block;object-fit:cover}
 
 /* Free drawing panel */
 .s2-draw-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.s2-draw-grid .s2-btn{justify-content:space-between;gap:6px;height:auto;min-height:32px;padding:4px 8px;white-space:normal;text-align:left;line-height:1.25}
+.s2-draw-more summary{padding:6px 0;color:var(--text-2);cursor:pointer}
+.s2-draw-grid svg{flex:none;color:var(--text-2)}
+.s2-draw-grid span{flex:1;min-width:0}
+.s2-draw-grid .s2-btn{gap:6px;height:auto;min-height:36px;padding:4px 8px;white-space:normal;text-align:left;line-height:1.25}
 .s2-draw-grid .s2-btn[aria-pressed=true]{border-color:var(--green);background:var(--accent-soft);color:var(--green)}
 .s2-draw-grid kbd,.s2-prompt kbd{color:var(--muted);font:11px inherit}
 .s2-draw-layers{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}

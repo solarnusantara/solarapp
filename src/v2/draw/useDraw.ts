@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { displacement, type Command } from "../commands";
 import { shift } from "./geom";
 import { ringOf, stateOf } from "./items";
-import { refKey, type Pattern, type Ref, type World } from "./model";
+import { refKey, type Pattern, type Ref, type World, type Pt } from "./model";
 import { erase, transform, type Change, type Generate } from "./ops";
 import { Index, SNAPS, type SnapKind } from "./snap";
 import { back, measureText, start, step, type Cmd, type Ctx, type Ev, type Out, type State } from "./tools";
@@ -22,9 +22,10 @@ export interface DrawArgs {
   notify: (text: string) => void;
   /** Puts the layout screen back on its select tool and drops what it had selected. */
   quiet: () => void;
+  /** Fills the screen with the part between two corners. */ zoomTo: (a: Pt, b: Pt) => void;
 }
 
-export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang" };
+export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang", zoom: "Perbesar bagian" };
 
 const store = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -59,6 +60,7 @@ export function useDraw(a: DrawArgs) {
       if (objects || blocks || layers || segments || obstacles || walkways) { if (!latest.current.commit(out.change, committed.current)) { setState(null); return; } committed.current = true; }
       if (select) setSel(select);
       if (note) latest.current.notify(note);
+      if (out.change.zoom) latest.current.zoomTo(...out.change.zoom);
     }
     setState(out.state);
   };
@@ -123,7 +125,7 @@ export function useDraw(a: DrawArgs) {
       cmd("rotate", "ro", "rotate", "putar"), cmd("mirror", "mi", "mirror", "cermin"), cmd("array", "ar", "array", "deret"),
       cmd("offset", "o", "offset"), cmd("trim", "tr", "trim", "potong"), cmd("extend", "ex", "extend", "panjangkan"), cmd("fillet", "f", "fillet"),
       cmd("join", "j", "join", "gabung"), cmd("explode", "x", "explode", "pecah"), cmd("match", "ma", "matchprop", "samakan"), cmd("stretch", "s", "stretch", "tarik"),
-      cmd("area", "aa", "luas"), cmd("hatch", "arsir", "bh"),
+      cmd("area", "aa", "luas"), cmd("zoom", "zw", "perbesar"), cmd("hatch", "arsir", "bh"),
       ...(h ? [{ ...h, label: "Arsir bentuk terpilih, atau isi dengan modul", run: (text: string) => (chosen.some((r) => r.k === "o" && ringOf(latest.current.world, r)) ? run("hatch") : h.run(text)) }] : []),
       ...(e ? [{ ...e, run: (text: string) => (eraseSel() ? undefined : e.run(text)) }] : []),
       ...rest,

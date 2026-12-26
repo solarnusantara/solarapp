@@ -1,6 +1,7 @@
 // Changes that reach across kinds of object: move, copy, turn, mirror, erase, stretch. Each returns one
 // change, saved and undone as one step.
 import type { FieldSegment, Obstacle, Panel, Walkway } from "../../PVLayout";
+import { outlineOf as edgeOf, shapeFrom, type Shaped } from "../../pv/shape";
 import { asLine, corners, overlap } from "../../pv/turned";
 import { badArea, fill, follow, moveTogether, nextName, renumber } from "../draft";
 import { apply, isMirror, norm360, turned, type Move } from "./geom";
@@ -10,7 +11,7 @@ import { newId, refKey, type Anchor, type Block, type Layer, type Obj, type Pt, 
 export interface Change {
   objects?: Record<string, Obj | null>; blocks?: Record<string, Block | null>; layers?: Record<string, Layer | null>;
   segments?: FieldSegment[]; obstacles?: Obstacle[]; walkways?: Walkway[];
-  /** What is selected afterwards. */ select?: Ref[]; note?: string;
+  /** What is selected afterwards. */ select?: Ref[]; note?: string; /** Part of the drawing to fill the screen with. */ zoom?: [Pt, Pt];
 }
 export type Result = Change | { why: string };
 export type Generate = (s: FieldSegment, obstacles: Obstacle[], walkways: Walkway[]) => Panel[];
@@ -52,14 +53,18 @@ export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Ob
   }
 }
 
-function movedBox<T extends { x: number; y: number; w: number; h: number }>(b: T, m: Move): T | null {
+/** An obstacle turns to any angle: off the square it becomes a free shape. A walkway stays a rectangle. */
+function movedBox<T extends Shaped>(b: T, m: Move, free: boolean): T | null {
+  const same = m.a === 1 && m.d === 1 && !m.b && !m.c;
+  if (b.shape === "polygon" && !same) return { ...b, ...shapeFrom(edgeOf(b).map((q) => apply(m, q))) };
+  if (b.shape === "circle") { const c = apply(m, { x: b.x + b.w / 2, y: b.y + b.h / 2 }); return { ...b, x: Math.round(c.x - b.w / 2), y: Math.round(c.y - b.h / 2) }; }
   const p = corners({ x: b.x, y: b.y, w: b.w, h: b.h }).map((q) => apply(m, q)), x = Math.min(...p.map((q) => q.x)), y = Math.min(...p.map((q) => q.y));
   const w = Math.max(...p.map((q) => q.x)) - x, h = Math.max(...p.map((q) => q.y)) - y;
   // Still square to the canvas: every corner lies on the edge of the box round them.
-  if (!p.every((q) => (Math.abs(q.x - x) < 1 || Math.abs(q.x - x - w) < 1) && (Math.abs(q.y - y) < 1 || Math.abs(q.y - y - h) < 1))) return null;
+  if (!p.every((q) => (Math.abs(q.x - x) < 1 || Math.abs(q.x - x - w) < 1) && (Math.abs(q.y - y) < 1 || Math.abs(q.y - y - h) < 1))) return free ? { ...b, ...shapeFrom(p) } : null;
   return { ...b, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
 }
-const SQUARE = "Penghalang dan jalur jalan hanya bisa diputar atau dicermin lurus, kelipatan 90°. Untuk sudut lain, gambar sebagai bentuk.";
+const SQUARE = "Jalur jalan hanya bisa diputar atau dicermin lurus, kelipatan 90°.";
 
 /** A module under a move: the same size, at its new place and angle. */
 function movedPanel(p: Panel, m: Move): Panel {
@@ -103,7 +108,7 @@ export function transform(w: World, refs: Ref[], m: Move | Move[], copy: boolean
       const from: Array<Obstacle | Walkway> = (list === "b" ? w.obstacles : w.walkways).filter((o) => chosen.has(String(o.id)));
       const made: Array<Obstacle | Walkway> = [];
       for (const o of from) {
-        const n = movedBox(o, move);
+        const n = movedBox(o, move, list === "b");
         if (!n) return { why: SQUARE };
         made.push(copy ? ({ ...n, id: list === "b" ? Number(id("b", String(o.id))) : id("w", String(o.id)), label: list === "b" ? `Penghalang ${Number(id("b", String(o.id)))}` : `Jalur jalan ${++ways}` } as Obstacle | Walkway) : n);
       }

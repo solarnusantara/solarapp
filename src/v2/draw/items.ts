@@ -1,11 +1,10 @@
 // One view of everything that can be picked and snapped to, drawn or not: its curves and its key points.
-import { corners } from "../../pv/turned";
+import { outlineOf as edgeOf } from "../../pv/shape";
 import { angleOf, dist, inArc, lerp, norm360, onCircle, apply, signedArea, type Curve, type Move } from "./geom";
 import { layerOf, type Anchor, type Block, type Drawing, type Obj, type Pt, type Ref, type World } from "./model";
 import { symbolOf } from "./symbols";
 
 export interface Vertex { pts: Pt[]; closed: boolean }
-const rectPts = (o: { x: number; y: number; w: number; h: number; rot?: number }): Pt[] => corners(o);
 export const circlePts = (c: Pt, r: number, a0 = 0, sweep = 360): Pt[] => { const n = Math.max(2, Math.ceil(sweep / 3)); return Array.from({ length: sweep >= 360 ? n : n + 1 }, (_, i) => onCircle(c, r, a0 + (sweep * i) / n)); };
 
 export function objectOf(w: World, ref: Ref): Obj | null { return ref.k === "o" ? (w.drawObjects[ref.id] ?? null) : null; }
@@ -13,7 +12,7 @@ export function objectOf(w: World, ref: Ref): Obj | null { return ref.k === "o" 
 export function outlineOf(w: World, ref: Ref): Pt[] | null {
   if (ref.k === "s") return w.segments.find((s) => s.id === ref.id)?.polygon ?? null;
   const box = ref.k === "b" ? w.obstacles.find((o) => String(o.id) === ref.id) : ref.k === "w" ? w.walkways.find((o) => o.id === ref.id) : null;
-  return box ? rectPts(box) : null;
+  return box ? edgeOf(box) : null;
 }
 
 export const blockOf = (d: Drawing, id: string): Block | null => d.drawBlocks[id] ?? symbolOf(id);
