@@ -11,6 +11,7 @@ import { CommandBox } from "./v2/CommandBox";
 import { useDraw } from "./v2/draw/useDraw";
 import { DrawLayer } from "./v2/draw/DrawLayer";
 import { DrawPanel } from "./v2/draw/DrawPanel";
+import { typedLetter } from "./v2/draw/typing";
 import { patchDrawing, readDrawing, DRAW_KEYS, type Drawing, type Ref as DrawRef } from "./v2/draw/model";
 import { drawn } from "./v2/draw/emit";
 import type { Change as DrawChange } from "./v2/draw/ops";
@@ -646,7 +647,7 @@ export default function PVLayout({
     if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || DRAW_KEYS.some(has)) {
       setHistory((prev) => prev.map((h) => ({
         segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines),
-        drawing: DRAW_KEYS.some(has) ? { drawObjects: part("drawObjects", h.drawing.drawObjects), drawLayers: part("drawLayers", h.drawing.drawLayers), drawBlocks: part("drawBlocks", h.drawing.drawBlocks) } : h.drawing,
+        drawing: DRAW_KEYS.some(has) ? (Object.fromEntries(DRAW_KEYS.map((k) => [k, part(k, h.drawing[k])])) as unknown as Drawing) : h.drawing,
       })));
     }
     if (has("settings")) setSettings((prev: any) => part("settings", prev));
@@ -907,7 +908,7 @@ export default function PVLayout({
   /** Segments picked together with Shift. They count as long as the segment in the inspector is one of them. */
   const [pickedSegments, setPickedSegments] = useState<ReadonlySet<string>>(new Set());
   const group = useMemo(() => { const g = segments.filter((s) => pickedSegments.has(s.id)).map((s) => s.id); return new Set(g.length > 1 && g.includes(activeSegmentId) ? g : []); }, [segments, pickedSegments, activeSegmentId]);
-  const [typing, setTyping] = useState(false);
+  const [typing, setTyping] = useState<boolean | string>(false);
   const [selectedKeepout, setSelectedKeepout] = useState<KeepoutRef | null>(null);
   const [draggingKeepout, setDraggingKeepout] = useState<KeepoutRef | null>(null);
   /** Where the select tool was pressed. It becomes a selection rectangle once the pointer has moved. */
@@ -984,7 +985,7 @@ export default function PVLayout({
   const saveKit = (p: Partial<RoofKit>) => { void session?.patch((doc: any) => ({ ...doc, roofKit: { ...doc.roofKit, ...p } })).then((ok) => setNotice(ok ? "Tersimpan." : "Belum tersimpan. Mencoba lagi otomatis.")); };
 
   // The free drawing, also kept only in the shared document. The ref holds it until the document catches up.
-  const storedDrawing = useMemo(() => readDrawing(sharedDoc), [(sharedDoc as any)?.drawObjects, (sharedDoc as any)?.drawLayers, (sharedDoc as any)?.drawBlocks]);
+  const storedDrawing = useMemo(() => readDrawing(sharedDoc), [(sharedDoc as any)?.drawObjects, (sharedDoc as any)?.drawLayers, (sharedDoc as any)?.drawBlocks, (sharedDoc as any)?.drawStyles]);
   const drawingRef = useRef(storedDrawing);
   drawingRef.current = storedDrawing;
   const saveDrawing = (next: Drawing): boolean => {
@@ -1275,6 +1276,7 @@ export default function PVLayout({
     world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
+    pickModules: (ids) => setSelectedIds(new Set(ids)), repeatTool: () => pickTool(lastTool.current),
     quiet: () => { setToolMode("select"); setSelectedIds(new Set()); setSelectedKeepout(null); setPickedSegments(new Set()); setMenu(null); },
   });
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
@@ -1516,6 +1518,8 @@ export default function PVLayout({
       return true;
     }
     if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
+    const command = typedLetter(e, toolMode === "select");
+    if (command) { setToolMode("select"); setMenu(null); setTyping(command); return true; }
     const tool = ({ p: "polygon", r: "rectangle", k: "keepout", w: "walkway", m: "measure" } as Record<string, Tool>)[k];
     if (tool) { pickTool(tool); return true; }
     // Enter repeats the last tool, as in CAD, unless a button has the focus.
@@ -3131,7 +3135,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
+          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onCsv={handleExportCsv}
         />

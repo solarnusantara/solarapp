@@ -6,10 +6,11 @@ import { asLine, corners, overlap } from "../../pv/turned";
 import { badArea, fill, follow, moveTogether, nextName, renumber } from "../draft";
 import { apply, isMirror, norm360, turned, type Move } from "./geom";
 import { anchorAt, hatchRing } from "./items";
-import { newId, refKey, type Anchor, type Block, type Layer, type Obj, type Pt, type Ref, type World } from "./model";
+import { newId, refKey, type Anchor, type Block, type Layer, type Style, type Obj, type Pt, type Ref, type World } from "./model";
 
 export interface Change {
-  objects?: Record<string, Obj | null>; blocks?: Record<string, Block | null>; layers?: Record<string, Layer | null>;
+  objects?: Record<string, Obj | null>; blocks?: Record<string, Block | null>; layers?: Record<string, Layer | null>; styles?: Record<string, Style | null>;
+  /** Modules of the roof to select. */ modules?: number[];
   segments?: FieldSegment[]; obstacles?: Obstacle[]; walkways?: Walkway[];
   /** What is selected afterwards. */ select?: Ref[]; note?: string; /** Part of the drawing to fill the screen with. */ zoom?: [Pt, Pt];
 }
@@ -32,7 +33,7 @@ const moved = (m: Move, a: Anchor, keep: Map<string, Ref>): Anchor => {
 export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Obj {
   const to = (p: Pt) => apply(m, p), flip = isMirror(m);
   switch (o.t) {
-    case "line": return { ...o, pts: o.pts.map(to) };
+    case "line": return { ...o, pts: o.pts.map(to), bulge: flip ? o.bulge?.map((b) => -b) : o.bulge };
     case "circle": return { ...o, c: to(o.c) };
     case "arc": return { ...o, c: to(o.c), a0: norm360(flip ? turned(m, o.a0 + o.sweep) : turned(m, o.a0)) };
     // Writing stays readable when mirrored.
@@ -42,9 +43,12 @@ export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Ob
       const quarter = Math.round(turned(m, 0) / 90);
       // A level or plumb dimension turned by an odd angle measures along its own line from then on.
       const mode = o.mode !== "x" && o.mode !== "y" ? o.mode : Math.abs(turned(m, 0) - quarter * 90) > 0.01 ? "aligned" : quarter % 2 ? (o.mode === "x" ? "y" : "x") : o.mode;
-      return { ...o, mode, a: moved(m, o.a, keep), b: moved(m, o.b, keep), c: o.c && moved(m, o.c, keep), at: to(o.at) };
+      return { ...o, mode, a: moved(m, o.a, keep), b: moved(m, o.b, keep), c: o.c && moved(m, o.c, keep), at: to(o.at), textAt: o.textAt && to(o.textAt) };
     }
     case "hatch": return { ...o, pts: o.pts.map(to), of: o.of && keep.get(refKey(o.of)) };
+    case "wipe": return { ...o, pts: o.pts.map(to) };
+    // A table stays upright; only its corner moves.
+    case "table": return { ...o, at: to(o.at) };
     case "insert": {
       // Reflecting a turned symbol: see the matrix R(2f) diag(1,-1) R(t) diag(s,1).
       const rot = flip ? norm360(turned(m, 0) - o.rot + 180) : norm360(turned(m, o.rot));
@@ -174,9 +178,9 @@ export function stretch(w: World, refs: Ref[], a: Pt, b: Pt, d: Pt, generate: Ge
     if (!o) continue;
     if (o.t === "line") objects[o.id] = { ...o, pts: o.pts.map(go) };
     else if (o.t === "leader") objects[o.id] = { ...o, pts: o.pts.map((p) => (p.ref ? p : go(p))) };
-    else if (o.t === "hatch") objects[o.id] = { ...o, pts: o.pts.map(go) };
-    else if (o.t === "dim") objects[o.id] = { ...o, a: o.a.ref ? o.a : go(o.a), b: o.b.ref ? o.b : go(o.b), c: o.c && (o.c.ref ? o.c : go(o.c)), at: go(o.at) };
-    else if (has(o.t === "text" || o.t === "insert" ? o.at : o.c)) objects[o.id] = moveObj(o, m);
+    else if (o.t === "hatch" || o.t === "wipe") objects[o.id] = { ...o, pts: o.pts.map(go) };
+    else if (o.t === "dim") objects[o.id] = { ...o, a: o.a.ref ? o.a : go(o.a), b: o.b.ref ? o.b : go(o.b), c: o.c && (o.c.ref ? o.c : go(o.c)), at: go(o.at), textAt: o.textAt && go(o.textAt) };
+    else if (has("at" in o ? o.at : o.c)) objects[o.id] = moveObj(o, m);
   }
   if (refs.some((r) => r.k === "s")) {
     const k = { obstacles: w.obstacles, walkways: w.walkways };

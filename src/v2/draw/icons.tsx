@@ -11,6 +11,10 @@ const PATHS: Record<Cmd, [solid: string, dashed?: string]> = {
   trim: ["M2 8h5M10 2v12", "M10 8h4"], extend: ["M2 8h6M13 2v12", "M8 8h5"], fillet: ["M3 13.5V8a5 5 0 0 1 5-5h5.5"], join: ["M2 8h12M8 6v4"],
   stretch: ["M9 4h5v8H9M7 8h5M10.5 6.5 12 8l-1.5 1.5", "M9 4H2.5v8H9"], match: ["M9 3h4v3H9zM11 6v2H7v5M6 13h2"], explode: ["M6 6 2.5 2.5M10 6l3.5-3.5M6 10l-3.5 3.5M10 10l3.5 3.5M7 7h2v2H7z"],
   block: ["M8 2l5.5 3v6L8 14l-5.5-3V5zM2.5 5 8 8l5.5-3M8 8v6"], area: ["M2.5 12.5 5 3.5l8 2-1.5 7z"], erase: ["M6 13h8M3 9.5l6-6 4 4L7.5 13H5.5z"], zoom: ["M11.5 7a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.3 10.3l3.7 3.7"],
+  scale: ["M2.5 8.5h5v5h-5zM8 8l5.5-5.5M9.5 2.5h4v4", "M2.5 2.5h11v11"], align: ["M3 13h4M9 3h4M4 11l7-6M11 5H8.5M11 5v2.5"], break: ["M2 8h4M10 8h4M6 5.5v5M10 5.5v5"],
+  chamfer: ["M3 13.5V7l4-4h6.5"], lengthen: ["M2 8h7M2 5v6M10.5 5.5 13 8l-2.5 2.5", "M9 8h4"], wipeout: ["M3 3.5h10l-2 9H5z", "M2 8h12"],
+  table: ["M2.5 3h11v10h-11zM2.5 6.5h11M2.5 10h11M6.5 3v10"], schedule: ["M2.5 3h11v10h-11zM2.5 6.5h11M7 9.5h4M4.5 9.5h.5"],
+  lasso: ["M8 3c3.3 0 5.5 1.6 5.5 3.8S11.3 11 8 11 2.500 9 2.5 6.8 4.7 3 8 3zM5 10.500c-1 1.5 1 2 0 3"], fence: ["M2 12 6 5l4 5 4-7", "M2 8h12"],
 };
 export const CadIcon = ({ cmd }: { cmd: Cmd }) => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

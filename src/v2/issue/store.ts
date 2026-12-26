@@ -24,7 +24,7 @@ const unsquash = <T>(s: string): T => JSON.parse(strFromU8(gunzipSync(strToU8(at
  * The shapes as short rows: positions in thousandths of a millimetre, each counted from the one before. A plant has half a
  * million of them; written out as objects they take five times as long to pack and to open.
  */
-type Row = Array<string | number | null>;
+type Row = Array<string | number | null | object>;
 export function encode(ents: Ent[]): Row[] {
   let px = 0, py = 0;
   const dx = (x: number) => { const v = Math.round(x * 1000), d = v - px; px = v; return d; }, dy = (y: number) => { const v = Math.round(y * 1000), d = v - py; py = v; return d; };
@@ -34,7 +34,10 @@ export function encode(ents: Ent[]): Row[] {
     // What only the CAD file needs stands in a row before the shape: the drafter's own layer, and what a dimension measures.
     const as = e.as ? `${e.as.aci}|${e.as.name}` : "";
     if (as !== own) { own = as; out.push(e.as ? ["s", e.as.name, e.as.aci] : ["s"]); }
-    if (e.k === "text" && e.dim) out.push(["d", ...[e.dim.a, e.dim.b, e.dim.at].flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), e.dim.turn, e.dim.mm]);
+    if (e.k === "text" && e.dim) out.push(["d", ...[e.dim.a, e.dim.b, e.dim.at].flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), e.dim.turn, e.dim.mm, e.dim.dp ?? null, e.dim.per ?? null, e.dim.moved ? 1 : 0]);
+    // Line widths, arcs and masks of the free drawing.
+    const extra = { w: e.w, wide: e.wide, raw: e.k === "line" ? e.raw : undefined, wipe: e.k === "area" ? e.wipe : undefined };
+    if (Object.values(extra).some((v) => v !== undefined)) out.push(["x", extra]);
     out.push(shape(e));
   }
   return out;
@@ -50,12 +53,13 @@ export function encode(ents: Ent[]): Row[] {
 export function decode(rows: any[][]): Ent[] {
   let px = 0, py = 0;
   const pt = (a: number, b: number) => ({ x: (px += a) / 1000, y: (py += b) / 1000 });
-  let own: Ent["as"], dim: Dim | undefined;
+  let own: Ent["as"], dim: Dim | undefined, extra: object | undefined;
   const out: Ent[] = [];
   for (const r of rows) {
     if (r[0] === "s") { own = r.length > 1 ? { name: r[1], aci: r[2] } : undefined; continue; }
-    if (r[0] === "d") { const at = (i: number) => ({ x: r[i] / 1000, y: r[i + 1] / 1000 }); dim = { a: at(1), b: at(3), at: at(5), turn: r[7], mm: r[8] }; continue; }
-    out.push({ ...shape(r), ...(dim && { dim }), ...(own && { as: own }) } as Ent); dim = undefined;
+    if (r[0] === "d") { const at = (i: number) => ({ x: r[i] / 1000, y: r[i + 1] / 1000 }); dim = { a: at(1), b: at(3), at: at(5), turn: r[7], mm: r[8], ...(r[9] != null && { dp: r[9] }), ...(r[10] != null && { per: r[10] }), ...(r[11] && { moved: true as const }) }; continue; }
+    if (r[0] === "x") { extra = r[1]; continue; }
+    out.push({ ...shape(r), ...(dim && { dim }), ...(own && { as: own }), ...extra } as Ent); dim = undefined; extra = undefined;
   }
   return out;
   function shape(r: any[]): Ent {

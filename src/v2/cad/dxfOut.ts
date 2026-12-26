@@ -36,18 +36,32 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     records.push(0, "BLOCK_RECORD", 5, h, 330, 9, 100, "AcDbSymbolTableRecord", 100, "AcDbBlockTableRecord", 2, name, 340, 0);
     blocks.push(0, "BLOCK", 5, id(), 330, h, 100, "AcDbEntity", 8, "0", 100, "AcDbBlockBegin", 2, name, 70, anonymous ? 1 : 0, 10, 0, 20, 0, 30, 0, 3, name, 1, "", ...draw(h), 0, "ENDBLK", 5, id(), 330, h, 100, "AcDbEntity", 8, "0", 100, "AcDbBlockEnd");
   };
-  const head = (kind: string, e: Ent, s: Space): Code[] => [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(s.paper && TYPES[e.l] && lineScale !== 1 ? [48, r(1 / lineScale)] : [])];
-  const poly = (e: Ent, pts: Pt[], close: boolean, s: Space): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...pts.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; })];
+  // A person's layer takes the look of its first object; another line type on it is said on the object itself.
+  const layerType = new Map<string, Layer>();
+  for (const e of ents) if (e.as && !layerType.has(own(e))) layerType.set(own(e), e.l);
+  const head = (kind: string, e: Ent, s: Space): Code[] => {
+    const base = e.as && layerType.get(own(e)), other = base && TYPES[base] !== TYPES[e.l];
+    return [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(other ? [6, TYPES[e.l] ?? "Continuous"] : []), ...(e.w && !e.wide ? [370, width(e.w)] : []), ...(s.paper && TYPES[e.l] && lineScale !== 1 ? [48, r(1 / lineScale)] : [])];
+  };
+  const poly = (e: Ent, pts: Pt[], close: boolean, s: Space, bulge?: number[]): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...(e.wide ? [43, r(e.w! * s.k)] : []), ...pts.flatMap((p, i) => { const [x, y] = s.at(p); return [10, x, 20, y, ...(bulge?.[i] ? [42, Number(bulge[i].toFixed(8))] : [])]; })];
+  /** A mask over its box, its outline counted from the middle of it, as CAD keeps a picture. */
+  const wipeout = (e: Ent, ring: Pt[], s: Space): Code[] => {
+    const pts = ring.map(s.at), x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), w = Math.max(...pts.map((p) => p[0])) - x0 || 1, h = Math.max(...pts.map((p) => p[1])) - y0 || 1;
+    return [...head("WIPEOUT", e, s), 100, "AcDbWipeout", 90, 0, 10, r(x0), 20, r(y0), 30, 0, 11, r(w), 21, 0, 31, 0, 12, 0, 22, r(h), 32, 0, 13, 1, 23, 1, 340, 0, 70, 7, 280, 1, 281, 50, 282, 50, 283, 0, 360, 0, 71, 2, 91, pts.length + 1,
+      ...[...pts, pts[0]].flatMap(([x, y]) => [14, Number(((x - x0) / w - 0.5).toFixed(8)), 24, Number((0.5 - (y - y0) / h).toFixed(8))])];
+  };
   const filled = (e: Ent, rings: Pt[][], s: Space): Code[] => [...head("HATCH", e, s), 100, "AcDbHatch", 10, 0, 20, 0, 30, 0, 210, 0, 220, 0, 230, 1, 2, "SOLID", 70, 1, 71, 0, 91, rings.length, ...rings.flatMap((ring, i) => [92, i ? 2 : 3, 72, 0, 73, 1, 93, ring.length, ...ring.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; }), 97, 0]), 75, 0, 76, 1, 98, 0];
   const one = (e: Ent, s: Space): Code[] => {
     // The logo keeps its outline only: its colours are not in the palette of a CAD file.
+    if (e.k === "area" && e.wipe) return e.rings.flatMap((ring) => wipeout(e, ring, s));
     if (e.k === "area") return e.l === "LOGO" ? e.rings.flatMap((ring) => poly(e, ring, true, s)) : filled(e, e.rings, s);
     if (e.k === "circle") { const [x, y] = s.at(e); return [...head("CIRCLE", e, s), 100, "AcDbCircle", 10, x, 20, y, 30, 0, 40, r(e.r * s.k)]; }
     if (e.k === "text") {
       const [x, y] = s.at(e), j = e.a === "m" ? 1 : e.a === "e" ? 2 : 0;
       return [...head("TEXT", e, s), 100, "AcDbText", 10, x, 20, y, 30, 0, 40, r(e.h * s.k), 1, say(e.t), 50, r(-(e.rot ?? 0)), 41, 0.8, 7, STYLE, ...(j ? [72, j, 11, x, 21, y, 31, 0] : []), 100, "AcDbText"];
     }
-    if (e.pts.length === 2 && !e.close) { const [a, b] = e.pts.map(s.at); return [...head("LINE", e, s), 100, "AcDbLine", 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0]; }
+    if (e.raw) return poly(e, e.raw.pts, !!e.close, s, e.raw.bulge);
+    if (e.pts.length === 2 && !e.close && !e.wide) { const [a, b] = e.pts.map(s.at); return [...head("LINE", e, s), 100, "AcDbLine", 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0]; }
     const out = poly(e, e.pts, !!e.close, s);
     if (e.fill === "solid") out.push(...filled(e, [e.pts], s));
     return out;
@@ -55,12 +69,12 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
 
   // Dimension styles: one for every letter height and every ratio between what is measured and what is drawn.
   const known = new Map<string, string>();
-  const styleOf = (h: number, k: number, factor: number) => {
-    const key = `${r(h)}|${r(k)}|${r(factor)}`;
+  const styleOf = (h: number, k: number, factor: number, dp = 0) => {
+    const key = `${r(h)}|${r(k)}|${factor.toPrecision(6)}|${dp}`;
     if (!known.has(key)) {
       const name = `UKUR_${known.size + 1}`; known.set(key, name);
-      styles.push(0, "DIMSTYLE", 105, id(), 330, 4, 100, "AcDbSymbolTableRecord", 100, "AcDbDimStyleTableRecord", 2, name, 70, 0, 3, "", 4, "", 40, r(k), 41, 1.2, 42, 1, 43, 6, 44, 1.5, 45, 0, 46, 0, 47, 0, 48, 0, 140, r(h), 141, 0, 142, 1.2, 143, 0.03937007874, 144, r(factor), 145, 0, 146, 1, 147, 1, 148, 0,
-        71, 0, 72, 0, 73, 0, 74, 0, 75, 0, 76, 0, 77, 1, 78, 8, 170, 0, 171, 0, 172, 1, 173, 0, 174, 0, 175, 0, 176, 256, 177, 256, 178, 256, 179, 0, 271, 0, 272, 0, 273, 2, 274, 2, 275, 0, 276, 0, 277, 2, 278, 46, 279, 0, 280, 0, 281, 0, 282, 0, 283, 1, 284, 8, 285, 0, 286, 0, 288, 0, 289, 3, 340, 30, 371, -2, 372, -2);
+      styles.push(0, "DIMSTYLE", 105, id(), 330, 4, 100, "AcDbSymbolTableRecord", 100, "AcDbDimStyleTableRecord", 2, name, 70, 0, 3, "", 4, "", 40, r(k), 41, 1.2, 42, 1, 43, 6, 44, 1.5, 45, 0, 46, 0, 47, 0, 48, 0, 140, r(h), 141, 0, 142, 1.2, 143, 0.03937007874, 144, Number(factor.toPrecision(6)), 145, 0, 146, 1, 147, 1, 148, 0,
+        71, 0, 72, 0, 73, 0, 74, 0, 75, 0, 76, 0, 77, 1, 78, 8, 170, 0, 171, 0, 172, 1, 173, 0, 174, 0, 175, 0, 176, 256, 177, 256, 178, 256, 179, 0, 271, dp, 272, dp, 273, 2, 274, 2, 275, 0, 276, 0, 277, 2, 278, dp ? 44 : 46, 279, 0, 280, 0, 281, 0, 282, 0, 283, 1, 284, 8, 285, 0, 286, 0, 288, 0, 289, 3, 340, 30, 371, -2, 372, -2);
     }
     return known.get(key)!;
   };
@@ -69,9 +83,9 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     const name = `*D${++dims}`, [a, b, at, mid] = [d.a, d.b, d.at, { x: text.x, y: text.y }].map(s.at), turn = -d.turn, c = Math.cos((turn * Math.PI) / 180), q = Math.sin((turn * Math.PI) / 180);
     const drawn = Math.abs((b[0] - a[0]) * c + (b[1] - a[1]) * q), factor = drawn ? d.mm / drawn : 1;
     // Where the drawing is shorter than the thing, as a slope seen from above, the true size is written out.
-    const shown = [1, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500].find((f) => Math.abs(f - factor) < f * 0.002 + 0.6 / Math.max(drawn, 1)), exact = shown !== undefined && Math.round(drawn * shown) === Math.round(d.mm);
+    const shown = [1, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500].find((f) => Math.abs(f - factor) < f * 0.002 + 0.6 / Math.max(drawn, 1)), per = d.per ?? 1, format = (mm: number) => (mm * per).toFixed(d.dp ?? 0).replace(".", ","), exact = shown !== undefined && format(drawn * shown) === format(d.mm);
     block(name, (h) => [...parts, text].flatMap((e) => one(e, { ...s, block: h, paper: false })), true);
-    body.push(...head("DIMENSION", text, s), 100, "AcDbDimension", 2, name, 3, styleOf(text.h, s.k, shown ?? 1), 10, at[0], 20, at[1], 30, 0, 11, mid[0], 21, mid[1], 31, 0, 70, 32, 71, 5, 1, exact ? "" : String(Math.round(d.mm)), 42, r(drawn * (shown ?? 1)), 100, "AcDbAlignedDimension", 13, a[0], 23, a[1], 33, 0, 14, b[0], 24, b[1], 34, 0, 50, r(turn), 100, "AcDbRotatedDimension");
+    body.push(...head("DIMENSION", text, s), 100, "AcDbDimension", 2, name, 3, styleOf(text.h, s.k, (shown ?? 1) * per, d.dp ?? 0), 10, at[0], 20, at[1], 30, 0, 11, mid[0], 21, mid[1], 31, 0, 70, d.moved ? 160 : 32, 71, 5, 1, exact ? "" : format(d.mm), 42, r(drawn * (shown ?? 1)), 100, "AcDbAlignedDimension", 13, a[0], 23, a[1], 33, 0, 14, b[0], 24, b[1], 34, 0, 50, r(turn), 100, "AcDbRotatedDimension");
   };
 
   // Modules of one size become one block, so they can be counted, and swapped by editing it once.
@@ -132,7 +146,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
   return [
     0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1015", 9, "$DWGCODEPAGE", 3, "ANSI_1252", 9, "$EXTMIN", 10, r(x0), 20, r(y0), 30, 0, 9, "$EXTMAX", 10, r(x1), 20, r(y1), 30, 0, 9, "$LIMMIN", 10, r(x0), 20, r(y0), 9, "$LIMMAX", 10, r(x1), 20, r(y1), 9, "$LTSCALE", 40, lineScale, 9, "$TEXTSTYLE", 7, STYLE, 9, "$CLAYER", 8, "0", 9, "$HANDSEED", 5, seed,
     9, "$TILEMODE", 70, pane ? 0 : 1, 9, "$MEASUREMENT", 70, 1, 9, "$INSUNITS", 70, 4, 9, "$PSLTSCALE", 70, 0, 9, "$LWDISPLAY", 290, 1, 0, "ENDSEC",
-    0, "SECTION", 2, "CLASSES", ...[["ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"], ["ACDBPLACEHOLDER", "AcDbPlaceHolder"], ["LAYOUT", "AcDbLayout"]].flatMap(([a, b]): Code[] => [0, "CLASS", 1, a, 2, b, 3, "ObjectDBX Classes", 90, 0, 280, 0, 281, 0]), 0, "ENDSEC",
+    0, "SECTION", 2, "CLASSES", ...[["ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"], ["ACDBPLACEHOLDER", "AcDbPlaceHolder"], ["LAYOUT", "AcDbLayout"]].flatMap(([a, b]): Code[] => [0, "CLASS", 1, a, 2, b, 3, "ObjectDBX Classes", 90, 0, 280, 0, 281, 0]), ...(ents.some((e) => e.k === "area" && e.wipe) ? [0, "CLASS", 1, "WIPEOUT", 2, "AcDbWipeout", 3, "WipeOut", 90, 127, 280, 0, 281, 1] : []), 0, "ENDSEC",
     0, "SECTION", 2, "TABLES", ...tables, 0, "ENDSEC",
     0, "SECTION", 2, "BLOCKS", ...space("*Model_Space", "18", "19", MODEL), ...space("*Paper_Space", "1C", "1D", PAPER), ...blocks, 0, "ENDSEC",
     0, "SECTION", 2, "ENTITIES", ...viewport(1, "2F", SHEET_W / 2, SHEET_H / 2, SHEET_W * 1.1, SHEET_H * 1.1, SHEET_W / 2, SHEET_H / 2, SHEET_H * 1.1), ...body, 0, "ENDSEC",

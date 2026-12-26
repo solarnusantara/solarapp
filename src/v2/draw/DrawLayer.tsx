@@ -9,7 +9,8 @@ import { dragGrip, gripsOf, type Grip } from "./grips";
 import { curvesOf } from "./items";
 import { cssOf, layerOf, refKey, type Anchor, type LineType, type Obj, type Pt, type Ref, type World } from "./model";
 import { transform } from "./ops";
-import { SNAPS, type Hit } from "./snap";
+import { SNAPS, type Hit, type SnapKind } from "./snap";
+import { hold, onGrid, track, type Held } from "./track";
 import { preview, prompt, wants } from "./tools";
 import { NAMES, type Draw } from "./useDraw";
 
@@ -23,28 +24,45 @@ const curveD = (c: Curve) => {
   const a = onCircle(c.c, c.r, c.a0), b = onCircle(c.c, c.r, c.a0 + c.sweep);
   return `M${n(a.x)} ${n(a.y)}A${n(c.r)} ${n(c.r)} 0 ${c.sweep > 180 ? 1 : 0} 1 ${n(b.x)} ${n(b.y)}`;
 };
-const ANNOTATION = new Set<Obj["t"]>(["text", "leader", "dim"]);
+/** What changes with the zoom: writing of every kind. */
+const annotation = (o: Obj) => o.t === "text" || o.t === "leader" || o.t === "dim" || o.t === "table" || (o.t === "insert" && !!o.attrs);
+/** In drawing order, split where the order was set by hand and before every mask. */
+function stacked(list: Obj[]): Array<{ fixed: Obj[]; notes: Obj[] }> {
+  const out: Array<{ fixed: Obj[]; notes: Obj[] }> = [];
+  let z: number | null = null;
+  for (const o of list) {
+    if (o.t === "wipe" || (o.z ?? 0) !== z) { z = o.z ?? 0; out.push({ fixed: [], notes: [] }); }
+    (annotation(o) ? out[out.length - 1].notes : out[out.length - 1].fixed).push(o);
+  }
+  return out;
+}
+/** Words that ask for one kind of snap for the next point only. */
+const ONCE: Record<string, SnapKind> = { end: "end", ujung: "end", int: "int", mid: "mid", tengah: "mid", cen: "centre", pusat: "centre", per: "perp", nea: "near" };
 
 /** One path per colour and line type, and the writing on its own. `u` is millimetres per millimetre of paper. */
 const Shapes = memo(function Shapes({ world, list, u, px }: { world: World; list: Obj[]; u: number; px: number }) {
-  const groups = new Map<string, { color: string; line: LineType; lines: string; fills: string; soft: string }>(), texts: Array<{ p: Extract<Prim, { k: "text" }>; color: string; key: string }> = [];
+  const groups = new Map<string, { color: string; line: LineType; px: number; mm?: number; lines: string; fills: string; soft: string }>(), texts: Array<{ p: Extract<Prim, { k: "text" }>; color: string; key: string }> = [];
+  let masks = "";
   for (const o of list) {
-    const l = layerOf(world, o.layer), key = `${l.color}|${o.t === "dim" ? "solid" : l.line}`;
+    const l = layerOf(world, o.layer), line = o.t === "dim" ? "solid" : o.line ?? l.line, weight = o.weight ?? l.weight, wide = o.t === "line" ? o.width : undefined, key = `${l.color}|${line}|${weight}|${wide}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { color: cssOf(l.color), line: o.t === "dim" ? "solid" : l.line, lines: "", fills: "", soft: "" }));
+    // A quarter of a millimetre on paper is the ordinary line here.
+    if (!g) groups.set(key, (g = { color: cssOf(l.color), line, px: weight ? Math.max(0.8, weight * 5.6) : 1.4, mm: wide || undefined, lines: "", fills: "", soft: "" }));
     prims(o, world, u).forEach((p, i) => {
       if (p.k === "text") texts.push({ p, color: g!.color, key: `${o.id}:${i}` });
-      else if (p.k === "circle") g!.lines += ring(p.c, p.r);
+      else if (p.k === "circle") { if (p.fill) g!.fills += ring(p.c, p.r); else g!.lines += ring(p.c, p.r); }
+      else if (p.wipe) masks += d(p.pts, true);
       else if (!p.fill) g!.lines += d(p.pts, p.closed);
       else if (o.t === "hatch") g!.soft += d(p.pts, true);
       else g!.fills += d(p.pts, true);
     });
   }
   return <g pointerEvents="none" fill="none">
+    {masks && <path d={masks} fill="var(--bg)" stroke="var(--muted)" strokeOpacity={0.5} strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />}
     {[...groups.entries()].map(([key, g]) => <g key={key}>
       {g.soft && <path d={g.soft} fill={g.color} fillOpacity={0.3} />}
       {g.fills && <path d={g.fills} fill={g.color} />}
-      <path d={g.lines} stroke={g.color} strokeWidth={1.4} strokeDasharray={DASH[g.line].join(" ") || undefined} vectorEffect="non-scaling-stroke" />
+      {g.mm ? <path d={g.lines} stroke={g.color} strokeWidth={g.mm} strokeLinejoin="round" /> : <path d={g.lines} stroke={g.color} strokeWidth={g.px} strokeDasharray={DASH[g.line].join(" ") || undefined} vectorEffect="non-scaling-stroke" />}
     </g>)}
     {texts.map(({ p, color, key }) => {
       const h = p.h * 4.8 * px;
@@ -72,8 +90,8 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
   const world = draw.world, { state, sel } = draw, mm = unit / scale;
   draw.px.current = mm;
   const list = useMemo(() => drawn(world), [world.drawObjects, world.drawLayers, world.drawBlocks]);
-  const fixed = useMemo(() => list.filter((o) => !ANNOTATION.has(o.t)), [list]);
-  const notes = useMemo(() => list.filter((o) => ANNOTATION.has(o.t)), [list]);
+  const stack = useMemo(() => stacked(list), [list]);
+  const cell = draw.grid.step, grid = draw.grid.show && cell / mm >= 6;
   const selected = useMemo(() => (state?.sel ?? sel).concat(state?.from ? [state.from] : []), [state, sel]);
   const marked = useMemo(() => {
     let out = "", count = 0;
@@ -94,8 +112,14 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
 
   return (
     <g transform={`translate(${originX} ${originY}) scale(${scale})`}>
-      <Shapes world={world} list={fixed} u={1} px={0} />
-      <Shapes world={world} list={notes} u={4.8 * mm} px={mm} />
+      {grid && <g pointerEvents="none">
+        <defs><pattern id="s2-grid" width={cell} height={cell} patternUnits="userSpaceOnUse"><path d={`M${cell} 0H0V${cell}`} fill="none" stroke="var(--border-strong)" strokeOpacity={0.55} strokeWidth={mm} /></pattern></defs>
+        <rect x={-originX / scale - 1e5} y={-originY / scale - 1e5} width={4e5 + 4000 * mm} height={4e5 + 4000 * mm} fill="url(#s2-grid)" />
+      </g>}
+      {stack.map((s, i) => <g key={i}>
+        {s.fixed.length > 0 && <Shapes world={world} list={s.fixed} u={1} px={0} />}
+        {s.notes.length > 0 && <Shapes world={world} list={s.notes} u={4.8 * mm} px={mm} />}
+      </g>)}
       {marked && <path d={marked} fill="none" stroke="var(--green)" strokeWidth={2.5} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
       {grips.map((g) => <rect key={`${refKey(g.ref)}:${g.key}`} x={g.at.x - 3.5 * mm} y={g.at.y - 3.5 * mm} width={7 * mm} height={7 * mm} fill="var(--bg)" stroke="var(--green)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: "grab" }} />)}
       <Live draw={draw} mm={mm} locate={locate} host={host} panHeld={panHeld} idle={idle} panning={panning} grips={grips} />
@@ -103,7 +127,7 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
   );
 }
 
-interface Now { at: Anchor; hit: Hit | null; x: number; y: number }
+interface Now { at: Anchor; hit: Hit | null; x: number; y: number; guides?: Array<[Pt, Pt]> }
 /** Everything that follows the pointer or listens to keys. */
 function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Props, "locate" | "host" | "panHeld" | "idle" | "panning"> & { draw: Draw; mm: number; grips: Grip[] }) {
   const { state } = draw;
@@ -113,6 +137,13 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
   const [drag, setDrag] = useState<{ grip?: Grip; from: Pt; to: Pt } | null>(null);
   const lastPoint = state?.pts[state.pts.length - 1] ?? null, need = state ? wants(state) : null;
   useEffect(() => { setTyped(""); setCorner(null); }, [state?.cmd, state?.phase, state?.pts.length]);
+  const [once, setOnce] = useState<SnapKind | null>(null);
+  const [snapMenu, setSnapMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Points the pointer passed over, to follow from. */
+  const held = useRef<Held[]>([]);
+  useEffect(() => { held.current = []; setOnce(null); setSnapMenu(null); }, [state?.cmd]);
+  /** Choosing shapes is by the pointer itself, without snapping. */
+  const loose = state?.cmd === "lasso" || state?.cmd === "fence";
 
   /** Where the pointer lands: on an object, along a straight direction, or where it is. */
   const see = (e: { clientX: number; clientY: number; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, from: Pt | null = lastPoint, skip?: string): Now | null => {
@@ -120,31 +151,46 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
     if (!raw || !r) return null;
     const off = e.ctrlKey || e.metaKey, tol = 10 * mm, place = { x: e.clientX - r.left, y: e.clientY - r.top };
     const straight = e.shiftKey || draw.ortho;
-    const hit = off || !draw.snapOn ? null : draw.index().snap(raw, tol, draw.snaps, from ?? undefined, skip);
+    if (loose) return { at: { x: Math.round(raw.x), y: Math.round(raw.y) }, hit: null, ...place };
+    // Asked for by name, one kind is looked for farther out.
+    const hit = once ? draw.index().snap(raw, 3 * tol, new Set([once]), from ?? undefined, skip) : off || !draw.snapOn ? null : draw.index().snap(raw, tol, draw.snaps, from ?? undefined, skip);
+    const step = draw.grid.snap && !off ? draw.grid.step : 0;
     // Straight mode keeps the direction and takes only the length from a snapped point.
     if (from && straight) {
-      const to = hit?.at ?? raw, flat = Math.abs(raw.x - from.x) >= Math.abs(raw.y - from.y);
+      const to = hit?.at ?? (step ? onGrid(raw, step) : raw), flat = Math.abs(raw.x - from.x) >= Math.abs(raw.y - from.y);
       return { at: flat ? { x: Math.round(to.x), y: from.y } : { x: from.x, y: Math.round(to.y) }, hit: null, ...place };
     }
     if (hit) return { at: { x: hit.at.x, y: hit.at.y, ...(hit.ref && hit.i !== undefined && { ref: hit.ref, i: hit.i }) }, hit, ...place };
+    const guided = draw.tracking && !off && held.current.length ? track(raw, held.current, tol) : null;
+    if (guided) return { at: guided.at, guides: guided.guides, hit: null, ...place };
+    if (step) return { at: onGrid(raw, step), hit: null, ...place };
     return { at: from && !off ? rays(raw, { points: [from], targets: [], tol }).at : { x: Math.round(raw.x), y: Math.round(raw.y) }, hit: null, ...place };
   };
 
   /** Enter, Space and the right button: send what was typed, or finish. */
-  const submit = () => { if (typed) { draw.send({ type: "text", s: typed, toward: now?.at }); setTyped(""); } else draw.send({ type: "enter" }); };
+  const submit = () => { const one = need === "point" ? ONCE[typed.toLowerCase()] : undefined; if (one) { setOnce(one); setTyped(""); } else if (typed) { draw.send({ type: "text", s: typed, toward: now?.at }); setTyped(""); } else draw.send({ type: "enter" }); };
 
   // Keys, ahead of the shortcuts of the layout screen.
   const keys = useRef<(e: KeyboardEvent, up: boolean) => void>(() => undefined);
-  const space = useRef(false);
+  const space = useRef(false), tapped = useRef(0);
   keys.current = (e, up) => {
     const el = document.activeElement;
     if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key, stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (up) { if (e.code === "Space" && space.current && state) { space.current = false; stop(); submit(); } return; }
+    if (up) {
+      if (e.code !== "Space") return;
+      const tap = tapped.current && Date.now() - tapped.current < 300;
+      tapped.current = 0;
+      if (space.current && state) { space.current = false; stop(); submit(); }
+      // A short tap with nothing running repeats the last command; held longer it was for panning.
+      else if (tap && !state) { stop(); if (!draw.repeat()) draw.repeatTool(); }
+      return;
+    }
     // Space also pans while the pointer drags, so it confirms only when let go without a drag.
-    if (e.code === "Space") { if (state && !e.repeat) space.current = true; return; }
+    if (e.code === "Space") { if (!e.repeat) { if (state) space.current = true; else if (idle && !mod && !e.shiftKey && !e.altKey && (!el || el === document.body)) tapped.current = Date.now(); } return; }
     if (k === "F3") { stop(); draw.setSnapOn(!draw.snapOn); return; }
     if (k === "F8") { stop(); draw.setOrtho(!draw.ortho); return; }
+    if (k === "F7" || k === "F9") { stop(); const at = k === "F7" ? "show" : "snap"; draw.setGrid({ ...draw.grid, [at]: !draw.grid[at] }); return; }
     if (!state) {
       if (!idle || mod || e.altKey) return;
       if (k === "Escape") draw.setSel([]);
@@ -171,6 +217,7 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
   press.current = (e) => {
     eat.current = false;
     space.current = false;
+    tapped.current = 0;
     if (state || !idle || e.button !== 0 || panHeld() || !(e.target instanceof SVGElement)) return;
     const raw = locate(e.clientX, e.clientY);
     if (!raw) return;
@@ -219,7 +266,12 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
     if (!state || !start || e.button !== 0) return;
     const raw = locate(e.clientX, e.clientY), dragged = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5;
     if (!raw) return;
-    if (need === "point") { const s = see(e); if (s) { draw.send({ type: "point", at: s.at }); } return; }
+    if (need === "point") {
+      const s = see(e);
+      if (s && once && !s.hit) draw.notify(`Tidak ada titik ${SNAPS.find((k) => k[0] === once)![1].toLowerCase()} di situ. Klik lebih dekat, atau Esc.`);
+      else if (s) { setOnce(null); draw.send({ type: "point", at: s.at }); }
+      return;
+    }
     if (need !== "select" && need !== "object") return;
     if (corner) {
       // The second corner, by drag or by another click.
@@ -257,10 +309,19 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
         if (s) setNow(s);
         if (need === "select" && !corner) { const raw = locate(e.clientX, e.clientY); if (raw && !pickAt(raw)) setCorner(raw); }
       }}
-      onPointerMove={(e) => { const s = see(e); if (s) setNow(need === "point" ? s : { ...s, at: locate(e.clientX, e.clientY) ?? s.at, hit: null }); }}
+      onPointerMove={(e) => {
+        const s = see(e);
+        if (!s) return;
+        if (need === "point" && draw.tracking && s.hit && ["end", "int", "mid", "centre"].includes(s.hit.kind)) {
+          const at = s.hit.at;
+          if (!held.current.some((h) => Math.hypot(h.at.x - at.x, h.at.y - at.y) < 1)) held.current = [...held.current.slice(-2), hold(draw.index(), at)];
+        }
+        setNow(need === "point" ? s : { ...s, at: locate(e.clientX, e.clientY) ?? s.at, hit: null });
+      }}
       onPointerLeave={() => setNow(null)}
       onPointerUp={onUp}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); submit(); }} />}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); const r = host?.getBoundingClientRect(); if (e.shiftKey && need === "point" && r) setSnapMenu({ x: e.clientX - r.left, y: e.clientY - r.top }); else submit(); }} />}
+    {now?.guides && <path d={now.guides.map(([a, b]) => d([a, b])).join("")} pointerEvents="none" fill="none" stroke="var(--green)" strokeOpacity={0.7} strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />}
     <g pointerEvents="none" fill="none" stroke="var(--green)" strokeWidth={1.5}>
       {state && at && need === "point" && <path d={`M${at.x - 4000 * mm} ${at.y}H${at.x + 4000 * mm}M${at.x} ${at.y - 4000 * mm}V${at.y + 4000 * mm}`} stroke="var(--muted)" strokeOpacity={0.45} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />}
       {ghost && ghost.curves.length > 0 && <path d={ghost.curves.map(curveD).join("")} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" />}
@@ -283,12 +344,15 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
           {kind && <span>{SNAPS.find((s) => s[0] === kind)![1]}</span>}
           {typed ? <b className="is-typed">{typed}<i /></b> : ghost && "text" in ghost && ghost.text && <b>{ghost.text}</b>}
         </div>}
+        {snapMenu && state && <div className="s2-draw-snapmenu" style={{ left: snapMenu.x, top: snapMenu.y }} role="menu" aria-label="Menempel sekali ke">
+          {SNAPS.map(([k, t]) => <button type="button" key={k} role="menuitem" className="s2-btn" onClick={() => { setOnce(k); setSnapMenu(null); }}>{t}</button>)}
+        </div>}
         {state && need === "string" ? <form className="s2-scale" onSubmit={(e) => { e.preventDefault(); draw.send({ type: "text", s: String(new FormData(e.currentTarget).get("text")) }); }}>
           <label>{prompt(state)}
             <textarea className="s2-input s2-draw-text" name="text" rows={state.cmd === "block" ? 1 : 3} autoFocus onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") draw.cancel(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} />
           </label>
           <div><button type="submit" className="s2-btn is-primary">Pakai</button><button type="button" className="s2-btn" onClick={draw.cancel}>Batal</button></div>
-        </form> : state && <p className="s2-prompt" role="status"><b>{NAMES[state.cmd]}.</b> {prompt(state)}{typed && <> <kbd>{typed}</kbd></>}</p>}
+        </form> : state && <p className="s2-prompt" role="status"><b>{NAMES[state.cmd]}.</b> {once ? `Sekali menempel: ${SNAPS.find((k) => k[0] === once)![1]}. ` : ""}{prompt(state)}{typed && <> <kbd>{typed}</kbd></>}</p>}
       </div>, host)}
   </>;
 }

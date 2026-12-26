@@ -25,13 +25,13 @@ export type Layer = keyof typeof LAYERS;
 /** Black, so it survives a photocopy, unless the layer says otherwise. */
 export const inkOf = (name: Layer): string => { const l = LAYERS[name]; return "ink" in l ? l.ink : "#111111"; };
 
-export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number } } & (
-  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true }
+export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** Line width in mm of paper instead of the layer's; `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
+  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
-  | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
+  | { k: "area"; l: Layer; rings: Pt[][]; fill: string; /** A mask: CAD keeps it as a wipeout. */ wipe?: true }
   | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim });
 /** A dimension as CAD keeps it: from a to b, its line through `at`, turned clockwise from horizontal, and the true size. */
-export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number }
+export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number; /** Decimals, and units of the number for each millimetre. */ dp?: number; per?: number; /** The number was dragged. */ moved?: true }
 
 /** Where the drawing's own millimetres land on paper. */
 export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number } }
