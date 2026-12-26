@@ -1,6 +1,8 @@
 // The written sheets: design basis, documents the utility asks for, calculations, and the form for tests on site.
 import type { ElectricalSolution } from "../../electricalEngine";
 import type { StudioDesign } from "../design";
+import { SHEET_OF, type ReqState } from "../grid/require";
+import { capacityClass } from "./classes";
 import { filled, shortCircuit, type Gap, type SiteData, type SiteKey } from "../siteData";
 import { layingText, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
@@ -9,10 +11,16 @@ import type { StringPlan } from "./strings";
 
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
 /** Permen ESDM 2/2024 annex II, B.6: from which class on a document is asked for. Classes: <10, 10-100, 100-500, 500-3000, >3000 kWp. */
-interface Known { energy: boolean; load: boolean; site: SiteData }
+interface Known { energy: boolean; load: boolean; site: SiteData; /** Where the own calculation of a study stands. */ grid?: Partial<Record<"short" | "flow" | "harm", ReqState>> }
 type State = [string, string, Omit<Gap, "text">?];
 /** A document somebody else writes: done once its name or number is on record. */
 const filed = (key: SiteKey, needs: string) => ({ site }: Known): State => (filled(site, key) ? ["Ada", String(site[key])] : ["Belum", needs, { key }]);
+/** A study the program computes too: an attached one counts first, its own only counts once an engineer is named. */
+const studied = (id: "short" | "flow" | "harm", key: SiteKey, needs: string) => ({ site, grid }: Known): State => {
+  if (filled(site, key)) return ["Ada", String(site[key])];
+  if (grid?.[id] === "siap") return ["Ada", `${SHEET_OF[id]}, hasil hitung sonus.studio diperiksa ${site.engSign!.name}`];
+  return grid?.[id] === "ahli" ? ["Sebagian", `${SHEET_OF[id]}, hasil hitung sonus.studio, belum diperiksa ahli`, { to: "kajian" }] : ["Belum", needs, { key }];
+};
 const volts = (v: number) => num(v, v % 1 ? 1 : 0);
 const ASKED: Array<{ from: number; what: string; here: (a: Known) => State }> = [
   { from: 1, what: "Pembumian, proteksi arus lebih, surja, tegangan lebih dan kurang", here: ({ site: s }) => (s.uvV && s.ovV && s.earthing ? ["Ada", `EL-001, EL-003, EL-004. Sistem ${s.earthing}, putus di bawah ${volts(s.uvV)} V dan di atas ${volts(s.ovV)} V`] : ["Sebagian", "EL-001, EL-003, EL-004. Setelan tegangan dari datasheet inverter", { key: !s.uvV ? "uvV" : !s.ovV ? "ovV" : "earthing" }]) },
@@ -20,14 +28,14 @@ const ASKED: Array<{ from: number; what: string; here: (a: Known) => State }> = 
   { from: 2, what: "Proteksi frekuensi lebih dan kurang", here: ({ site: s }) => (s.ufHz && s.ofHz ? ["Ada", `Putus di bawah ${num(s.ufHz, 2)} Hz dan di atas ${num(s.ofHz, 2)} Hz`] : ["Belum", "Setelan dari datasheet inverter dan syarat PLN", { key: s.ufHz ? "ofHz" : "ufHz" }]) },
   { from: 1, what: "Proyeksi produksi kWh", here: ({ energy }) => (energy ? ["Ada", "Laporan, bagian Energi"] : ["Belum", "Jalankan simulasi energi", { to: "energy" }]) },
   { from: 2, what: "Proyeksi beban harian", here: ({ load }) => (load ? ["Ada", "Data meter pelanggan, di Laporan bagian Energi"] : ["Belum", "Profil beban pelanggan, dari meter atau PLN", { to: "energy" }]) },
-  { from: 2, what: "Analisis hubung singkat", here: filed("docShort", "Butuh arus hubung singkat PLN dan data trafo") },
-  { from: 2, what: "Kajian aliran daya (loadflow)", here: filed("docFlow", "Butuh data jaringan PLN") },
-  { from: 2, what: "Dampak harmonisa", here: filed("docHarmonics", "Butuh spektrum arus inverter dan data jaringan") },
+  { from: 2, what: "Analisis hubung singkat", here: studied("short", "docShort", "Butuh data trafo di Kajian PLN, atau lampirkan kajian") },
+  { from: 2, what: "Kajian aliran daya (loadflow)", here: studied("flow", "docFlow", "Butuh data beban dan jaringan di Kajian PLN, atau lampirkan kajian") },
+  { from: 2, what: "Dampak harmonisa", here: studied("harm", "docHarmonics", "Butuh spektrum arus inverter di Kajian PLN, atau lampirkan kajian") },
   { from: 3, what: "Kajian stabilitas", here: filed("docStability", "Butuh model jaringan PLN") },
   { from: 4, what: "Basis data prakiraan cuaca", here: filed("docForecast", "Layanan prakiraan cuaca") },
 ];
 const neg = (v: number, k: number) => (v < 0 ? `(−${num(-v, k)})` : num(v, k));
-export const capacityClass = (kwp: number): number => (kwp < 10 ? 0 : kwp <= 100 ? 1 : kwp <= 500 ? 2 : kwp <= 3000 ? 3 : 4);
+export { capacityClass };
 const CLASS = ["di bawah 10", "10 sampai 100", "100 sampai 500", "500 sampai 3.000", "di atas 3.000"];
 export function utilityDocuments(kwp: number, known: Known): T & { gaps: Gap[] } {
   const k = capacityClass(kwp), asked = ASKED.filter((x) => k >= x.from).map((x) => ({ what: x.what, state: x.here(known) }));

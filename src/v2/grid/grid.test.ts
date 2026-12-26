@@ -4,8 +4,11 @@ import { plant } from "../cad/plantFixture";
 import { capShare, harmonics, parseSpectrum } from "./harmonics";
 import { currentLimitPct } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
+import { requirements } from "./require";
 import { gridZ, shortCircuits, trafoZ } from "./short";
 import { study } from "./study";
+import { suggestions, worst } from "./suggest";
+import { atMost, within, worstOf } from "./verdict";
 
 describe("load flow", () => {
   // Two buses have a closed form: V2⁴ + V2²(2(PR+QX) − V1²) + (P²+Q²)(R²+X²) = 0, line to line, total power.
@@ -89,7 +92,7 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 25, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6", harmSource: "Laporan uji", exportKw: 0 };
+const full = { trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 25, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6", harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
@@ -148,5 +151,42 @@ describe("the study of a design", () => {
     expect(big.cases.every((c) => c.flow?.converged)).toBe(true);
     expect(big.cases[1].flow!.exchangeKw).toBeLessThan(0);
     expect(big.mvKa).toBeGreaterThan(5);
+  });
+});
+
+describe("results that cannot lie", () => {
+  it("never calls a missing or partial value a pass", () => {
+    expect(atMost(null, 25)).toBe("belum"); expect(atMost(10, undefined)).toBe("belum"); expect(atMost(NaN, 25)).toBe("belum");
+    expect(atMost(10, 25, false)).toBe("belum"); expect(atMost(30, 25, false)).toBe("gagal"); expect(atMost(25, 25)).toBe("lolos");
+    expect(within(undefined, 90, 105)).toBe("belum"); expect(within(105.1, 90, 105)).toBe("gagal");
+    expect(worstOf([])).toBe("belum"); expect(worstOf(["lolos", "belum"])).toBe("belum"); expect(worstOf(["lolos", "belum", "gagal"])).toBe("gagal");
+  });
+  it("keeps a fault check open while the inverters' share is unknown", () => expect(of(flat(360), { invFaultA: undefined }).scComplete).toBe(false));
+  it("drops the sign-off by itself when an input changes", () => {
+    const s = of(flat(360)), sign = { name: "A", no: "1", at: "2026-12-26", key: s.key };
+    expect(of(flat(360), { engSign: sign }).signed).toEqual(sign);
+    for (const change of [{ loadPeakKw: 310 }, { trafoUkPct: 4.5 }, { harmSource: "lain" }, { invFaultA: 190 }]) {
+      const after = of(flat(360), { engSign: sign, ...change });
+      expect(after.signed).toBeNull(); expect(after.lapsed).toBe(true);
+    }
+    expect(of(flat(361), { engSign: sign }).signed).toBeNull();
+    const d = deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, engSign: sign } } } as any, null), r = requirements(study({ design: d }), d.site, 209, false);
+    expect(r.find((x) => x.id === "flow")!.state).toBe("siap");
+  });
+  it("asks each class for its own documents, and an attached study counts first", () => {
+    const s = of(flat(360));
+    expect(requirements(s, full, 90, false).filter((r) => r.asked)).toHaveLength(0);
+    expect(requirements(s, full, 200, false).filter((r) => r.asked).map((r) => r.id)).toEqual(["short", "flow", "harm", "load", "freq"]);
+    expect(requirements(s, full, 600, false).filter((r) => r.asked)).toHaveLength(6);
+    expect(requirements(null, { docShort: "Laporan 1" }, 600, false)[0].state).toBe("siap");
+    expect(requirements(s, full, 600, false).find((r) => r.id === "flow")!.state).toBe("ahli");
+  });
+  it("offers only fixes it has proved by computing them", () => {
+    const layout = flat(360), site = { ...full, trafoCableM: 60, trafoCableMm2: "NYY 120 mm² (Cu)", trafoCableRuns: 4, sourcePct: 104, exportKw: undefined };
+    const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: site } } as any, null), input = { design: d }, base = study(input)!;
+    expect(worst(base).vMax).toBeGreaterThan(105);
+    const fixes = suggestions(input, base);
+    expect(fixes.length).toBeGreaterThan(0);
+    for (const f of fixes) if (f.apply?.site) expect(worst(study({ design: d, site: { ...d.site, ...f.apply.site } })!).vMax).toBeLessThanOrEqual(105);
   });
 });

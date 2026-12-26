@@ -101,7 +101,7 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
       nodes.push({ id: `acdb-${k}`, parent: `tr-${k}`, kind: "acdb", label: `ACDB-${k + 1}`, panel: k, ...acdbBus, feed: sv ? cableFeed(`Kabel trafo ke ACDB-${k + 1}`, sv.cable, sv.lengthM, sv.runs, sv.izA) : link("Sambungan trafo", "Panjang kabel belum diisi") });
       inverters(k, `acdb-${k}`);
     });
-    if (!site.trafoLvM) assumed.push("Panjang kabel trafo ke ACDB belum diisi: dihitung 0 m.");
+    if (!site.trafoLvM) { flowGaps.push({ text: "Panjang kabel tiap trafo ke ACDB", key: "trafoLvM" }); assumed.push("Panjang kabel trafo ke ACDB belum diisi: arus hubung singkat dihitung tanpa kabel itu."); }
   } else {
     const trafo = !!(site.trafoKva && uk), plnOnly = !trafo && !!site.iscKa;
     nodes.push({ id: "mv", parent: "source", kind: "mv", label: plnOnly ? "Jaringan PLN" : "Sisi 20 kV", feed: plnOnly ? link("Jaringan", "") : grid });
@@ -110,7 +110,8 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
       trafoNotes();
       const t = IEC_AC_CABLES.find((x) => x.label === site.trafoCableMm2), m = site.trafoCableM, runs = site.trafoCableRuns ?? 1;
       const f = t && m ? cableFeed("Kabel trafo ke LVMDP", t, m, runs, runs * t.ampacityA * acFactors(t, d.config, runs).total) : link("Sambungan trafo", "Kabel belum diisi");
-      if (!(t && m)) assumed.push("Kabel trafo ke LVMDP belum diisi: dihitung 0 m.");
+      // Left out, the voltage would look better than it is; the fault current only larger.
+      if (!(t && m)) { flowGaps.push({ text: "Kabel trafo ke LVMDP: ukuran dan panjang", key: t ? "trafoCableM" : "trafoCableMm2" }); assumed.push("Kabel trafo ke LVMDP belum diisi: arus hubung singkat dihitung tanpa kabel itu, lebih besar dari sebenarnya."); }
       nodes.push({ id: "main", parent: "tr", kind: "main", label: "LVMDP", ...bus(site.lvmdpIcuKa, site.lvmdpIcwKa, site.lvmdpBusA), feed: f });
     } else {
       const lf = site.iscKa ? gridZ(volts, { ka: site.iscKa, xr, c: 1 })! : ZERO(), sc = site.iscKa ? gridZ(volts, { ka: site.iscKa, xr })! : ZERO();

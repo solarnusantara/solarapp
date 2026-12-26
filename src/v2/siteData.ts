@@ -22,7 +22,8 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   loadPeakKw?: number; loadDayMinKw?: number; loadNormalKw?: number; loadPf?: number;
   lvmdpIcuKa?: number; lvmdpIcwKa?: number; acdbBusA?: number; acdbIcuKa?: number; acdbIcwKa?: number;
   invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; capKvar?: number; rideThrough?: string;
-  engName?: string; engNo?: string; engDate?: string;
+  /** An engineer's sign-off; it holds only while the study still computes to `key`. */
+  engSign?: { name: string; no: string; at: string; key: string };
 }
 export type SiteKey = keyof SiteData;
 export const siteOf = (layout: SavedLayout | null): SiteData => ((layout?.settings as any)?.siteData ?? {}) as SiteData;
@@ -47,7 +48,7 @@ export const STUDY_GROUPS: Group[] = [
     { key: "sourcePct", label: "Tegangan sumber tanpa beban", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur. Kosong berarti 100 %." },
     { key: "trafoPkKw", label: "Rugi beban trafo (Pk)", kind: "number", unit: "kW", digits: 2, min: 0.1, max: 500, when: study(), hint: "Di pelat nama atau lembar uji trafo." },
     { key: "trafoTapPct", label: "Posisi tap trafo", kind: "number", unit: "%", digits: 1, min: -10, max: 10, when: study(), hint: "Positif menaikkan tegangan sisi 400 V." },
-    { key: "trafoCableM", label: "Panjang kabel trafo ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 2000, when: studyOne },
+    { key: "trafoCableM", label: "Panjang kabel trafo ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 2000, when: studyOne, hint: "Trafo di sebelah panel: isi panjang busbar atau kabel pendeknya." },
     { key: "trafoCableMm2", label: "Kabel trafo ke LVMDP", kind: "choice", options: AC_CABLE_NAMES, when: studyOne },
     { key: "trafoCableRuns", label: "Jumlah kabel paralel", kind: "number", digits: 0, min: 1, max: 12, when: studyOne },
     { key: "trafoLvM", label: "Panjang kabel tiap trafo ke ACDB", kind: "number", unit: "m", digits: 1, min: 1, max: 2000, when: studyMany },
@@ -70,8 +71,6 @@ export const STUDY_GROUPS: Group[] = [
     { key: "harmSource", label: "Sumber spektrum", kind: "text", when: study(), hint: "Nomor laporan uji atau nama berkas pabrik." },
     { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dipakai hanya kalau spektrum tidak ada." },
     { key: "rideThrough", label: "Setelan ride-through inverter", kind: "text", when: study(3), hint: "Batas dan waktu tahan tegangan dan frekuensi." }] },
-  { id: "ahli", title: "Pemeriksa kajian", from: "ahli teknik tenaga listrik", fields: [
-    { key: "engName", label: "Nama ahli pemeriksa", kind: "text", when: study() }, { key: "engNo", label: "Nomor sertifikat kompetensi", kind: "text", when: study() }, { key: "engDate", label: "Tanggal periksa", kind: "date", when: study() }] },
 ];
 export const GROUPS: Group[] = [
   { id: "grid", title: "Trafo dan titik sambung", from: "PLN atau pelat nama trafo", fields: [

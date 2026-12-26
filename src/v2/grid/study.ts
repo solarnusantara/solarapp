@@ -2,13 +2,15 @@
 // of connection. Pure: everything comes in, nothing is read or saved here.
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import type { LoadChoice } from "../load";
+import type { SavedLayout } from "../../engine/layoutStore";
+import { loadOf, type LoadChoice } from "../load";
 import type { Gap, SiteData } from "../siteData";
 import { harmonics, parseSpectrum, type Harmonics } from "./harmonics";
 import { V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { MV_VOLTS, buildNetwork, zTo, type GridNode, type Network } from "./network";
 import { shortCircuits, type ScBus } from "./short";
+import { atMost, fingerprint } from "./verdict";
 
 export type CaseId = "puncak" | "siang" | "normal" | "ekspor";
 export const CASES: Array<{ id: CaseId; label: string; short: string; load: "peakKw" | "dayMinKw" | "dayKw"; pv: boolean }> = [
@@ -32,6 +34,8 @@ export interface Study {
   /** Fault currents on the 20 kV side, kA. */ mvKa: number | null;
   harm: Harmonics | null; harmMissing: Gap[]; /** Only the total distortion is known: the most the TDD can be. */ thdOnly: { thdPct: number; tddMaxPct: number | null } | null; ilA: number | null;
   assumed: string[];
+  /** False while the inverters' share of a fault is unknown: the currents are then only a lower bound. */ scComplete: boolean;
+  /** What a sign-off covers, the sign-off that still holds, and whether an older one has lapsed. */ key: string; signed: SiteData["engSign"] | null; lapsed: boolean;
 }
 
 export interface Loads { peakKw?: number; dayMinKw?: number; dayKw?: number }
@@ -140,8 +144,8 @@ export function study(o: StudyInput): Study | null {
   if (sc) for (const n of net.nodes) {
     const b = sc.get(n.id)!;
     if (!b.ik3 || !(n.kind === "main" || n.kind === "acdb")) continue;
-    if (n.icuKa && b.ik3 > n.icuKa + 1e-9) findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas Icu pemutus ${num(n.icuKa, 1)} kA` });
-    if (n.icwKa && b.ik3 > n.icwKa + 1e-9) findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas ketahanan busbar ${num(n.icwKa, 1)} kA` });
+    if (atMost(b.ik3, n.icuKa) === "gagal") findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas Icu pemutus ${num(n.icuKa!, 1)} kA` });
+    if (atMost(b.ik3, n.icwKa) === "gagal") findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas ketahanan busbar ${num(n.icwKa!, 1)} kA` });
   }
 
   // Harmonics. The demand current is the customer's peak, or the plant's own current where that is larger.
@@ -161,8 +165,13 @@ export function study(o: StudyInput): Study | null {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");
     assumed.push(`Titik sambung: ${net.pcc === "mv" ? "sisi 20 kV" : "LVMDP"}. IL = arus beban puncak, atau arus nominal PLTS bila lebih besar.`);
   }
-  return { net, cases, findings, sc, scMissing, mvKa, harm, harmMissing, thdOnly, ilA, assumed: [...new Set(assumed)] };
+  const out = { net, cases, findings, sc, scMissing, mvKa, harm, harmMissing, thdOnly, ilA, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
+  const key = fingerprint([net.nodes, net.volts, net.pcc, cases.map((c) => c.flow && [c.id, c.flow]), sc, harm, out.assumed, site.harmSource, site.rideThrough, site.uvV, site.ovV, site.ufHz, site.ofHz]), sign = site.engSign;
+  return { ...out, key, signed: sign?.key === key ? sign : null, lapsed: !!sign && sign.key !== key };
 }
+
+/** The study of a stored project, the one call the screen, the sheets and the document list share. */
+export const studyOf = (design: StudioDesign, layout: SavedLayout | null): Study | null => study({ design, load: loadOf(layout) });
 
 /** Twenty-four load flows of one day. `loadKw` and `pvKw` are hour by hour. */
 export function day(s: Study, site: SiteData, loadKw: number[], pvKw: number[], extra?: Extra[]): Flow[] | null {

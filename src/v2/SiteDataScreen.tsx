@@ -17,7 +17,7 @@ let wanted: SiteKey | null = null;
 
 /** The groups under four headings, so the closed list reads as a table of contents. Whatever is not named here belongs to the mounting. */
 const PARTS: Array<{ title: string; ids?: string[] }> = [
-  { title: "Listrik", ids: ["grid", "panel", "inverter", "net", "beban", "inv-grid", "ahli", "mlpe", "opt", "micro", "route", "earth", "lps", "acdb"] },
+  { title: "Listrik", ids: ["grid", "panel", "inverter", "net", "beban", "inv-grid", "mlpe", "opt", "micro", "route", "earth", "lps", "acdb"] },
   { title: "Struktur dan izin", ids: ["roof", "approval", "study"] },
   { title: "Mounting dan jalur" },
   { title: "Pemasangan alat", ids: ["invwall", "pad", "small"] },
