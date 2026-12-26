@@ -4,6 +4,7 @@ import type { StudioDesign } from "./design";
 import { num } from "./format";
 import { FOUNDATIONS, groundTables, groundTakeoff, runsOf, takeoffOf } from "./ground";
 import { longestSpan, mountingInputs, velocityPressure } from "./mounting";
+import { roofUplift } from "./roofUplift";
 import { moduleKg } from "./sheets";
 import { surveyOf } from "./survey";
 
@@ -15,6 +16,10 @@ export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { qua
   const area = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, rail = d.ground ? "gording" : "rel";
   const g = d.ground ? groundTakeoff(partsTables(layout, d), i) : null;
   const v = (x: number | null) => (x === null ? null : num(x));
+  const up = roofUplift(layout, d.ground);
+  const suction: MountingLine = { item: "Hisap angin di atap", unit: "kN/m²", ...(up.from !== "none" && wind
+    ? { value: up.low === up.high ? num(wind.q * up.high, 3) : `${num(wind.q * up.low, 3)} sampai ${num(wind.q * up.high, 3)}`, from: `Tekanan kecepatan × koefisien ${up.from === "zones" ? "zona " : ""}${up.detail}, dari ahli struktur` }
+    : { value: null, from: up.from === "none" ? up.need : "Isi angin, tinggi, dan eksposur" }) };
   const quantities: MountingLine[] = [
     ...(g ? [
       { item: "Meja", value: num(g.tables), unit: "meja", from: `Baris modul yang rapat, paling banyak ${num(g.mostRows)} baris` },
@@ -38,7 +43,7 @@ export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { qua
     { item: `Beban mati ${rail}`, value: rails === null ? null : num(rails / area, 3), unit: "kN/m²", from: rails === null ? `Isi berat ${rail}` : `${num(i.railKgPerM, 2)} kg/m, tanpa clamp` },
     ...(g ? [{ item: "Beban mati per tiang", value: modules === null || rails === null || !g.posts ? null : num((modules + rails) / g.posts, 2), unit: "kN", from: modules === null || rails === null || !g.posts ? "Butuh berat modul, berat gording dan jumlah tiang" : "Modul dan gording, belum termasuk rangka" }] : []),
     { item: "Tekanan kecepatan angin", value: wind ? num(wind.q, 3) : null, unit: "kN/m²", from: wind ? `SNI 1727:2020, Kz ${num(wind.kz, 2)}, Kd 0,85` : "Isi angin, tinggi, dan eksposur" },
-    g ? { item: "Gaya angin di meja", value: null, unit: "kN", from: "Butuh koefisien gaya dari ahli struktur" } : { item: "Hisap angin di atap", value: null, unit: "kN/m²", from: "Butuh koefisien zona atap dari ahli struktur" },
+    g ? { item: "Gaya angin di meja", value: null, unit: "kN", from: "Butuh koefisien gaya dari ahli struktur" } : suction,
     g ? { item: "Daya dukung tanah", value: null, unit: "kN/m²", from: "Butuh uji sondir atau SPT" } : { item: "Kapasitas atap", value: capacity ? num(capacity, 2) : null, unit: "kN/m²", from: capacity ? "Survey" : "Isi di Survey, dari ahli struktur" },
   ];
   return { quantities, loads };

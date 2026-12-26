@@ -11,8 +11,8 @@ import { joint, pole } from "./threeLine";
 import { num } from "../format";
 import { lightning } from "../lightning";
 import { sheet, strip, type Draft } from "./details";
-import { FRAME, STRIP_X, TITLE, table } from "./frame";
-import { fitScale, type Plan } from "../drawings";
+import { FRAME, STRIP_X, TITLE, sheetScale, table } from "./frame";
+import { type Plan } from "../drawings";
 import { Pen } from "./pen";
 import { SYMBOL } from "./sld";
 
@@ -52,7 +52,7 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
 
   // Where each branch lies on the roof.
   const view = around(plan.modules), area = { x: FRAME.x0 + 8, y: FRAME.y0 + 8, w: STRIP_X - FRAME.x0 - 24, h: TITLE.y - FRAME.y0 - 16 };
-  const scale = fitScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
+  const scale = sheetScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
   for (const q of plan.modules) p.mBox("PV_MODUL", q);
   for (const b of m.branches) {
     p.mLine("STRING", b.units.map((u) => u.at));
@@ -77,7 +77,7 @@ const mainText = (m: Micro) => (m.service ? `${m.service.runs > 1 ? `${m.service
 function acRoute(d: StudioDesign, plan: Plan): Draft {
   const m = d.micro!, lvmdp = plan.pins.find((q) => q.kind === "lvmdp");
   const view = around([...plan.modules, ...(lvmdp ? [{ x: lvmdp.x, y: lvmdp.y, w: 0, h: 0 }] : []), ...(m.panel ? [{ ...m.panel, w: 0, h: 0 }] : [])]), area = { x: FRAME.x0 + 8, y: FRAME.y0 + 8, w: STRIP_X - FRAME.x0 - 24, h: TITLE.y - FRAME.y0 - 16 };
-  const scale = fitScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
+  const scale = sheetScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
   for (const q of plan.modules) p.mBox("PV_MODUL", q);
   for (const b of m.branches) {
     if (b.route) p.mLine("KABEL_AC", b.route.pts);

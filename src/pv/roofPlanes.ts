@@ -31,11 +31,18 @@ export function roofSlope(layout: SavedLayout | null, seg: { id?: unknown; tilt?
   if (typeof given === "number" && given >= 0 && given <= 80) return given;
   const tilt = seg.tilt === null || seg.tilt === undefined || seg.tilt === "" ? NaN : Number(seg.tilt);
   const kind: string = set.survey?.roofType ?? "", racking: string = set.conditions?.rackingType ?? "";
-  // Rows with a pitch of their own stand on frames: the tilt is theirs, and the roof under them is level.
-  if (tilt <= 0.5 || Number(seg.rowSpacing) > 0 || kind === "Dak beton" || kind === "Tanah" || racking === "tilted" || racking === "ground") return 0;
+  if (tilt <= 0.5 || kind === "Dak beton" || kind === "Tanah" || racking === "ground") return 0;
+  // Rows with a pitch of their own stand on frames: the tilt is theirs and says nothing about the roof under them,
+  // which on tile or metal still slopes. "Rapat dengan atap" says the gap between rows is only a gap.
+  if (racking === "tilted" || (Number(seg.rowSpacing) > 0 && racking !== "flush")) return null;
   if (Number.isFinite(tilt) && (PITCHED.includes(kind) || racking === "flush")) return tilt;
   // Nobody said what the roof is, but modules this flat cannot hide a slope that matters.
   return tilt <= 3 ? 0 : null;
+}
+/** How much steeper the modules stand than the roof under them, degrees: 0 when they lie flush, or when the roof is unknown. */
+export function leanOf(layout: SavedLayout | null, seg: { id?: unknown; tilt?: unknown; rowSpacing?: unknown }): number {
+  const slope = roofSlope(layout, seg), over = (Number(seg.tilt) || 0) - (slope ?? NaN);
+  return over > 0.5 ? over : 0;
 }
 export function lieOf(seg: any, layout: SavedLayout | null): Lie {
   const slope = roofSlope(layout, seg);
@@ -46,8 +53,13 @@ const drawn = (layout: SavedLayout | null): any[] => ((layout?.segments ?? []) a
 
 /** Names of the segments whose height is not known, because nobody has said what kind of roof this is. */
 export function unknownSlopes(layout: SavedLayout | null, ground: boolean): string[] {
-  return ground ? [] : drawn(layout).filter((s) => lieOf(s, layout) === "unknown").map((s) => String(s.name || s.id));
+  return unknownRoofs(layout, ground).map((s) => s.name);
 }
+export function unknownRoofs(layout: SavedLayout | null, ground: boolean): Array<{ id: string; name: string }> {
+  return ground ? [] : drawn(layout).filter((s) => lieOf(s, layout) === "unknown").map((s) => ({ id: String(s.id), name: String(s.name || s.id) }));
+}
+/** The roof type is known and still does not settle the slope: the slope itself has to be asked. */
+export const typeSettled = (layout: SavedLayout | null): boolean => ROOF_TYPES.includes(((layout?.settings as any)?.survey?.roofType) ?? "");
 
 /** Whether an unknown height changes what is shaded: something stands on or around the roof, or there is a second part to hide behind. */
 export function slopeGap(layout: SavedLayout | null, ground: boolean): boolean {

@@ -36,10 +36,13 @@ export function purlinLine(d: StudioDesign, layout: SavedLayout | null): string 
     : "Gording belum diperiksa: data gording atau beban angin belum lengkap.";
 }
 
+/** How the line starts when data is missing: not computed, which is neither a pass nor a fail. */
+export const ZONES_OPEN = "Cek angin, klem dan pemberat belum lengkap";
+
 /** The lines a sheet prints. Empty while nothing was ever set up for it, or all passed; unknown is said, never passed. */
 export function zoneLines(d: StudioDesign, layout: SavedLayout | null): string[] {
   const z = zoneInputs(layout);
   if (d.ground || !(z.ballastKg || z.clampUpliftN !== null || Object.keys(z.coef).length)) return [];
   const s = strength(d, layout);
-  return [...strengthFails(s), ...(s.missing || s.gaps.length ? [`Cek angin, klem dan pemberat belum lengkap: ${s.gaps.map((g) => g.text.toLowerCase()).join("; ") || "data di Beban struktur"}.`] : [])];
+  return [...strengthFails(s), ...(s.missing || s.gaps.length ? [`${ZONES_OPEN}: ${s.gaps.map((g) => g.text.toLowerCase()).join("; ") || "data di Beban struktur"}.`] : [])];
 }

@@ -9,7 +9,12 @@ import { toCsv, type CableList, type TrayLeg } from "./cables";
 
 type Pt = { x: number; y: number };
 export interface SignInput { design: StudioDesign; layout: SavedLayout | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[] }
+/** `text` is empty where nothing has been written and there is no proposal to make. */
 export interface Sign { id: string; text: string; where: string; at: Array<Pt | null>; count: number }
+/** Labels whose wording belongs to the maker of the equipment or to the person who signs: none is proposed here. */
+export const UNPROPOSED: Record<string, string> = { optimiser: "label optimiser", rsd: "label rapid shutdown" };
+/** Typed instead of a wording when a system has no such function, which takes the label off the list. */
+const NONE = /^tidak ada\.?$/i;
 /** Proposed wording, not taken from a standard that was checked; whoever signs the drawing confirms it. */
 export const SIGN_NOTE = "Susunan kata adalah usulan. Pastikan dengan PUIL, pemilik jaringan dan pemilik gedung sebelum dicetak.";
 export function signList({ design: d, layout, plan, rows, list, legs }: SignInput): Sign[] {
@@ -22,7 +27,10 @@ export function signList({ design: d, layout, plan, rows, list, legs }: SignInpu
     sign("meter", "INSTALASI INI DILENGKAPI PLTS.", "Di meter PLN", at(pin("meter"), 1)),
     sign("access", "ADA PLTS DI ATAP. Lihat denah dan urutan pemutusan.", "Di akses naik ke atap", at(pin("access"), 1)),
     sign("cable", "Nomor kabel sesuai jadwal", "Di kedua ujung tiap kabel", [], 2 * list.cables.length)];
+  const rsd = sign("rsd", "", "Rapid shutdown, letak sesuai manual pabrik", [], 1);
+  if (NONE.test(rsd.text.trim())) rsd.count = 0;
   if (micro) return [
+    rsd,
     sign("micro", "MIKROINVERTER DI BAWAH MODUL. Kabel AC di atap bertegangan sampai pemutus di ACDB dibuka.", "Di ujung tiap cabang AC di atap", micro.branches.map((b) => b.units[0].at)),
     sign("acdb", "PANEL AC PLTS. Bertegangan dari dua sumber.", "Di pintu ACDB", at(micro.panel ? [micro.panel] : [], 1)),
     ...ends].filter((x) => x.count > 0);
@@ -31,11 +39,13 @@ export function signList({ design: d, layout, plan, rows, list, legs }: SignInpu
     sign("dctray", "KABEL DC SURYA. Jangan diputus saat berbeban.", "Di tiap ruas tray yang berisi kabel DC", legs.filter((t) => t.dc > 0).map((t) => ({ x: (t.a.x + t.b.x) / 2, y: (t.a.y + t.b.y) / 2 }))),
     sign("isolator", "PEMISAH DC PV. Posisi ON dan OFF.", "Di tiap pemisah DC", [...at(inverters, rows.length), ...pin("isolator")], rows.length + pin("isolator").length),
     sign("acdb", "PANEL AC PLTS. Bertegangan dari dua sumber.", "Di pintu ACDB", at(panels, s!.acPanels.length)),
+    ...(s!.optimiser ? [sign("optimiser", "", "Optimiser: di tiap inverter", at(inverters, rows.length), rows.length), rsd] : []),
     ...ends,
     sign("strings", "Nomor string", "Di kedua konektor ujung tiap string", [], 2 * list.strings.length),
   ].filter((x) => x.count > 0);
 }
-export const signCsv = (signs: Sign[]): string => toCsv([["No", "Tulisan", "Letak", "Jumlah"], ...signs.map((x, i) => [String(i + 1), x.text, x.where, String(x.count)])]);
+export const signWording = (x: Sign) => x.text || "Belum diisi";
+export const signCsv = (signs: Sign[]): string => toCsv([["No", "Tulisan", "Letak", "Jumlah"], ...signs.map((x, i) => [String(i + 1), signWording(x), x.where, String(x.count)])]);
 /** Order for making the installation safe, in the tags of the single line diagram. */
 export const shutdownSteps = (rows: InverterRow[], panels: number): string[] => [
   `Buka incomer ${panels > 1 ? "tiap ACDB" : "QA0 di ACDB"}.`, `Buka MCCB ${rows.length > 1 ? `QA1 sampai QA${rows.length}` : "QA1"}.`, `Putar pemisah DC ${rows.length > 1 ? `QD1 sampai QD${rows.length}` : "QD1"} ke OFF.`,

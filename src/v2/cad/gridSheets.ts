@@ -11,7 +11,7 @@ import { VERDICT, atMost } from "../grid/verdict";
 import { loadOf } from "../load";
 import { GROUPS, STUDY_GROUPS, filled, type Gap, type SiteKey } from "../siteData";
 import { capacityClass } from "./classes";
-import { FRAME, STRIP_X, TITLE, notes, table } from "./frame";
+import { FRAME, FULL_W, STRIP_X, TITLE, notes, table } from "./frame";
 import type { MoreSheet } from "./more";
 import { Pen } from "./pen";
 
@@ -27,7 +27,7 @@ interface Head { id: string; no: string; title: string; type: string; missing?: 
 type T = { title: string; head: string[]; widths: number[]; rows: string[][] };
 export type Paged = (o: Head, t: T, after?: (p: Pen, y: number) => void, afterRows?: number) => MoreSheet[];
 
-const FULL = 382;
+
 const AREA = { x: FRAME.x0 + 6, y: 20, w: STRIP_X - FRAME.x0 - 14, h: 212 };
 
 /** Leaves of the network on one sheet; a larger plant continues on the next. */
@@ -147,7 +147,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
     rows: s.net.nodes.map((n) => [n.label, ...s.cases.flatMap((c) => cell(c, n.id))]),
   }, (p, y) => {
     y = table(p, FRAME.x0 + 4, y, 250, { title: "Ringkasan kasus", widths: [0.34, 0.11, 0.11, 0.15, 0.09, 0.2], head: ["Kasus", "Beban (kW)", "PLTS (kW)", "PLN (kW)", "Rugi (kW)", "Hasil"], rows: summary }) + 4;
-    table(p, FRAME.x0 + 4, y, FULL, { title: "Anggapan", widths: [0.04, 0.96], head: ["No", "Anggapan"], rows: s.assumed.map((a, i) => [String(i + 1), a]) });
+    table(p, FRAME.x0 + 4, y, FULL_W, { title: "Anggapan", widths: [0.04, 0.96], head: ["No", "Anggapan"], rows: s.assumed.map((a, i) => [String(i + 1), a]) });
   }, summary.length + s.assumed.length + 6));
 
   // Harmonics --------------------------------------------------------------------------------------

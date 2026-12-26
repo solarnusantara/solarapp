@@ -135,6 +135,8 @@ export interface StringGroup {
   modulesPerString: number;
   /** Modules in no string. */
   remainderModules: number;
+  /** Modules per roof plane, to say which plane could not be divided; absent for strings somebody drew. */
+  sides?: number[];
   slots: StringSlot[];
   totalModules: number;
   dcKwp: number;
@@ -299,9 +301,10 @@ export function recommendInverter(totalDcKwp: number, preferHybrid: boolean = fa
  * Longest-needed string: starts at the length near the inverter's nominal voltage and grows, within its voltage
  * limits, only when an inverter would otherwise get more strings than it has inputs, or modules would stay unconnected.
  */
-export function fitStringLength(auto: number, longest: number, shortest: number, modules: number[][], inputs: number[], mppts: number[] = inputs): number {
+export function fitStringLength(auto: number, longest: number, shortest: number, modules: number[][], inputs: number[], mppts: number[] = inputs, /** Also try shorter than `auto`: where the string voltage does not depend on the length. */ shorter = false): number {
   let best = auto, bestOver = Infinity, bestLoose = Infinity;
-  for (let n = auto; n <= Math.max(auto, longest); n++) {
+  const up = Array.from({ length: Math.max(auto, longest) - auto + 1 }, (_, i) => auto + i), down = shorter ? Array.from({ length: Math.max(0, auto - shortest) }, (_, i) => auto - 1 - i) : [];
+  for (const n of [...up, ...down]) {
     let over = 0, loose = 0;
     modules.forEach((sides, i) => {
       const slots = stringSlots(sides, n, shortest, inputs[i], mppts[i]);
@@ -532,7 +535,9 @@ export function solveElectricalDesign(
   /** What equipment may not stand on, besides the modules. */
   keepouts: TurnedBox[] = [],
   /** Cable trays on the roof: string cables lie in them where they are of use. */
-  trays: Pt[][] = []
+  trays: Pt[][] = [],
+  /** Modules a string may hold when electronics on the modules decide it (optimisers), not the module voltage. */
+  limits: { min: number; max: number } | null = null
 ): ElectricalSolution {
   const moduleSpec = resolveModuleSpec(moduleWatts, moduleWidthMm, moduleHeightMm, config.moduleId);
   const requestedPrimary = AUTHENTIC_INVERTERS.find((inv) => inv.id === config.inverterId);
@@ -615,14 +620,15 @@ export function solveElectricalDesign(
 
   // Pick optimal modules/string near inverter nominal DC voltage
   const idealForNominal = Math.round(inverter.nominalDcVoltageV / Math.max(1, moduleSpec.vmp));
+  const shortest = limits?.min ?? minModulesPerString;
   const autoModulesPerString = Math.max(
-    minModulesPerString,
-    Math.min(maxModulesPerString, totalModules > 0 ? Math.min(idealForNominal, totalModules) : idealForNominal)
+    shortest,
+    Math.min(limits?.max ?? maxModulesPerString, maxModulesPerString, totalModules > 0 ? Math.min(idealForNominal, totalModules) : idealForNominal)
   );
   const chosenModulesPerString =
     manual ? Math.max(...lengths) : config.manualModulesPerString && config.manualModulesPerString > 0
       ? Math.round(config.manualModulesPerString)
-      : fitStringLength(autoModulesPerString, Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), minModulesPerString, sideCounts, clusterCounts.map((_, i) => inputsAt(i)), clusterCounts.map((_, i) => unitOf(i).mpptCount));
+      : fitStringLength(autoModulesPerString, limits?.max ?? Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), shortest, sideCounts, clusterCounts.map((_, i) => inputsAt(i)), clusterCounts.map((_, i) => unitOf(i).mpptCount), !!limits);
 
   const stringVocColdV = Number((chosenModulesPerString * vocColdPerMod).toFixed(1));
   const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
@@ -664,7 +670,7 @@ export function solveElectricalDesign(
   const stringGroups: StringGroup[] = inverterPins.map((pin, idx) => {
     const mods = clusterCounts[idx] || 0;
     const own = manual?.filter((x) => x.inverter === idx);
-    const slots = own ? own.map((x) => ({ mppt: x.mppt, side: null, modules: x.modules.length })) : stringSlots(sideCounts[idx], chosenModulesPerString, minModulesPerString, inputsAt(idx), unitOf(idx).mpptCount);
+    const slots = own ? own.map((x) => ({ mppt: x.mppt, side: null, modules: x.modules.length })) : stringSlots(sideCounts[idx], chosenModulesPerString, shortest, inputsAt(idx), unitOf(idx).mpptCount);
     const stringCount = slots.length;
     totalStrings += stringCount;
     const unitInverter = unitOf(idx);
@@ -677,6 +683,7 @@ export function solveElectricalDesign(
       stringCount,
       modulesPerString: chosenModulesPerString,
       remainderModules: mods - slots.reduce((a, s) => a + s.modules, 0),
+      ...(own ? {} : { sides: sideCounts[idx] }),
       slots,
       totalModules: mods,
       dcKwp: Number(((mods * moduleSpec.powerWp) / 1000).toFixed(2)),

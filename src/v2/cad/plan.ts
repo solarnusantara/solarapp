@@ -1,11 +1,12 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, hatched, obstacleShape, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, hatched, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { extentOf } from "../draw/emit";
 import { emitCad } from "./emitCad";
-import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
-import { STRIP_X, heading } from "./frame";
+import { chain, dimension, fitText, Pen, textW, type Ent, type View } from "./pen";
+import { textBox } from "./sheetCheck";
+import { STRIP_X, heading, saidScale, sheetScale } from "./frame";
 import type { StringPlan } from "./strings";
 
 export type PlanKind = "layout" | "string" | "mounting" | "cable" | "earth" | "load";
@@ -18,13 +19,13 @@ const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"]
 /** Which placed things belong on which plan. */
 const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder"], earth: ["electrode", "airTerminal", "downLead"] };
 const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
-function extent(plan: Plan, kind: PlanKind) {
+export function extent(plan: Plan, kind: PlanKind) {
   const free = kind === "layout" && plan.draw ? extentOf(plan.draw) : null, more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   return more.length || free ? around([plan.view, ...more, ...(free ? [free] : [])]) : plan.view;
 }
 
 export function planView(plan: Plan, kind: PlanKind, area: Area, scale?: number): View {
-  const v = extent(plan, kind), s = scale ?? fitScale(v, area);
+  const v = extent(plan, kind), s = scale ?? sheetScale(v, area);
   return { scale: s, px: area.x + (area.w - v.w / s) / 2, py: area.y + (area.h - v.h / s) / 2, mx: v.x, my: v.y };
 }
 
@@ -39,12 +40,6 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
     if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
-  if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
-    const a = p.at(e.a), b = p.at(e.b);
-    p.mLine("BATAS_AREA", [e.a, e.b]);
-    p.text((a.x + b.x) / 2, (a.y + b.y) / 2 - 1, e.label, { h: 2.2, a: "m", b: true, clear: true, rot: Math.abs(b.y - a.y) > Math.abs(b.x - a.x) ? -90 : undefined });
-  }
-  if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
   if (kind === "mounting") for (const l of plan.purlins) p.mLine("FONDASI", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
@@ -56,26 +51,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   }
   if (kind === "earth") for (const b of plan.bonds) p.circle("BONDING", p.X(b.x), p.Y(b.y), 0.7, "#fff");
   if (kind === "string" && o.strings) drawStrings(p, plan, o.strings);
-  // Block letters keep their place, equipment looks for room around them. A cable carries the number of its inverter, so a full plan leaves its label out.
-  const crowded = plan.cables.length > MANY_CABLES, taken: Room[] = kind === "string" ? [] : plan.blocks.map((b) => ({ x: p.X(b.x + b.w / 2) - 3.8, y: p.Y(b.y + b.h / 2) - 3.8, w: 7.6, h: 7.6 }));
-  // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
-  const same = plan.blocks.every((b) => b.tilt === plan.blocks[0]?.tilt && b.azimuth === plan.blocks[0]?.azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
-  const angled = (b: Block) => (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24);
-  if (kind !== "string") for (const b of plan.blocks) if (angled(b) && b.tilt && b.azimuth !== null) { const at = angleAt(p, b, o.north); taken.push({ x: at.x - 3.5, y: at.y - 1.8, w: 7, h: 3.6 }); }
-  // And the number on the height dimension keeps its place.
-  { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
   if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
-  if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
-  if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
-    // The number stands at the longest leg, where equipment does not cover it.
-    const pts = c.points.map(p.at), long = pts.slice(1).reduce((best, q, i) => (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) > Math.hypot(pts[best + 1].x - pts[best].x, pts[best + 1].y - pts[best].y) ? i : best), 0), a = pts[long], b = pts[long + 1], t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
-    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2 }));
-    const spot = at.find((q) => free({ ...q, w, h: 2.6 }, taken)) ?? at[0];
-    taken.push({ ...spot, w, h: 2.6 });
-    p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
-  }
+  // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
+  const same = plan.blocks.every((b) => b.tilt === plan.blocks[0]?.tilt && b.azimuth === plan.blocks[0]?.azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
+  const angled = (b: Block) => (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24);
+  const crowded = plan.cables.length > MANY_CABLES;
   if (kind !== "string") for (const b of plan.blocks) blockSign(p, b, o.north, angled(b));
   // Edges of roof and array in one chain, so the free border can be read as well as the size.
   const v = extent(plan, kind), top = p.Y(v.y), left = p.X(v.x), bottom = p.Y(v.y + v.h), right = p.X(v.x + v.w), all = plan.box, straight = plan.blocks.filter((b) => !b.turned && b.outline.length > 2);
@@ -88,36 +70,73 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   const low = kind === "string" || kind === "cable" || kind === "earth" ? Math.max(bottom, ...[...plan.inverters, ...plan.panels].map((q) => p.Y(q.y) + 4)) : bottom;
   dimension(p, "x", p.X(all.x), p.X(all.x + all.w), low + 7, low, all.w, 2.5);
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
+  // Names and tags go on last, each looking for room round everything already written, the block signs and their arrows.
+  const taken: Room[] = occupied(p.ents);
+  // Ridge and gutter names: the middle of their edge, or along it where another name already stands.
+  if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
+    const a = p.at(e.a), b = p.at(e.b), up = Math.abs(b.y - a.y) > Math.abs(b.x - a.x), w = textW(e.label, 2.2, true);
+    p.mLine("BATAS_AREA", [e.a, e.b]);
+    const spot = place([0.5, 0.3, 0.7, 0.15, 0.85].map((f) => { const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f - 1; return up ? { x: x - 2.2, y: y - w / 2, w: 2.2, h: w } : { x: x - w / 2, y: y - 2.2, w, h: 2.2 }; }), taken);
+    if (spot) p.text(up ? spot.x + 2.2 : spot.x + w / 2, up ? spot.y + w / 2 : spot.y + 2.2, e.label, { h: 2.2, a: "m", b: true, clear: true, rot: up ? -90 : undefined });
+  }
+  if (kind === "layout") keepoutNames(p, plan, taken);
+  if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
+  if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
+    // The number stands at the longest leg with room for it. A cable with none goes unnamed here: it carries the number of its inverter.
+    const pts = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`, w = textW(t, 2.2) + 3;
+    const legs = pts.slice(1).map((b, i) => ({ a: pts[i], b })).sort((u, v) => Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y) - Math.hypot(u.b.x - u.a.x, u.b.y - u.a.y));
+    const spot = place(legs.flatMap(({ a, b }) => { const flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6, w, h: 2.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2, w, h: 2.6 })); }), taken);
+    if (spot) p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
+  }
   // Last, so what the drafter drew lies on top.
   if (kind === "layout" && !o.plain && plan.draw) emitCad(p, plan.draw);
 }
 
-interface Room { x: number; y: number; w: number; h: number }
+export interface Room { x: number; y: number; w: number; h: number }
 const free = (r: Room, taken: Room[]) => !taken.some((t) => r.x < t.x + t.w + 0.3 && r.x + r.w + 0.3 > t.x && r.y < t.y + t.h + 0.3 && r.y + r.h + 0.3 > t.y);
+/** The first of the places that nothing stands on, which it then holds; null when every one is taken. */
+export function place(spots: Room[], taken: Room[]): Room | null {
+  const r = spots.find((s) => free(s, taken)) ?? null;
+  if (r) taken.push(r);
+  return r;
+}
+/** Places round a point, the given one first, then ever further out. */
+export const around8 = (x: number, y: number, w: number, h: number, reach = 4): Room[] => Array.from({ length: reach + 1 }, (_, k) => k).flatMap((k) => (k ? [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [[0, 0]]).map(([i, j]) => ({ x: x - w / 2 + i * k * (w / 2 + 1), y: y - h / 2 + j * k * (h + 0.4), w, h })));
 
-/** Obstacle names, clear of the block letters with their arrows and of each other. */
-function keepoutNames(p: Pen, plan: Plan, north: number) {
-  const taken: Room[] = plan.blocks.map((b) => {
-    const x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2), a = (((b.azimuth ?? 0) + north) * Math.PI) / 180, slope = b.tilt && b.azimuth !== null ? 20 : 0, ex = x + Math.sin(a) * slope, ey = y - Math.cos(a) * slope;
-    return { x: Math.min(x, ex) - 4, y: Math.min(y, ey) - 4, w: Math.abs(ex - x) + 8, h: Math.abs(ey - y) + 8 };
+/** What is on the sheet already and may not be covered: lettering, and the block signs with their arrows. */
+function occupied(ents: Ent[]): Room[] {
+  return ents.flatMap((e) => {
+    if (e.k === "text") { if (!e.h) return []; const b = textBox(e, textW); return [{ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }]; }
+    if (e.l !== "PV_BLOK") return [];
+    if (e.k === "circle") return [{ x: e.x - e.r, y: e.y - e.r, w: 2 * e.r, h: 2 * e.r }];
+    if (e.k !== "line") return [];
+    const xs = e.pts.map((q) => q.x), ys = e.pts.map((q) => q.y), x = Math.min(...xs), y = Math.min(...ys);
+    return [{ x: x - 0.3, y: y - 0.3, w: Math.max(...xs) - x + 0.6, h: Math.max(...ys) - y + 0.6 }];
   });
+}
+
+/** Obstacle names, clear of what is there and of each other. */
+function keepoutNames(p: Pen, plan: Plan, taken: Room[]) {
   for (const k of plan.keepouts) {
     const f = fitText(`${k.label} ${k.shape === "circle" ? `Ø ${Math.round(Math.max(k.w, k.h))}` : `${Math.round(k.w)} × ${Math.round(k.h)}`}${k.clearMm ? `, bebas ${Math.round(k.clearMm)}` : ""}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
     const x0 = p.X(k.x), x1 = p.X(k.x + k.w), y0 = p.Y(k.y), y1 = p.Y(k.y + k.h), mid = (x0 + x1 - w) / 2;
     const spots = [[mid, y0 - 1 - h], [mid, y1 + 1], [x1 + 1, (y0 + y1 - h) / 2], [x0 - 1 - w, (y0 + y1 - h) / 2], [x0, y0 - 1 - h], [x1 - w, y0 - 1 - h], [x0, y1 + 1], [x1 - w, y1 + 1]].map(([x, y]) => ({ x, y, w, h }));
-    const r = spots.find((s) => free(s, taken)) ?? spots[0];
+    const near = [...spots, ...around8((x0 + x1) / 2, (y0 + y1) / 2, w, h, 8)], r = near.find((s) => free(s, taken)) ?? spots[0];
+    if (!spots.includes(r) && r !== spots[0]) p.line("UKURAN", [(x0 + x1) / 2, (y0 + y1) / 2], [r.x + w / 2, r.y + h / 2]);
     taken.push(r);
     p.text(r.x + w / 2, r.y + f.h, f.t, { h: f.h, a: "m", clear: true });
   }
 }
 
 /** A mark at the true place; the name stands on it when there is room, or beside it on a leader. */
-function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>, taken: Room[], th = 2.5) {
-  for (const e of list) {
-    const x = p.X(e.x), y = p.Y(e.y), w = textW(e.label, th) + 2 + th * 0.4, h = th + 2.7, spots = [0, -8, 8, -14, 14, -20, 20].flatMap((dy) => (dy ? [0, -w - 1, w + 1] : [0]).map((dx) => ({ x: x - w / 2 + dx, y: y - h / 2 + dy, w, h })));
-    const r = spots.find((s) => free(s, taken)) ?? spots[0], moved = r !== spots[0];
+export function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>, taken: Room[], th = 2.5) {
+  // No name stands where the mark of another may have to show.
+  const marks = list.map((e) => ({ x: p.X(e.x) - 1.2, y: p.Y(e.y) - 0.8, w: 2.4, h: 1.6 }));
+  for (const [n, e] of list.entries()) {
+    const x = p.X(e.x), y = p.Y(e.y), w = textW(e.label, th) + 2 + th * 0.4, h = th + 2.7, spots = [0, -8, 8, -14, 14, -20, 20, -26, 26, -34, 34].flatMap((dy) => (dy ? [0, -w - 1, w + 1, -2 * w - 2, 2 * w + 2] : [0, -w - 1, w + 1]).map((dx) => ({ x: x - w / 2 + dx, y: y - h / 2 + dy, w, h })));
+    const others = [...taken, ...marks.filter((_, k) => k !== n)], r = spots.find((s) => free(s, others)) ?? spots.find((s) => free(s, taken)) ?? spots[0], moved = r !== spots[0];
     taken.push(r);
-    if (moved) { p.line("UKURAN", [x, y], [r.x + w / 2, r.y + (r.y < y ? h : 0)]); p.box("INVERTER", x - 1.2, y - 0.8, 2.4, 1.6, "#fff"); }
+    if (moved) { taken.push(marks[n]); p.line("UKURAN", [x, y], [r.x + w / 2, r.y + (r.y < y ? h : 0)]); p.box("INVERTER", x - 1.2, y - 0.8, 2.4, 1.6, "#fff"); }
     p.box("INVERTER", r.x, r.y, w, h, "#fff");
     p.text(r.x + w / 2, r.y + th + 1.3, e.label, { h: th, a: "m", b: true });
   }
@@ -169,8 +188,8 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
 
 /** Four modules at a larger scale: module size, joint, and on the mounting sheet the rails. */
 export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string; offset?: number | null }): number {
-  const gap = b.gap ?? 0, W = 2 * b.moduleW + gap, H = 2 * b.moduleH + gap, scale = [25, 50, 75, 100, 125, 150].find((s) => W / s <= 74 && H / s <= 42) ?? 200;
-  y = heading(p, y, `${o.title}, skala 1:${scale}`);
+  const gap = b.gap ?? 0, W = 2 * b.moduleW + gap, H = 2 * b.moduleH + gap, scale = sheetScale({ x: 0, y: 0, w: W, h: H }, { w: 74, h: 42 });
+  y = heading(p, y, `${o.title}, skala 1:${saidScale(scale)}`);
   const x0 = STRIP_X + 14, y0 = y + 8, w = b.moduleW / scale, h = b.moduleH / scale, g = gap / scale;
   for (const i of [0, 1]) for (const j of [0, 1]) p.box("PV_MODUL", x0 + i * (w + g), y0 + j * (h + g), w, h, "#fff");
   dimension(p, "x", x0, x0 + w, y0 - 4, y0, b.moduleW); dimension(p, "x", x0 + w + g, x0 + 2 * w + g, y0 - 4, y0, b.moduleW);

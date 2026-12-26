@@ -3,6 +3,8 @@ import { normalizeOverlay, type Overlay } from "../../pv/overlayModel";
 import { parseDxf } from "../dxf";
 import { decodeGeom, encodeGeom, fromDxf, fromPdf, GRID, originMm, pack, unpack } from "./geom";
 import { alignOverlay, pickAt, pickBox, placeOf, snapUnder, takeOver, toCanvas, toGrid, underOf } from "./find";
+import { textHeight } from "../draw/looks";
+import type { Obj } from "../draw/model";
 
 const file = (entities: string) => `0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|0|SECTION|2|ENTITIES|${entities}0|ENDSEC|0|EOF`.split("|").join("\n");
 // A 100 x 50 m frame with a cross in it, a circle, an arc and a note.
@@ -133,5 +135,20 @@ describe("text taken from a CAD underlay", () => {
     const u = { o: { id: "draft-d", name: "d", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w: 20400, h: 10400, opacity: 1, visible: true } as Overlay, g };
     const [t] = Object.values(takeOver(u, ["t0"], []).objects) as Array<{ h: number }>;
     expect(t.h).toBe(3.5);
+  });
+});
+
+describe("lettering taken over with its lines", () => {
+  // Two lines of a legend 3.5 mm apart on the page, 2.5 mm letters, on a page placed at several sizes and printed at several scales.
+  const page = { w: 420, h: 297, mm: 1, layers: ["0"], paths: [], texts: [0, 1].map((i) => ({ l: 0, x: 20, y: 30 + i * 3.5, h: 2.5, rot: 0, ax: 0, ay: 0, t: "Keterangan " + i })) };
+  it.each([20000, 42000, 168000])("keeps lines apart when the page is %d mm wide", (w) => {
+    const u = { o: { id: "draft-t", name: "t", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w, h: (w * 297) / 420, opacity: 1, visible: true } as Overlay, g: page as never };
+    const got = takeOver(u, ["t0", "t1"], []), [a, b] = Object.values(got.objects) as Array<Extract<Obj, { t: "text" }>>;
+    for (const scale of [50, 100, 250, 1000]) {
+      const world = { drawObjects: got.objects, drawLayers: got.layers, drawStyles: {}, drawBlocks: {} } as never;
+      const tall = textHeight(a, world, scale) * scale, gap = b.at.y - a.at.y;
+      expect(tall).toBeCloseTo((2.5 * w) / 420, 0);
+      expect(tall).toBeLessThan(gap);
+    }
   });
 });

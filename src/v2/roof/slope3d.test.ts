@@ -39,7 +39,7 @@ describe("height of a sloping roof", () => {
   it("has no plane for a level roof, a rack with a row pitch or a ground table", () => {
     const roof = (kind: string, extra: object = {}) => ({ settings: { survey: { roofType: kind } }, segments: [seg("a", 0, 10000, 0, extra)] }) as any;
     // A flat deck with tilted modules and no row pitch: the drawing alone would look like a slope.
-    expect([lieOf(seg("a", 0, 1, 0), roof("Dak beton")), lieOf(seg("a", 0, 1, 0, { rowSpacing: 800 }), roof("")), lieOf(seg("a", 0, 1, 0, { tilt: 0 }), roof(""))]).toEqual(["level", "level", "level"]);
+    expect([lieOf(seg("a", 0, 1, 0), roof("Dak beton")), lieOf(seg("a", 0, 1, 0, { rowSpacing: 800 }), roof("Dak beton")), lieOf(seg("a", 0, 1, 0, { rowSpacing: 800 }), roof("")), lieOf(seg("a", 0, 1, 0, { tilt: 0 }), roof(""))]).toEqual(["level", "level", "unknown", "level"]);
     expect([roofPlanes(roof("Dak beton"), false), unknownSlopes(roof("Dak beton"), false), roofPlanes(gable, true)]).toEqual([[], [], []]);
     expect(lieOf(seg("a", 0, 1, 0), { settings: { conditions: { rackingType: "flush" } } } as any)).toBe("slope");
   });
@@ -106,7 +106,7 @@ describe("results computed before the roof was what it is now", () => {
   });
   it("keep the key of a flat roof as it was", () => {
     const { settings: _s, ...bare } = layout("Dak beton");
-    expect(designKey(layout("Dak beton"))).toBe(designKey({ ...bare, settings: {} , segments: [{ ...bare.segments[0], rowSpacing: 800 }] }));
+    expect(designKey(layout("Dak beton"))).toBe(designKey({ ...bare, settings: { roofZones: { slopeDeg: { a: 0 } } } }));
   });
   it("send the engine the module at its height on the slope", () => {
     const z = (kind: string) => layoutToScene(layout(kind)).scene.modules[0].center_enu[2];

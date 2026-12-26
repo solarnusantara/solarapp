@@ -30,11 +30,11 @@ describe("ukuran kertas", () => {
       expect(Math.max(...pts.map((p) => p.x)), s.no).toBeGreaterThan(w * 0.9);
     }
   });
-  it("di A1 denah digambar ulang pada skala lebih besar, bukan sekadar diperbesar", () => {
+  it("di A1 seluruh lembar diperbesar dua kali: skala standar lebih besar dan tulisan tetap terbaca bila dicetak di A3", () => {
     const set = build("A1"), at = (s: typeof a3, i: string) => s.sheets.find((x) => x.id === i)!;
     expect(at(set, "layout").scale!).toBeLessThan(at(a3, "layout").scale!);
-    expect(at(set, "layout").ents.filter((e) => e.k === "text").some((e) => e.k === "text" && e.h === 1.8)).toBe(true);
-    // The title block keeps its size on paper.
+    expect(at(set, "layout").ents.filter((e) => e.k === "text").some((e) => e.k === "text" && Math.abs(e.h - 3.6) < 0.02)).toBe(true);
+    // The title block names the paper it is printed on.
     expect(at(set, "layout").ents.some((e) => e.k === "text" && e.t === "A1" && e.x < 841)).toBe(true);
   });
   it("tulisan tidak menabrak kop", () => {
