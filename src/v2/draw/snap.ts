@@ -9,6 +9,8 @@ export const SNAPS: Array<[SnapKind, string]> = [["end", "Ujung"], ["int", "Perp
 export interface Hit { at: Pt; kind: SnapKind; ref?: Ref; i?: number }
 
 interface Entry { c: Curve; ref?: Ref; i: number }
+/** Lines that are not part of the drawing but can be snapped to: those of the underlays near a point. */
+export type Under = (p: Pt, tol: number) => Curve[];
 const CELL = 2000;
 const key = (x: number, y: number) => x * 100003 + y;
 
@@ -17,6 +19,8 @@ export class Index {
   /** Too long for the grid: always looked at. */
   private wide: Entry[] = [];
   private texts: Array<{ ref: Ref; at: Pt; text: string; h: number }> = [];
+
+  under?: Under;
 
   constructor(readonly world: World) {
     for (const ref of allRefs(world)) {
@@ -49,7 +53,8 @@ export class Index {
   /** The best object snap at the pointer, ends and crossings before middles and the rest. `from` is the previous point. */
   snap(p: Pt, tol: number, on: ReadonlySet<SnapKind>, from?: Pt, skip?: string): Hit | null {
     const other = (e: Entry) => !e.ref || refKey(e.ref) !== skip;
-    const near = this.near(p, tol).filter(other).slice(0, 24);
+    const under = (this.under?.(p, tol) ?? []).map((c) => { const q = nearestOn(c, p); return { c, i: 0, q, d: dist(p, q), ref: undefined }; });
+    const near = [...this.near(p, tol).filter(other), ...under].sort((a, b) => a.d - b.d).slice(0, 24);
     const best = new Map<SnapKind, Hit & { d: number }>();
     const offer = (kind: SnapKind, at: Pt, ref?: Ref, i?: number) => {
       if (!on.has(kind)) return;
@@ -72,7 +77,7 @@ export class Index {
       offer("near", e.q, undefined);
     }
     // A centre is offered from the curve round it and from the middle itself.
-    for (const e of [...near, ...this.centres(p, tol).filter(other)]) if (e.c.k === "c") {
+    for (const e of [...near, ...under, ...this.centres(p, tol).filter(other)]) if (e.c.k === "c") {
       const at = e.c.c, ref = e.ref?.k === "o" && (this.world.drawObjects[e.ref.id]?.t === "circle" || this.world.drawObjects[e.ref.id]?.t === "arc") ? e.ref : undefined;
       if (dist(p, at) <= tol || dist(p, nearestOn(e.c, p)) <= tol) { const d = dist(p, at); if (on.has("centre")) { const was = best.get("centre"); if (!was || d < was.d) best.set("centre", { at, kind: "centre", ref, i: -1, d }); } }
     }

@@ -1,4 +1,5 @@
 import SimPackage from "./SimPackage";
+import ComparePdf, { type Side } from "./ComparePdf";
 import { useMemo, useRef, useState } from "react";
 import Revisions from "./issue/Revisions";
 import { CommentRegister, RfiRegister, type Ask } from "./issue/Registers";
@@ -6,7 +7,7 @@ import { lastOf, issuesOf } from "./issue/model";
 import { withComments } from "./issue/sheets";
 import { sheetSig } from "./issue/store";
 import "./issue/issue.css";
-import { CircleCheck, Clock, Download, Package, MapPin, Printer, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Download, GitCompare, Package, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
 import { SCALES, type Plan } from "./drawings";
@@ -84,6 +85,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   /** What is being made now, and what went wrong with the last file. */
   const [busy, setBusy] = useState<string | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const make = async (what: string, job: () => Promise<string | void>) => { setBusy(what); setWrong(null); try { setWrong((await job()) ?? null); } catch (e) { setWrong(e instanceof Error ? e.message : "Berkasnya gagal dibuat. Coba lagi."); } finally { setBusy(null); } };
+  const [compare, setCompare] = useState<[Side, Side] | null>(null);
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
   const [view, setView] = useState<keyof typeof VIEWS>("sheets"), [ask, setAsk] = useState<Ask | null>(null), [marks, setMarks] = useState(false);
@@ -124,6 +126,17 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         {busy && <p className="s2-note" role="status">{busy}...</p>}
         {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
         <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
+      </Section>
+      <Section title="Bandingkan">
+        <label className="s2-btn is-wide"><GitCompare size={14} aria-hidden="true" />Bandingkan dengan PDF
+          <input type="file" accept="application/pdf,.pdf" multiple className="s2-sr" onChange={(e) => {
+            const [first, second] = [...(e.target.files ?? [])].map((f): Side => ({ name: f.name, data: async () => f }));
+            e.target.value = "";
+            const ours: Side = { name: `Lembar ${sheet.no}`, data: () => sheetsPdf(out([sheet]), sheet.no) };
+            if (first) setCompare(second ? [first, second] : [ours, first]);
+          }} />
+        </label>
+        <p className="s2-note">Pilih satu PDF untuk dibandingkan dengan lembar {sheet.no}, atau dua PDF untuk dibandingkan satu sama lain.</p>
       </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
       <SimPackage data={data} go={go} />
@@ -169,6 +182,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
           {set.blocked.map((s) => <button type="button" key={s.no} disabled><span><b>{s.no}</b></span><small>{s.title}. {s.why}</small></button>)}
         </div>
       </aside>
+      {compare && <ComparePdf a={compare[0]} b={compare[1]} onClose={() => setCompare(null)} />}
       <Screen label="Gambar" side={side}>
         <Title sub="Digambar dari desain. Ubah layout, semua lembar ikut berubah.">{sheet.no}, {sheet.title}</Title>
         <style>{PAPER_CSS}</style>

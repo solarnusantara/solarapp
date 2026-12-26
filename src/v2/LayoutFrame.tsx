@@ -254,10 +254,10 @@ export interface LayoutFrameProps {
   onSegment: (id: string, add: boolean) => void; onKeepout: (k: KeepoutLike) => void; onAdd: () => void;
   onZoom: (next: number) => void; onFit: () => void; onUndo: () => void; onRedo: () => void;
   /** Nothing is drawn yet. */
-  starter: boolean; hasDraft: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
+  starter: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
   /** Menu on the canvas. */
   overlay: ReactNode;
-  onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onCsv: () => void;
+  onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDxfBack: () => void; onCsv: () => void;
 }
 
 export const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
@@ -268,14 +268,14 @@ export function LayoutFrame(p: LayoutFrameProps) {
   const by = (tag: string) => peers.filter((x) => x.sel === tag && x.at === "layout").map((x) => (
     <span key={x.cid} className="s2-by" style={{ background: peerColor(x) }} title={`${x.name} sedang di sini`}>{x.name.slice(0, 1).toUpperCase()}</span>
   ));
-  const pickFile = useRef<HTMLInputElement>(null), [over, setOver] = useState(false);
+  const [over, setOver] = useState(false);
   const drawing = p.pane === "segment" || p.pane === "keepout";
   const rail: Array<{ label: string; key?: string; icon: ReactNode; on: boolean; go: () => void } | null> = [
     { label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } },
     { label: "Geser", key: "H", icon: <Hand size={18} />, on: p.tool === "pan", go: () => p.onTool("pan") },
     { label: "Gambar", icon: <PencilRuler size={18} />, on: p.pane === "draw", go: () => { p.onTool("select"); p.onPane("draw"); } },
     null,
-    { label: "Draft", icon: <FileImage size={18} />, on: p.pane === "image" || p.tool === "scale", go: () => { if (p.hasDraft) { p.onTool("select"); p.onPane("image"); } else pickFile.current?.click(); } },
+    { label: "Gambar acuan", icon: <FileImage size={18} />, on: p.pane === "image" || p.tool === "scale", go: () => { p.onTool("select"); p.onPane("image"); } },
     { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap },
     null,
     { label: "Area", key: "P", icon: <Pentagon size={18} />, on: p.tool === "polygon", go: () => p.onTool("polygon") },
@@ -298,7 +298,6 @@ export function LayoutFrame(p: LayoutFrameProps) {
   return (
     <section className="s2-cad" aria-label="Atap dan modul">
       <nav className="s2-rail" aria-label="Alat gambar">
-        <input ref={pickFile} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Buka draft" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) p.onDraft(f); }} />
         {rail.map((t, i) => t ? <button type="button" key={t.label} title={t.key ? `${t.label} (${t.key})` : undefined} aria-pressed={t.on} onClick={t.go}>{t.icon}<span>{t.label}</span></button> : <hr key={i} />)}
       </nav>
       <aside className="s2-objects" aria-label="Objek">
@@ -343,7 +342,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
           <div><button type="button" onClick={() => p.onZoom(p.zoom / 1.2)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={p.onFit} title="Pas ke layar (F)">{Math.round(p.zoom * 100)}%</button><button type="button" onClick={() => p.onZoom(p.zoom * 1.2)} aria-label="Perbesar"><Plus size={14} /></button></div>
           <div><button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Urungkan (Ctrl+Z)"><Undo2 size={14} /></button><button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label="Ulangi (Ctrl+Y)"><Redo2 size={14} /></button></div>
           <div><Menu label="Tampilan" button={<><Layers size={14} aria-hidden="true" />Tampilan</>}>{LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={!!p.layers[k]} onChange={() => p.onLayer(k)} />{label}</label>)}</Menu></div>
-          <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
+          <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onDxfBack}>Masukkan DXF yang sudah diedit</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
         </div>
       </div>
       <aside className={`s2-side ${p.pane === "wiring" || p.pane === "advanced" ? "is-wide s2-legacy" : ""}`} aria-label="Pengaturan objek">

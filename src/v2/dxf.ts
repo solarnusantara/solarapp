@@ -1,7 +1,7 @@
 // Reads the line work of an ASCII DXF so a roof plan from CAD can lie under the drawing at its true size.
 import { paragraph, singleLine, splinePoints, type DxfText } from "./dxfText";
 
-export interface DxfPath { layer: string; pts: Array<[number, number]> }
+export interface DxfPath { layer: string; pts: Array<[number, number]>; /** Centre and radius, when the line is a true circle or arc. */ round?: [number, number, number] }
 export interface DxfDrawing {
   paths: DxfPath[];
   texts: DxfText[];
@@ -86,6 +86,7 @@ export function parseDxf(text: string): DxfDrawing {
       // The extrusion direction points down on mirrored objects: their x runs the other way.
       const flip = num(230, 1) < 0 ? -1 : 1, at: M = flip < 0 && kind !== "LINE" ? times(m, [-1, 0, 0, 1, 0, 0]) : m;
       let pts: Array<[number, number]> = [];
+      let round: [number, number, number] | null = null;
       const extra: Array<typeof pts> = [];
       if (kind === "POLYLINE") {
         const v: Array<{ x: number; y: number; bulge: number }> = [];
@@ -100,8 +101,9 @@ export function parseDxf(text: string): DxfDrawing {
         const v: Array<{ x: number; y: number; bulge: number }> = [];
         for (const [c, s] of e) { if (c === 10) v.push({ x: Number(s), y: 0, bulge: 0 }); else if (v.length && c === 20) v[v.length - 1].y = Number(s); else if (v.length && c === 42) v[v.length - 1].bulge = Number(s); }
         pts = joined(v, (num(70) & 1) === 1);
-      } else if (kind === "CIRCLE") pts = arc(num(10), num(20), num(40), 0, 2 * Math.PI);
+      } else if (kind === "CIRCLE") { round = [num(10), num(20), num(40)]; pts = arc(num(10), num(20), num(40), 0, 2 * Math.PI); }
       else if (kind === "ARC") {
+        round = [num(10), num(20), num(40)];
         const a = (num(50) * Math.PI) / 180, b = (num(51) * Math.PI) / 180;
         pts = arc(num(10), num(20), num(40), a, (((b - a) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI);
       } else if (kind === "INSERT") {
@@ -166,7 +168,9 @@ export function parseDxf(text: string): DxfDrawing {
         if (!real.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) continue;
         if ((total += real.length) > MAX_POINTS) throw new Error("Gambar DXF ini terlalu rinci. Simpan hanya layer atapnya, lalu coba lagi.");
         for (const [x, y] of real) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-        paths.push({ layer, pts: real });
+        // Stretched by its block unevenly it is an ellipse and no longer has one radius.
+        const k = Math.hypot(at[0], at[1]), even = round && Math.abs(Math.hypot(at[2], at[3]) - k) < 1e-6 * k && Math.abs(at[0] * at[2] + at[1] * at[3]) < 1e-6 * k * k;
+        paths.push({ layer, pts: real, ...(even && { round: [at[0] * round![0] + at[2] * round![1] + at[4], at[1] * round![0] + at[3] * round![1] + at[5], round![2] * k] as [number, number, number] }) });
       }
     }
   };

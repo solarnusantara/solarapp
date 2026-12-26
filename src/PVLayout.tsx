@@ -31,9 +31,17 @@ import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPa
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched, middles, moveBy, moveTogether, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
-import { readDraft } from "./v2/draftImage";
+import { readDraft, drawingText } from "./v2/draftImage";
+import { saveGeom, useGeoms } from "./v2/underlay/useGeoms";
+import { UnderlayCanvas } from "./v2/underlay/UnderlayCanvas";
+import { UnderlayPanel } from "./v2/underlay/UnderlayPanel";
+import { UnderlayTool } from "./v2/underlay/UnderlayTool";
+import { placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
+import { parseDxf } from "./v2/dxf";
+import { applyChanges, compare, type Change } from "./v2/underlay/dxfBack";
+import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPanel";
 import { moduleShade, shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
@@ -452,6 +460,7 @@ interface HistoryEntry {
   walkways: Walkway[];
   roofLines: RoofLines;
   drawing: Drawing;
+  overlays: Overlay[];
 }
 
 const NO_LINES: RoofLines = {};
@@ -643,9 +652,10 @@ export default function PVLayout({
     if (has("walkways")) setWalkways((prev) => part("walkways", prev));
     // Undo steps get the change too; otherwise undoing our own edit would also undo theirs.
     if (has("roofLines")) linesRef.current = part("roofLines", linesRef.current);
-    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || DRAW_KEYS.some(has)) {
+    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || has("overlays") || DRAW_KEYS.some(has)) {
       setHistory((prev) => prev.map((h) => ({
         segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines),
+        overlays: has("overlays") ? (part("overlays", h.overlays) as unknown[]).map(normalizeOverlay).filter((o): o is Overlay => !!o) : h.overlays,
         drawing: DRAW_KEYS.some(has) ? { drawObjects: part("drawObjects", h.drawing.drawObjects), drawLayers: part("drawLayers", h.drawing.drawLayers), drawBlocks: part("drawBlocks", h.drawing.drawBlocks) } : h.drawing,
       })));
     }
@@ -875,7 +885,13 @@ export default function PVLayout({
   const clip = useRef<{ segment: FieldSegment } | { keepout: "walkway" | "obstacle"; rect: { x: number; y: number; w: number; h: number; label?: string; heightM?: number } } | { refs: DrawRef[] } | null>(null);
   const [menu, setMenu] = useState<CanvasTarget | null>(null);
   /** Kept in this tab so another page of the same PDF can be shown. */
-  const draftFile = useRef<{ file: File; page: number; pages: number } | null>(null);
+  const draftFile = useRef(new Map<string, { file: File; page: number; pages: number }>());
+  /** The underlay the panel and the scale tool work on, and what the pointer does with it. */
+  const [activeUnder, setActiveUnder] = useState<string | null>(null);
+  const [underMode, setUnderMode] = useState<"move" | "take" | null>(null);
+  const [underBusy, setUnderBusy] = useState("");
+  const [dxfReview, setDxfReview] = useState<Review | null>(null);
+  const dxfInput = useRef<HTMLInputElement>(null), reloadInput = useRef<HTMLInputElement>(null), reloading = useRef("");
   const [notice, setNotice] = useState("");
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -951,6 +967,7 @@ export default function PVLayout({
     walkways: saved?.walkways ?? [],
     roofLines: {},
     drawing: readDrawing(null),
+    overlays,
   }]);
   const [historyIndex, setHistoryIndex] = useState(0);
 
@@ -999,9 +1016,13 @@ export default function PVLayout({
   const loaded = sharedDoc !== null;
   useEffect(() => {
     if (!loaded) return;
-    setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing }]);
+    setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing, overlays }]);
     setHistoryIndex(0);
   }, [loaded]);
+
+  /** What the next step of the history gets; a slider being dragged changes the list without one. */
+  const overlaysRef = useRef(overlays), seenOverlays = useRef(overlays);
+  if (seenOverlays.current !== overlays) overlaysRef.current = seenOverlays.current = overlays;
 
   const activeSegment = useMemo(() => {
     return segments.find(s => s.id === activeSegmentId) || segments[0] || null;
@@ -1122,7 +1143,7 @@ export default function PVLayout({
 
   /** `merge` replaces the last step, so one command is one step of undo. */
   const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[], merge = false) => {
-    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current };
+    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current, overlays: overlaysRef.current };
     const next = pushSnapshot(history, merge && historyIndex > 0 ? historyIndex - 1 : historyIndex, nextEntry);
     setHistory(next.entries);
     setHistoryIndex(next.index);
@@ -1141,7 +1162,9 @@ export default function PVLayout({
         : target.obstacles.some((o) => o.id === prev.id);
       return exists ? prev : null;
     });
-    saveDraft(target.segments, target.obstacles, target.walkways);
+    const under = v2 ? target.overlays : overlaysRef.current;
+    if (under !== overlaysRef.current) { overlaysRef.current = under; setOverlays(under); }
+    saveDraft(target.segments, target.obstacles, target.walkways, site, backgroundImage, backgroundOpacity, under);
   };
 
   const handleUndo = () => {
@@ -1160,8 +1183,9 @@ export default function PVLayout({
 
   // --- Drawing, v2 -------------------------------------------------------------------------------
   const starter = v2 && isStarter(segments);
-  const draft = overlays.find((o) => o.id.startsWith("draft-")) ?? null;
+  const draft = overlays.find((o) => o.id === activeUnder) ?? [...overlays].reverse().find((o) => o.id.startsWith("draft-")) ?? null;
   const pickTool = (t: Tool) => {
+    setUnderMode(null);
     if (t !== "select" && t !== "pan" && t !== "scale" && t !== "place") lastTool.current = t;
     if (t === "skylight" || t in LINE_KINDS) setActiveStep(6);
     if (t === "polygon" || t === "rectangle") setActiveStep(2);
@@ -1174,7 +1198,7 @@ export default function PVLayout({
   const cornersOf = (except: string | null): Pt[] => [
     ...(starter ? [] : segments.filter((s) => s.visible && s.id !== except).flatMap((s) => s.polygon)),
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h })),
-    ...draftCorners(draft),
+    ...overlays.flatMap(draftCorners),
     // Free drawing is something to aim at too.
     ...drawTargets,
   ];
@@ -1270,7 +1294,14 @@ export default function PVLayout({
   const drawWorld = useMemo(() => ({ ...storedDrawing, segments: starter ? [] : segments, obstacles, walkways, modules: layers.pvModules ? allPanels : [], north }), [storedDrawing, starter, segments, obstacles, walkways, allPanels, layers.pvModules, north]);
   const drawTargets = useMemo(() => drawn(drawWorld).flatMap((o): Pt[] => (o.t === "line" ? o.pts : o.t === "circle" ? [o.c] : [])), [storedDrawing]);
   const zoomTo = useRef<(a: { x: number; y: number }, b: { x: number; y: number }) => void>(() => {});
+  const { geoms, loading: geomsLoading, failed: geomsFailed } = useGeoms(projectId ?? undefined, overlays);
+  const underItems = useMemo(() => overlays.map((o) => ({ o, g: geoms.get(o.id) })), [overlays, geoms]);
+  const placedUnder = useMemo(() => underItems.filter((u): u is Placed => !!u.g), [underItems]);
+  const under = useMemo(() => (v2 && placedUnder.length ? underOf(placedUnder) : undefined), [placedUnder]);
+  const draftUnder = useMemo(() => { const u = placedUnder.filter((p) => p.o.id === draft?.id); return u.length ? underOf(u) : undefined; }, [placedUnder, draft?.id]);
+  useEffect(() => { if (toolMode !== "select" || activeStep !== 1) setUnderMode(null); }, [toolMode, activeStep]);
   const draw = useDraw({
+    under,
     zoomTo: (a, b) => zoomTo.current(a, b),
     world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
@@ -1351,7 +1382,13 @@ export default function PVLayout({
       set("Kemiringan segmen", "tilt", 0, 60, "10", "tilt", "miring"), set("Azimut segmen", "azimuth", 0, 360, "180", "az", "azimut"),
       { label: "Isi dengan modul", names: ["h", "hatch", "isi"], run: () => { const list = chosen(); if (!list.length) return none; fillSegments(list); } },
       { label: "Sejajarkan modul ke sisi atap", names: ["al", "align", "sejajar"], run: () => { const list = chosen(); if (!list.length) return none; if (list.length > 1) return "Pilih satu segmen saja."; alignBest(list[0]); } },
-      ...(draft ? [tool("Atur skala draft", "scale", "sc", "scale", "skala")] : []),
+      { label: "Masukkan DXF yang sudah diedit, lihat perubahannya", names: ["dxfin", "masukkandxf", "compare"], run: () => dxfInput.current?.click() },
+      ...(draft ? [{ label: "Muat ulang gambar acuan (XREF reload)", names: ["reload", "muatulang"], run: () => reloadUnder(draft.id) },
+        { label: "Lepas gambar acuan (XREF detach)", names: ["detach", "lepas"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; removeUnder(draft); } }] : []),
+      { label: "Gambar acuan: tambah dan atur (XREF)", names: ["xr", "xref", "xa", "xattach", "acuan"], run: () => { pickTool("select"); setActiveStep(1); } },
+      ...(draft ? [tool("Atur skala gambar acuan", "scale", "sc", "scale", "skala"),
+        { label: "Ambil garis gambar acuan ke gambar", names: ["ambil", "pdfimport"], run: () => startUnder(draft.id, "take") },
+        { label: "Pindahkan gambar acuan", names: ["pindahacuan"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "move"); } }] : []),
       ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
       { label: "Pilih semua modul", names: ["all", "semua"], run: () => { pickTool("select"); setSelectedIds(new Set(allPanels.map((p) => p.id))); } },
       { label: "Pas ke layar", names: ["z", "ze", "zoom"], run: () => { setZoom(1); setPan({ x: 0, y: 0 }); } },
@@ -1398,60 +1435,120 @@ export default function PVLayout({
     setToolMode("select");
   };
 
-  // The draft under the drawing
+  // Underlays: received drawings and pictures under the drawing
   const canvasIsFree = starter && !backgroundImage && !obstacles.length && !walkways.length;
-  const dropDraftFile = (o: Overlay) => { const id = /\/files\/(photo-[\w-]+)$/.exec(o.dataUrl)?.[1]; if (id && projectId) void deleteFile(projectId, id).catch(() => undefined); };
-  const addDraft = async (file: File, page = 1) => {
-    setNotice("Membuka draft.");
+  /** Files of removed underlays stay while undo can bring them back, and are deleted on leaving the screen. */
+  const dropped = useRef(new Set<string>());
+  const dropFiles = (o: Overlay) => { for (const id of [/\/files\/(photo-[\w-]+)$/.exec(o.dataUrl)?.[1], ...(o.vec ?? [])]) if (id) dropped.current.add(id); };
+  useEffect(() => () => {
+    const used = JSON.stringify(overlaysRef.current);
+    if (projectId) for (const id of dropped.current) if (!used.includes(id)) void deleteFile(projectId, id).catch(() => undefined);
+  }, []);
+  const removeUnder = (o: Overlay) => {
+    dropFiles(o); setUnderMode(null);
+    applyOverlays(overlays.filter((x) => x.id !== o.id));
+    setNotice(`${o.name} dihapus. Ctrl+Z mengembalikannya.`);
+  };
+  const addDraft = async (file: File, page = 1, replace?: string) => {
+    setNotice("Membuka gambar acuan."); setActiveStep(1); setUnderBusy("Membuka berkas");
     try {
-      const pic = await readDraft(file, page), id = `photo-${crypto.randomUUID()}`;
+      const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const before = latest.current.overlays.find((x) => x.id === replace), another = before && draftFile.current.get(before.id)?.file !== file;
+      if (another && before.src === sum) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
+      const pic = await readDraft(file, page, setUnderBusy), id = `photo-${crypto.randomUUID()}`;
+      setUnderBusy("Menyimpan");
       let src = "";
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
-      draftFile.current = { file, page: pic.page, pages: pic.pages };
-      if (pic.mm) { placeTrueSize({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: 0, y: 0, w: Math.round(pic.mm.w), h: Math.round(pic.mm.h), opacity: 0.75, visible: true, corners: pic.corners }, pic.note); return; }
-      const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
-      const next: Overlay = { id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h, opacity: 0.75, visible: true, corners: pic.corners };
-      latest.current.applyOverlays([...latest.current.overlays.filter((o) => !o.id.startsWith("draft-")), next]);
-      if (draft) dropDraftFile(draft);
-      setZoom(1); setPan({ x: 0, y: 0 });
-      setActiveStep(1);
-      setToolMode("scale");
-      setNotice(pic.note ?? "");
+      const vec = pic.geom ? await saveGeom(projectId ?? undefined, pic.geom) : undefined;
+      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
+      draftFile.current.set(`draft-${id}`, { file, page: pic.page, pages: pic.pages });
     } catch (e) { setNotice((e as Error).message); }
+    setUnderBusy("");
   };
-  /** Nothing is drawn yet: the canvas becomes as large as the draft. */
+  const changedNote = (was?: number, now?: number) => `Berkas berubah${was !== undefined && now !== undefined ? `: ${was.toLocaleString("id-ID")} garis menjadi ${now.toLocaleString("id-ID")}` : ""}`;
+  const reloadUnder = (id: string) => { reloading.current = id; reloadInput.current?.click(); };
+  const readBack = async (file: File) => {
+    pickTool("select"); setActiveStep(1); setUnderBusy("Membandingkan DXF");
+    try {
+      setDxfReview({ ...compare(parseDxf(await drawingText(file)), { obstacles, walkways, segments: starter ? [] : segments }), file: file.name, off: new Set() });
+    } catch (e) { setNotice((e as Error).message); }
+    setUnderBusy("");
+  };
+  const applyBack = (chosen: Change[]) => {
+    const r = applyChanges({ obstacles, walkways, segments }, chosen), o = r.obstacles as Obstacle[], w = r.walkways as Walkway[];
+    setNotice(`${chosen.length} perubahan dari DXF diterapkan. Ctrl+Z mengembalikannya.`);
+    const next = refit(r.segments as FieldSegment[], { obstacles: o, walkways: w });
+    setSegments(next); setObstacles(o); setWalkways(w); pushHistory(next, o, w); void saveDraft(next, o, w);
+    setDxfReview(null);
+  };
+  /** Nothing is drawn yet: the canvas becomes as large as the underlay. */
   const canvasAsDraft = (o: Overlay) => {
     const box = overlayBox(o);
     const nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
     const next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
-    setSettings(nextSettings); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current }]); setHistoryIndex(0);
     return { o: { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) }, nextSettings, next };
   };
-  /** A CAD file that states its units needs no scaling by hand. */
-  const placeTrueSize = (o: Overlay, note?: string) => {
-    let nextSettings = settings, next = segments;
-    if (canvasIsFree) ({ o, nextSettings, next } = canvasAsDraft(o));
-    const all = [...latest.current.overlays.filter((x) => !x.id.startsWith("draft-")), o];
-    if (draft) dropDraftFile(draft);
-    setOverlays(all);
+  /** Stores the first underlay together with the canvas it has resized. */
+  const storeFirst = (all: Overlay[], next: FieldSegment[], nextSettings: typeof settings) => {
+    const was: HistoryEntry = { segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current };
+    overlaysRef.current = all;
+    setSettings(nextSettings); setSegments(next); setOverlays(all);
+    setHistory([was, { ...was, overlays: all }]); setHistoryIndex(1);
     void saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, all, nextSettings);
+  };
+  const addUnder = (o: Overlay, pic: Awaited<ReturnType<typeof readDraft>>, replace?: string) => {
+    const old = overlays.find((x) => x.id === replace), rest = overlays.filter((x) => x !== old);
+    // A second CAD file of the same set lies where its own coordinates put it over the first; so does a
+    // newer version of one file, whose outer lines may have moved.
+    const mate = pic.org && (old?.org ? old : rest.find((x) => x.org));
+    const kept = old && { name: old.name, opacity: old.opacity, tint: old.tint, visible: old.visible, locked: old.locked, off: old.off,
+      changed: old.src && old.src !== o.src ? changedNote(geoms.get(old.id)?.paths.length, pic.geom?.paths.length) : old.changed };
+    if (old && !mate) o = { ...o, x: old.x, y: old.y, w: old.w, h: Math.round((old.w * pic.h) / pic.w), rot: old.rot };
+    else if (mate && pic.org) {
+      const k = mate.w / mate.org![2], w = pic.org[2] * k, h = (w * pic.h) / pic.w;
+      // Its centre, in the millimetres of the first file, then on the canvas.
+      const at = toCanvas(placeOf(mate, { w: mate.org![2], h: (mate.org![2] * mate.h) / mate.w }), pic.org[0] + pic.org[2] / 2 - mate.org![0], mate.org![1] - pic.org[1] + (pic.org[2] * pic.h) / pic.w / 2);
+      o = { ...o, x: Math.round(at.x - w / 2), y: Math.round(at.y - h / 2), w: Math.round(w), h: Math.round(h), rot: mate.rot };
+    } else if (pic.mm) o = { ...o, w: Math.round(pic.mm.w), h: Math.round(pic.mm.h) };
+    else {
+      const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
+      o = { ...o, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h };
+    }
+    if (kept) o = { ...o, ...kept };
+    else if (rest.length) o.tint = rest.length % 5 || undefined;
+    if (old) dropFiles(old);
+    const all = old ? overlays.map((x) => (x === old ? o : x)) : [...overlays, o];
+    setActiveUnder(o.id);
+    if (pic.mm && canvasIsFree && !rest.length) { const c = canvasAsDraft(o); storeFirst([c.o], c.next, c.nextSettings); }
+    else applyOverlays(all);
+    if (old) { setNotice(o.changed && o.changed !== old.changed ? `${o.name} dimuat ulang. ${o.changed}. Ctrl+Z mengembalikan yang lama.` : pic.note ?? ""); return; }
     setZoom(1); setPan({ x: 0, y: 0 });
     setActiveStep(1);
-    pickTool(starter ? "polygon" : "select");
     const m = (v: number) => (v / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 });
-    setNotice(`Ukuran asli dari DXF: ${m(o.w)} × ${m(o.h)} m.${note ? ` ${note}` : ""}`);
+    if (pic.mm) { pickTool(starter ? "polygon" : "select"); setNotice(`Ukuran asli dari DXF: ${m(o.w)} × ${m(o.h)} m.${pic.note ? ` ${pic.note}` : ""}`); }
+    else if (mate) { pickTool("select"); setNotice(pic.note ?? ""); }
+    else { setToolMode("scale"); setNotice(pic.note ?? ""); }
   };
   const scaleDraft = (a: Pt, b: Pt, length: number, straight: boolean) => {
     if (!draft) return;
-    let o = calibrate(draft, a, b, length, straight), nextSettings = settings, next = segments;
-    if (canvasIsFree) ({ o, nextSettings, next } = canvasAsDraft(o));
-    const all = overlays.map((x) => (x.id === draft.id ? o : x));
-    setOverlays(all);
-    void saveDraft(next, obstacles, walkways, site, backgroundImage, backgroundOpacity, all, nextSettings);
+    const o = calibrate(draft, a, b, length, straight);
+    if (canvasIsFree && overlays.length === 1) { const c = canvasAsDraft(o); storeFirst([c.o], c.next, c.nextSettings); }
+    else applyOverlays(overlays.map((x) => (x.id === draft.id ? o : x)));
     setZoom(1); setPan({ x: 0, y: 0 });
     pickTool(starter ? "polygon" : "select");
+  };
+  const startUnder = (id: string, mode: "move" | "take") => {
+    pickTool("select"); setActiveStep(1); setActiveUnder(id); setUnderMode(mode);
+    if (!overlays.find((o) => o.id === id)?.visible) applyOverlays(overlays.map((o) => (o.id === id ? { ...o, visible: true } : o)));
+  };
+  const takeUnder = (keys: Key[]) => {
+    const u = placedUnder.find((p) => p.o.id === draft?.id);
+    if (!u) return;
+    const got = takeOver(u, keys, Object.values(drawingRef.current.drawLayers)), n = Object.keys(got.objects).length;
+    if (!n) { setNotice("Tidak ada yang bisa diambil dari pilihan itu."); return; }
+    draw.apply({ objects: got.objects, layers: got.layers });
+    setNotice(`${n.toLocaleString("id-ID")} objek masuk ke gambar. Ctrl+Z mengembalikannya.`);
   };
 
   /** An empty drawing starts on the satellite picture of the project's location. Only shown: it is stored with the first edit. */
@@ -1464,7 +1561,7 @@ export default function PVLayout({
     const pic = pictureAt(at, key), mm = Math.round(pic.spanM * 1000);
     const next = [{ ...segments[0], polygon: starterPolygon(mm, mm) }];
     setSettings({ ...settings, areaWidth: mm, areaHeight: mm }); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current, overlays: overlaysRef.current }]); setHistoryIndex(0);
     setSite({ address: projectName || "", ...site, coordinates: at, polygonCorners: rectOf({ x: 0, y: 0 }, { x: mm, y: mm }), rotationDeg: 0, imageSpanM: pic.spanM, imageCenterMm: { x: mm / 2, y: mm / 2 } });
     setBackgroundImage(pic.src); suggested.current = pic.src;
   };
@@ -1478,9 +1575,9 @@ export default function PVLayout({
   // The point may still be on its way to the server when this opens.
   useEffect(() => { if (suggested.current) showLocation(); }, [place?.lat, place?.lng]);
   // A picture or a copied segment can be pasted, a file can be dropped (LayoutFrame).
-  const latest = useRef({ paste: (_: ClipboardEvent) => {}, applyOverlays: (_: Overlay[]) => {}, overlays });
+  const latest = useRef({ paste: (_: ClipboardEvent) => {}, addUnder: addUnder, overlays });
   latest.current = {
-    overlays, applyOverlays: (next) => applyOverlays(next),
+    overlays, addUnder,
     paste: (e) => {
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "") || isMapsModalOpen) return;
       const file = [...(e.clipboardData?.files ?? [])][0];
@@ -1571,13 +1668,13 @@ export default function PVLayout({
   const findAlike = async () => {
     const like = obstacles.find((o) => o.id === selectedKeepout?.id);
     if (!like || !draft) return;
-    setNotice("Mencari di draft.");
+    setNotice("Mencari di gambar acuan.");
     try {
       const hits = await searchDraft(draft, like), inside = (x: number, y: number) => segments.some((s) => s.visible && isPointInPolygon(x, y, s.polygon));
       // On a roof the search stays on the roofs.
       const near = !starter && inside(like.x + like.w / 2, like.y + like.h / 2) ? hits.filter((h) => inside(h.x + h.w / 2, h.y + h.h / 2)) : hits;
       setAlike(near.length ? { id: like.id, least: 0.7, hits: near } : null);
-      setNotice(near.length ? "" : "Tidak ada yang mirip di draft.");
+      setNotice(near.length ? "" : "Tidak ada yang mirip di gambar acuan.");
     } catch (e) { setNotice((e as Error).message); }
   };
   const addAlike = () => {
@@ -1590,7 +1687,9 @@ export default function PVLayout({
   };
 
   const applyOverlays = (next: Overlay[]) => {
+    overlaysRef.current = next;
     setOverlays(next);
+    if (v2) pushHistory(segments, obstacles, walkways);
     saveDraft(segments, obstacles, walkways, site, backgroundImage, backgroundOpacity, next);
   };
 
@@ -2212,6 +2311,37 @@ export default function PVLayout({
     if (!touches.current.size) pinch.current = null;
   };
 
+  /** With underlays, they are painted on a canvas of their own, between the map picture and the drawing. */
+  const underCanvas = v2 && overlays.length > 0;
+  const satellite = (clip = "site-boundary-clip") => layers.satellite && backgroundImage && (() => {
+                  const rotDeg = site?.rotationDeg || 0;
+                  const centerX = site?.imageCenterMm ? originX + site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
+                  const centerY = site?.imageCenterMm ? originY + site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
+                  const spanM = site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
+                  const imgPixelSize = spanM * 1000 * scale;
+
+                  // Normalize angle to [-180, 180]: e.g. 334° becomes -26° (counter-clockwise up to level)
+                  const normalizedAngle = ((rotDeg % 360) + 360) % 360;
+                  const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
+
+                  return (
+                    <g clipPath={`url(#${clip})`}>
+                      <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
+                        <image
+                          href={backgroundImage}
+                          x={centerX - imgPixelSize / 2}
+                          y={centerY - imgPixelSize / 2}
+                          width={imgPixelSize}
+                          height={imgPixelSize}
+                          preserveAspectRatio="xMidYMid meet"
+                          opacity={backgroundOpacity}
+                          pointerEvents="none"
+                        />
+                      </g>
+                    </g>
+                  );
+                })();
+
   const canvas = (
           <div
             className="pv-canvas-wrap"
@@ -2494,6 +2624,13 @@ export default function PVLayout({
               }
             }}
           >
+            {underCanvas && <>
+              <svg className="s2-under-below" viewBox={`0 0 ${viewBoxW} ${viewBoxH}`} aria-hidden="true">
+                <defs><clipPath id="site-under-clip"><rect x={originX} y={originY} width={siteW * scale} height={siteH * scale} rx="4" /></clipPath></defs>
+                <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">{satellite("site-under-clip")}</g>
+              </svg>
+              <UnderlayCanvas items={underItems} originX={originX} originY={originY} scale={scale} view={`${zoom} ${pan.x} ${pan.y} ${fit}`} group={canvasRef} />
+            </>}
             <svg
               ref={svgRef}
               viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
@@ -2511,38 +2648,10 @@ export default function PVLayout({
                 </clipPath>
               </defs>
               <g ref={canvasRef} className="pv-lines" transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`} transform-origin="center">
-                {/* 1. Cropped Satellite Map Background (Rotated to align roof horizontally) */}
-                {layers.satellite && backgroundImage && (() => {
-                  const rotDeg = site?.rotationDeg || 0;
-                  const centerX = site?.imageCenterMm ? originX + site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
-                  const centerY = site?.imageCenterMm ? originY + site.imageCenterMm.y * scale : originY + (siteH * scale) / 2;
-                  const spanM = site?.imageSpanM || (Math.hypot(siteW, siteH) / 1000);
-                  const imgPixelSize = spanM * 1000 * scale;
-
-                  // Normalize angle to [-180, 180]: e.g. 334° becomes -26° (counter-clockwise up to level)
-                  const normalizedAngle = ((rotDeg % 360) + 360) % 360;
-                  const svgRotateAngle = normalizedAngle > 180 ? normalizedAngle - 360 : normalizedAngle;
-
-                  return (
-                    <g clipPath="url(#site-boundary-clip)">
-                      <g transform={`rotate(${svgRotateAngle}, ${centerX}, ${centerY})`}>
-                        <image
-                          href={backgroundImage}
-                          x={centerX - imgPixelSize / 2}
-                          y={centerY - imgPixelSize / 2}
-                          width={imgPixelSize}
-                          height={imgPixelSize}
-                          preserveAspectRatio="xMidYMid meet"
-                          opacity={backgroundOpacity}
-                          pointerEvents="none"
-                        />
-                      </g>
-                    </g>
-                  );
-                })()}
+                {!underCanvas && satellite()}
 
                 {/* 1b. Image overlays (manual placement, additive to the satellite background) */}
-                {overlays.filter(o => o.visible).map(o => (
+                {!underCanvas && overlays.filter(o => o.visible).map(o => (
                   <image
                     key={o.id}
                     href={o.dataUrl}
@@ -2913,11 +3022,15 @@ export default function PVLayout({
                 )}
                 {v2 && isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
-                    host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
+                    host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} under={draw.snapOn ? under : undefined} scaleUnder={draw.snapOn ? draftUnder : undefined} kinds={draw.snaps} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
                 {v2 && <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
-                  idle={toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />}
+                  idle={!underMode && toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />}
+                {v2 && dxfReview && <DxfBackMarks review={dxfReview} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} />}
+                {v2 && underMode && draft && <UnderlayTool key={`${underMode}:${draft.id}`} mode={underMode} target={{ o: draft, g: geoms.get(draft.id) }} others={placedUnder.filter((u) => u.o.id !== draft.id && u.o.visible)} targets={cornersOf(null).filter((p) => !draftCorners(draft).some((q) => q.x === p.x && q.y === p.y))}
+                  X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} locate={locateRef.current.fn} mmPerPx={mmPerPx} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
+                  onMove={(dx, dy) => { applyOverlays(overlays.map((o) => (o.id === draft.id ? { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : o))); setUnderMode(null); }} onTake={takeUnder} onLeave={() => setUnderMode(null)} />}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setAlike((a) => a && { ...a, hits: a.hits.filter((x) => x !== h) }); }} />)}
                 <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
@@ -2951,8 +3064,8 @@ export default function PVLayout({
             {keepoutItem && keepoutItem.type !== "skylight" && <ObstacleShape key={`shape-${keepoutItem.key}`} item={keepoutItem} onChange={(patch) => { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); }} />}
             <WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             {keepoutItem?.kind === "obstacle" && <Section title="Penghalang serupa">
-              {!draft ? <p className="s2-note">Buka foto drone, PDF, atau DXF sebagai draft untuk mencari penghalang yang mirip.</p>
-              : !alike ? <button type="button" className="s2-btn is-wide" onClick={() => void findAlike()}>Cari yang serupa di draft</button>
+              {!draft ? <p className="s2-note">Buka foto drone, PDF, atau DXF sebagai gambar acuan untuk mencari penghalang yang mirip.</p>
+              : !alike ? <button type="button" className="s2-btn is-wide" onClick={() => void findAlike()}>Cari yang serupa di gambar acuan</button>
               : <>
                 <label className="s2-field">Kemiripan minimal {Math.round(alike.least * 100)}%
                   <input type="range" min="0.5" max="0.95" step="0.05" value={alike.least} onChange={(e) => setAlike({ ...alike, least: Number(e.target.value) })} />
@@ -3035,17 +3148,15 @@ export default function PVLayout({
     };
     const imagePane = (
       <>
-        <Section title="Draft">
-          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF, DWG, DXF, atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
-          {draft && <>
-            {draftFile.current && draftFile.current.pages > 1 && <NumberField label={`Halaman, dari ${draftFile.current.pages}`} min={1} max={draftFile.current.pages} value={draftFile.current.page} onCommit={(v) => void addDraft(draftFile.current!.file, Math.round(v))} />}
-            <button type="button" className="s2-btn is-wide" onClick={() => pickTool("scale")}><Ruler size={14} aria-hidden="true" />Atur skala</button>
-            <label className="s2-field">Terang {Math.round(draft.opacity * 100)}%
-              <input type="range" min="0.1" max="1" step="0.05" value={draft.opacity} onChange={(e) => setOverlays(updateOverlay(overlays, draft.id, { opacity: Number(e.target.value) }))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
-            </label>
-            <div className="s2-checks"><label><input type="checkbox" checked={draft.visible} onChange={(e) => applyOverlays(updateOverlay(overlays, draft.id, { visible: e.target.checked }))} />Tampilkan draft</label></div>
-            <button type="button" className="s2-link" onClick={() => { applyOverlays(overlays.filter((o) => o.id !== draft.id)); dropDraftFile(draft); draftFile.current = null; }}>Hapus draft</button>
-          </>}
+        <Section title="Ubahan dari CAD">
+          <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
+        </Section>
+        <Section title="Gambar acuan">
+          <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null}
+            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder}
+            onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
+            onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
+            onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />
         </Section>
         <Section title="Citra peta">
           <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />{backgroundImage ? "Ubah area peta" : "Ambil dari peta"}</button>
@@ -3127,12 +3238,13 @@ export default function PVLayout({
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
           starter={starter}
-          hasDraft={!!draft}
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
+          overlay={<><input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+            <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
+          onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
           onCsv={handleExportCsv}
         />
         {mapModal}

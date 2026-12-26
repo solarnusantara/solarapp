@@ -3,6 +3,7 @@ import { planScale } from "./pv/slope";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
+import { dxfFrom } from "./v2/dxfText";
 import { siteCoords } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
@@ -1234,7 +1235,7 @@ export default function PVLayout3D({
 
   const readDxf = async (file: File) => {
     try {
-      const { box, mmPerUnit } = parseDxf(await file.text());
+      const { box, mmPerUnit } = parseDxf(dxfFrom(await file.arrayBuffer()));
       // Without a unit in the file, a building over 500 units wide is taken to be drawn in millimetres.
       const toM = (mmPerUnit ?? (Math.max(box.w, box.h) > 500 ? 1 : 1000)) / 1000;
       const wM = Math.round(box.w * toM * 10) / 10, hM = Math.round(box.h * toM * 10) / 10;
