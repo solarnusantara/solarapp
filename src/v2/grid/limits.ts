@@ -24,6 +24,15 @@ export const C_MAX_MV = 1.1;
 export const CABLE_TEMP = { Cu: { run: 70, fault: 160 }, Al: { run: 90, fault: 250 } } as const;
 /** Permen ESDM 04/2009 PC 3.2: the most the 20 kV system may carry in a fault. */
 export const MV_CAP_MVA = 500;
+// The four below are sonus.studio's own assumptions, not from a standard, and are printed as such.
+/** Load losses of a distribution transformer outside this share of its rating are taken as a typing error, percent. */
+export const PK_PCT_MIN = 0.4, PK_PCT_MAX = 3;
+/** A current distortion below this is taken as a fraction typed where percent was meant. */
+export const THD_LEAST_PCT = 0.3;
+/** Fewest measured hours for a meter file to say anything about peak and daytime load: four weeks. */
+export const MIN_METER_H = 672;
+/** How far a capacitor bank may be from its rating, either way. */
+export const CAP_TOL = 0.1;
 export const SC_SOURCE: Source = { title: "IEC 60909-0", clause: "Tabel 1 (faktor tegangan c)" };
 
 export const LIMIT_LIST: Array<{ what: string; value: string; source: Source }> = [

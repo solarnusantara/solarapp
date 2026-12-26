@@ -23,13 +23,16 @@ export function worst(s: Study): Worst {
 }
 
 const PF = [0.98, 0.95, 0.9];
-const id = (f: Finding) => `${f.node}:${f.check}`;
+/** A problem is one check at one node in one case. */
+const id = (f: Finding) => `${f.node}:${f.check}:${f.when ?? ""}`;
 
 export function suggestions(input: StudyInput, base: Study): Suggestion[] {
   const site = input.site ?? input.design.site, now = worst(base), out: Suggestion[] = [];
   const had = new Set(base.findings.map(id));
   /** The whole study with the change, over every case and check, and what it breaks that was fine before. */
-  const tried = (o: { site?: Partial<SiteData>; acCableId?: string }) => { const s = study({ ...input, site: { ...site, ...o.site }, acCableId: o.acCableId ?? input.acCableId })!; return { s, w: worst(s), added: s.findings.filter((f) => !had.has(id(f))) }; };
+  const tried = (o: { site?: Partial<SiteData>; acCableId?: string }) => { const s = study({ ...input, site: { ...site, ...o.site }, acCableId: o.acCableId ?? input.acCableId })!; const added: Finding[] = s.findings.filter((f) => !had.has(id(f)));
+    if ((s.harm?.over ?? 0) > (base.harm?.over ?? 0)) added.push({ node: "harm", check: "cap", bad: true, text: "Harmonisa memburuk" });
+    return { s, w: worst(s), added }; };
   /** A fix stands only when nothing of its own kind is left and nothing new is broken. */
   const cures = (t: ReturnType<typeof tried>, ...checks: Check[]) => !t.added.length && !t.s.findings.some((f) => checks.includes(f.check));
   /** What was already past a limit and gets further past it with the change. */
@@ -87,7 +90,7 @@ export function suggestions(input: StudyInput, base: Study): Suggestion[] {
   }
   if (now.busbar > 100) out.push({ id: "busbar", problem: `Busbar terbebani ${pct(now.busbar)}`, fix: "Pindahkan titik sambung PLTS, atau pakai busbar yang lebih besar", proof: "Ulangi hitungan setelah data panel baru diisi." });
   if (base.sc) for (const n of base.net.nodes) {
-    const b = base.sc.get(n.id), up = (v: number) => num(Math.ceil(v * 10) / 10, 1), has = (c: Check) => had.has(`${n.id}:${c}`);
+    const b = base.sc.get(n.id), up = (v: number) => num(Math.ceil(v * 10) / 10, 1), has = (c: Check) => had.has(`${n.id}:${c}:`);
     if (has("icu")) out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icuKa)} kA`, fix: `Pemutus dengan Icu paling sedikit ${up(b!.ik3!)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
     if (has("icw")) out.push({ id: `icw-${n.id}`, problem: `Icw busbar ${n.label} ${num(n.icwKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icwKa)} kA`, fix: `Busbar dengan Icw paling sedikit ${up(b!.ik3!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
     if (has("ipk")) out.push({ id: `icw-ipk-${n.id}`, problem: `Ipk busbar ${n.label} ${num(n.ipkKa!, 1)} kA, arus puncak ${beside(b!.ip!, 1, n.ipkKa)} kA`, fix: `Busbar dengan Ipk paling sedikit ${up(b!.ip!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus puncak itu." });

@@ -98,7 +98,7 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", harmSource: "Laporan uji", exportKw: 0 };
+const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", invThdPct: 2.2, harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
@@ -191,6 +191,8 @@ describe("results that cannot lie", () => {
   };
   it.each(Object.entries(rests))("leaves no pass without %s", (key, kinds) => {
     const s = of(flat(360), { [key]: undefined }), v = verdicts(s);
+    // Anything still unknown: nothing can be signed.
+    expect(of(flat(360), { [key]: undefined, engSign: { name: "A", no: "1", at: "2026-12-26", key: s.key } }).signed).toBeNull();
     // A rating belongs to one panel; everything else takes every result of its kind with it.
     const rating = /Icu|Icw|Ipk/.test(key);
     for (const kind of kinds) rating ? expect(v[kind].filter((x) => x === "lolos").length).toBe(v[kind].length - 1) : expect(v[kind]).not.toContain("lolos");
@@ -395,8 +397,11 @@ describe("inputs that contradict or are missing", () => {
     expect(said.sc!.get("main")!.ik3).toBeCloseTo(base.sc!.get("main")!.ik3!, 9);
     expect(said.findings.map((f) => f.check)).toContain("icu");
     none(said, [...all]);
-    const duty = dutyOf(design(flat(360), { iscKa: 60, iscKaAt: lv }), 0)!;
-    expect([duty.firm, duty.ka]).toEqual([false, 60]);
+    const d60 = design(flat(360), { iscKa: 60, iscKaAt: lv }), duty = dutyOf(d60, 0)!, high = study({ design: d60 })!.sc!;
+    // PLN's figure is for the main panel; the ACDB sees it through its cable.
+    expect(high.get("main")!.grid).toBeCloseTo(60, 9);
+    expect([duty.firm, duty.ka]).toEqual([false, high.get("acdb-0")!.ik3]);
+    expect(duty.ka).toBeGreaterThan(base.sc!.get("acdb-0")!.ik3!);
   });
   it("judges a transformer's loading from its kVA alone", () => {
     const s = of(flat(360), { trafoKva: 100, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10, iscKaAt: lv });
@@ -442,9 +447,129 @@ describe("inputs that contradict or are missing", () => {
     const s = of(flat(360)), at = (key: string) => requirements(s, { ...full, docShort: "Laporan 1", docFor: { docShort: key } }, 209, true)[0];
     expect(at(s.key).state).toBe("siap");
     expect([at("lama").state, at("lama").stale]).toEqual(["ahli", "docShort"]);
+    // Nor over data that contradicts itself.
+    const torn = of(flat(360), { iscKa: 5, iscKaAt: lv });
+    expect(requirements(torn, { ...full, docShort: "Laporan 1", docFor: { docShort: torn.key } }, 209, true)[0].state).toBe("data");
   });
   it("says when a fix makes something already past a limit worse, and lists what a bigger transformer drags along", () => {
     const d = design(flat(360), { trafoKva: 315, loadPeakKw: 300, lvmdpIcuKa: 15, lvmdpIcwKa: 15 }), trafo = suggestions({ design: d }, study({ design: d })!).find((f) => f.id === "trafo")!;
     expect(trafo.proof).toContain("Icu");
+  });
+});
+
+// Figures of an independent check: each of these once ended in "Lolos".
+// The same, with a customer's meter file beside the typed load.
+const metered = (site: object, load: any) => study({ design: deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, ...site } } } as any, null), load })!;
+
+describe("two sources of one quantity", () => {
+  const lv = "Di tegangan rendah", mv = "Di 20 kV";
+  const fault = (s: Study) => s.net.nodes.filter((n) => n.kind === "main").map((n) => faultVerdict(n, s.sc?.get(n.id), s.basis.fault))[0];
+  it("fails Icu 23 kA when PLN says 24,9 kA on the low voltage side", () => {
+    const s = of(flat(360), { iscKa: 24.9, iscKaAt: lv, lvmdpIcuKa: 23, lvmdpIcwKa: 23, lvmdpIpkKa: 47 });
+    expect(fault(s)).toBe("gagal");
+    expect(s.sc!.get("main")!.grid).toBeCloseTo(24.9, 9);
+    expect(dutyOf(deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, iscKa: 24.9, iscKaAt: lv, lvmdpM: 1 } } } as any, null))!.ka).toBeGreaterThan(24.9);
+  });
+  it("takes the stronger of 100 MVA and 3,2 kA at 20 kV for Icu: 21,02 kA against 20,9", () => {
+    const s = of(flat(360), { gridSkMva: 100, iscKa: 3.2, iscKaAt: mv, lvmdpIcuKa: 20.9, lvmdpIcwKa: 20.9 });
+    expect(s.sc!.get("main")!.ik3).toBeCloseTo(21.02, 2);
+    expect(fault(s)).toBe("gagal");
+    expect(s.from.get("main")).toContain("arus PLN di 20 kV");
+  });
+  it("takes the weaker of 22 MVA and 0,58 kA at 20 kV for the voltage: 105,001 %", () => {
+    const s = of(flat(360), { gridSkMva: 22, gridXr: 1, iscKa: 0.58, iscKaAt: mv, sourcePct: 103.21, sourceMinPct: 98, exportKw: undefined, loadDayMinKw: 0 });
+    const top = Math.max(...s.cases.flatMap((c) => [...c.range!.values()].map((r) => r.vMax)));
+    expect(top).toBeGreaterThan(105);
+    expect(verdicts(s).flow).toContain("gagal");
+  });
+  it("compares PLN's low voltage current at the main panel, not behind the ACDB cable", () => {
+    const s = of(flat(360), { iscKa: 15.8, iscKaAt: lv });
+    expect(s.basis.fault.gaps.map((g) => g.key)).toContain("iscKa");
+    expect(verdicts(s).fault).not.toContain("lolos");
+  });
+  // The property behind all of them: a second source can only make a verdict harder.
+  it("never judges two sources better than either alone", () => {
+    let seed = 11;
+    const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, U = (a: number, b: number) => a + (b - a) * R();
+    const rank = { gagal: 0, belum: 1, lolos: 2 } as const, meter = (peakKw: number, dayKw: number, dayMinKw: number) => ({ id: "l", name: "m", stepMin: 60, utcOffsetH: 7, kwh: 1, peakKw, measured: 8760, dayKw, dayMinKw });
+    const base = of(flat(360)), lvKa = base.sc!.get("main")!.grid!;
+    // Verdicts by name: a supply known only by PLN's current has no transformer node of its own.
+    const named = (s: Study) => new Map([
+      ...s.cases.map((c) => [`case ${c.id}`, caseVerdict(c, s.basis.flow)] as const),
+      ...s.cases.flatMap((c) => s.net.nodes.map((n) => [`${c.id} ${n.id}`, voltVerdict(c.range?.get(n.id), s.basis.flow)] as const)),
+      ...s.net.nodes.filter((n) => n.kind === "main" || n.kind === "acdb").map((n) => [`fault ${n.id}`, faultVerdict(n, s.sc?.get(n.id), s.basis.fault)] as const),
+      ...(s.harm?.orders.map((o) => [`order ${o.h}`, orderVerdict(o, s.basis.harm)] as const) ?? []),
+      ...Object.entries(totalVerdicts(s)),
+    ]);
+    const worse = (both: Study, one: Study) => {
+      const b = named(one);
+      for (const [name, v] of named(both)) if (b.has(name)) expect(`${name} ${rank[v] <= rank[b.get(name)!]}`).toBe(`${name} true`);
+    };
+    for (let i = 0; i < 60; i++) {
+      const limits = { lvmdpIcuKa: U(19, 27), lvmdpIcwKa: U(19, 27), sourcePct: U(100, 105), sourceMinPct: U(92, 99), trafoKva: [400, 630, 1000][i % 3] };
+      if (i % 3 === 0) {
+        const sk = U(40, 400), ka = (sk * U(0.91, 1.1)) / (Math.sqrt(3) * 20), x = { ...limits, gridSkMva: sk }, y = { ...limits, gridSkMva: undefined, iscKa: ka, iscKaAt: mv };
+        const both = of(flat(360), { ...x, iscKa: ka, iscKaAt: mv });
+        worse(both, of(flat(360), x)); worse(both, of(flat(360), y));
+      } else if (i % 3 === 1) {
+        // The panel figure and the transformer calculation.
+        const said = { iscKa: lvKa * U(0.92, 1.09), iscKaAt: lv }, both = of(flat(360), { ...limits, ...said });
+        worse(both, of(flat(360), limits)); worse(both, of(flat(360), { ...limits, ...said, trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined }));
+      } else {
+        const typed = { loadPeakKw: U(200, 600), loadNormalKw: U(100, 190), loadDayMinKw: U(20, 90) }, load = meter(typed.loadPeakKw * U(0.91, 1.09), typed.loadNormalKw * U(0.91, 1.09), typed.loadDayMinKw * U(0.91, 1.09));
+        const both = metered({ ...limits, ...typed }, load);
+        worse(both, of(flat(360), { ...limits, ...typed })); worse(both, metered({ ...limits, loadPeakKw: undefined, loadNormalKw: undefined, loadDayMinKw: undefined }, load));
+      }
+    }
+  });
+});
+
+describe("inputs that once passed", () => {
+  const meter = (peakKw: number, measured = 8760) => ({ id: "l", name: "m", stepMin: 60, utcOffsetH: 7, kwh: 1, peakKw, measured, dayKw: 300, dayMinKw: 20 });
+  const typed = { loadPeakKw: 100, loadNormalKw: 100, loadDayMinKw: 60 }, none = { loadPeakKw: undefined, loadNormalKw: undefined, loadDayMinKw: undefined };
+  it("asks for the panel ratings before anything can be signed", () => {
+    const x = { lvmdpIcuKa: undefined, acdbIcuKa: undefined }, key = of(flat(360), x).key, s = of(flat(360), { ...x, engSign: { name: "A", no: "1", at: "2026-12-26", key } });
+    expect(s.signed).toBeNull();
+    expect(s.open.length).toBeGreaterThan(0);
+    expect(requirements(s, full, 600, true).find((r) => r.id === "short")!.state).toBe("data");
+  });
+  it.each([65, 20, 0.65])("refuses %f kW of load losses on 630 kVA", (trafoPkKw) => {
+    const s = of(flat(360), { trafoPkKw });
+    expect(s.basis.fault.gaps.map((g) => g.key)).toContain("trafoPkKw");
+    expect(verdicts(s).fault).not.toContain("lolos");
+  });
+  it.each([{ gridXr: 0 }, { loadPf: 85 }, { invPf: 95 }, { invFaultA: 0 }, { gridSkMva: -1 }, { trafoKva: "630" }])("refuses the stored %o", (change) => {
+    const s = of(flat(360), change);
+    expect(s.open.map((g) => g.key)).toContain(Object.keys(change)[0]);
+    expect(verdicts(s).flow.concat(verdicts(s).harm)).not.toContain("lolos");
+  });
+  it("sets a typed load against the meter file, and needs four weeks of it", () => {
+    for (const peak of [600, 700]) expect(metered(typed, meter(peak)).basis.flow.gaps.map((g) => g.key)).toContain("loadPeakKw");
+    expect(metered(none, meter(300, 24)).basis.flow.gaps.map((g) => g.text).join()).toContain("672 jam");
+    // A daytime load above the peak is the peak.
+    expect(of(flat(360), { loadPeakKw: 455, loadNormalKw: 500 }).loads.peakKw).toMatchObject({ low: 455, high: 500 });
+  });
+  it("wants THDi, judges the larger of the two totals, and catches fractions", () => {
+    expect(of(flat(360), { invThdPct: undefined }).basis.harm.gaps.map((g) => g.key)).toContain("invThdPct");
+    const s = of(flat(360), { harmSpectrum: "5=3,5;7=3,2;11=1;2-50=0", invThdPct: 5.3 });
+    expect(s.tdd.worstPct).toBeCloseTo(5.3, 6);
+    expect(totalVerdicts(s).tdd).toBe("gagal");
+    for (const harmSpectrum of ["3=0,004;5=0,015;7=0,011;2-50=0", "5=0,1;2-50=0"]) expect(of(flat(360), { harmSpectrum, invThdPct: undefined }).basis.harm.gaps.length).toBeGreaterThan(0);
+    expect(of(flat(360), { harmSpectrum: "3=0,004;5=0,015;7=0,011;2-50=0", invThdPct: 0.019 }).basis.harm.gaps.map((g) => g.text).join()).toContain("pecahan");
+  });
+  it("warns about a resonance at an order declared zero, anywhere within 10 % of the capacitor", () => {
+    const s = of(flat(360), { capKvar: 600, capSteps: 1, harmSpectrum: "11=2,2;2-50=0" });
+    expect(s.warnings.join()).toContain("Harmonisa dari beban pabrik tidak dihitung");
+    expect(s.notCovered.join()).toContain("satu spektrum");
+  });
+  it("counts a problem per case when it judges a fix", () => {
+    const site = { sourcePct: 104, sourceMinPct: 90, loadDayMinKw: 0, trafoCableM: 120, lvmdpM: 150, trafoCableRuns: 2 };
+    const d = deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, ...site } } } as any, null), before = study({ design: d })!;
+    for (const f of suggestions({ design: d }, before).filter((q) => q.apply && !/Tapi/.test(q.proof))) {
+      const layout: any = { ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, ...site, ...f.apply!.site } } };
+      if (f.apply!.electrical) layout.electricalConfig = { ...d.config, ...f.apply!.electrical, manualModulesPerString: null };
+      const after = study({ design: deriveDesign(layout, null) })!;
+      for (const c of after.cases) if (caseVerdict(before.cases.find((x) => x.id === c.id)!, before.basis.flow) === "lolos") expect(caseVerdict(c, after.basis.flow)).not.toBe("gagal");
+    }
   });
 });

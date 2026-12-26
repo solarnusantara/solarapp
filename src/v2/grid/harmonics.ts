@@ -1,6 +1,6 @@
 // Harmonic currents of the inverters at the point of connection, the voltage they raise across the network's
 // impedance, and the resonance of a capacitor bank with that impedance.
-import { TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, currentLimitPct } from "./limits";
+import { CAP_TOL, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, currentLimitPct } from "./limits";
 import type { Z } from "./short";
 
 /** "5=2,1; 7=1,4" or pasted lines of order and percent. "14-50=0", "genap=0" and "ganjil=0" declare orders the test
@@ -32,7 +32,7 @@ export interface HarmonicIn {
   /** Network seen from the busbar of the capacitor, when that is not the point of connection. */ capZ?: Z | null;
 }
 export interface Order { h: number; amps: number; /** Percent of the demand current. */ pct: number | null; limitPct: number; /** Voltage distortion, percent. */ vPct: number | null; over: boolean; /** The capacitor cancels the network here: no figure can be given. */ resonant: boolean }
-export interface Harmonics { orders: Order[]; tddPct: number | null; thdvPct: number | null; /** Order at which the capacitor and the network resonate, with all of it on; and at each of its steps. */ resonance: number | null; resonances: Array<{ kvar: number; order: number }>; /** Capacitor switched in when the total current distortion is at its worst, kvar; 0: none. */ tddKvar: number; over: number; resonant: boolean }
+export interface Harmonics { orders: Order[]; tddPct: number | null; thdvPct: number | null; /** Order at which the capacitor and the network resonate, with all of it on; and at each of its steps. */ resonance: number | null; resonances: Array<{ kvar: number; order: number }>; /** Capacitor step at which the total current distortion is at its worst, kvar; 0: none. */ tddKvar: number; /** Which of the given networks it is on. */ tddBy: number; /** Odd orders the bank can resonate near, whether or not the inverter gives anything there. */ near: number[]; over: number; resonant: boolean }
 
 /** Amplification past which the figure would be an accident of the data: it is called resonance. */
 const RESONANT = 100;
@@ -46,17 +46,31 @@ export const rss = (l: number[]) => Math.sqrt(l.reduce((a, b) => a + b * b, 0));
 /** Orders past their limit, plus the two totals. */
 const overOf = (orders: Order[], tddPct: number | null, thdvPct: number | null) => orders.filter((x) => x.over).length + (tddPct !== null && tddPct > TDD_MAX_PCT ? 1 : 0) + (thdvPct !== null && thdvPct > THDV_MAX_PCT ? 1 : 0);
 
-/** A switched capacitor bank: off and every step, the worst of each figure, and where each step resonates. */
-export function stepped(o: HarmonicIn, stepsKvar: number[]): Harmonics {
-  const all = [undefined, ...stepsKvar].map((capKvar) => harmonics({ ...o, capKvar }));
+/** Orders a plant's own loads usually add, which is why a resonance near one matters even without inverter current. */
+const LOAD_ORDERS = [3, 5, 7, 11, 13, 17, 19, 23, 25];
+/** Kvar at which the capacitor resonates with a reactance at order h. */
+const tuned = (h: number, volts: number, x: number) => volts ** 2 / (h * h * x) / 1000;
+
+/** Over every given network, and a switched capacitor bank off and at every step, each step anywhere within its
+ * tolerance: the worst of each figure, and where the steps resonate. */
+export function stepped(nets: HarmonicIn[], stepsKvar: number[]): Harmonics {
+  const near = new Set<number>(), tags: Array<{ net: number; kvar: number }> = [];
+  const all = nets.flatMap((o, net) => [0, ...stepsKvar].flatMap((kvar) => {
+    const x = (o.capZ ?? o.z)?.x, lo = kvar * (1 - CAP_TOL), hi = kvar * (1 + CAP_TOL);
+    if (kvar && x) for (const h of LOAD_ORDERS) if (tuned(h, o.volts, x) >= lo / 1.1 && tuned(h, o.volts, x) <= hi * 1.1) near.add(h);
+    // Within the band the current of an order is largest where the bank is tuned to it.
+    const at = !kvar ? [0] : [lo, kvar, hi, ...(x ? [...o.spectrum.keys()].map((h) => tuned(h, o.volts, x)).filter((q) => q >= lo && q <= hi) : [])];
+    return at.map((q) => { tags.push({ net, kvar }); return harmonics({ ...o, capKvar: q || undefined }); });
+  }));
   const top = (v: Array<number | null>) => (v.some((x) => x === null) ? null : Math.max(...(v as number[])));
   const orders: Order[] = all[0].orders.map((x, i) => {
     const each = all.map((a) => a.orders[i]);
     return { ...x, amps: Math.max(...each.map((e) => e.amps)), pct: top(each.map((e) => e.pct)), vPct: top(each.map((e) => e.vPct)), over: each.some((e) => e.over), resonant: each.some((e) => e.resonant) };
   });
   const tddPct = top(all.map((a) => a.tddPct)), thdvPct = top(all.map((a) => a.thdvPct));
-  const tddKvar = tddPct === null ? 0 : [0, ...stepsKvar][all.findIndex((a) => a.tddPct === tddPct)];
-  return { orders, tddPct, thdvPct, tddKvar, resonant: orders.some((o) => o.resonant), resonance: all.at(-1)!.resonance, resonances: stepsKvar.flatMap((kvar, i) => (all[i + 1].resonance === null ? [] : [{ kvar, order: all[i + 1].resonance! }])), over: overOf(orders, tddPct, thdvPct) };
+  const worst = tddPct === null ? { net: 0, kvar: 0 } : tags[all.findIndex((a) => a.tddPct === tddPct)];
+  const nominal = stepsKvar.flatMap((kvar) => { const r = harmonics({ ...nets[0], capKvar: kvar }).resonance; return r === null ? [] : [{ kvar, order: r }]; });
+  return { orders, tddPct, thdvPct, tddKvar: worst.kvar, tddBy: worst.net, near: [...near].sort((a, b) => a - b), resonant: orders.some((o) => o.resonant), resonance: nominal.at(-1)?.order ?? null, resonances: nominal, over: overOf(orders, tddPct, thdvPct) };
 }
 
 export function harmonics(o: HarmonicIn): Harmonics {
@@ -70,5 +84,5 @@ export function harmonics(o: HarmonicIn): Harmonics {
   const resonant = orders.some((x) => x.resonant), tddPct = o.ilA && orders.length && !resonant ? rss(orders.map((x) => x.pct!)) : null, thdvPct = o.z && orders.length && !resonant ? rss(orders.map((x) => x.vPct!)) : null;
   // Where the capacitor cancels the network's reactance.
   const res = o.capZ ?? o.z, resonance = o.capKvar && res && res.x > 0 ? Math.sqrt(o.volts ** 2 / (o.capKvar * 1000) / res.x) : null;
-  return { orders, tddPct, thdvPct, resonance, resonances: resonance === null ? [] : [{ kvar: o.capKvar!, order: resonance }], tddKvar: o.capKvar ?? 0, resonant, over: overOf(orders, tddPct, thdvPct) };
+  return { orders, tddPct, thdvPct, resonance, resonances: resonance === null ? [] : [{ kvar: o.capKvar!, order: resonance }], tddKvar: o.capKvar ?? 0, tddBy: 0, near: [], resonant, over: overOf(orders, tddPct, thdvPct) };
 }

@@ -27,6 +27,7 @@ export function split(z: number, xr?: number): Z {
  * Without load losses the resistance is unknown and the whole of uk counts as reactance. */
 export function trafoZ(o: { kva: number; ukPct: number; pkKw?: number; volts: number }, c = C_MAX): Z & { kt: number; plain: Z } {
   const z = ((o.ukPct / 100) * o.volts ** 2) / (o.kva * 1000);
+  // The bound only keeps the square root real: `resolve` refuses load losses at or above uk before they get here.
   const r = o.pkKw ? Math.min(z, (o.pkKw * 1000 * o.volts ** 2) / (o.kva * 1000) ** 2) : 0, x = Math.sqrt(z * z - r * r), kt = (0.95 * c) / (1 + 0.6 * (x / (o.volts ** 2 / (o.kva * 1000))));
   return { r: r * kt, x: x * kt, kt, plain: { r, x } };
 }

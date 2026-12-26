@@ -47,7 +47,7 @@ const study = (from = 2) => asked(from), studyOne = (c: SiteContext) => asked(2)
 export const STUDY_GROUPS: Group[] = [
   { id: "net", title: "Jaringan untuk kajian PLN", from: "PLN, pelat nama trafo dan survey", fields: [
     { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Tidak perlu kalau arus hubung singkat di 20 kV sudah diisi." },
-    { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
+    { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0.1, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
     { key: "sourcePct", label: "Tegangan sumber tertinggi", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "sourceMinPct", label: "Tegangan sumber terendah", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "trafoPkKw", label: "Rugi beban trafo (Pk)", kind: "number", unit: "kW", digits: 2, min: 0.1, max: 500, when: study(), hint: "Di pelat nama atau lembar uji trafo." },

@@ -11,7 +11,7 @@ import { BANDS, diagram } from "./grid/diagram";
 import { LIMIT_LIST, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./grid/limits";
 import { MV_VOLTS } from "./grid/network";
 import { SHEET_OF, STATE_LABEL, requirements, type Requirement } from "./grid/require";
-import { CASES, caseVerdict, day, faultVerdict, loadsOf, studyOf, totalVerdicts, voltVerdict, type CaseId, type CaseResult, type Flow, type Study } from "./grid/study";
+import { CASES, caseVerdict, day, faultVerdict, studyOf, totalVerdicts, voltVerdict, type CaseId, type CaseResult, type Flow, type Study } from "./grid/study";
 import { suggestions, type Suggestion } from "./grid/suggest";
 import { VERDICT, atMost, type Basis, type Verdict } from "./grid/verdict";
 import { readLoad, type LoadFile } from "./load";
@@ -67,7 +67,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
   }, [file, loadId, pv, year]);
   const [dayId, setDayId] = useState("quiet"), [hour, setHour] = useState(12);
   const profile = days.find((d) => d.id === dayId) ?? days[0];
-  const hours = useMemo(() => (study && profile ? day(study, site, profile.load, profile.pv) : null), [study, profile, site]);
+  const hours = useMemo(() => (study && profile ? day(study, study.site, profile.load, profile.pv) : null), [study, profile]);
 
   const fixes = useMemo(() => (study ? suggestions({ design, load: data.load }, study) : []), [study, design, data.load]);
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<unknown> } | null>(null), [error, setError] = useState<string | null>(null);
@@ -90,8 +90,8 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
   const flow: Flow | null = mode === "jam" ? hours?.[hour] ?? null : current?.flow ?? null;
   // An hour that did not settle has no numbers to read.
   const solved = flow && flow.converged ? flow : null;
-  const view = diagram(study, mode === "fault" ? { fault: true } : { flow, range: current?.range }, 24, opened);
-  const basis: Basis = mode === "fault" ? study.basis.fault : study.basis.flow, computed = mode === "fault" ? !!study.sc : !!flow;
+  const view = diagram(study, mode === "fault" ? { fault: true } : { flow, range: mode === "jam" ? hours?.[hour]?.range : current?.range }, 24, opened);
+  const basis: Basis = mode === "fault" ? study.basis.fault : study.basis.flow, lacking = mode === "fault" ? [...basis.gaps, ...study.open.filter((g) => /I(cu|cw|pk)Ka$/.test(g.key ?? ""))] : basis.gaps, computed = mode === "fault" ? !!study.sc : !!flow;
 
   const save = async (patch: Partial<SiteData>) => {
     if (!data.session?.doc) return "Proyek belum terbaca dari server. Coba lagi sebentar.";
@@ -122,7 +122,6 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !pv ? why : !days.length ? "Mengambil data meter" : `Perlu ${(study.net.flowGaps[0]?.text ?? "faktor daya beban").toLowerCase()}` },
     { id: "fault", label: "Hubung singkat" },
   ];
-  const loads = loadsOf(site, data.load);
 
   return (
     <Screen label="Kajian PLN" side={<>
@@ -144,6 +143,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       <Fold title="Batas yang dipakai">
         <ul className="kj-sources">{LIMIT_LIST.map((l) => <li key={l.what}>{l.what}: <b>{l.value}</b><small>{l.source.title}, {l.source.clause}</small></li>)}</ul>
       </Fold>
+      <Fold title="Tidak dihitung di sini" state={`${study.notCovered.length} hal`}><ul className="kj-sources">{study.notCovered.map((a) => <li key={a}>{a}</li>)}</ul></Fold>
       <Fold title="Anggapan" state={`${study.assumed.length} hal`}><ul className="kj-sources">{study.assumed.map((a) => <li key={a}>{a}</li>)}</ul></Fold>
     </>}>
       <Title sub={asked.length ? `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: yang diminta Permen ESDM 2/2024 untuk kapasitas ini.` : `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: di bawah 100 kWp, Permen ESDM 2/2024 tidak meminta kajian ini.`}>Kajian PLN</Title>
@@ -177,14 +177,14 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW. Hasil kasus ini di semua tegangan sumber: ${VERDICT[caseVerdict(current, study.basis.flow)]}.` : ""}</p>}
       {mode === "jam" && flow && !flow.converged && <p className="s2-note is-error" role="alert">Jam {String(hour).padStart(2, "0")}.00 tidak konvergen: beban terlalu berat untuk kabel atau trafo ini. Tidak ada angka yang bisa dipakai.</p>}
       {mode === "jam" && solved && <p className="s2-note">{solved.overKw > 0 && "Melewati batas ekspor. "}{solved.exchangeKw < -0.05 ? `Dikirim ke PLN ${num(-solved.exchangeKw, 0)} kW (daya balik).` : `Diambil dari PLN ${num(Math.max(0, solved.exchangeKw), 0)} kW.`}{site.capKvar ? " Dengan kapasitor bank hidup." : ""}</p>}
-      {basis.gaps.length > 0 && <p className="s2-note is-warn" role="status">{computed ? "Belum bisa dinyatakan lolos, angka di bawah masih memakai anggapan. Yang kurang" : `${VERDICT.belum}. Yang kurang`}: <Gaps list={basis.gaps} act={act} />.</p>}
+      {lacking.length > 0 && <p className="s2-note is-warn" role="status">{computed ? "Belum bisa dinyatakan lolos, angka di bawah masih memakai anggapan. Yang kurang" : `${VERDICT.belum}. Yang kurang`}: <Gaps list={lacking} act={act} />.</p>}
       <Fixes list={fixes.filter((f) => !f.id.startsWith("resonance") && /^ic[uw]-/.test(f.id) === (mode === "fault"))} />
       <GridDiagram view={view} picked={picked} pick={(id) => setPicked(id === picked ? null : id)} open={(panel) => setOpened(new Set([...opened, panel]))} />
       <div className="kj-legend">
         {mode !== "fault" ? <>{BANDS.map((b) => <span key={b.id}><i style={{ background: bandColour[b.id] }} />{b.label}</span>)}<span>Garis bergerak searah daya aktif. Tegangan batas {V_MIN_PCT} sampai {V_MAX_PCT} %.</span></>
           : <span>Arus hubung singkat tiga fase maksimum di tiap titik.{study.scComplete ? "" : " Tanda ≥: kontribusi inverter belum diketahui."}</span>}
       </div>
-      {picked && <Picked study={study} site={site} id={picked} flow={mode === "fault" ? null : solved} current={current} fault={mode === "fault"} go={go} />}
+      {picked && <Picked study={study} id={picked} flow={mode === "fault" ? null : solved} current={current} fault={mode === "fault"} go={go} />}
 
       <Results study={study} flow={mode === "fault" ? null : solved} fault={mode === "fault"} />
       <Harm study={study} act={act} />
@@ -192,7 +192,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       <div className="kj-inputs">
         {groups.map((g) => {
           const miss = study.basis.flow.gaps.concat(study.basis.fault.gaps, study.basis.harm.gaps).some((m) => g.fields.some((f) => f.key === m.key));
-          return <Fold key={g.id} title={g.title} state={`${g.fields.filter((f) => site[f.key] !== undefined).length} dari ${g.fields.length} terisi`} alert={miss}><SiteFields data={data} fields={g.fields as Field[]} />{g.id === "beban" && data.load && <p className="s2-note">Kosong berarti dari data meter: puncak {num(loads.peakKw ?? NaN, 0)} kW{loads.dayKw !== undefined ? `, siang ${num(loads.dayKw, 0)} kW, siang terendah ${num(loads.dayMinKw ?? NaN, 0)} kW` : ""}.</p>}</Fold>;
+          return <Fold key={g.id} title={g.title} state={`${g.fields.filter((f) => site[f.key] !== undefined).length} dari ${g.fields.length} terisi`} alert={miss}><SiteFields data={data} fields={g.fields as Field[]} />{g.id === "beban" && data.load && <p className="s2-note">Kosong berarti dari data meter: puncak {num(data.load.peakKw, 0)} kW{data.load.dayKw !== undefined ? `, siang ${num(data.load.dayKw, 0)} kW, siang terendah ${num(data.load.dayMinKw ?? NaN, 0)} kW` : ""}.</p>}</Fold>;
         })}
       </div>
     </Screen>
@@ -214,7 +214,7 @@ function Fixes({ list }: { list: Suggestion[] }) {
 }
 
 /** The numbers and the formula behind one element of the diagram. */
-function Picked({ study, site, id, flow, current, fault, go }: { study: Study; site: SiteData; id: string; flow: Flow | null; current?: CaseResult; fault: boolean; go: (m: ModuleId) => void }) {
+function Picked({ study, id, flow, current, fault, go }: { study: Study; id: string; flow: Flow | null; current?: CaseResult; fault: boolean; go: (m: ModuleId) => void }) {
   const [kind, nodeId] = [id.slice(0, 1), id.slice(2)];
   const n = study.net.nodes.find((x) => x.id === nodeId);
   if (!n) return null;
@@ -242,7 +242,7 @@ function Picked({ study, site, id, flow, current, fault, go }: { study: Study; s
           {n.icuKa && <Row label={`Icu pemutus ${num(n.icuKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icuKa, basis.fault)]} tone={tone(atMost(sc.ik3, n.icuKa, basis.fault))} />}
           {n.icwKa && <Row label={`Icw busbar ${num(n.icwKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icwKa, basis.fault)]} tone={tone(atMost(sc.ik3, n.icwKa, basis.fault))} />}
           {n.ipkKa && <Row label={`Ipk busbar ${num(n.ipkKa, 1)} kA`} value={VERDICT[atMost(sc.ip, n.ipkKa, basis.fault)]} tone={tone(atMost(sc.ip, n.ipkKa, basis.fault))} />}
-          <p className="s2-note">IEC 60909: I&quot;k3 = c · Un / (√3 · |Zk|), c = 1,05{site.iscKa ? "; sumber dari arus hubung singkat PLN" : ""}. Inverter menambah arus gangguan datasheetnya.</p></>
+          <p className="s2-note">IEC 60909: I&quot;k3 = c · Un / (√3 · |Zk|), c = 1,05. Inverter menambah arus gangguan datasheetnya.{study.nets.length > 1 && study.from.has(n.id) ? ` Yang menentukan di sini: ${study.from.get(n.id)}.` : ""}</p></>
           : <p className="s2-note">{VERDICT.belum} di titik ini.</p>}
       </>}
     </Section>
@@ -295,6 +295,7 @@ function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
         {tdd.rows.map((r) => <Row key={r.label} label={r.label} value={pct(r.pct, TDD_MAX_PCT)} />)}
         <p className="s2-note">Yang terburuk: {tdd.by}. Aturan tidak menetapkan arus mana yang dipakai untuk TDD.</p>
         <Row label={`Distorsi tegangan total (batas ${THDV_MAX_PCT} %)`} value={`${pct(h!.thdvPct, THDV_MAX_PCT)}, ${VERDICT[total.thdv]}`} tone={tone(total.thdv)} />
+        {study.warnings.map((w) => <p key={w} className="s2-note is-warn">{w}</p>)}
         {h!.resonances.map((r) => <Row key={r.kvar} label={`Resonansi, kapasitor ${num(r.kvar, 0)} kvar`} value={`sekitar orde ${num(r.order, 1)}`} tone="warn" />)}
       </>}
     </Section></div>
@@ -304,7 +305,7 @@ function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
 /** The engineer's signature. It names what was looked at, and lapses when that changes. */
 function SignOff({ study, save }: { study: Study; save: (p: Partial<SiteData>) => Promise<string | null> }) {
   const [name, setName] = useState(""), [no, setNo] = useState(""), [error, setError] = useState<string | null>(null);
-  const gap = study.basis.fault.gaps[0] ?? study.basis.flow.gaps[0] ?? study.basis.harm.gaps[0];
+  const gap = study.open[0];
   if (study.signed) return (
     <Section title="Pemeriksaan ahli">
       <Row label="Diperiksa" value={study.signed.name} tone="ok" /><Row label="Sertifikat" value={study.signed.no} /><Row label="Tanggal" value={study.signed.at} />
