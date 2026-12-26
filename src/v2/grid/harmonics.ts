@@ -29,6 +29,7 @@ export interface HarmonicIn {
   /** Line to line voltage at the point of connection. */ volts: number;
   /** Network seen from there at the fundamental; null when it is not known. */ z: Z | null;
   capKvar?: number;
+  /** Reactances the capacitor may see beside its own network's, for the warning about resonance. */ xs?: number[];
   /** Network seen from the busbar of the capacitor, when that is not the point of connection. */ capZ?: Z | null;
 }
 export interface Order { h: number; amps: number; /** Percent of the demand current. */ pct: number | null; limitPct: number; /** Voltage distortion, percent. */ vPct: number | null; over: boolean; /** The capacitor cancels the network here: no figure can be given. */ resonant: boolean }
@@ -42,24 +43,57 @@ export function capShare(h: number, z: Z, volts: number, capKvar: number): numbe
   return Math.abs(xc) / den;
 }
 
-/** Where between 0 and 1 an impedance that moves with t lets a capacitor raise an order's current, or its voltage,
- * the most: the capacitor at either end or the middle of its tolerance. Only peaks inside are returned. */
-export function worstAt(z: (t: number) => Z, volts: number, orders: number[], stepsKvar: number[]): number[] {
-  const found = new Set<number>(), SAMPLES = 48;
-  for (const h of new Set(orders)) for (const kvar of stepsKvar.flatMap((q) => [q * (1 - CAP_TOL), q, q * (1 + CAP_TOL)])) {
-    for (const f of [(a: Z) => capShare(h, a, volts, kvar), (a: Z) => capShare(h, a, volts, kvar) * Math.hypot(a.r, a.x * h)]) {
-      const at = (t: number) => f(z(t));
-      let best = 0;
-      for (let i = 1; i <= SAMPLES; i++) if (at(i / SAMPLES) > at(best / SAMPLES)) best = i;
-      let a = Math.max(0, (best - 1) / SAMPLES), b = Math.min(1, (best + 1) / SAMPLES);
-      for (let i = 0; i < 30; i++) { const m = a + (b - a) / 3, n = b - (b - a) / 3; if (at(m) < at(n)) a = m; else b = n; }
-      const t = (a + b) / 2;
-      // A peak that amplifies; the ends are judged anyway.
-      if (t > 1e-3 && t < 1 - 1e-3 && capShare(h, z(t), volts, kvar) > 1) found.add(Math.round(t * 1e4) / 1e4);
-    }
-  }
-  return [...found];
+/** The kvar within a step's tolerance at which the order's current is amplified most: where the capacitor's reactance
+ * at it is (R² + X²h²) / (X·h), held inside the band. */
+const peakKvar = (h: number, z: Z, volts: number, lo: number, hi: number) => (z.x ? Math.min(hi, Math.max(lo, (volts ** 2 * z.x) / (z.r * z.r + z.x * z.x * h * h) / 1000)) : lo);
+/** Where in its tolerance a step is judged: both ends, evenly between, and at the peak of each order. */
+function bandKvar(z: Z | null | undefined, volts: number, kvar: number, hs: number[]): number[] {
+  const lo = kvar * (1 - CAP_TOL), hi = kvar * (1 + CAP_TOL);
+  return [...Array.from({ length: 9 }, (_, i) => lo + ((hi - lo) * i) / 8), ...(z ? hs.map((h) => peakKvar(h, z, volts, lo, hi)) : [])];
 }
+const ordersOf = (o: Pick<HarmonicIn, "spectrum" | "extraA">) => [...new Set([...o.spectrum.keys(), ...(o.extraA ?? []).flatMap((e) => Object.keys(e).map(Number))])].sort((a, b) => a - b);
+const sourceOf = (o: HarmonicIn, h: number) => ((o.spectrum.get(h) ?? 0) / 100) * o.ratedA.reduce((a, b) => a + b, 0) + (o.extraA ?? []).reduce((a, e) => a + (e[h] ?? 0), 0);
+
+/** Corner points of the smallest convex region that holds them all. */
+function hull(points: Z[]): Z[] {
+  const p = [...points].sort((a, b) => a.r - b.r || a.x - b.x), turn = (o: Z, a: Z, b: Z) => (a.r - o.r) * (b.x - o.x) - (a.x - o.x) * (b.r - o.r);
+  const half = (list: Z[]) => list.reduce<Z[]>((h, q) => { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); return h; }, []).slice(0, -1);
+  return p.length < 3 ? p : [...half(p), ...half([...p].reverse())];
+}
+
+/** The networks, among all between and around the given ones, at which a figure is at its worst with a capacitor: the
+ * current and voltage of each order, and both totals. `corners` are impedances seen from the capacitor; the point of
+ * connection sees `less` than that. With a fixed capacitor none of these figures can peak inside a region of R and X
+ * (maximum principle), so only its edges are searched. */
+export function worstOver(corners: Z[], less: Z, o: HarmonicIn, stepsKvar: number[]): Z[] {
+  const hs = ordersOf(o).filter((h) => sourceOf(o, h) > 0), src = hs.map((h) => sourceOf(o, h)), edges = hull(corners);
+  // One order alone is worst exactly at its own peak; a total is tried at the peaks of the largest orders too.
+  const main = [...hs].sort((a, b) => sourceOf(o, b) - sourceOf(o, a)).slice(0, 8);
+  const best: Array<{ value: number; z: Z }> = [];
+  const keep = (i: number, value: number, z: Z) => { if (!best[i] || value > best[i].value) best[i] = { value, z }; };
+  const at = (z: Z) => {
+    const ohm = hs.map((h) => Math.hypot(z.r - less.r, (z.x - less.x) * h));
+    for (const kvar of stepsKvar) {
+      hs.forEach((h, i) => {
+        const a = src[i] * capShare(h, z, o.volts, peakKvar(h, z, o.volts, kvar * (1 - CAP_TOL), kvar * (1 + CAP_TOL)));
+        keep(2 + 2 * i, a, z); keep(3 + 2 * i, a * ohm[i], z);
+      });
+      for (const q of bandKvar(z, o.volts, kvar, main)) {
+        let a2 = 0, v2 = 0;
+        for (let i = 0; i < hs.length; i++) { const a = src[i] * capShare(hs[i], z, o.volts, q), v = a * ohm[i]; a2 += a * a; v2 += v * v; }
+        keep(0, a2, z); keep(1, v2, z);
+      }
+    }
+  };
+  // Half a percent of the impedance apart along each edge, which is narrow beside a capacitor's tolerance.
+  edges.forEach((a, k) => {
+    const b = edges[(k + 1) % edges.length], n = Math.max(1, Math.ceil(Math.hypot(b.r - a.r, b.x - a.x) / (0.005 * (Math.min(Math.hypot(a.r, a.x), Math.hypot(b.r, b.x)) || 1))));
+    for (let j = 0; j <= n; j++) at(mix(a, b, j / n));
+  });
+  // Points that all but coincide are one.
+  return best.reduce<Z[]>((found, { z }) => (found.some((w) => Math.hypot(w.r - z.r, w.x - z.x) <= 2e-3 * Math.hypot(z.r, z.x)) ? found : [...found, z]), []);
+}
+const mix = (a: Z, b: Z, t: number): Z => ({ r: a.r + (b.r - a.r) * t, x: a.x + (b.x - a.x) * t });
 
 export const rss = (l: number[]) => Math.sqrt(l.reduce((a, b) => a + b * b, 0));
 /** Orders past their limit, plus the two totals. */
@@ -75,11 +109,9 @@ const tuned = (h: number, volts: number, x: number) => volts ** 2 / (h * h * x) 
 export function stepped(nets: HarmonicIn[], stepsKvar: number[]): Harmonics {
   const near = new Set<number>(), tags: Array<{ net: number; kvar: number }> = [];
   const all = nets.flatMap((o, net) => [0, ...stepsKvar].flatMap((kvar) => {
-    const x = (o.capZ ?? o.z)?.x, lo = kvar * (1 - CAP_TOL), hi = kvar * (1 + CAP_TOL);
-    if (kvar && x) for (const h of LOAD_ORDERS) if (tuned(h, o.volts, x) >= lo / 1.1 && tuned(h, o.volts, x) <= hi * 1.1) near.add(h);
-    // Within the band an order is amplified most where the capacitor's reactance at it is (R² + X²h²) / (X·h).
-    const r = (o.capZ ?? o.z)?.r ?? 0, hs = [...o.spectrum.keys(), ...(o.extraA ?? []).flatMap((e) => Object.keys(e).map(Number))];
-    const at = !kvar ? [0] : [lo, kvar, hi, ...(x ? hs.map((h) => (o.volts ** 2 * x) / (r * r + x * x * h * h) / 1000).filter((q) => q >= lo && q <= hi) : [])];
+    const z = o.capZ ?? o.z, lo = kvar * (1 - CAP_TOL), hi = kvar * (1 + CAP_TOL), xs = [...(z ? [z.x] : []), ...(o.xs ?? [])].filter((x) => x > 0);
+    if (kvar && xs.length) for (const h of LOAD_ORDERS) if (tuned(h, o.volts, Math.max(...xs)) <= hi * 1.1 && tuned(h, o.volts, Math.min(...xs)) >= lo / 1.1) near.add(h);
+    const at = !kvar ? [0] : [kvar, ...bandKvar(z, o.volts, kvar, ordersOf(o))];
     return at.map((q) => { tags.push({ net, kvar }); return harmonics({ ...o, capKvar: q || undefined }); });
   }));
   const top = (v: Array<number | null>) => (v.some((x) => x === null) ? null : Math.max(...(v as number[])));
@@ -94,9 +126,8 @@ export function stepped(nets: HarmonicIn[], stepsKvar: number[]): Harmonics {
 }
 
 export function harmonics(o: HarmonicIn): Harmonics {
-  const sum = o.ratedA.reduce((a, b) => a + b, 0), hs = [...new Set([...o.spectrum.keys(), ...(o.extraA ?? []).flatMap((e) => Object.keys(e).map(Number))])].sort((a, b) => a - b);
-  const orders: Order[] = hs.map((h) => {
-    const source = ((o.spectrum.get(h) ?? 0) / 100) * sum + (o.extraA ?? []).reduce((a, e) => a + (e[h] ?? 0), 0);
+  const orders: Order[] = ordersOf(o).map((h) => {
+    const source = sourceOf(o, h);
     const at = o.capZ ?? o.z, share = o.capKvar && at ? capShare(h, at, o.volts, o.capKvar) : 1, resonant = share > RESONANT && source > 0, amps = resonant ? source : source * share;
     const pct = o.ilA && !resonant ? (amps / o.ilA) * 100 : null, limitPct = currentLimitPct(h), vPct = o.z && !resonant ? ((amps * Math.hypot(o.z.r, o.z.x * h)) / (o.volts / Math.sqrt(3))) * 100 : null;
     return { h, amps, pct, limitPct, vPct, resonant, over: resonant || (pct !== null && pct > limitPct + 1e-9) || (vPct !== null && vPct > VH_MAX_PCT + 1e-9) };
