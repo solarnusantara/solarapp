@@ -34,7 +34,7 @@ export function CommentRegister({ data, sheets, openSheet, switcher }: { data: S
           { head: "No", cell: (c) => c.n, width: "48px" },
           { head: "Lembar", cell: (c) => (sheets.has(c.sheet) ? <button type="button" className="s2-link" onClick={() => openSheet(c.sheet, c.id)}>{no(c.sheet)}</button> : no(c.sheet)) },
           { head: "Revisi", cell: (c) => c.rev || "Draf" },
-          { head: "Komentar", cell: (c) => c.text },
+          { head: "Komentar", cell: (c) => (sheets.has(c.sheet) ? <button type="button" className="s2-link iv-thread" aria-label={`Buka utas komentar ${c.n}`} onClick={() => openSheet(c.sheet, c.id)}>{c.text}{c.replies?.length ? ` (${c.replies.length} balasan)` : ""}</button> : c.text) },
           { head: "Oleh", cell: (c) => `${c.by}, ${when(c.at)}` },
           { head: "Ditugaskan", cell: (c) => <span className={overdue(c, today()) ? "s2-note is-error" : undefined}>{[c.assignee, c.due].filter(Boolean).join(", ") || "-"}</span> },
           { head: "Status", cell: (c) => `${statusOf(c)}${c.answer ? `: ${c.answer}` : ""}` },

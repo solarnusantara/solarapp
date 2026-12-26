@@ -2,7 +2,7 @@
 // on the paper. Sizes and positions are millimetres of paper; a window looks at `cx, cy` on the roof.
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { Plan } from "../drawings";
-import { emit } from "../draw/emit";
+import { emitCad } from "./emitCad";
 import { validObj, type Obj, type World } from "../draw/model";
 import { num } from "../format";
 import { table } from "./frame";
@@ -22,7 +22,7 @@ export interface OwnSheet { id: string; seq: number; title: string; group: Group
 type Base = { id: string; sheet: string; z: number; pw?: number };
 export const STAMPS = ["SUDAH DIPERIKSA", "UNTUK PERSETUJUAN", "UNTUK KONSTRUKSI", "BELUM UNTUK KONSTRUKSI", "AS-BUILT"] as const;
 /** An arrow from `a`, where its words stand, to what it points at. */
-export type ArrowItem = Base & { t: "arrow"; a: Pt; b: Pt; text: string };
+export type ArrowItem = Base & { t: "arrow"; a: Pt; b: Pt; /** Bends between them, from the words to the point. */ via?: Pt[]; text: string };
 export type StampItem = Base & { t: "stamp"; x: number; y: number; text: string };
 export type ViewItem = Base & { t: "view"; x: number; y: number; w: number; h: number; show: Content; scale: number; cx: number; cy: number };
 export type NoteItem = Base & { t: "note"; x: number; y: number; w: number; title: string; text: string };
@@ -40,7 +40,7 @@ export function onPaper(i: Item, width: number): Item {
   const P = <T extends Pt>(p: T): T => ({ ...p, x: p.x * k, y: p.y * k }), pw = width;
   if (i.t === "line") return { ...i, pw, pts: i.pts.map(P) };
   if (i.t === "dim") return { ...i, pw, a: P(i.a), b: P(i.b), at: P(i.at) };
-  if (i.t === "arrow") return { ...i, pw, a: P(i.a), b: P(i.b) };
+  if (i.t === "arrow") return { ...i, pw, a: P(i.a), b: P(i.b), ...(i.via && { via: i.via.map(P) }) };
   if (i.t === "text") return { ...i, pw, at: P(i.at) };
   if (i.t === "stamp") return { ...P(i), pw };
   if (i.t === "note" || i.t === "table") return { ...P(i), pw, w: i.w * k };
@@ -55,7 +55,7 @@ export function validItem(v: any): v is Item {
     case "note": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.text === "string" && typeof v.title === "string";
     case "table": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.title === "string" && Array.isArray(v.rows) && v.rows.length > 0 && v.rows.every((r: unknown) => Array.isArray(r) && r.length > 0 && r.every((c) => typeof c === "string"));
     case "image": return finite(v.x, v.y, v.w, v.h) && v.w > 0 && v.h > 0 && isPicture(v.data, PHOTO_MAX) && typeof v.name === "string";
-    case "arrow": return !!v.a && !!v.b && finite(v.a.x, v.a.y, v.b.x, v.b.y) && typeof v.text === "string";
+    case "arrow": return !!v.a && !!v.b && finite(v.a.x, v.a.y, v.b.x, v.b.y) && typeof v.text === "string" && (v.via === undefined || (Array.isArray(v.via) && v.via.every((p: any) => finite(p?.x, p?.y))));
     case "stamp": return finite(v.x, v.y) && typeof v.text === "string" && v.text.length > 0;
     case "line": case "text": case "dim": return validObj({ layer: "0", ...v });
     default: return false;
@@ -137,7 +137,8 @@ export function clip(ents: Ent[], r: Rect): Ent[] {
     cut(e);
   }
   out.push(...group.filter(whole));
-  return out;
+  const cutIds = new Set(ents.flatMap((e) => (e.cad && !whole(e) ? [e.cad.id] : [])));
+  return cutIds.size ? out.map((e) => (e.cad && cutIds.has(e.cad.id) ? { ...e, cad: undefined } : e)) : out;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -147,7 +148,7 @@ export interface OwnContext { plan: Plan; strings: StringPlan | null; north: num
 
 function windowEnts(v: ViewItem, c: OwnContext): Ent[] {
   const p = new Pen(viewPane(v));
-  if (v.show === "draw") { if (c.plan.draw) emit(p, c.plan.draw); }
+  if (v.show === "draw") { if (c.plan.draw) emitCad(p, c.plan.draw); }
   else drawPlan(p, c.plan, v.show, { north: c.north, strings: c.strings });
   return clip(p.ents, viewRect(v));
 }
@@ -173,15 +174,19 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
     if (it.t === "note") {
       p.box("KOP", it.x, it.y, it.w, heightOf(it), "#fff");
       if (it.title) p.text(it.x + 2, it.y + 4, it.title.toUpperCase(), { h: 2.2, b: true, w: it.w - 4 });
+      const from = p.ents.length;
       noteLines(it).forEach((t, k) => p.text(it.x + 2, it.y + (it.title ? 6 : 1) + (k + 1) * ROW - 0.6, t, { h: 2 }));
+      if (p.ents.length - from > 1) for (const e of p.ents.slice(from)) e.cad = { t: "mtext", id: it.id, step: ROW / 2 };
     } else if (it.t === "table") {
       const n = Math.max(...it.rows.map((r) => r.length)), pad = (r: string[]) => Array.from({ length: n }, (_, i) => r[i] ?? "");
       table(p, it.x, it.y, it.w, { title: it.title, head: pad(it.rows[0]), rows: it.rows.slice(1).map(pad), widths: Array(n).fill(1 / n) }, 4.5);
     } else if (it.t === "arrow") {
-      const { a, b } = it, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = (b.x - a.x) / l, v = (b.y - a.y) / l, back = (s: number): Pt => ({ x: b.x - u * 3 + -v * s, y: b.y - v * 3 + u * s });
-      p.ents.push({ k: "line", l: "GAMBAR", pts: [a, b] }, { k: "line", l: "GAMBAR", pts: [b, back(1), back(-1)], close: true, fill: "solid" });
+      const from = p.ents.length;
+      const { a, b, via = [] } = it, from_ = via.at(-1) ?? a, first = via[0] ?? b, l = Math.hypot(b.x - from_.x, b.y - from_.y) || 1, u = (b.x - from_.x) / l, v = (b.y - from_.y) / l, back = (s: number): Pt => ({ x: b.x - u * 3 + -v * s, y: b.y - v * 3 + u * s });
+      p.ents.push({ k: "line", l: "GAMBAR", pts: [a, ...via, b] }, { k: "line", l: "GAMBAR", pts: [b, back(1), back(-1)], close: true, fill: "solid" });
       // The words stand on the far side of the tail from the point.
-      it.text.split("\n").forEach((t, k, all) => p.text(a.x + (b.x >= a.x ? -1 : 1), a.y + 1 + (k - (all.length - 1) / 2) * 4, t, { h: 2.5, a: b.x >= a.x ? "e" : undefined, clear: true }));
+      it.text.split("\n").forEach((t, k, all) => p.text(a.x + (first.x >= a.x ? -1 : 1), a.y + 1 + (k - (all.length - 1) / 2) * 4, t, { h: 2.5, a: first.x >= a.x ? "e" : undefined, clear: true }));
+      for (const e of p.ents.slice(from)) e.cad = { t: "leader", id: it.id };
     } else if (it.t === "stamp") {
       const { w, h } = stampSize(it.text);
       p.box("CAP", it.x, it.y, w, h, "#fff");
@@ -189,7 +194,7 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
     } else if (it.t === "image") p.ents.push({ k: "image", l: "LOGO", x: it.x, y: it.y, w: it.w, h: it.h, data: it.data, name: it.name });
     else {
       const from = p.ents.length, w: World = { drawObjects: {}, drawLayers: {}, drawBlocks: {}, drawStyles: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 };
-      emit(p, w, [{ ...it, layer: "0" } as Obj]);
+      emitCad(p, w, [{ ...it, layer: "0" } as Obj]);
       if (it.t !== "dim") continue;
       const k = scaleAt(views, it.a, it.b, c.under);
       if (k !== 1) for (let i = from; i < p.ents.length; i++) { const e = p.ents[i]; if (e.k === "text" && e.dim) p.ents[i] = { ...e, t: String(Math.round(e.dim.mm * k)), dim: { ...e.dim, mm: e.dim.mm * k } }; }

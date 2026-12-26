@@ -4,6 +4,7 @@ import { GROUPS } from "./cad/manage";
 import type { DrawingSet } from "./cad/set";
 import type { SetEdits } from "./setEdits";
 import type { StudioData } from "./useStudioData";
+import { DwgVersion } from "./DwgVersion";
 
 export function PrintOptions({ data, set, edits, colour, setColour, chosen, setChosen }: { data: StudioData; set: DrawingSet; edits: SetEdits; colour: boolean; setColour: (on: boolean) => void; /** Sheet ids; null means all of them. */ chosen: ReadonlySet<string> | null; setChosen: (v: Set<string> | null) => void }) {
   const paper = paperOf((data.layout as any)?.paper), ids = set.sheets.map((s) => s.id), on = (id: string) => !chosen || chosen.has(id), n = ids.filter(on).length;
@@ -32,6 +33,7 @@ export function PrintOptions({ data, set, edits, colour, setColour, chosen, setC
           })}
         </div>
       </div>
+      <DwgVersion />
     </details>
   );
 }

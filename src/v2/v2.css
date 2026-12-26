@@ -718,3 +718,4 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .sv2 .s2-site-group>summary .is-done{display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--green)}
 .s2-site-group[open]{padding-bottom:20px!important}.s2-site-group[open]>*+*{margin-top:4px}.s2-site-group[open]>.s2-form-3{margin-top:14px}
 .sv2 .s2-site-group{display:block;margin:0;min-height:0}.s2-site-pick button{padding-inline:10px}
+.s2-equip{display:flex;flex-wrap:wrap;gap:8px}.s2-equip .s2-btn{flex:1 1 auto;white-space:normal}

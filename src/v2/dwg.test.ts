@@ -40,3 +40,9 @@ it("sudut garis draft jatuh tepat di kanvas, juga kalau drafnya diputar", () => 
   const turned = draftCorners({ ...o, rot: 90 }); // centre 31000, 17000
   expect(turned.some((p) => Math.abs(p.x - 46000) < 1 && Math.abs(p.y + 13000) < 1)).toBe(true);
 });
+
+it("versi yang dipilih ditulis di DXF yang dikirim", async () => {
+  says(200, "AC1032");
+  await dxfToDwg("9\r\n$ACADVER\r\n1\r\nAC1015\r\n0\r\nEOF", "AC1032");
+  expect(await (fetch as any).mock.calls[0][1].body.text()).toContain("$ACADVER\r\n1\r\nAC1032");
+});

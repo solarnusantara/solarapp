@@ -4,6 +4,7 @@ import { ArrowUpRight, Hand, Image as ImageIcon, MousePointer2, Ruler, Slash, Sq
 import Ents from "./cad/Ents";
 import { PAPERS } from "./cad/paper";
 import { GROUPS, TITLE_MAX } from "./cad/manage";
+import { addPoint, arrowOf, promptOf, tableRows, type PointTool } from "./cad/placing";
 import { CONTENTS, PHOTO_MAX, STAMPS, stampSize, heightOf, itemsOf, ownSheetsOf, type Content, type Item, type ViewItem } from "./cad/own";
 import type { Ent, Pt } from "./cad/pen";
 import type { CadSheet, DrawingSet } from "./cad/set";
@@ -14,7 +15,7 @@ import type { SetEdits, Write } from "./setEdits";
 import type { StudioData } from "./useStudioData";
 import { Section } from "./ui";
 
-const TOOLS = [["select", "Pilih", MousePointer2], ["view", "Tampilan atap", Square], ["text", "Teks", Type], ["note", "Catatan", StickyNote], ["line", "Garis", Slash], ["arrow", "Panah", ArrowUpRight], ["stamp", "Stempel", Stamp], ["dim", "Ukuran", Ruler], ["table", "Tabel", Table2], ["image", "Gambar", ImageIcon]] as const;
+const TOOLS = [["select", "Pilih", MousePointer2], ["view", "Tampilan atap", Square], ["text", "Teks", Type], ["note", "Catatan", StickyNote], ["line", "Garis", Slash], ["arrow", "Penunjuk", ArrowUpRight], ["stamp", "Stempel", Stamp], ["dim", "Ukuran", Ruler], ["table", "Tabel", Table2], ["image", "Gambar", ImageIcon]] as const;
 type Tool = (typeof TOOLS)[number][0];
 type Box = { x0: number; y0: number; x1: number; y1: number };
 /** A handle moves one corner or end; without one the whole item moves, or the roof inside a window. */
@@ -27,7 +28,7 @@ export function boxOf(i: Item): Box {
   if (i.t === "view" || i.t === "image") return { x0: i.x, y0: i.y, x1: i.x + i.w, y1: i.y + i.h };
   if (i.t === "note" || i.t === "table") return { x0: i.x, y0: i.y, x1: i.x + i.w, y1: i.y + heightOf(i) };
   if (i.t === "stamp") { const s = stampSize(i.text); return { x0: i.x, y0: i.y, x1: i.x + s.w, y1: i.y + s.h }; }
-  if (i.t === "arrow") return span([i.a, i.b]);
+  if (i.t === "arrow") return span([i.a, ...(i.via ?? []), i.b]);
   if (i.t === "line") return span(i.pts);
   if (i.t === "dim") return span([i.a, i.b, i.at]);
   return { x0: i.at.x, y0: i.at.y - i.h - 0.5, x1: i.at.x + Math.max(...i.text.split("\n").map((t) => t.length), 1) * i.h * 0.8, y1: i.at.y + (i.text.split("\n").length - 1) * i.h * 1.65 + 1 };
@@ -36,7 +37,7 @@ export function moved(i: Item, dx: number, dy: number): Item {
   const by = <T extends Pt>(p: T): T => ({ ...p, x: r1(p.x + dx), y: r1(p.y + dy) });
   if (i.t === "line") return { ...i, pts: i.pts.map(by) };
   if (i.t === "dim") return { ...i, a: by(i.a), b: by(i.b), at: by(i.at) };
-  if (i.t === "arrow") return { ...i, a: by(i.a), b: by(i.b) };
+  if (i.t === "arrow") return { ...i, a: by(i.a), b: by(i.b), ...(i.via && { via: i.via.map(by) }) };
   if (i.t === "text") return { ...i, at: by(i.at) };
   return by(i);
 }
@@ -53,15 +54,12 @@ function dragged(d: Drag): Item {
   if (d.handle && (i.t === "dim" || i.t === "arrow")) return { ...i, [d.handle]: d.to };
   return moved(i, dx, dy);
 }
-/** The line of a new dimension stands 7 mm above, or left of, what it measures. */
-const beside = (a: Pt, b: Pt): Pt => {
-  const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = (b.y - a.y) / l, ny = -(b.x - a.x) / l, s = ny < 0 || (ny === 0 && nx < 0) ? 1 : -1;
-  return { x: r1((a.x + b.x) / 2 + s * nx * 7), y: r1((a.y + b.y) / 2 + s * ny * 7) };
-};
-
 export default function OwnEditor({ colour, data, set, sheet, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
   const page = PAPERS[sheet.paper ?? "A3"], items = itemsOf(data.layout, sheet.id, page.w), chosen = items.find((i) => i.id === selected) ?? null;
   const [tool, setTool] = useState<Tool>("select"), [drag, setDrag] = useState<Drag | null>(null), [wrong, setWrong] = useState<string | null>(null);
+  const [pts, setPts] = useState<Pt[]>([]), [hover, setHover] = useState<Pt | null>(null), [ask, setAsk] = useState<{ tool: "text" | "arrow" | "table"; typed: string } | null>(null), [grid, setGrid] = useState<string[][] | null>(null);
+  const stop = () => { setPts([]); setHover(null); setAsk(null); setGrid(null); };
+  const pointing = tool === "text" || tool === "arrow" || tool === "line" || tool === "dim" || tool === "table";
   const svg = useRef<SVGSVGElement>(null), paper = useRef<DOMRect | null>(null), file = useRef<HTMLInputElement>(null);
   useEffect(() => { if (inside && inside !== selected) setInside(null); }, [selected]);
   const save = (i: Item) => edits.change([["ownItems", i.id, { ...i, pw: page.w }]]);
@@ -69,7 +67,7 @@ export default function OwnEditor({ colour, data, set, sheet, edits, selected, s
   const tools = own ? TOOLS : TOOLS.filter(([k]) => k !== "view");
   const make = <T extends Item["t"]>(t: T, more: object) => {
     const id = `it-${crypto.randomUUID()}`, item = { id, sheet: sheet.id, z: items.reduce((m, i) => Math.max(m, i.z), 0) + 1, t, ...more } as unknown as Item;
-    save(item); select(id); setTool("select");
+    save(item); select(id); setTool("select"); stop();
   };
   const drop = () => { if (chosen) { edits.change([["ownItems", chosen.id, undefined]]); select(null); } };
 
@@ -90,16 +88,20 @@ export default function OwnEditor({ colour, data, set, sheet, edits, selected, s
     // Where the paper is when the drag starts holds until it ends, also when the text around it changes height.
     paper.current = svg.current!.getBoundingClientRect();
     // Read the place before anything can move the paper under the pointer; focusing must not scroll it.
-    const p = tool === "line" || tool === "dim" || tool === "arrow" ? snap(at(e)) : at(e);
+    const p = tool === "line" || (tool === "dim" && pts.length < 2) || tool === "arrow" ? snap(at(e)) : at(e);
     svg.current!.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId);
     const handle = (e.target as SVGElement).dataset.handle as Handle | undefined;
+    if (pointing) { e.preventDefault(); click(p); return; }
     if (tool !== "select") { setDrag({ from: p, to: p, handle: null }); return; }
     if (handle && chosen) { setDrag({ from: p, to: p, item: chosen, handle }); return; }
     const i = hit(p);
     select(i?.id ?? null);
     if (i) setDrag({ from: p, to: p, item: i, handle: null, pan: inside === i.id });
   };
-  const move = (e: ReactPointerEvent) => { if (drag) setDrag({ ...drag, to: drag.handle === "a" || drag.handle === "b" || tool === "line" || tool === "dim" || tool === "arrow" ? snap(at(e)) : at(e) }); };
+  const move = (e: ReactPointerEvent) => {
+    if (drag) setDrag({ ...drag, to: drag.handle === "a" || drag.handle === "b" ? snap(at(e)) : at(e) });
+    else if (pts.length && !ask) setHover(tool === "line" || tool === "dim" || tool === "arrow" ? snap(at(e)) : at(e));
+  };
   const up = () => {
     paper.current = null;
     if (!drag) return;
@@ -110,15 +112,33 @@ export default function OwnEditor({ colour, data, set, sheet, edits, selected, s
       const box = small ? { x: from.x, y: from.y, w: 120, h: 90 } : { x, y, w: Math.max(30, w), h: Math.max(20, h) }, v = set.plan.view;
       make("view", { ...box, show: "layout", scale: fitScale(v, { w: box.w - 24, h: box.h - 24 }), cx: Math.round(v.x + v.w / 2), cy: Math.round(v.y + v.h / 2) });
     } else if (tool === "stamp") make("stamp", { x: from.x, y: from.y, text: STAMPS[0] });
-    else if (tool === "arrow" && !small) make("arrow", { a: from, b: to, text: "Keterangan" });
-    else if (tool === "text") make("text", { at: from, text: "Teks", h: 2.5 });
     else if (tool === "note") make("note", { x: from.x, y: from.y, w: small ? 90 : Math.max(30, w), title: "Catatan", text: "1. " });
-    else if (tool === "table") make("table", { x: from.x, y: from.y, w: small ? 120 : Math.max(30, w), title: "Tabel", rows: [["Kolom 1", "Kolom 2", "Kolom 3"], ["", "", ""], ["", "", ""]] });
-    else if (tool === "line" && !small) make("line", { pts: [from, to] });
-    else if (tool === "dim" && !small) make("dim", { mode: "aligned", a: from, b: to, at: beside(from, to) });
+  };
+  const endLine = (closed: boolean) => { if (pts.length >= (closed ? 3 : 2)) make("line", { pts, ...(closed && { closed }) }); };
+  /** Enter, Spasi and the right button end what is being clicked, as on the roof. */
+  const enter = () => { if (tool === "line") endLine(false); else if (tool === "arrow" && arrowOf(pts)) setAsk({ tool: "arrow", typed: "" }); };
+  const click = (p: Pt) => {
+    if (ask) return;
+    if (tool === "text") { setPts([p]); setAsk({ tool: "text", typed: "" }); return; }
+    if (tool === "table") { if (grid) make("table", { x: p.x, y: p.y, w: 120, title: "Tabel", rows: grid }); return; }
+    if (tool === "dim" && pts.length === 2) { make("dim", { mode: "aligned", a: pts[0], b: pts[1], at: p }); return; }
+    setPts(addPoint(pts, p));
+  };
+  const typedIn = () => {
+    const words = ask!.typed.trim();
+    if (ask!.tool === "table") { const rows = tableRows(words); if (rows) { setGrid(rows); setAsk(null); setWrong(null); } else setWrong("Tulis kolom x baris, misalnya 3x4. Paling banyak 12 x 40."); return; }
+    if (!words) { stop(); return; }
+    if (ask!.tool === "text") make("text", { at: pts[0], text: words, h: 2.5 });
+    else make("arrow", { ...arrowOf(pts)!, text: words });
   };
   const key = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { if (inside) setInside(null); else if (tool !== "select") setTool("select"); else select(null); return; }
+    if (pointing) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); return; }
+      if (e.key === "Backspace" && pts.length) { e.preventDefault(); setPts(pts.slice(0, -1)); return; }
+      if (tool === "line" && e.key.toLowerCase() === "c") { endLine(true); return; }
+      if (e.key === "Escape" && (pts.length || grid)) { stop(); return; }
+    }
+    if (e.key === "Escape") { if (inside) setInside(null); else if (tool !== "select") { stop(); setTool("select"); } else select(null); return; }
     if (!chosen) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); drop(); return; }
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], k = e.shiftKey ? 5 : 1;
@@ -140,23 +160,28 @@ export default function OwnEditor({ colour, data, set, sheet, edits, selected, s
   return (
     <>
       <div className="gb-tools" role="toolbar" aria-label="Alat lembar">
-        {tools.map(([k, label, Icon]) => <button type="button" key={k} className="s2-btn" disabled={!edits.canWrite} aria-pressed={tool === k} onClick={() => { if (k === "image") { setTool("select"); file.current!.click(); } else { setTool(k); setInside(null); } }}><Icon size={14} aria-hidden="true" />{label}</button>)}
+        {tools.map(([k, label, Icon]) => <button type="button" key={k} className="s2-btn" disabled={!edits.canWrite} aria-pressed={tool === k} onClick={() => { stop(); setWrong(null); if (k !== "select") select(null); if (k === "image") { setTool("select"); file.current!.click(); } else { setTool(k); setInside(null); if (k === "table") setAsk({ tool: "table", typed: "" }); } }}><Icon size={14} aria-hidden="true" />{label}</button>)}
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/svg+xml" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void picture(f); }} />
       </div>
-      <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : tool === "line" || tool === "dim" || tool === "arrow" ? "Tarik dari titik awal ke titik akhir." : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
+      <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : ask ? (ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris, misalnya 3x4, lalu Enter") : pointing ? `${promptOf(tool as PointTool, pts.length)}. Esc batal.` : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
+      {ask && <form className="gb-ask" onSubmit={(e) => { e.preventDefault(); typedIn(); }}>
+        <input className="s2-input" autoFocus maxLength={500} aria-label={ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris"} placeholder={ask.tool === "table" ? "3x3" : ""} value={ask.typed} onChange={(e) => setAsk({ ...ask, typed: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { stop(); setTool("select"); } }} />
+        <button type="submit" className="s2-btn">Pakai</button>
+      </form>}
       <div className="s2-paper gb-stage">
         <svg ref={svg} className={`dw ${tool === "select" ? (inside ? "is-pan" : "") : "is-placing"}`} viewBox={`0 0 ${page.w} ${page.h}`} tabIndex={0} aria-label={`${sheet.no}, ${sheet.title}. Panah memindahkan yang dipilih, Delete menghapus.`}
-          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { paper.current = null; setDrag(null); }} onKeyDown={key} onDoubleClick={(e) => { const i = hit(at(e)); if (i?.t === "view") { select(i.id); setInside(i.id); } }}>
+          onPointerDown={down} onContextMenu={(e) => { if (pointing) { e.preventDefault(); enter(); } }} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { paper.current = null; setDrag(null); }} onKeyDown={key} onDoubleClick={(e) => { const i = hit(at(e)); if (i?.t === "view") { select(i.id); setInside(i.id); } }}>
           <rect width={page.w} height={page.h} fill="#fff" /><Ents ents={still} colour={colour} />
           {vb && <><clipPath id="gb-pane"><rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} /></clipPath><g clipPath="url(#gb-pane)"><g transform={`translate(${drag!.to.x - drag!.from.x} ${drag!.to.y - drag!.from.y})`}><Ents ents={sliding} colour={colour} /></g></g></>}
           {focus && box && <g>
             {(focus.t !== "line" && focus.t !== "dim" && focus.t !== "arrow") && <rect className={`gb-sel ${inside === focus.id ? "is-pan" : ""}`} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />}
             {focus.t === "line" && <><path className="gb-sel" d={`M${focus.pts.map((p) => `${p.x} ${p.y}`).join("L")}`} />{grip(focus.pts[0], "a")}{grip(focus.pts.at(-1)!, "b")}</>}
-            {focus.t === "arrow" && <><path className="gb-sel" d={`M${focus.a.x} ${focus.a.y}L${focus.b.x} ${focus.b.y}`} />{grip(focus.a, "a")}{grip(focus.b, "b")}</>}
+            {focus.t === "arrow" && <><path className="gb-sel" d={`M${[focus.a, ...(focus.via ?? []), focus.b].map((p) => `${p.x} ${p.y}`).join("L")}`} />{grip(focus.a, "a")}{grip(focus.b, "b")}</>}
             {focus.t === "dim" && <><path className="gb-sel" d={`M${focus.a.x} ${focus.a.y}L${focus.at.x} ${focus.at.y}L${focus.b.x} ${focus.b.y}`} />{grip(focus.a, "a")}{grip(focus.b, "b")}{grip(focus.at, "at")}</>}
             {(focus.t === "view" || focus.t === "image" || focus.t === "note" || focus.t === "table") && inside !== focus.id && grip({ x: box.x1, y: focus.t === "note" || focus.t === "table" ? box.y0 : box.y1 }, "size")}
           </g>}
-          {drag && !drag.item && (tool === "line" || tool === "dim" || tool === "arrow" ? <line className="gb-sel" x1={drag.from.x} y1={drag.from.y} x2={drag.to.x} y2={drag.to.y} /> : tool === "view" ? <rect className="gb-sel" x={Math.min(drag.from.x, drag.to.x)} y={Math.min(drag.from.y, drag.to.y)} width={Math.abs(drag.to.x - drag.from.x)} height={Math.abs(drag.to.y - drag.from.y)} /> : null)}
+          {pts.length > 0 && <path className="gb-sel" d={`M${[...pts, ...(hover && !ask ? [hover] : [])].map((p) => `${p.x} ${p.y}`).join("L")}`} />}
+          {drag && !drag.item && tool === "view" && <rect className="gb-sel" x={Math.min(drag.from.x, drag.to.x)} y={Math.min(drag.from.y, drag.to.y)} width={Math.abs(drag.to.x - drag.from.x)} height={Math.abs(drag.to.y - drag.from.y)} />}
         </svg>
       </div>
     </>
@@ -188,7 +213,7 @@ export function OwnPanel({ data, set, id, edits, selected, select, inside, setIn
       </Section>
     );
   }
-  const names = { view: "Tampilan atap", note: "Catatan", table: "Tabel", image: "Gambar", text: "Teks", line: "Garis", dim: "Ukuran", arrow: "Panah", stamp: "Stempel" };
+  const names = { view: "Tampilan atap", note: "Catatan", table: "Tabel", image: "Gambar", text: "Teks", line: "Garis", dim: "Ukuran", arrow: "Penunjuk", stamp: "Stempel" };
   const cols = i.t === "table" ? Math.max(...i.rows.map((r) => r.length)) : 0;
   return (
     <Section title={names[i.t]}>

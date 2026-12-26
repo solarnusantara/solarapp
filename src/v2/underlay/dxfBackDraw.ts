@@ -4,7 +4,8 @@ import { cadName, toDxf } from "../cad/dxfOut";
 import { PAPER_VIEW, Pen } from "../cad/pen";
 import { parseDxf, type DxfDrawing } from "../dxf";
 import { singleLine } from "../dxfText";
-import { emit, drawn } from "../draw/emit";
+import { drawn } from "../draw/emit";
+import { emitCad } from "../cad/emitCad";
 import { layerOf, type Layer, type Obj, type Pt, type World } from "../draw/model";
 import { corners, type TurnedBox } from "../../pv/turned";
 
@@ -64,7 +65,7 @@ function baseline(w: World): Array<{ o: Obj; layer: Layer; shapes: Shape[] }> {
   const list = drawn(w);
   if (!list.length) return [];
   const p = new Pen();
-  list.forEach((o, i) => { const from = p.ents.length; emit(p, w, [o], 100); for (let n = from; n < p.ents.length; n++) p.ents[n] = { ...p.ents[n], as: { name: `~${i}`, aci: 7 } }; });
+  list.forEach((o, i) => { const from = p.ents.length; emitCad(p, w, [o], 100); for (let n = from; n < p.ents.length; n++) p.ents[n] = { ...p.ents[n], as: { name: `~${i}`, aci: 7 } }; });
   // The reader refuses a file without a line that has both width and height.
   p.ents.push({ k: "line", l: "GAMBAR", pts: [{ x: 0, y: 0 }, { x: 1, y: 1 }] });
   const by = new Map<string, Shape[]>();

@@ -19,7 +19,11 @@ export interface Frozen {
   other?: Record<string, { label: string; value: string }>;
 }
 export interface Change { key: string; subject: string; detail: string }
-export interface Reason { detail: string; text: string; by: string; at: string }
+export interface Reason { detail: string; text: string; by: string; at: string; /** The field comment this came from; its photos belong to the change. */ note?: string }
+
+/** The reason as a field comment gives it, for each of the changes chosen. */
+export const reasonsFrom = (changes: Change[], text: string, stamp: { by: string; at: string }, note?: string): Record<string, Reason> =>
+  Object.fromEntries(changes.map((c) => [c.key, { detail: c.detail, text, ...stamp, ...(note && { note }) }]));
 export interface SitePhoto { key: string; by: string; at: string }
 export interface Lock { by: string; at: string; changes: Change[]; reasons: Record<string, Reason>; photos: Record<string, SitePhoto> }
 export interface AsBuilt { base: Frozen; rev: string; by: string; at: string; done?: { by: string; at: string; changes: Change[] } | null; /** Once set it stays: the record as it was signed off. */ locked?: Lock }
@@ -94,8 +98,28 @@ export function compareModules(a: Mod[], b: Mod[]): ModuleDiff {
   const half = Math.max(STILL_MM, Math.min(...[...still.left, ...still.free].map((m) => Math.min(m.w, m.h))) / 2), near = pair(still.left, still.free, half, () => true);
   return { same: still.pairs.map(([, m]) => m), moved: near.pairs, gone: near.left, added: near.free };
 }
-/** Every roof of both designs, for the drawing. */
-export const roofDiffs = (was: Frozen, now: Frozen) => [...new Set([...Object.keys(was.roofs), ...Object.keys(now.roofs)])].map((id) => ({ id, was: was.roofs[id], now: now.roofs[id], ...compareModules(modsOf(was.roofs[id]), modsOf(now.roofs[id])) }));
+/** How much of two outlines' boxes is shared, 0 to 1. */
+function overlap(a: number[], b: number[]): number {
+  const box = (o: number[]) => { const x = o.filter((_, i) => !(i % 2)), y = o.filter((_, i) => i % 2); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  if (!a.length || !b.length) return 0;
+  const p = box(a), q = box(b), size = (r: number[]) => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+  const both = size([Math.max(p[0], q[0]), Math.max(p[1], q[1]), Math.min(p[2], q[2]), Math.min(p[3], q[3])]);
+  return both / (size(p) + size(q) - both || 1);
+}
+/**
+ * Every roof of both designs. Another layout variant gives the same roofs new ids, so a roof that only one side knows
+ * by id is paired with the one that lies where it lay: what changed on it is reported, not one roof gone and one new.
+ */
+export const roofDiffs = (was: Frozen, now: Frozen) => {
+  const free = Object.keys(was.roofs).filter((id) => !now.roofs[id]), from = new Map<string, string>();
+  for (const id of Object.keys(now.roofs)) {
+    if (was.roofs[id]) { from.set(id, id); continue; }
+    const scored = free.map((old) => [old, overlap(was.roofs[old].outline, now.roofs[id].outline) + (was.roofs[old].name === now.roofs[id].name ? 0.01 : 0)] as const).sort((a, b) => b[1] - a[1])[0];
+    if (scored && scored[1] > 0.5) { from.set(id, scored[0]); free.splice(free.indexOf(scored[0]), 1); }
+  }
+  const pairs = [...Object.keys(now.roofs).map((id) => [id, from.get(id), id] as const), ...free.map((id) => [id, id, undefined] as const)];
+  return pairs.map(([id, a, b]) => { const x = a ? was.roofs[a] : undefined, y = b ? now.roofs[b] : undefined; return { id, was: x, now: y, ...compareModules(modsOf(x), modsOf(y)) }; });
+};
 
 const sameNums = (a: readonly number[], b: readonly number[], tol = STILL_MM) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol);
 const some = (names: string[]) => `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` dan ${num(names.length - 5)} lainnya` : ""}`;
@@ -127,7 +151,7 @@ export function changesOf(was: Frozen, now: Frozen): Change[] {
       turn("kemiringan", a.tilt, b.tilt); turn("azimut", a.azimuth, b.azimuth);
       if (!sameNums(a.outline, b.outline)) parts.push("batas atap berubah");
     }
-    add(`atap:${r.id}`, b?.name ?? a.name, parts);
+    add(`atap:${r.id}`, (b ?? a)!.name, parts);
   }
   const names = Object.keys(now.strings), old = Object.keys(was.strings), kept = names.filter((n) => n in was.strings);
   const fresh = names.filter((n) => !(n in was.strings)), lost = old.filter((n) => !(n in now.strings)), length = kept.filter((n) => was.strings[n][0] !== now.strings[n][0]), input = kept.filter((n) => was.strings[n][1] !== now.strings[n][1] || was.strings[n][2] !== now.strings[n][2]);
@@ -140,7 +164,15 @@ export function changesOf(was: Frozen, now: Frozen): Change[] {
     const a = was.equipment[k], b = now.equipment[k], far = a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0;
     add(`alat:${k}`, k, !a ? ["ditambah"] : !b ? ["dihapus"] : far > 100 ? [`dipindah ${num(far / 1000, 2)} m`] : []);
   }
+  // The same walkway under a new id, as in another variant, is no change.
+  const twin = new Set<string>();
+  for (const [k, a] of Object.entries(was.keepouts)) {
+    if (now.keepouts[k]) continue;
+    const other = Object.keys(now.keepouts).find((n) => !was.keepouts[n] && !twin.has(n) && sameNums(a.box, now.keepouts[n].box));
+    if (other) twin.add(other).add(k);
+  }
   for (const k of new Set([...Object.keys(was.keepouts), ...Object.keys(now.keepouts)])) {
+    if (twin.has(k)) continue;
     const a = was.keepouts[k], b = now.keepouts[k];
     add(`area:${k}`, b?.label ?? a.label, !a ? ["ditambah"] : !b ? ["dihapus"] : sameNums(a.box, b.box) ? [] : ["posisi atau ukurannya berubah"]);
   }

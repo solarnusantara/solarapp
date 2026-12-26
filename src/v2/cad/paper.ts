@@ -11,7 +11,7 @@ export function resize(ents: Ent[], view: View, k: number, o: Pt): { ents: Ent[]
   const X = (x: number) => o.x + (x - o.x) * k, Y = (y: number) => o.y + (y - o.y) * k, P = <T extends Pt>(p: T): T => ({ ...p, x: X(p.x), y: Y(p.y) });
   const pane = <T extends { x0: number; y0: number; x1: number; y1: number }>(p: T): T => ({ ...p, x0: X(p.x0), y0: Y(p.y0), x1: X(p.x1), y1: Y(p.y1) });
   const out = ents.map((e): Ent => {
-    if (e.k === "line") return { ...e, pts: e.pts.map(P) };
+    if (e.k === "line") return { ...e, pts: e.pts.map(P), ...(e.raw && { raw: { ...e.raw, pts: e.raw.pts.map(P) } }) };
     if (e.k === "area") return { ...e, rings: e.rings.map((r) => r.map(P)) };
     if (e.k === "circle") return { ...P(e), r: e.r * k };
     if (e.k === "image") return { ...P(e), w: e.w * k, h: e.h * k };

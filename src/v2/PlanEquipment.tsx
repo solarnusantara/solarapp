@@ -57,7 +57,7 @@ export function PlanEquipmentPanel({ doc, solution, session }: { doc: unknown; s
   const add = (kind: (typeof KINDS)[number], i: number) => void session?.patch((d) => ({ ...d, sitePins: { ...d.sitePins, [crypto.randomUUID()]: { kind, x: Math.round(at.x + 2500), y: Math.round(at.y + i * 1500) } } }));
   return (
     <Section title="Panel induk dan peralatan AC">
-      <div className="s2-form-2">
+      <div className="s2-equip">
         {KINDS.map((k, i) => (k === "isolator" || !firstPin(pins, k)) && <button key={k} type="button" className="s2-btn" disabled={!session} onClick={() => add(k, i)}>Taruh {PIN_KINDS[k].label}</button>)}
       </div>
       <p className="s2-note">{typed ? `Kabel ACDB ke LVMDP ${num(typed, 1)} m, diketik di Data lapangan.` : run ? `Kabel ACDB ke LVMDP ${num(Math.max(5, run.mm / 1000 + 5), 1)} m: jalur di gambar ditambah 5 m naik turun.`

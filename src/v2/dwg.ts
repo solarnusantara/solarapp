@@ -14,4 +14,10 @@ async function convert(direction: "dwg-to-dxf" | "dxf-to-dwg", body: Blob): Prom
   throw new Error(WHY[b?.error] ?? (r?.redirected || r?.status === 401 ? "Sesi berakhir. Masuk lagi, lalu coba lagi." : "Server tidak menjawab. Coba lagi beberapa saat, atau pakai DXF."));
 }
 export const dwgToDxf = async (file: Blob): Promise<string> => (await convert("dwg-to-dxf", file)).text();
-export const dxfToDwg = async (dxf: string): Promise<Blob> => (await convert("dxf-to-dwg", new Blob([dxf]))).blob();
+/** The server keeps the version the DXF names. Each of these was written from one drawing and read back whole. */
+export const DWG_VERSIONS = [["AC1015", "AutoCAD 2000"], ["AC1018", "AutoCAD 2004"], ["AC1021", "AutoCAD 2007"], ["AC1024", "AutoCAD 2010"], ["AC1027", "AutoCAD 2013"], ["AC1032", "AutoCAD 2018"]] as const;
+const KEY = "dwg-versi";
+/** A choice of the person downloading, kept on this computer. */
+export const dwgVersion = (): string => { const v = globalThis.localStorage?.getItem(KEY); return DWG_VERSIONS.some(([k]) => k === v) ? v! : "AC1015"; };
+export const setDwgVersion = (v: string) => globalThis.localStorage?.setItem(KEY, v);
+export const dxfToDwg = async (dxf: string, version = dwgVersion()): Promise<Blob> => (await convert("dxf-to-dwg", new Blob([dxf.replace("$ACADVER\r\n1\r\nAC1015", `$ACADVER\r\n1\r\n${version}`)]))).blob();
