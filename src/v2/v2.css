@@ -780,3 +780,8 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-badge.is-limit{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent)}.s2-badge.is-missing{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.s2-badge.is-progress{padding:0;color:var(--muted)}
 .s2-badge+.s2-badge{margin-left:3px}
 @media(max-width:1400px){.s2-tabs>button{padding:0 9px}.s2-tab-sep{margin:0 3px}.s2-approval{gap:8px;padding-left:12px}}
+/* BoQ: category chips and the origin of a quantity under its name */
+.s2-chips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-chips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.sv2 .s2-chips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-chips i{font-style:normal;color:var(--muted);margin-left:2px}
+.sv2 .s2-boq small.is-need{color:var(--warn)}
+@media(pointer:coarse){.sv2 .s2-chips button{min-height:44px}}
