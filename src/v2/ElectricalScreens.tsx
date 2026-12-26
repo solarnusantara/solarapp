@@ -8,6 +8,7 @@ import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import type { ManualString } from "../electricalEngine";
 import CatalogPicker from "./CatalogPicker";
 import StringEditor, { EditStrings } from "./StringEditor";
+import { cableCounts, checkCounts, countsText } from "./badges";
 import { batteryFeeder, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { cableList, scheduleCsv, trayLegs } from "./cad/cables";
 import { IEC_DC_CABLES } from "../electricalEngine";
@@ -196,6 +197,7 @@ export function StringScreen({ data, go }: Props) {
           <Row label="MPPT, input DC" value={`${num(inv.mpptCount)}, ${num(inv.totalDcInputs)}`} />
         </Section>
         <Section title={`Pemeriksaan string, ${s.chosenModulesPerString} modul seri`}>
+          {countsText(checkCounts(data.design)) && <p className={`s2-note ${checkCounts(data.design).limit ? "is-error" : "is-warn"}`}>{countsText(checkCounts(data.design))}</p>}
           <ul className="s2-checks">{[...s.validations].sort((a, b) => RANK[a.status] - RANK[b.status]).map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
         </Section>
         <StringRoutePanel data={data} />
@@ -274,6 +276,7 @@ export function CableScreen({ data, go }: Props) {
       </Section>
     </>}>
       <Title sub="Panjang DC dari posisi modul dan inverter di layout." end={<button type="button" className="s2-btn" onClick={() => download(`Jadwal-kabel-${safe}.csv`, scheduleCsv(list), "text/csv;charset=utf-8")}><Download size={14} aria-hidden="true" />Unduh jadwal kabel</button>}>Kabel DC dan AC</Title>
+      {countsText(cableCounts(rows)) && <p className={`s2-note ${cableCounts(rows).limit ? "is-error" : "is-warn"}`} role="status">Status di tabel kabel: {countsText(cableCounts(rows))}.</p>}
       <Section title="String DC" end={<span className="s2-unit">{num(s.totalStrings)} string</span>}>
         <Table label="Kabel string DC" rows={rows} rowKey={(r) => r.label} empty="" cols={[
           { head: "Tujuan", cell: (r) => r.label }, { head: "String", right: true, cell: (r) => num(r.strings) },

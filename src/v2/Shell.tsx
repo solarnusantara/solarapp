@@ -9,6 +9,7 @@ import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./
 import { useAccount } from "./account";
 import { Avatar, LevelIcon, Menu, WarningList } from "./ui";
 import { LEVELS, countLabel, ofLevel } from "./warnings";
+import { useTabBadges, type Badge } from "./badges";
 import { Finder } from "./Finder";
 import { KeyList } from "./KeyList";
 import { DualButton } from "./Dual";
@@ -127,12 +128,30 @@ function StepApproval({ step, data, user }: { step: StepId; data: StudioData; us
   );
 }
 
+/** The number is drawn; its meaning is read out and shown on hover. */
+function TabBadge({ b }: { b: Badge }) {
+  const mark = (kind: "limit" | "missing" | "progress", shown: string, said: string) => (
+    <span className={`s2-badge is-${kind}`} title={said}>{kind === "limit" && <LevelIcon level="limit" size={10} />}<span aria-hidden="true">{shown}</span><span className="s2-sr">, {said}</span></span>
+  );
+  return <>
+    {!!b.limit && mark("limit", String(b.limit), `${b.limit} di luar batas`)}
+    {!!b.missing && mark("missing", String(b.missing), `${b.missing} ${b.missingText ?? "isian kurang"}`)}
+    {b.progress && mark("progress", `${b.progress.done}/${b.progress.total}`, `${b.progress.done} dari ${b.progress.total} isian`)}
+  </>;
+}
+
 export function Tabs({ active, go, data, user }: { active: ModuleId; go: (m: ModuleId) => void; data: StudioData; user: SonusUser }) {
   const step = stepOf(active);
+  const badges = useTabBadges(data, step?.id ?? null, active);
   if (!step) return null;
   return (
     <nav className="s2-tabs" aria-label={`Bagian ${step.label}`}>
-      {step.tabs.map((t) => <button type="button" key={t.id} aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}</button>)}
+      {step.tabs.map((t) => (
+        <Fragment key={t.id}>
+          {t.sep && <span className="s2-tab-sep" aria-hidden="true" />}
+          <button type="button" aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}{badges[t.id] && <TabBadge b={badges[t.id]!} />}</button>
+        </Fragment>
+      ))}
       <StepApproval key={step.id} step={step.id} data={data} user={user} />
       <DualButton active={active} />
     </nav>

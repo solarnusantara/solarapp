@@ -1,5 +1,6 @@
 // The Listrik screens of a microinverter project. There is no string inverter, so each screen shows its own
 // part of the AC side once, not the same summary four times.
+import { checkCounts, countsText } from "./badges";
 import { Download } from "lucide-react";
 import { useMemo } from "react";
 import { cableList } from "./cad/cables";
@@ -31,7 +32,9 @@ export default function MicroScreen({ data, go, title }: Props) {
   );
   return (
     <Screen label={title} side={<MlpePanel data={data} />}>
-      <Title>{title}</Title><MicroResult data={data} />
+      <Title>{title}</Title>
+      {countsText(checkCounts(data.design)) && <p className={`s2-note ${checkCounts(data.design).limit ? "is-error" : "is-warn"}`}>{countsText(checkCounts(data.design))}</p>}
+      <MicroResult data={data} />
       <p className="s2-note">Kabel ada di layar Kabel, pemutus di Proteksi, gambar di SLD.</p>
     </Screen>
   );

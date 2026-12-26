@@ -774,3 +774,9 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 @media(max-width:1500px){.s2-footer:has(.s2-foot-warn) .s2-foot-cell{gap:4px;padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-end{padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-warn{padding:0 4px;gap:0}}
 /* A phone shows the warnings first, on a line of their own, with their list above the whole bar. */
 @media(max-width:860px){.s2-footer{flex:none;flex-wrap:wrap;overflow:visible;position:relative}.s2-foot-cells{display:flex;flex:1 0 100%;min-height:36px;overflow-x:auto}.s2-foot-warn{order:-1;flex:1 0 100%;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--border)}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{min-height:40px;padding:0 4px}.s2-foot-warn .s2-menu-list{left:8px;right:8px;width:auto}.s2-foot-end{min-height:28px;margin-left:0}}
+/* Shell: tab badges and dividers */
+.s2-tab-sep{flex:none;align-self:center;width:1px;height:18px;margin:0 6px;background:var(--border-strong)}
+.s2-badge{display:inline-flex;align-items:center;gap:3px;min-width:16px;margin-left:5px;padding:0 4px;border-radius:8px;font-size:11px;line-height:16px;justify-content:center;vertical-align:1px}
+.s2-badge.is-limit{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent)}.s2-badge.is-missing{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.s2-badge.is-progress{padding:0;color:var(--muted)}
+.s2-badge+.s2-badge{margin-left:3px}
+@media(max-width:1400px){.s2-tabs>button{padding:0 9px}.s2-tab-sep{margin:0 3px}.s2-approval{gap:8px;padding-left:12px}}
