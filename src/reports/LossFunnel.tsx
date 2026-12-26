@@ -10,7 +10,7 @@ const CX = 235, HW = 120; // funnel centre x and full half-width
 export default function LossDiagram({ stages, ...opts }: { stages: StageSummary[] } & LossDiagramOpts) {
   const d = buildLossDiagram(stages, opts);
   const w = 700;
-  if (!d.rows.length) return <ChartEmpty w={w} h={120} note="loss tree belum tersedia" />;
+  if (!d.rows.length) return <ChartEmpty w={w} h={120} note="rincian rugi-rugi belum tersedia" />;
   const xr = (r: { frac: number }) => CX + HW * r.frac;
   const arrow = (r: LossRow) => {
     const x = CX + HW * r.frac, y = r.y;
@@ -25,7 +25,7 @@ export default function LossDiagram({ stages, ...opts }: { stages: StageSummary[
     );
   };
   return (
-    <svg viewBox={`0 0 ${w} ${d.height}`} width="100%" role="img" aria-label="Loss diagram" fontFamily={FONT} fontSize="10">
+    <svg viewBox={`0 0 ${w} ${d.height}`} width="100%" role="img" aria-label="Diagram rugi-rugi" fontFamily={FONT} fontSize="10">
       {d.funnels.map((f) => {
         const right = f.profile.map((p) => `${CX + HW * p.frac},${p.y}`);
         const left = [...f.profile].reverse().map((p) => `${CX - HW * p.frac},${p.y}`);
@@ -48,7 +48,8 @@ export default function LossDiagram({ stages, ...opts }: { stages: StageSummary[
         if (r.kind === "info") {
           return (
             <g key={i}>
-              <text x={CX} y={r.y + 4} textAnchor="middle">{r.value}</text>
+              {/* white edge: the funnel's notch runs right through this line */}
+              <text x={CX} y={r.y + 4} textAnchor="middle" stroke="#fff" strokeWidth="4" paintOrder="stroke">{r.value}</text>
               <text x={w - 250} y={r.y + 4}>{r.label}</text>
             </g>
           );

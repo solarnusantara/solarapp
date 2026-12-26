@@ -20,7 +20,7 @@ export const ROLES: Record<Role, { label: string; can: string }> = {
 let current: Account | null = null;
 const listeners = new Set<() => void>();
 export const getAccount = () => current;
-export const useAccount = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, getAccount);
+export const useAccount = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, getAccount, getAccount);
 export async function loadAccount(): Promise<void> {
   const next = await call("GET", "account").catch(() => null);
   if (next?.user) { current = next; listeners.forEach((f) => f()); }

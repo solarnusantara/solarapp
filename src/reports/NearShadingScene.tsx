@@ -21,7 +21,7 @@ export default function NearShadingScene({ layout, height = "125mm" }: { layout:
   const u = v.w / 800; // stroke scale: widths are in px of an 800 px wide drawing
   const pts = (p: Array<[number, number]>) => p.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(" ");
   return (
-    <svg viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} width="100%" style={{ height, background: "#fff" }} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Perspective of the PV-field and surrounding shading scene">
+    <svg viewBox={`${v.x} ${v.y} ${v.w} ${v.h}`} width="100%" style={{ height, background: "#fff" }} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Perspektif susunan PV dan benda yang membayangi">
       <rect x={v.x} y={v.y} width={v.w} height={v.h} fill="#fff" />
       <g stroke="#e5e7eb" strokeWidth={u * 0.7} fill="none">{scene.gridLines.map(([a, b], i) => <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />)}</g>
       {scene.axisLines.map((l) => <line key={l.kind} x1={l.a[0]} y1={l.a[1]} x2={l.b[0]} y2={l.b[1]} stroke={l.kind === "east" ? "#ef4444" : "#22c55e"} strokeWidth={u} strokeDasharray={`${u * 2} ${u * 3}`} />)}

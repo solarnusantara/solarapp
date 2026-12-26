@@ -5,8 +5,8 @@ import type { EngineResultSummary } from "../engine/types/local";
 import type { SolarYieldResult } from "../gisSolarService";
 import type { SavedLayout } from "../engine/layoutStore";
 import { weatherLabel, weatherSourceName } from "../engine/weather";
-import { firstOf, isNum, pick } from "./format";
-import { LOSS_SLICES, helioscopeStageLabel } from "./labels";
+import { DASH, firstOf, isNum, n, noUrl, pick } from "./format";
+import { LOSS_SLICES, stageLabel } from "./labels";
 
 export const out = (r: EngineResultSummary | null | undefined): any => r?.output ?? null;
 export const prod = (r: EngineResultSummary | null | undefined): any => r?.production ?? null;
@@ -117,11 +117,12 @@ export function sourceLabel(r: EngineResultSummary | null | undefined): string {
   if (used?.kind === "dataset" && typeof used.id === "string" && used.id.trim()) {
     const provider = (typeof w?.source === "string" && w.source.trim()) || weatherSourceName(used.source);
     if (provider) {
-      const where = isNum(w?.latitude) && isNum(w?.longitude) ? ` · lat ${w.latitude.toFixed(4)}°, lon ${w.longitude.toFixed(4)}°` : "";
-      return provider + where;
+      const where = isNum(w?.latitude) && isNum(w?.longitude) ? ` · lintang ${n(w.latitude, 4)}°, bujur ${n(w.longitude, 4)}°` : "";
+      return noUrl(provider) + where;
     }
   }
-  return weatherLabel(r?.weather_used, w);
+  const label = weatherLabel(r?.weather_used, w);
+  return label === "—" ? DASH : noUrl(label);
 }
 
 /** Inter-annual variability helio returned in `output.uncertainty`; every field null when absent. */
@@ -146,7 +147,7 @@ export function wireSummary(r: EngineResultSummary | null | undefined) {
   const use = str.length ? str : entries;
   const lengthM = use.reduce((a, e) => a + (isNum(e.one_way_length_m) ? e.one_way_length_m * (isNum(e.num_conductors) ? e.num_conductors : 1) : 0), 0);
   const first = use[0];
-  return { count: use.length, lengthM, label: `${first.conductor_label ?? "—"}` + (first.material ? ` (${String(first.material)[0].toUpperCase()}${String(first.material).slice(1)})` : "") };
+  return { count: use.length, lengthM, label: `${first.conductor_label ?? DASH}` + (first.material ? ` (${String(first.material)[0].toUpperCase()}${String(first.material).slice(1)})` : "") };
 }
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -196,7 +197,7 @@ export function lossLines(r: EngineResultSummary | null | undefined): LossLine[]
   for (const g of lossGroups(r)) {
     g.rows.forEach((row, i) => {
       if (isTotalRow(g, i) || !isNum(row.delta_pct) || row.delta_pct === 0) return;
-      lines.push({ label: helioscopeStageLabel(row), pct: row.delta_pct });
+      lines.push({ label: stageLabel(row), pct: row.delta_pct });
     });
   }
   return lines;

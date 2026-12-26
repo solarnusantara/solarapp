@@ -61,13 +61,13 @@ export default function ComponentPicker({ kind, value, onChange }: {
           onChange={(e) => onChange({ sku: sel, characterizationId: e.target.value })}>
           <option value="">— karakterisasi —</option>
           {sel.characterizations.map((c) => (
-            <option key={c.id} value={c.id}>{c.source.toUpperCase()}{c.is_default ? " (default)" : ""}{c.data_source ? ` — ${c.data_source}` : ""}</option>
+            <option key={c.id} value={c.id}>{c.source.toUpperCase()}{c.is_default ? " (bawaan)" : ""}{c.data_source ? ` — ${c.data_source}` : ""}</option>
           ))}
         </select>
       )}
       <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
         <button className="secondary-button" onClick={() => setMode(mode === "file" ? "none" : "file")}>Unggah PAN/OND/CEC</button>
-        <button className="secondary-button" onClick={() => setMode(mode === "datasheet" ? "none" : "datasheet")}>Isi datasheet manual</button>
+        <button className="secondary-button" onClick={() => setMode(mode === "datasheet" ? "none" : "datasheet")}>Isi lembar data manual</button>
       </div>
       {mode === "file" && (
         <FileUpload kind={kind} onDone={(skuId, charId) => { setMode("none"); void refresh({ skuId, charId }); }} />
@@ -131,10 +131,10 @@ function FileUpload({ kind, onDone }: { kind: "module" | "inverter"; onDone: (sk
       {preview && (
         <div style={{ marginTop: 8, fontSize: 12 }}>
           <div>Jenis: <b>{preview.kind}</b> · sumber: <b>{preview.source}</b> · SHA-256 <code>{preview.file_sha256.slice(0, 12)}…</code></div>
-          {preview.existing_characterization_id && <div>Berkas identik sudah ada di library (id {preview.existing_characterization_id}).</div>}
+          {preview.existing_characterization_id && <div>Berkas identik sudah ada di pustaka (id {preview.existing_characterization_id}).</div>}
           {preview.warnings.map((w, i) => <div key={i} style={{ color: "#fbbf24" }}>{w.code}: {w.message}</div>)}
           <pre style={{ maxHeight: 180, overflow: "auto", background: "#0d1410", padding: 6, borderRadius: 6 }}>{JSON.stringify(preview.parsed, null, 2)}</pre>
-          <button className="primary-button" disabled={busy} onClick={() => void doConfirm()}>Konfirmasi & simpan ke library organisasi</button>
+          <button className="primary-button" disabled={busy} onClick={() => void doConfirm()}>Konfirmasi dan simpan ke pustaka organisasi</button>
         </div>
       )}
     </div>
@@ -162,7 +162,7 @@ function DatasheetForm({ kind, onDone }: { kind: "module" | "inverter"; onDone: 
   const [err, setErr] = useState<string | null>(null);
   const fields = DS_FIELDS.filter((f) => (kind === "module" ? !f.inverters : !f.modules));
   const missing = fields.filter((f) => !(vals[f.key as string] ?? "").trim()).map((f) => f.label);
-  if (!source.trim()) missing.push("Sumber datasheet");
+  if (!source.trim()) missing.push("Sumber lembar data");
 
   const submit = async () => {
     setBusy(true); setErr(null);
@@ -180,7 +180,7 @@ function DatasheetForm({ kind, onDone }: { kind: "module" | "inverter"; onDone: 
 
   return (
     <div style={box}>
-      <div style={{ fontSize: 12, marginBottom: 6 }}>Semua isian wajib, tanpa nilai bawaan. Isi persis dari datasheet pabrikan.</div>
+      <div style={{ fontSize: 12, marginBottom: 6 }}>Semua isian wajib, tanpa nilai bawaan. Isi persis dari lembar data (datasheet) pabrikan.</div>
       <div style={{ display: "grid", gap: 6, gridTemplateColumns: "1fr 1fr" }}>
         {fields.map((f) => (
           <label key={f.key as string} style={lab}>{f.label}
@@ -188,13 +188,13 @@ function DatasheetForm({ kind, onDone }: { kind: "module" | "inverter"; onDone: 
               onChange={(e) => setVals({ ...vals, [f.key as string]: e.target.value })} />
           </label>
         ))}
-        <label style={{ ...lab, gridColumn: "1 / -1" }}>Sumber datasheet (dokumen, revisi, halaman)
+        <label style={{ ...lab, gridColumn: "1 / -1" }}>Sumber lembar data (dokumen, revisi, halaman)
           <input style={inp} value={source} onChange={(e) => setSource(e.target.value)} />
         </label>
       </div>
       {missing.length > 0 && <div style={{ fontSize: 12, color: "#fbbf24", marginTop: 6 }}>Belum diisi: {missing.join("; ")}</div>}
       {err && <div style={{ color: "#f87171", fontSize: 12, marginTop: 6, whiteSpace: "pre-wrap" }}>{err}</div>}
-      <button className="primary-button" style={{ marginTop: 8 }} disabled={busy || missing.length > 0} onClick={() => void submit()}>Simpan ke library organisasi</button>
+      <button className="primary-button" style={{ marginTop: 8 }} disabled={busy || missing.length > 0} onClick={() => void submit()}>Simpan ke pustaka organisasi</button>
     </div>
   );
 }

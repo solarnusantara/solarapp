@@ -119,7 +119,7 @@ describe("format", () => {
     expect(monthlyUniform(null)).toBe(DASH);
   });
   it("formats real numbers", () => {
-    expect(pct(79.14, 1)).toBe("79.1%");
+    expect(pct(79.14, 1)).toBe("79,1%");
     expect(withUnit(744, "kW", 0)).toContain("744");
   });
 });

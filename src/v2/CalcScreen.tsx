@@ -17,6 +17,7 @@ import "../reports/reports.css";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { num } from "./format";
+import { useBrand } from "./account";
 
 type View = "production" | "calc" | "run";
 const VIEWS: Array<[View, string]> = [["production", "Laporan produksi"], ["calc", "Perhitungan teknik"], ["run", "Hitung"]];
@@ -63,6 +64,7 @@ function Full({ data: d, go }: Props) {
   const { project, layout, session, design } = d, id = project?.id ?? null;
   const [view, setView] = useState<View>("production");
   const calc = view === "calc";
+  const brand = useBrand();
   const data = useReportData(id, { hourly: view !== "run", sun: calc, shade: calc, iso: calc });
   const busy = [data.engine, data.layout, data.hourly, data.sun, data.shade, data.iso].some((s) => s.status === "loading");
   // Typing must not wait for the shared document, so the form keeps its own copy and saves behind it.
@@ -96,7 +98,8 @@ function Full({ data: d, go }: Props) {
   const note = engineNote(data.result, layout), stale = note ? { message: `${note.title}. ${note.body}` } : moduleCountMismatch(design.modules, data.result);
   const print = () => {
     const before = document.title;
-    document.title = `Sonus Studio - ${project?.name ?? "Proyek"} - ${calc ? "Perhitungan teknik" : "Laporan produksi"}`;
+    // the title becomes the PDF file name: an outside company never gets ours on it
+    document.title = [brand ? brand.name : "Sonus Studio", project?.name ?? "Proyek", calc ? "Perhitungan teknik" : "Laporan produksi"].filter(Boolean).join(" - ");
     window.print();
     document.title = before;
   };

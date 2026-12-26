@@ -72,12 +72,12 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
         {unavailable && <div style={{ color: "#fbbf24", marginTop: 4 }}>{UNAVAILABLE_MESSAGE}. Mode lokal tetap bisa dipakai (kalkulator cepat).</div>}
         {eng.status === "unlinked" && <div style={{ fontSize: 12, marginTop: 4 }}>Proyek siap terhubung ke SolarApp Engine Studio. Perhitungan otomatis aktif.</div>}
         <div style={{ fontSize: 12, marginTop: 4 }}>
-          Layout: {ad.moduleCount} modul{ad.moduleWp ? ` × ${ad.moduleWp} Wp = ${((ad.moduleCount * ad.moduleWp) / 1000).toFixed(2)} kWp` : ""} · {ad.scene.field_segments.length} segmen · {ad.scene.keepouts.length} keepout
+          Layout: {ad.moduleCount} modul{ad.moduleWp ? ` × ${ad.moduleWp} Wp = ${((ad.moduleCount * ad.moduleWp) / 1000).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kWp` : ""} · {ad.scene.field_segments.length} segmen · {ad.scene.keepouts.length} penghalang
         </div>
         {eng.result && (
           <div style={{ fontSize: 12, marginTop: 4 }}>
-            Hasil terakhir: {new Date(eng.result.ran_at).toLocaleString("id-ID")} · engine v{eng.result.engine_version} ·
-            P50 {Math.round(eng.result.output.annual_p50_kwh).toLocaleString("id-ID")} kWh · PR {eng.result.output.performance_ratio_pct.toFixed(1)}%
+            Hasil terakhir: {new Date(eng.result.ran_at).toLocaleString("id-ID")} · mesin hitung v{eng.result.engine_version} ·
+            P50 {Math.round(eng.result.output.annual_p50_kwh).toLocaleString("id-ID")} kWh · PR {eng.result.output.performance_ratio_pct.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
           </div>
         )}
       </div>
@@ -116,7 +116,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       )}
 
       {section !== "assumptions" && (
-        <div style={card}><b>Peralatan (Library SolarApp)</b>
+        <div style={card}><b>Peralatan (pustaka SolarApp)</b>
           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginTop: 6 }}>
             <div><div style={{ fontSize: 12, marginBottom: 4 }}>Modul PV</div><ComponentPicker kind="module" value={modPick} onChange={setModPick} /></div>
             <div><div style={{ fontSize: 12, marginBottom: 4 }}>Inverter</div><ComponentPicker kind="inverter" value={invPick} onChange={setInvPick} /></div>

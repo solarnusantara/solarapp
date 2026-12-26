@@ -18,13 +18,13 @@ const idle = <T,>(): SourceState<T> => ({ status: "idle", data: null });
 
 /** The 7 standard sun-path curves (each pair of mirrored dates shares one curve). */
 export const SUN_DATES: Array<{ key: string; day: string; label: string }> = [
-  { key: "1", day: "06-22", label: "22 June" },
-  { key: "2", day: "05-22", label: "22 May and 23 July" },
-  { key: "3", day: "04-20", label: "20 Apr and 23 Aug" },
-  { key: "4", day: "03-20", label: "20 Mar and 23 Sep" },
-  { key: "5", day: "02-21", label: "21 Feb and 23 Oct" },
-  { key: "6", day: "01-19", label: "19 Jan and 22 Nov" },
-  { key: "7", day: "12-22", label: "22 December" },
+  { key: "1", day: "06-22", label: "22 Juni" },
+  { key: "2", day: "05-22", label: "22 Mei dan 23 Juli" },
+  { key: "3", day: "04-20", label: "20 Apr dan 23 Agu" },
+  { key: "4", day: "03-20", label: "20 Mar dan 23 Sep" },
+  { key: "5", day: "02-21", label: "21 Feb dan 23 Okt" },
+  { key: "6", day: "01-19", label: "19 Jan dan 22 Nov" },
+  { key: "7", day: "12-22", label: "22 Desember" },
 ];
 
 export function mergeMeta(raw: Partial<ReportMeta> | null | undefined): ReportMeta {

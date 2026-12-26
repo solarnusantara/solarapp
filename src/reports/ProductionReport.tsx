@@ -1,19 +1,19 @@
-// Production Report: annual production report, every number from the engine
-// result, the hourly table, the layout geometry or report-meta. Missing values render "—".
+// Production report: the annual production, every number from the engine
+// result, the hourly table, the layout geometry or report-meta. A missing value prints "belum dihitung".
 import type { ReactNode } from "react";
 import { BarChart, Donut } from "./charts";
-import { DASH, MONTHS_EN, MONTHS_SHORT, dateTime, firstOf, isNum, monthlyUniform, n, pct, text } from "./format";
+import { DASH, MONTHS_LONG, MONTHS_SHORT, commaDecimals, dateTime, dec, filled, firstOf, isNum, n, pct, text, withUnit } from "./format";
 import { producingMean, monthlyEnergy } from "./aggregate";
 import { conditionSet, donutSlices, engineering, isTotalRow, lossGroups, out, prod, sourceLabel, wireSummary } from "./model";
-import { helioscopeStageLabel, normalizeRacking } from "./labels";
+import { modelLabel, paramLabel, rackingLabel as rackingWords, stageLabel } from "./labels";
 import { exportModeLabel } from "../engine/exportMode";
 import { renderModel } from "./layoutGeometry";
-import { Sheet, SONUS_ID_LOGO, SourceNotice, type ReportProps } from "./parts";
+import { Sheet, SourceNotice, useMaker, type ReportProps } from "./parts";
 
 const Band = ({ footer, children }: { footer?: boolean; children?: ReactNode }) => (
   <div className={`prd-band${footer ? " is-footer" : ""}`}>{children}</div>
 );
-const Header = () => <Band>Annual Production Report <small>produced by Sonus ID</small></Band>;
+const Header = ({ by }: { by: string }) => <Band>Laporan Produksi Tahunan {by && <small>dibuat oleh {by}</small>}</Band>;
 
 function Card({ title, icon = "▤", children, style }: { title: string; icon?: string; children: ReactNode; style?: React.CSSProperties }) {
   return (
@@ -25,11 +25,9 @@ function Card({ title, icon = "▤", children, style }: { title: string; icon?: 
 }
 const KV = ({ k, v }: { k: string; v: ReactNode }) => (<tr><th className="k">{k}</th><td>{v}</td></tr>);
 
-const RACKING: Record<string, string> = { fixed_tilt: "Fixed Tilt", flush_mount: "Flush Mount", east_west: "East-West", carport: "Carport", ground_mount: "Ground Mount", tracker: "Tracker" };
-const TEMP_MODEL: Record<string, string> = { sapm: "Sandia Model", faiman: "Faiman Model", pvsyst: "Uc/Uv Thermal Model", noct_sam: "NOCT (SAM) Model" };
-
 export default function ProductionReport({ data, projectId, project }: ReportProps) {
   const { result, layout, meta, hourly } = data;
+  const maker = useMaker();
   const o = out(result), p = prod(result);
   const cs = conditionSet(result);
   const lay = layout.data;
@@ -38,7 +36,7 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
   const summary = p?.summary;
   // Engine echo of the input first, else the choice stored with the layout (engine_inputs.racking).
   const rackingKey: string | null = design?.racking || lay?.engine_inputs?.racking || null;
-  const rackingLabel = rackingKey ? RACKING[normalizeRacking(rackingKey) ?? rackingKey] ?? rackingKey : DASH;
+  const rackingLabel = rackingWords(rackingKey) ?? "belum diisi";
 
   const name = text(design?.project_name ?? project?.name);
   const client = m?.client || m?.owner_name || "";
@@ -73,13 +71,17 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
   const stringReports: any[] = (result?.circuit_auto?.stringing as any[]) ?? o?.stringing ?? [];
   const sizes = stringReports.flatMap((r) => (r.strings ?? []).map((s: any) => s.module_count)).filter(isNum);
 
+  const poles = firstOf(result?.circuit_auto?.circuit, "wiring_zones.0.combiner_poles");
+  const strategy = firstOf(result?.circuit_auto?.circuit, "wiring_zones.0.stringing_strategy", "wiring_zones.0.strategy");
   const segs = (lay?.segments ?? []).filter((s) => s.visible !== false);
   const segRows = segs.map((s) => ({
     key: s.id,
     racking: rackingLabel,
-    orientation: s.orientation === "portrait" ? "Portrait (Vertical)" : s.orientation === "landscape" ? "Landscape (Horizontal)" : DASH,
-    tilt: isNum(s.tilt) ? `${n(s.tilt, 0, { group: false })}°` : DASH,
-    az: isNum(s.azimuth) ? `${n(s.azimuth, 3, { group: false })}°` : DASH,
+    orientation: s.orientation === "portrait" ? "Potret (tegak)" : s.orientation === "landscape" ? "Lanskap (mendatar)" : "belum diisi",
+    // only segments that stand on tables have a distance between them
+    tableGap: (s.tableRows ?? 0) > 0 && isNum(s.rowSpacing) ? `${n(s.rowSpacing / 1000, 2)} m` : null,
+    tilt: isNum(s.tilt) ? `${n(s.tilt, 0, { group: false })}°` : "belum diisi",
+    az: isNum(s.azimuth) ? `${n(s.azimuth, 3, { group: false })}°` : "belum diisi",
     modules: s.panels?.length ?? null,
     kw: s.panels?.length && isNum(s.moduleWatts) ? (s.panels.length * s.moduleWatts) / 1000 : null,
   }));
@@ -91,17 +93,19 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
   const segTotalModules = segRows.reduce((a, r) => a + (r.modules ?? 0), 0);
   const segTotalKw = segRows.reduce((a, r) => a + (isNum(r.kw) ? r.kw : 0), 0);
   const runModules = isNum(design?.module_count) ? design.module_count : null;
+  const gaps = segRows.some((r) => r.tableGap);
+  const segHead = ["Segmen", "Pemasangan", "Orientasi", "Kemiringan", "Azimut", ...(gaps ? ["Jarak antar meja"] : []), "Modul", "Daya"];
   const SegTable = ({ rows, last }: { rows: typeof segRows; last?: boolean }) => (
-    <Card title="Field Segments" style={{ marginTop: "4mm" }}>
+    <Card title="Segmen modul" style={{ marginTop: "4mm" }}>
       <table className="prd-table">
-        <thead><tr>{["Description", "Racking", "Orientation", "Tilt", "Azimuth", "Intrarow Spacing", "Frame Size", "Frames", "Modules", "Power"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <thead><tr>{segHead.map((h) => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>
-          {rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center" }}>{DASH} layout belum dimuat</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={segHead.length} style={{ textAlign: "center" }}>Layout belum dimuat</td></tr>}
           {rows.map((r) => (
-            <tr key={r.key}><td>Field Segment</td><td>{r.racking}</td><td>{r.orientation}</td><td>{r.tilt}</td><td>{r.az}</td><td>{DASH}</td><td>{DASH}</td><td>{DASH}</td><td>{n(r.modules)}</td><td>{isNum(r.kw) ? `${n(r.kw, 2)} kW` : DASH}</td></tr>
+            <tr key={r.key}><td>Segmen modul</td><td>{r.racking}</td><td>{r.orientation}</td><td>{r.tilt}</td><td>{r.az}</td>{gaps && <td>{r.tableGap ?? "-"}</td>}<td>{n(r.modules)}</td><td>{withUnit(r.kw, "kW", 2)}</td></tr>
           ))}
           {last && rows.length > 0 && (
-            <tr className="is-total"><td colSpan={8}><b>Total</b>{isNum(runModules) && runModules !== segTotalModules ? <span style={{ color: "#b45309" }}> - perhitungan memakai {n(runModules)} modul</span> : null}</td><td><b>{n(segTotalModules)}</b></td><td><b>{n(segTotalKw, 2)} kW</b></td></tr>
+            <tr className="is-total"><td colSpan={segHead.length - 2}><b>Total</b>{isNum(runModules) && runModules !== segTotalModules ? <span style={{ color: "#b45309" }}> - perhitungan memakai {n(runModules)} modul</span> : null}</td><td><b>{n(segTotalModules)}</b></td><td><b>{n(segTotalKw, 2)} kW</b></td></tr>
           )}
         </tbody>
       </table>
@@ -114,48 +118,48 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
 
       {/* ---------------- page 1 ---------------- */}
       <Sheet>
-        <Header />
+        <Header by={maker.name} />
         <div className="rpt-sheet-body">
           <h1 className="prd-title">{name}{client && <small>{client}</small>}</h1>
-          <div className="prd-sub">{address || DASH}</div>
+          <div className="prd-sub">{address || "Alamat belum diisi"}</div>
           <div className="prd-grid" style={{ gridTemplateColumns: "1fr 1.15fr 0.9fr" }}>
-            <Card title="Project Details">
+            <Card title="Data proyek">
               <table className="prd-table"><tbody>
-                <KV k="Address" v={text(address)} />
-                <KV k="Owner" v={text(m?.owner_name || m?.client)} />
-                <KV k="Last Modified" v={dateTime(result?.ran_at)} />
-                <KV k="Location" v={isNum(lat) && isNum(lon) ? `(${n(lat, 5, { group: false })}, ${n(lon, 5, { group: false })})${isNum(utc) ? ` (GMT ${utc > 0 ? "+" : ""}${utc})` : ""}` : DASH} />
-                <KV k="Racking" v={rackingLabel} />
+                <KV k="Alamat" v={filled(address)} />
+                <KV k="Pemilik" v={filled(m?.owner_name || m?.client)} />
+                <KV k="Dihitung pada" v={dateTime(result?.ran_at)} />
+                <KV k="Koordinat" v={isNum(lat) && isNum(lon) ? `${n(lat, 5, { group: false })}; ${n(lon, 5, { group: false })}${isNum(utc) ? ` (GMT ${utc > 0 ? "+" : ""}${dec(utc)})` : ""}` : "belum diisi"} />
+                <KV k="Pemasangan" v={rackingLabel} />
               </tbody></table>
             </Card>
-            <Card title="System Metrics">
+            <Card title="Ringkasan sistem">
               <table className="prd-table"><tbody>
-                <KV k="Design" v={name} />
-                <KV k="Module DC Nameplate" v={isNum(dc) ? `${n(dc, 2)} kW` : DASH} />
-                <KV k="Inverter AC Nameplate" v={isNum(ac) ? <>{n(ac, 2)} kW<br />Load Ratio: {isNum(dc) && ac > 0 ? n(dc / ac, 2) : DASH}</> : DASH} />
-                <KV k="Annual Production" v={isNum(annual) ? `${n(annual / 1e6, 2)} GWh` : DASH} />
-                <KV k="Performance Ratio" v={pct(summary?.performance_ratio_pct ?? o?.performance_ratio_pct, 1)} />
+                <KV k="Desain" v={name} />
+                <KV k="Kapasitas DC modul" v={withUnit(dc, "kWp", 2)} />
+                <KV k="Kapasitas AC inverter" v={isNum(ac) ? <>{n(ac, 2)} kW<br />Rasio DC/AC: {isNum(dc) && ac > 0 ? n(dc / ac, 2) : DASH}</> : DASH} />
+                <KV k="Produksi tahunan" v={isNum(annual) ? `${n(annual / 1e6, 2)} GWh` : DASH} />
+                <KV k="Performance ratio (PR)" v={pct(summary?.performance_ratio_pct ?? o?.performance_ratio_pct, 1)} />
                 <KV k="kWh/kWp" v={n(summary?.specific_yield_kwh_kwp ?? o?.specific_yield_kwh_kwp, 1)} />
-                <KV k="Export Mode" v={result ? exportModeLabel((result.input as any)?.export_limitation_mode) : DASH} />
-                <KV k="Weather Dataset" v={sourceLabel(result)} />
-                <KV k="Simulator Version" v={text(result?.engine_version ? `Sonus Studio Engine v${result.engine_version}` : null)} />
+                <KV k="Mode ekspor" v={result ? exportModeLabel((result.input as any)?.export_limitation_mode) : DASH} />
+                <KV k="Data cuaca" v={sourceLabel(result)} />
+                <KV k="Versi mesin hitung" v={result?.engine_version ? `${maker.engine} v${result.engine_version}` : DASH} />
               </tbody></table>
             </Card>
-            <Card title="Project Location" icon="⌖">
+            <Card title="Lokasi proyek" icon="⌖">
               <div className="prd-map">
-                {lay?.backgroundImage ? <><img src={lay.backgroundImage} alt="lokasi" /><span className="prd-pin" /></> : (
-                  <div style={{ padding: 14, fontSize: 10, color: "#64748b" }}>{DASH} Citra satelit belum diambil</div>
+                {lay?.backgroundImage ? <><img src={lay.backgroundImage} alt="lokasi proyek" /><span className="prd-pin" /></> : (
+                  <div style={{ padding: 14, fontSize: 10, color: "#64748b" }}>Citra satelit belum diambil</div>
                 )}
               </div>
             </Card>
           </div>
           <div className="prd-grid" style={{ gridTemplateColumns: "1.35fr 1fr", marginTop: "9mm" }}>
-            <Card title="Energy Consumption" icon="▥">
+            <Card title="Produksi bulanan" icon="▥">
               <div style={{ padding: 6 }}>
-                <BarChart values={monthlyKwh} labels={MONTHS_SHORT} yLabel="kWh" color="#ff9d0a" legend="Production" />
+                <BarChart values={monthlyKwh} labels={MONTHS_SHORT} yLabel="kWh" color="#ff9d0a" legend="Produksi" />
               </div>
             </Card>
-            <Card title="System Loss" icon="◔">
+            <Card title="Rugi-rugi sistem" icon="◔">
               <div style={{ padding: 6 }}><Donut slices={donutSlices(result)} /></div>
             </Card>
           </div>
@@ -165,59 +169,52 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
 
       {/* ---------------- page 2 ---------------- */}
       <Sheet>
-        <Header />
+        <Header by={maker.name} />
         <div className="rpt-sheet-body">
           <div className="prd-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
-            <Card title="Annual Production">
+            <Card title="Produksi tahunan">
               <table className="prd-table prd-annual">
-                <thead><tr><th className="sec-h" /><th>Description</th><th className="r">Output</th><th className="r">% Delta</th></tr></thead>
+                <thead><tr><th className="sec-h" /><th>Tahap</th><th className="r out">Hasil</th><th className="r dlt">Selisih</th></tr></thead>
                 <tbody>
-                  {groups.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center" }}>{DASH} belum dihitung</td></tr>}
+                  {groups.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center" }}>Belum dihitung</td></tr>}
                   {groups.map((g) => g.rows.map((row, i) => (
                     <tr key={`${g.section}-${row.key}`} className={isTotalRow(g, i) ? "is-total" : ""}>
-                      {i === 0 && <td className="sec" rowSpan={g.rows.length}>{g.section === "irradiance" ? <>Irradiance<br />(kWh/m²)</> : <>Energy<br />(kWh)</>}</td>}
-                      <td className="r" style={isTotalRow(g, i) ? undefined : { textAlign: "right" }}>{helioscopeStageLabel(row)}</td>
-                      <td className="r">{n(row.annual, 1)}</td>
-                      <td className="r delta">{isNum(row.delta_pct) ? pct(row.delta_pct, 1) : "-"}</td>
+                      {i === 0 && <td className="sec" rowSpan={g.rows.length}>{g.section === "irradiance" ? <>Iradiasi<br />(kWh/m²)</> : <>Energi<br />(kWh)</>}</td>}
+                      <td className="r" style={isTotalRow(g, i) ? undefined : { textAlign: "right" }}>{stageLabel(row)}</td>
+                      <td className="r num">{row.status === "not_modeled" && !isNum(row.annual) ? "tidak dimodelkan" : n(row.annual, 1)}</td>
+                      <td className="r num delta">{isNum(row.delta_pct) ? pct(row.delta_pct, 1) : "-"}</td>
                     </tr>
                   )))}
-                  <tr className="prd-sec-head"><td colSpan={4}>Temperature Metrics</td></tr>
-                  <tr><td colSpan={3} className="r">Avg. Operating Ambient Temp (jam produksi)</td><td className="r">{isNum(ambient) ? `${n(ambient, 1)}°C` : DASH}</td></tr>
-                  <tr><td colSpan={3} className="r">Avg. Operating Cell Temp (jam produksi)</td><td className="r">{isNum(cell) ? `${n(cell, 1)}°C` : DASH}</td></tr>
-                  <tr className="prd-sec-head"><td colSpan={4}>Simulation Metrics</td></tr>
-                  <tr><td colSpan={3} className="r">Operating Hours</td><td className="r">{n(o?.operating_hours, 0)}</td></tr>
+                  <tr className="prd-sec-head"><td colSpan={4}>Suhu</td></tr>
+                  <tr><td colSpan={3} className="r">Rata-rata suhu udara (jam produksi)</td><td className="r num">{isNum(ambient) ? `${n(ambient, 1)} °C` : DASH}</td></tr>
+                  <tr><td colSpan={3} className="r">Rata-rata suhu sel (jam produksi)</td><td className="r">{isNum(cell) ? `${n(cell, 1)} °C` : DASH}</td></tr>
+                  <tr className="prd-sec-head"><td colSpan={4}>Simulasi</td></tr>
+                  <tr><td colSpan={3} className="r">Jam operasi</td><td className="r">{n(o?.operating_hours, 0)}</td></tr>
                 </tbody>
               </table>
             </Card>
-            <Card title="Condition Set">
+            <Card title="Asumsi perhitungan">
               <table className="prd-table"><tbody>
-                <KV k="Description" v={text(result?.condition_set_id ? "Condition Set" : null)} />
-                <KV k="Weather Dataset" v={sourceLabel(result)} />
-                <KV k="Solar Angle Location" v={cs ? (cs.solar_angle_location === "weather" ? "Weather file Lat/Lng" : "Project Lat/Lng") : DASH} />
-                <KV k="Transposition Model" v={cs ? ({ perez: "Perez Model", hay_davies: "Hay-Davies Model", isotropic: "Isotropic Model" } as any)[cs.transposition] ?? cs.transposition : DASH} />
-                <KV k="Temperature Model" v={cs ? TEMP_MODEL[cs.temperature_model.model] ?? cs.temperature_model.model : DASH} />
-                <tr><th className="k">Temperature Model Parameters</th><td>
-                  {cs ? (
-                    <table className="prd-mini"><tbody>
-                      <tr><th>Rack Type</th>{Object.keys(cs.temperature_model).filter((k) => k !== "model").map((k) => <th key={k}>{k}</th>)}</tr>
-                      <tr><td>{rackingLabel}</td>{Object.entries(cs.temperature_model).filter(([k]) => k !== "model").map(([k, v]) => <td key={k}>{text(v)}</td>)}</tr>
-                    </tbody></table>
-                  ) : DASH}
+                <KV k="Data cuaca" v={sourceLabel(result)} />
+                <KV k="Lokasi sudut matahari" v={cs ? (cs.solar_angle_location === "weather" ? "Koordinat data cuaca" : "Koordinat proyek") : DASH} />
+                <KV k="Model transposisi" v={cs ? modelLabel(cs.transposition) : DASH} />
+                <KV k="Model suhu" v={cs ? modelLabel(cs.temperature_model.model) : DASH} />
+                <tr><th className="k">Parameter model suhu</th><td>
+                  {cs ? Object.entries(cs.temperature_model).filter(([k]) => k !== "model").map(([k, v]) => <div key={k}>{paramLabel(k)}: {isNum(v) ? dec(v, 4) : text(v)}</div>) : DASH}
                 </td></tr>
-                <tr><th className="k">Soiling (%)</th><td>{cs ? <MonthGrid values={cs.soiling_pct} /> : DASH}</td></tr>
+                <tr><th className="k">Soiling per bulan (%)</th><td>{cs ? <MonthGrid values={cs.soiling_pct} /> : DASH}</td></tr>
                 <tr><th className="k">Albedo</th><td>{cs ? <MonthGrid values={cs.albedo} /> : DASH}</td></tr>
-                <KV k="Rear Mismatch Loss" v={cs ? <>{pct(cs.bifacial.rear_mismatch_pct, 0)} &nbsp; Rear Shading Factor: {pct(cs.bifacial.rear_shading_factor_pct, 0)}</> : DASH} />
-                <KV k="Module Transparency" v={cs ? pct(cs.bifacial.module_transparency_pct, 0) : DASH} />
-                <KV k="Mismatch Loss" v={cs ? pct(cs.mismatch.pct, 2) : DASH} />
-                <KV k="Irradiation Variance" v={cs ? (isNum(cs.mismatch.sigma_irradiance_pct) ? pct(cs.mismatch.sigma_irradiance_pct, 1) : DASH) : DASH} />
-                <KV k="Cell Temperature Spread" v={cs ? (isNum(cs.mismatch.temp_spread_c) ? `${n(cs.mismatch.temp_spread_c, 1)}°C` : DASH) : DASH} />
-                <KV k="Module Binning Range" v={cs ? (isNum(cs.mismatch.module_tolerance_min_pct) && isNum(cs.mismatch.module_tolerance_max_pct) ? `${n(cs.mismatch.module_tolerance_min_pct, 1)}% to ${n(cs.mismatch.module_tolerance_max_pct, 1)}%` : DASH) : DASH} />
-                <KV k="AC System Derate" v={cs ? (cs.ac_loss.mode === "pct" ? pct(cs.ac_loss.pct, 2) : "Tidak diterapkan") : DASH} />
-                <tr><th className="k">Component Characterizations</th><td>
-                  <table className="prd-mini"><thead><tr><th>Type</th><th>Component</th><th>Characterization</th><th>Bifacial</th></tr></thead><tbody>
-                    <tr><td>Module</td><td>{mod ? `${mod.model} (${mod.manufacturer})` : DASH}</td><td>{mod?.characterizations?.find((c) => c.is_default)?.source?.toUpperCase() ?? DASH}</td><td>{cs ? String(cs.bifacial.enabled) : DASH}</td></tr>
-                    <tr><td>Inverter</td><td>{inv ? `${inv.model} (${inv.manufacturer})` : DASH}</td><td>{inv?.characterizations?.find((c) => c.is_default)?.source?.toUpperCase() ?? DASH}</td><td>N/A</td></tr>
-                  </tbody></table>
+                {/* the rear-side rows only apply to bifacial modules */}
+                {cs?.bifacial.enabled && <KV k="Mismatch sisi belakang" v={<>{pct(cs.bifacial.rear_mismatch_pct, 0)} &nbsp; Faktor bayangan belakang: {pct(cs.bifacial.rear_shading_factor_pct, 0)}</>} />}
+                {cs?.bifacial.enabled && <KV k="Transparansi modul" v={pct(cs.bifacial.module_transparency_pct, 0)} />}
+                <KV k="Rugi mismatch" v={cs ? pct(cs.mismatch.pct, 2) : DASH} />
+                {isNum(cs?.mismatch.sigma_irradiance_pct) && <KV k="Sebaran iradiasi" v={pct(cs.mismatch.sigma_irradiance_pct, 1)} />}
+                {isNum(cs?.mismatch.temp_spread_c) && <KV k="Sebaran suhu sel" v={`${n(cs.mismatch.temp_spread_c, 1)} °C`} />}
+                {isNum(cs?.mismatch.module_tolerance_min_pct) && isNum(cs?.mismatch.module_tolerance_max_pct) && <KV k="Toleransi daya modul" v={`${n(cs.mismatch.module_tolerance_min_pct, 1)}% s.d. ${n(cs.mismatch.module_tolerance_max_pct, 1)}%`} />}
+                <KV k="Rugi sistem AC" v={cs ? (cs.ac_loss.mode === "pct" ? pct(cs.ac_loss.pct, 2) : "Tidak diterapkan") : DASH} />
+                <tr><th className="k">Karakteristik komponen</th><td>
+                  <div>Modul: {mod ? `${mod.model} (${mod.manufacturer})` : DASH}{sourceOf(mod)}{cs ? ` · bifacial: ${cs.bifacial.enabled ? "ya" : "tidak"}` : ""}</div>
+                  <div>Inverter: {inv ? `${inv.model} (${inv.manufacturer})` : DASH}{sourceOf(inv)}</div>
                 </td></tr>
               </tbody></table>
             </Card>
@@ -228,42 +225,42 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
 
       {/* ---------------- page 3 ---------------- */}
       <Sheet>
-        <Header />
+        <Header by={maker.name} />
         <div className="rpt-sheet-body">
-          <div className="prd-grid" style={{ gridTemplateColumns: "0.8fr 1.7fr" }}>
+          <div className="prd-grid" style={{ gridTemplateColumns: "1fr 1.7fr" }}>
             <div>
-              <Card title="Design BOM">
+              <Card title="Daftar komponen">
                 <table className="prd-table">
-                  <thead><tr><th>Component</th><th>Type</th><th>Specs</th></tr></thead>
+                  <thead><tr><th>Komponen</th><th>Jenis</th><th>Jumlah</th></tr></thead>
                   <tbody>
-                    {Object.entries(inverters).map(([k, v]) => <tr key={k}><td>{k}</td><td>Inverters</td><td>{k.includes("Lump Sum") ? `Digabung jadi satu di perhitungan, ${n(v.kw, 2)} kW` : `${v.n} (${n(v.kw, 2)} kW)`}</td></tr>)}
-                    {Object.keys(inverters).length === 0 && <tr><td>{inv ? `${inv.model} (${inv.manufacturer})` : DASH}</td><td>Inverters</td><td>{DASH}</td></tr>}
-                    <tr><td>{mod ? `${mod.manufacturer}, ${mod.model} (${n(mod.nameplate_w, 0)}W)` : DASH}</td><td>Modules</td><td>{isNum(design?.module_count) ? `${n(design.module_count)} (${n(design.dc_kwp, 2)} kW)` : DASH}</td></tr>
-                    <tr><td>{wires?.label ?? DASH}</td><td>Strings</td><td>{wires ? `${n(wires.count)} (${n(wires.lengthM, 1)} m)` : DASH}</td></tr>
+                    {Object.entries(inverters).map(([k, v]) => <tr key={k}><td>{k}</td><td>Inverter</td><td>{k.includes("Lump Sum") ? `Digabung jadi satu di perhitungan, ${n(v.kw, 2)} kW` : `${n(v.n)} (${n(v.kw, 2)} kW)`}</td></tr>)}
+                    {Object.keys(inverters).length === 0 && <tr><td>{inv ? `${inv.model} (${inv.manufacturer})` : DASH}</td><td>Inverter</td><td>{DASH}</td></tr>}
+                    <tr><td>{mod ? `${mod.manufacturer}, ${mod.model} (${n(mod.nameplate_w, 0)}W)` : DASH}</td><td>Modul</td><td>{isNum(design?.module_count) ? `${n(design.module_count)} (${withUnit(design.dc_kwp, "kWp", 2)})` : DASH}</td></tr>
+                    <tr><td>{wires?.label ?? DASH}</td><td>Kabel string</td><td>{wires ? `${n(wires.count)} (${n(wires.lengthM, 1)} m)` : DASH}</td></tr>
                   </tbody>
                 </table>
               </Card>
             </div>
             <div>
-              <Card title="Monthly Shading">
+              <Card title="Iradiasi dan energi bulanan">
                 <table className="prd-table prd-monthly">
-                  <thead><tr><th>Month</th><th>GHI (kWh/m²)</th><th>POA (kWh/m²)</th><th>Shaded (kWh/m²)</th><th>Nameplate (kWh)</th><th>Grid (kWh)</th></tr></thead>
+                  <thead><tr><th>Bulan</th><th>GHI (kWh/m²)</th><th>POA (kWh/m²)</th><th>Setelah bayangan (kWh/m²)</th><th>Nameplate (kWh)</th><th>Ke jaringan (kWh)</th></tr></thead>
                   <tbody>
-                    {MONTHS_EN.map((mn, i) => {
+                    {MONTHS_LONG.map((mn, i) => {
                       const r = Array.isArray(p?.monthly) ? p.monthly[i] : null;
                       return <tr key={mn}><td>{mn}</td><td>{n(r?.ghi_kwh_m2, 1)}</td><td>{n(r?.poa_kwh_m2, 1)}</td><td>{n(r?.shaded_kwh_m2, 1)}</td><td>{n(r?.nameplate_kwh, 1)}</td><td>{n(r?.energy_to_grid_kwh, 1)}</td></tr>;
                     })}
                   </tbody>
                 </table>
               </Card>
-              <Card title="Design Wiring Zone" style={{ marginTop: "5mm" }}>
+              <Card title="Rangkaian string" style={{ marginTop: "5mm" }}>
                 <table className="prd-table">
-                  <thead><tr><th>Description</th><th>Combiner Poles</th><th>String Size</th><th>Stringing Strategy</th></tr></thead>
+                  {/* combiner and strategy are only listed when the circuit names them */}
+                  <thead><tr><th>Modul per string</th>{poles != null && <th>Kutub combiner</th>}{strategy != null && <th>Pola rangkaian</th>}</tr></thead>
                   <tbody><tr>
-                    <td>Wiring Zone</td>
-                    <td>{text(firstOf(result?.circuit_auto?.circuit, "wiring_zones.0.combiner_poles"))}</td>
-                    <td>{sizes.length ? (Math.min(...sizes) === Math.max(...sizes) ? String(sizes[0]) : `${Math.min(...sizes)} - ${Math.max(...sizes)}`) : DASH}</td>
-                    <td>{text(firstOf(result?.circuit_auto?.circuit, "wiring_zones.0.stringing_strategy", "wiring_zones.0.strategy"))}</td>
+                    <td>{sizes.length ? (Math.min(...sizes) === Math.max(...sizes) ? n(sizes[0]) : `${n(Math.min(...sizes))} - ${n(Math.max(...sizes))}`) : DASH}</td>
+                    {poles != null && <td>{text(poles)}</td>}
+                    {strategy != null && <td>{text(strategy)}</td>}
                   </tr></tbody>
                 </table>
               </Card>
@@ -276,10 +273,10 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
       {/* ---------------- page 4 (+ continuation) ---------------- */}
       {segChunks.map((rows, ci) => (
         <Sheet key={ci}>
-          <Header />
+          <Header by={maker.name} />
           <div className="rpt-sheet-body">
             {ci === 0 && (
-              <Card title="Design Render" icon="◈">
+              <Card title="Gambar desain" icon="◈">
                 <div className="prd-render">
                   {rm ? (
                     <svg viewBox={`0 0 ${rm.w} ${rm.h}`} style={{ background: "#0b120e" }}>
@@ -338,7 +335,7 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
                             fontWeight="800"
                             letterSpacing="1"
                           >
-                            {w.label || "Walkway 2m"}
+                            {w.label || "Jalur jalan"}
                           </text>
                         </g>
                       ))}
@@ -445,11 +442,11 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
                       {/* North Arrow and Scale */}
                       <g transform={`translate(${rm.w * 0.94} ${rm.h * 0.92})`} fill="none" stroke="#22c55e" strokeWidth={Math.max(8, rm.w / 400)}>
                         <path d={`M0 ${rm.w / 30} L0 ${-rm.w / 30} M${-rm.w / 70} ${-rm.w / 60} L0 ${-rm.w / 30} L${rm.w / 70} ${-rm.w / 60}`} />
-                        <text x={rm.w / 60} y={-rm.w / 36} fontSize={Math.max(16, rm.w / 50)} fill="#22c55e" stroke="none" fontWeight="800">N</text>
+                        <text x={rm.w / 60} y={-rm.w / 36} fontSize={Math.max(16, rm.w / 50)} fill="#22c55e" stroke="none" fontWeight="800">U</text>
                       </g>
                     </svg>
-                  ) : <div style={{ padding: 40, textAlign: "center", color: "#64748b" }}>{DASH} layout belum dimuat</div>}
-                  <img className="logo" src={SONUS_ID_LOGO} alt="Sonus ID" />
+                  ) : <div style={{ padding: 40, textAlign: "center", color: "#64748b" }}>Layout belum dimuat</div>}
+                  {maker.stamp && <img className="logo" src={maker.stamp} alt={maker.name} />}
                 </div>
               </Card>
             )}
@@ -462,13 +459,21 @@ export default function ProductionReport({ data, projectId, project }: ReportPro
   );
 }
 
+/** Where a component's figures come from, when the catalogue says. */
+const sourceOf = (c: { characterizations?: Array<{ is_default?: boolean; source?: string }> } | null | undefined) => {
+  const source = c?.characterizations?.find((x) => x.is_default)?.source;
+  return source ? ` · data ${source.toUpperCase()}` : "";
+};
+
 function MonthGrid({ values }: { values: number[] }) {
-  const L = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+  if (values.every((v) => v === values[0])) return <>{dec(values[0])} setiap bulan</>;
+  // two rows of six: twelve columns are too narrow for "0,25"
   return (
     <table className="prd-mini"><tbody>
-      <tr>{L.map((l, i) => <th key={i}>{l}</th>)}</tr>
-      <tr>{values.map((v, i) => <td key={i}>{isNum(v) ? String(Number(v.toFixed(2))) : DASH}</td>)}</tr>
+      {[0, 6].flatMap((from) => [
+        <tr key={`h${from}`}>{MONTHS_SHORT.slice(from, from + 6).map((m) => <th key={m}>{m}</th>)}</tr>,
+        <tr key={from}>{values.slice(from, from + 6).map((v, i) => <td key={i}>{dec(v)}</td>)}</tr>,
+      ])}
     </tbody></table>
   );
 }
-void monthlyUniform;
