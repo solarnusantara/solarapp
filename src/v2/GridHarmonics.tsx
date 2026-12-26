@@ -1,7 +1,6 @@
 // Current per order against its limit. Drawn at its own size: text stays the size of the rest of the app.
 import { num } from "./format";
 import type { Harmonics } from "./grid/harmonics";
-import { atMost } from "./grid/verdict";
 
 const STEP = 44, LEFT = 38, TOP = 18, PLOT = 140;
 
@@ -18,7 +17,7 @@ export default function HarmonicsChart({ orders, ilA }: { orders: Harmonics["ord
             <g key={v}><line x1={LEFT} x2={width} y1={y(v)} y2={y(v)} stroke="var(--border)" /><text x={LEFT - 8} y={y(v) + 4} textAnchor="end" className="kj-axis">{num(v, step < 1 ? 1 : 0)}</text></g>
           ))}
           {orders.map((o, i) => {
-            const x = LEFT + i * STEP, over = atMost(o.pct, o.limitPct) === "gagal";
+            const x = LEFT + i * STEP, over = o.over;
             return (
               <g key={o.h}>
                 <title>{`Orde ${o.h}: ${o.pct === null ? "belum bisa dihitung" : `${num(o.pct, 2)} %`}, batas ${num(o.limitPct, 2)} %`}</title>
@@ -37,7 +36,7 @@ export default function HarmonicsChart({ orders, ilA }: { orders: Harmonics["ord
       <figcaption className="kj-legend">
         <span><i style={{ background: "var(--bar)" }} />Arus inverter, % dari IL {ilA === null ? "(belum diketahui)" : `${num(ilA, 0)} A`}</span>
         <span><i style={{ background: "var(--warn)" }} />Batas tiap orde, Aturan Distribusi (Permen ESDM 04/2009)</span>
-        <span><i style={{ background: "var(--error)" }} />Melewati batas (!)</span>
+        <span><i style={{ background: "var(--error)" }} />Melewati batas arus atau batas tegangan 3 % (!)</span>
       </figcaption>
     </figure>
   );

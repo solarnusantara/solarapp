@@ -15,13 +15,13 @@ export default function GridLink({ data, go, about }: { data: StudioData; go: (m
   const s = useMemo(() => studyOf(data.design, data.layout), [data.design, data.layout]);
   if (!s) return null;
   const done = s.cases.every((c) => c.flow), w = done ? worst(s) : null;
-  const icu = worstOf(s.net.nodes.filter((n) => n.kind === "main" || n.kind === "acdb").map((n) => faultVerdict(n, s.sc?.get(n.id)?.ik3, s.scComplete)));
+  const icu = worstOf(s.net.nodes.filter((n) => n.kind === "main" || n.kind === "acdb").map((n) => faultVerdict(n, s.sc?.get(n.id), s.basis.fault)));
   const panel = s.sc?.get("acdb-0")?.ik3;
   return (
     <Section title="Dari Kajian PLN">
       {about === "flow" ? <>
-        <Row label="Tegangan" value={w ? `${num(w.vMin, 1)} sampai ${num(w.vMax, 1)} %` : VERDICT.belum} tone={tone(w ? within(w.vMax, V_MIN_PCT, V_MAX_PCT) : "belum")} />
-        <Row label="Kabel terberat" value={w ? `${num(w.cable, 0)} %` : VERDICT.belum} tone={tone(atMost(w?.cable, 100))} />
+        <Row label="Tegangan" value={w ? `${num(w.vMin, 1)} sampai ${num(w.vMax, 1)} %` : VERDICT.belum} tone={tone(w ? worstOf([within(w.vMin, V_MIN_PCT, V_MAX_PCT, s.basis.flow), within(w.vMax, V_MIN_PCT, V_MAX_PCT, s.basis.flow)]) : "belum")} />
+        <Row label="Kabel terberat" value={w ? `${num(w.cable, 0)} %` : VERDICT.belum} tone={tone(atMost(w?.cable, 100, s.basis.flow))} />
       </> : <>
         <Row label="Hubung singkat di ACDB" value={panel ? `${s.scComplete ? "" : "≥ "}${num(panel, 1)} kA` : VERDICT.belum} tone={panel ? undefined : "muted"} />
         <Row label="Ketahanan panel" value={VERDICT[icu]} tone={tone(icu)} />

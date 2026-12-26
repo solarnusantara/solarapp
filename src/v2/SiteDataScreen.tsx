@@ -38,11 +38,14 @@ export function GapList({ gaps, go, onHere, title = "Data yang belum ada" }: { g
   );
 }
 
+/** Fields a project can do without, so they do not count as waiting. */
+const OPTIONAL: SiteKey[] = ["iscKa", "iscKaAt"];
+
 export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const rows = useMemo(() => inverterRows(d), [d]), p = useMemo(() => protection(d, rows, 0), [d, rows]), many = (d.solution?.acPanels.length ?? 1) > 1;
-  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
+  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe }), fields = groups.flatMap((g) => g.fields).filter((f) => !OPTIONAL.includes(f.key)), done = fields.filter((f) => filled(site, f.key)).length;
   useEffect(() => {
     if (!wanted) return;
     const at = page.current?.querySelector<HTMLElement>(`[data-key="${wanted}"]`); wanted = null;
@@ -62,7 +65,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   };
   /** Sheets that still wait for a field of this group. */
   const waiting = (keys: SiteKey[]) => [...new Set((set?.sheets ?? []).filter((s) => s.missing.some((m) => m.key && keys.includes(m.key))).map((s) => s.no))];
-  const listed = groups.map((g) => { const f = g.fields.filter((x) => x.key !== "iscKa"); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
+  const listed = groups.map((g) => { const f = g.fields.filter((x) => !OPTIONAL.includes(x.key)); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
   // Opens where the work is, once: filling the last field must not close the group under somebody's hands.
   const [only, setOnly] = useState(false), [first] = useState(() => listed.find((x) => x.have < x.need)?.g.id);
   const isc = rows[0] ? shortCircuit(site, rows[0].vac) : null, service = many ? null : serviceCable(d, rows, p?.incomerA ?? null), bus = p?.ac.find((r) => r.item === "Busbar LVMDP"), open = set?.sheets.filter((s) => s.missing.length).length ?? 0;

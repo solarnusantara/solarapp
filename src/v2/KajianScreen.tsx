@@ -11,9 +11,9 @@ import { BANDS, diagram } from "./grid/diagram";
 import { LIMIT_LIST, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./grid/limits";
 import { MV_VOLTS } from "./grid/network";
 import { SHEET_OF, STATE_LABEL, requirements, type Requirement } from "./grid/require";
-import { CASES, day, faultVerdict, loadsOf, studyOf, type CaseId, type Flow, type Study } from "./grid/study";
+import { CASES, caseVerdict, day, faultVerdict, loadsOf, studyOf, totalVerdicts, voltVerdict, type CaseId, type CaseResult, type Flow, type Study } from "./grid/study";
 import { suggestions, type Suggestion } from "./grid/suggest";
-import { VERDICT, atMost, within, type Verdict } from "./grid/verdict";
+import { VERDICT, atMost, type Basis, type Verdict } from "./grid/verdict";
 import { readLoad, type LoadFile } from "./load";
 import { GROUPS, STUDY_GROUPS, groupsFor, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import { useHourlyPv } from "./gridHours";
@@ -26,7 +26,7 @@ import "./kajian.css";
 type Mode = CaseId | "jam" | "fault";
 const SHEETS = [["short", "Hubung singkat"], ["flow", "Aliran daya"], ["harm", "Harmonisa"], ["stab", "Paket data stabilitas"]] as const;
 /** Fields typed on other pages too: shown here because the study needs them, stored in the same place. */
-const SHARED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz", "docShort", "docFlow", "docHarmonics", "docStability"];
+const SHARED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "iscKaAt", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz", "docShort", "docFlow", "docHarmonics", "docStability"];
 const ICON = { siap: CircleCheck, data: CircleDashed, ahli: UserCheck };
 const tone = (v: Verdict) => (v === "gagal" ? "error" as const : v === "belum" ? "muted" as const : "ok" as const);
 const focusField = (label: string) => {
@@ -88,8 +88,8 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 
   const current = study.cases.find((c) => c.id === mode);
   const flow: Flow | null = mode === "jam" ? hours?.[hour] ?? null : current?.flow ?? null;
-  const view = diagram(study, mode === "fault" ? { fault: true } : { flow }, 24, opened);
-  const missing = mode === "fault" ? study.scMissing : mode === "jam" ? [] : current?.missing ?? [];
+  const view = diagram(study, mode === "fault" ? { fault: true } : { flow, range: current?.range }, 24, opened);
+  const basis: Basis = mode === "fault" ? study.basis.fault : study.basis.flow, computed = mode === "fault" ? !!study.sc : !!flow;
 
   const save = async (patch: Partial<SiteData>) => {
     if (!data.session?.doc) return "Proyek belum terbaca dari server. Coba lagi sebentar.";
@@ -171,28 +171,33 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
         <input type="range" min={0} max={23} step={1} value={hour} aria-label="Jam" onChange={(e) => setHour(Number(e.target.value))} />
         <span>Beban {num(profile.load[hour], 0)} kW · PLTS {num(flow?.invKw ?? 0, 0)} kW</span>
       </div>}
-      {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW.` : ""}</p>}
+      {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW. Hasil kasus ini di semua tegangan sumber: ${VERDICT[caseVerdict(current, study.basis.flow)]}.` : ""}</p>}
       {mode === "jam" && flow && <p className="s2-note">{flow.exchangeKw < -0.05 ? `Dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik).` : `Diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW.`}</p>}
-      {missing.length > 0 && <p className="s2-note is-warn" role="status">{VERDICT.belum}. Yang kurang: {missing.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}.</p>}
+      {basis.gaps.length > 0 && <p className="s2-note is-warn" role="status">{computed ? "Belum bisa dinyatakan lolos, angka di bawah masih memakai anggapan. Yang kurang" : `${VERDICT.belum}. Yang kurang`}: <Gaps list={basis.gaps} act={act} />.</p>}
       <Fixes list={fixes.filter((f) => !f.id.startsWith("resonance") && /^ic[uw]-/.test(f.id) === (mode === "fault"))} />
       <GridDiagram view={view} picked={picked} pick={(id) => setPicked(id === picked ? null : id)} open={(panel) => setOpened(new Set([...opened, panel]))} />
       <div className="kj-legend">
         {mode !== "fault" ? <>{BANDS.map((b) => <span key={b.id}><i style={{ background: bandColour[b.id] }} />{b.label}</span>)}<span>Garis bergerak searah daya aktif. Tegangan batas {V_MIN_PCT} sampai {V_MAX_PCT} %.</span></>
           : <span>Arus hubung singkat tiga fase maksimum di tiap titik.{study.scComplete ? "" : " Tanda ≥: kontribusi inverter belum diketahui."}</span>}
       </div>
-      {picked && <Picked study={study} site={site} id={picked} flow={mode === "fault" ? null : flow} fault={mode === "fault"} go={go} />}
+      {picked && <Picked study={study} site={site} id={picked} flow={mode === "fault" ? null : flow} current={current} fault={mode === "fault"} go={go} />}
 
       <Results study={study} flow={mode === "fault" ? null : flow} fault={mode === "fault"} />
       <Harm study={study} act={act} />
 
       <div className="kj-inputs">
         {groups.map((g) => {
-          const miss = study.scMissing.concat(study.harmMissing, study.cases.flatMap((c) => c.missing)).some((m) => g.fields.some((f) => f.key === m.key));
+          const miss = study.basis.flow.gaps.concat(study.basis.fault.gaps, study.basis.harm.gaps).some((m) => g.fields.some((f) => f.key === m.key));
           return <Fold key={g.id} title={g.title} state={`${g.fields.filter((f) => site[f.key] !== undefined).length} dari ${g.fields.length} terisi`} alert={miss}><SiteFields data={data} fields={g.fields as Field[]} />{g.id === "beban" && data.load && <p className="s2-note">Kosong berarti dari data meter: puncak {num(loads.peakKw ?? NaN, 0)} kW{loads.dayKw !== undefined ? `, siang ${num(loads.dayKw, 0)} kW, siang terendah ${num(loads.dayMinKw ?? NaN, 0)} kW` : ""}.</p>}</Fold>;
         })}
       </div>
     </Screen>
   );
+}
+
+/** What is missing, each a way to its field. */
+function Gaps({ list, act }: { list: readonly Gap[]; act: (g: Gap) => void }) {
+  return <>{list.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}</>;
 }
 
 /** How many fixes there are for what is on screen, and the first of them; the rest are beside. */
@@ -205,11 +210,12 @@ function Fixes({ list }: { list: Suggestion[] }) {
 }
 
 /** The numbers and the formula behind one element of the diagram. */
-function Picked({ study, site, id, flow, fault, go }: { study: Study; site: SiteData; id: string; flow: Flow | null; fault: boolean; go: (m: ModuleId) => void }) {
+function Picked({ study, site, id, flow, current, fault, go }: { study: Study; site: SiteData; id: string; flow: Flow | null; current?: CaseResult; fault: boolean; go: (m: ModuleId) => void }) {
   const [kind, nodeId] = [id.slice(0, 1), id.slice(2)];
   const n = study.net.nodes.find((x) => x.id === nodeId);
   if (!n) return null;
-  const f = n.feed, b = flow?.buses.get(n.id), sc = study.sc?.get(n.id);
+  const f = n.feed, b = flow?.buses.get(n.id), sc = study.sc?.get(n.id), seen = current?.range?.get(n.id), { basis } = study;
+  const range = seen ?? (b ? { vMin: b.vPct, vMax: b.vPct, loadingPct: b.loadingPct, busbarPct: b.busbarPct } : undefined);
   const title = kind === "e" && f ? f.name : n.label;
   return (
     <Section title={title} end={<button type="button" className="s2-link" onClick={() => go(f?.kind === "cable" ? "cable" : "sld")}>{f?.kind === "cable" ? "Buka kabel" : "Buka SLD"}</button>}>
@@ -217,18 +223,21 @@ function Picked({ study, site, id, flow, fault, go }: { study: Study; site: Site
         {f.detail && <Row label="Data" value={f.detail} />}
         <Row label="R dan X" value={`${num(f.r * 1000, 2)} mΩ dan ${num(f.x * 1000, 2)} mΩ`} />
         {b && <><Row label="Arus" value={`${num(b.amps, 1)} A`} /><Row label="Daya" value={`P ${num(b.p, 1)} kW, Q ${num(b.q, 1)} kvar`} /><Row label="Rugi" value={`${num(b.lossKw, 2)} kW`} /></>}
-        {b && b.loadingPct !== null && <Row label={f.amp ? `Beban, dari kemampuan ${num(f.amp, 0)} A` : `Beban, dari ${num(f.kva ?? 0, 0)} kVA`} value={`${num(b.loadingPct, 1)} %`} tone={tone(atMost(b.loadingPct, 100))} />}
+        {b && b.loadingPct !== null && <Row label={f.amp ? `Beban, dari kemampuan ${num(f.amp, 0)} A` : `Beban, dari ${num(f.kva ?? 0, 0)} kVA`} value={`${num(b.loadingPct, 1)} %`} tone={tone(atMost(range!.loadingPct, 100, basis.flow))} />}
         {f.ampNote && <p className="s2-note">{f.ampNote}</p>}
         <p className="s2-note">Aliran daya: V ujung = V pangkal − √3 · I · (R cos φ + X sin φ), diulang sampai tetap. I = S / (√3 · V).</p>
       </> : <>
-        {b && !fault && <><Row label="Tegangan" value={`${num(b.vPct, 2)} % dari ${num(n.kind === "mv" ? MV_VOLTS : study.net.volts, 0)} V`} tone={tone(within(b.vPct, V_MIN_PCT, V_MAX_PCT))} />
-          {b.busbarPct !== null && <Row label={`Busbar, dari ${num(n.busbarA!, 0)} A`} value={`${num(b.busbarPct, 1)} %`} tone={tone(atMost(b.busbarPct, 100))} />}</>}
+        {b && !fault && <><Row label="Tegangan" value={`${num(b.vPct, 2)} % dari ${num(n.kind === "mv" ? MV_VOLTS : study.net.volts, 0)} V`} tone={tone(voltVerdict(range, basis.flow))} />
+          {range && range.vMax - range.vMin > 0.05 && <Row label="Di semua tegangan sumber" value={`${num(range.vMin, 1)} sampai ${num(range.vMax, 1)} %`} />}
+          {b.busbarPct !== null && <Row label={`Busbar, dari ${num(n.busbarA!, 0)} A`} value={`${num(b.busbarPct, 1)} %`} tone={tone(atMost(range!.busbarPct, 100, basis.flow))} />}</>}
         {sc?.ik3 ? <><Row label="Hubung singkat tiga fase" value={`${study.scComplete ? "" : "≥ "}${num(sc.ik3, 2)} kA`} />
           <Row label="Dari jaringan dan inverter" value={`${num(sc.grid ?? 0, 2)} kA + ${num(sc.inverters, 2)} kA`} />
           {sc.ik1 ? <Row label="Satu fase minimum" value={`${num(sc.ik1, 2)} kA`} /> : null}
           <Row label="Impedansi sampai titik ini" value={`${num(Math.hypot(sc.z.r, sc.z.x) * 1000, 2)} mΩ`} />
-          {n.icuKa && <Row label={`Icu ${num(n.icuKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icuKa, study.scComplete)]} tone={tone(atMost(sc.ik3, n.icuKa, study.scComplete))} />}
-          {n.icwKa && <Row label={`Ketahanan busbar ${num(n.icwKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icwKa, study.scComplete)]} tone={tone(atMost(sc.ik3, n.icwKa, study.scComplete))} />}
+          {sc.ip !== null && <Row label="Arus puncak" value={`${num(sc.ip, 1)} kA`} />}
+          {n.icuKa && <Row label={`Icu pemutus ${num(n.icuKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icuKa, basis.fault)]} tone={tone(atMost(sc.ik3, n.icuKa, basis.fault))} />}
+          {n.icwKa && <Row label={`Icw busbar ${num(n.icwKa, 1)} kA`} value={VERDICT[atMost(sc.ik3, n.icwKa, basis.fault)]} tone={tone(atMost(sc.ik3, n.icwKa, basis.fault))} />}
+          {n.ipkKa && <Row label={`Ipk busbar ${num(n.ipkKa, 1)} kA`} value={VERDICT[atMost(sc.ip, n.ipkKa, basis.fault)]} tone={tone(atMost(sc.ip, n.ipkKa, basis.fault))} />}
           <p className="s2-note">IEC 60909: I&quot;k3 = c · Un / (√3 · |Zk|), c = 1,05{site.iscKa ? "; sumber dari arus hubung singkat PLN" : ""}. Inverter menambah arus gangguan datasheetnya.</p></>
           : <p className="s2-note">{VERDICT.belum} di titik ini.</p>}
       </>}
@@ -246,7 +255,10 @@ function Results({ study, flow, fault }: { study: Study; flow: Flow | null; faul
           { head: "Tiga fase (kA)", right: true, cell: (n) => `${study.scComplete ? "" : "≥ "}${num(study.sc!.get(n.id)!.ik3!, 2)}` },
           { head: "Satu fase min (kA)", right: true, cell: (n) => (study.sc!.get(n.id)!.ik1 ? num(study.sc!.get(n.id)!.ik1!, 2) : "-") },
           { head: "Icu (kA)", right: true, cell: (n) => (n.icuKa ? num(n.icuKa, 1) : "-") },
-          { head: "Hasil", cell: (n) => (n.kind === "main" || n.kind === "acdb" ? VERDICT[faultVerdict(n, study.sc!.get(n.id)!.ik3, study.scComplete)] : "-") },
+          { head: "Icw (kA)", right: true, cell: (n) => (n.icwKa ? num(n.icwKa, 1) : "-") },
+          { head: "Puncak (kA)", right: true, cell: (n) => { const v = study.sc!.get(n.id)!.ip; return v === null ? "-" : num(v, 1); } },
+          { head: "Ipk (kA)", right: true, cell: (n) => (n.ipkKa ? num(n.ipkKa, 1) : "-") },
+          { head: "Hasil", cell: (n) => (n.kind === "main" || n.kind === "acdb" ? VERDICT[faultVerdict(n, study.sc!.get(n.id), study.basis.fault)] : "-") },
         ]} />
       </Fold>
     );
@@ -267,16 +279,20 @@ function Results({ study, flow, fault }: { study: Study; flow: Flow | null; faul
 
 /** Current per order against its limit. */
 function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
-  const h = study.harm, orders = h?.orders ?? [];
+  const h = study.harm, orders = h?.orders ?? [], total = totalVerdicts(study), { tdd } = study, gaps = study.basis.harm.gaps;
+  const pct = (v: number | null) => (v === null ? VERDICT.belum : `${num(v, 2)} %`);
   return (
     <div id="kj-harm"><Section title="Harmonisa di titik sambung">
-      {study.harmMissing.length > 0 && <p className="s2-note is-warn">{VERDICT.belum}{orders.length ? " seluruhnya" : ""}. Yang kurang: {study.harmMissing.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}.</p>}
+      {gaps.length > 0 && <p className="s2-note is-warn">{VERDICT.belum}{orders.length ? " lolos" : ""}. Yang kurang: <Gaps list={gaps} act={act} />.</p>}
       {study.thdOnly && <p className="s2-note">Hanya THDi {num(study.thdOnly.thdPct, 2)} % yang diketahui. {study.thdOnly.tddMaxPct === null ? "TDD belum bisa dibatasi tanpa beban puncak." : `TDD paling besar ${num(study.thdOnly.tddMaxPct, 2)} % (batas ${TDD_MAX_PCT} %).`} Batas tiap orde, distorsi tegangan dan resonansi tidak bisa disimpulkan tanpa spektrum.</p>}
       {orders.length > 0 && <>
         <HarmonicsChart orders={orders} ilA={study.ilA} />
-        <Row label={`TDD (batas ${TDD_MAX_PCT} %)`} value={h!.tddPct === null ? VERDICT.belum : `${num(h!.tddPct, 2)} %`} tone={tone(atMost(h!.tddPct, TDD_MAX_PCT))} />
-        <Row label={`Distorsi tegangan total (batas ${THDV_MAX_PCT} %)`} value={h!.thdvPct === null ? VERDICT.belum : `${num(h!.thdvPct, 2)} %`} tone={tone(atMost(h!.thdvPct, THDV_MAX_PCT))} />
-        {h!.resonance !== null && <Row label="Resonansi kapasitor bank" value={`sekitar orde ${num(h!.resonance, 1)}`} tone="warn" />}
+        <Row label={`TDD terburuk (batas ${TDD_MAX_PCT} %)`} value={`${pct(h!.tddPct)}, ${VERDICT[total.tdd]}`} tone={tone(total.tdd)} />
+        <Row label={`Terhadap arus beban puncak${tdd.loadA === null ? "" : ` ${num(tdd.loadA, 0)} A`}`} value={pct(tdd.loadPct)} />
+        <Row label={`Terhadap arus nominal PLTS ${num(tdd.pvA, 0)} A`} value={pct(tdd.pvPct)} />
+        <p className="s2-note">Aturan tidak menetapkan arus mana yang dipakai untuk TDD. Yang dinilai yang terburuk.</p>
+        <Row label={`Distorsi tegangan total (batas ${THDV_MAX_PCT} %)`} value={`${pct(h!.thdvPct)}, ${VERDICT[total.thdv]}`} tone={tone(total.thdv)} />
+        {h!.resonances.map((r) => <Row key={r.kvar} label={`Resonansi, kapasitor ${num(r.kvar, 0)} kvar`} value={`sekitar orde ${num(r.order, 1)}`} tone="warn" />)}
       </>}
     </Section></div>
   );
@@ -285,7 +301,7 @@ function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
 /** The engineer's signature. It names what was looked at, and lapses when that changes. */
 function SignOff({ study, save }: { study: Study; save: (p: Partial<SiteData>) => Promise<string | null> }) {
   const [name, setName] = useState(""), [no, setNo] = useState(""), [error, setError] = useState<string | null>(null);
-  const gap = study.scMissing[0] ?? study.cases.flatMap((c) => c.missing)[0] ?? study.harmMissing[0] ?? (study.scComplete ? undefined : { text: "Arus hubung singkat maksimum inverter" });
+  const gap = study.basis.fault.gaps[0] ?? study.basis.flow.gaps[0] ?? study.basis.harm.gaps[0];
   if (study.signed) return (
     <Section title="Pemeriksaan ahli">
       <Row label="Diperiksa" value={study.signed.name} tone="ok" /><Row label="Sertifikat" value={study.signed.no} /><Row label="Tanggal" value={study.signed.at} />

@@ -36,6 +36,7 @@ import { joinList, joinText } from "../joins";
 import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { mountingSheets } from "./mountingSheets";
+import { dutyOf, icuText } from "../grid/fault";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
@@ -244,7 +245,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       const mine = many ? rows.filter((r) => r.panel === k) : rows, base = many ? `EL-001-P${k + 1}` : "EL-001";
       for (let page = 0; page < Math.ceil(mine.length / PER_SHEET); page++) {
         const p = new Pen(), first = !page && !k;
-        drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, service, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
+        drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, icu: icuText(dutyOf(d, mine[0].panel, mine[0].vac)), service, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
         panes(p, TITLE.y);
         table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acIzA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", s.optimiser ? (s.optimiser.iOut === null ? "belum ada" : `${num(s.optimiser.iOut, 1)} A`) : `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`]]) });
         let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"), !!s.optimiser);
@@ -283,7 +284,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   routePlans({ id: "earth", no: "EL-003", title: "Pembumian dan bonding", kind: "earth", table: earth, signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, { l: "BONDING", as: "ring", t: `Titik bonding ${rail} ke PE` }, ...(plan.cables.length ? [{ l: "PE", t: "PE, satu jalur dengan kabel AC" } as Sign] : [])], notes: [...earth.notes, "Semua bagian konduktif terbuka yang dibumikan terhubung ekuipotensial ke satu titik.", ...placeNote], missing: [...(d.pins?.some((q) => q.kind === "electrode") || d.site.earthRods ? [] : [{ key: "earthRods" as const, text: "Jumlah elektroda bumi" }]), ...(d.site.earthMm2 ? [] : [{ key: "earthMm2" as const, text: "Penampang penghantar pembumian" }]), ...(d.rodOhm === null ? [{ text: "Ukuran batang elektroda dan resistivitas tanah", to: "cad" as const }] : []), ...gap.electrode, ...gap.pe, ...lightning(d.site).missing, ...placeGap] });
   if (s && strings && rows.length) {
     const p = new Pen();
-    const y = table(p, 24, 14, 382, calculations(s, rows, prot, d.site, service), 6);
+    const y = table(p, 24, 14, 382, calculations(s, rows, prot, d.site, service, dutyOf(d, undefined, rows[0].vac)), 6);
     p.lines(24, y + 5, 200, `ρ pada 70 °C: tembaga 0,0217, aluminium 0,0355 Ω·mm²/m. Modul ${s.moduleSpec.model}, inverter ${s.inverter.model}. Baris drop tegangan dan arus memakai inverter dengan nilai terbesar.`);
     drafts.push({ id: "calc", no: "EL-004", title: "Hitungan listrik", type: "Hitungan", scale: null, missing: gap.short, pen: p });
     addThreeLine();

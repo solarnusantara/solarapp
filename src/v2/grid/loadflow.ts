@@ -1,7 +1,7 @@
 // Load flow of a radial three-phase network, balanced, by backward and forward sweep. Each node carries the branch
 // that feeds it, so the network is a tree and nothing else.
 export interface Branch { /** Ohm per phase on the node's side. */ r: number; x: number; /** Ideal ratio in front of the impedance, for a transformer tap: 1,025 raises the voltage 2,5 %. */ boost?: number }
-export interface LfNode { id: string; /** Empty for the source. */ parent: string | null; feed?: Branch; /** Three-phase power taken here, kW and kvar. Negative gives. */ p?: number; q?: number }
+export interface LfNode { id: string; /** Empty for the source. */ parent: string | null; feed?: Branch; /** Three-phase power taken here, kW and kvar. Negative gives. */ p?: number; q?: number; /** Shunt susceptance per phase, S: a capacitor bank. */ b?: number }
 export interface LfBus { /** Line to line, volt. */ v: number; angle: number; /** Current in the feeding branch, A, and the power arriving through it (negative: it leaves towards the source). */ amps: number; p: number; q: number; lossKw: number; lossKvar: number }
 export interface LfResult { buses: Map<string, LfBus>; converged: boolean; iterations: number; lossKw: number; lossKvar: number }
 
@@ -30,7 +30,10 @@ export function loadFlow(nodes: LfNode[], volts: number, maxIterations = 100): L
   const amps: C[] = list.map(() => [0, 0]);
   let iterations = 0, converged = false;
   const currents = () => {
-    list.forEach((n, i) => { amps[i] = n.p || n.q ? conj(div([((n.p ?? 0) * 1000) / 3, ((n.q ?? 0) * 1000) / 3], v[i])) : [0, 0]; });
+    list.forEach((n, i) => {
+      amps[i] = n.p || n.q ? conj(div([((n.p ?? 0) * 1000) / 3, ((n.q ?? 0) * 1000) / 3], v[i])) : [0, 0];
+      if (n.b) amps[i] = add(amps[i], mul([0, n.b], v[i]));
+    });
     for (let i = list.length - 1; i > 0; i--) if (parent[i] >= 0) amps[parent[i]] = add(amps[parent[i]], k(amps[i], list[i].feed?.boost ?? 1));
   };
   while (iterations < maxIterations && !converged) {

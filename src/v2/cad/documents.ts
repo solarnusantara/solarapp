@@ -3,7 +3,8 @@ import type { ElectricalSolution } from "../../electricalEngine";
 import type { StudioDesign } from "../design";
 import { SHEET_OF, type ReqState } from "../grid/require";
 import { capacityClass } from "./classes";
-import { filled, shortCircuit, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { filled, type Gap, type SiteData, type SiteKey } from "../siteData";
+import type { Duty } from "../grid/fault";
 import { layingText, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
 import type { SheetTable } from "../sheets";
@@ -62,11 +63,11 @@ export function designBasis(d: StudioDesign, s: Pick<ElectricalSolution, "tMinC"
 }
 
 /** Every electrical result with its rule and the numbers that went in, so a reviewer can redo it by hand. */
-export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: Protection[], site: SiteData, service: ServiceCable | null): T {
+export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: Protection[], site: SiteData, service: ServiceCable | null, duty: Duty | null): T {
   const m = s.moduleSpec, n = s.chosenModulesPerString, inv = s.inverter, v = (x: number | null, k: number, u: string) => (x === null ? "belum ada" : `${num(x, k)} ${u}`);
   const worst = <K extends "ibA" | "dcDropPct" | "acDropPct">(k: K) => rows.reduce((a, r) => ((r[k] ?? -1) > (a[k] ?? -1) ? r : a), rows[0]);
   const ib = worst("ibA"), dc = worst("dcDropPct"), ac = worst("acDropPct"), p = prot[ib.index], ok = (b: boolean | null) => (b === null ? "Data kurang" : b ? "Lolos" : "Tidak lolos"), input = inv.maxDcCurrentA / Math.max(1, inv.totalDcInputs), pe = peSizeMm2(s.acCable.sizeMm2), k = ac.threePhase ? "√3" : "2";
-  const short = shortCircuit(site, ib.vac), fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
+  const fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
   const sheet: T = { title: "Hitungan listrik, keadaan terberat", widths: [0.17, 0.23, 0.29, 0.1, 0.13, 0.08], head: ["Hal", "Rumus", "Angka masuk", "Hasil", "Batas", "Hasil cek"], rows: [
     ["Voc string, dingin", "n × Voc × (1 + βVoc × (Tmin − 25))", `${n} × ${num(m.voc, 2)} V × (1 + ${neg(m.tempCoeffVoc, 3)} % × ${neg(s.tMinC - 25, 0)})`, v(s.stringVocColdV, 1, "V"), `≤ ${num(inv.maxDcVoltageV)} V`, ok(s.stringVocColdV <= inv.maxDcVoltageV)],
     ["Vmp string, panas", "n × Vmp × (1 + γPmax × (Tsel − 25))", `${n} × ${num(m.vmp, 2)} V × (1 + ${neg(m.tempCoeffPmax, 3)} % × ${neg(s.tMaxCellC - 25, 0)})`, v(s.stringVmpHotV, 1, "V"), `≥ ${num(inv.mpptVoltageRangeV[0])} V`, ok(s.stringVmpHotV >= inv.mpptVoltageRangeV[0])],
@@ -82,7 +83,7 @@ export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: P
     [sums.length > 1 ? `Incomer ACDB-${full + 1}, terberat` : "Incomer ACDB", "In ≥ 1,25 × ΣIb", `1,25 × ${num(total, 1)} A = ${num(1.25 * total, 1)} A`, v(pf.incomerA, 0, "A"), "deret IEC 60947", ok(pf.incomerA !== null)],
     ["SPD AC", "Uc ≥ 1,1 × U0", `U0 ${num(ib.threePhase ? ib.vac / Math.sqrt(3) : ib.vac, 0)} V`, v(prot[0].spdUc, 0, "V"), "", ok(prot[0].spdUc !== null)],
     ...(service ? [["Kabel ACDB ke LVMDP", "Σ KHA ≥ In incomer; drop ≤ 2 %", `L ${num(service.lengthM, 1)} m, ${serviceText(service)}`, `${num(service.izA)} A, ${num(service.dropPct, 2)} %`, `≥ ${v(prot[0].incomerA, 0, "A")}`, "Lolos"]] : []),
-    short ? ["Arus hubung singkat", short.from === "PLN" ? "Data PLN" : "1,05 × S / (√3 × U × uk)", short.from === "PLN" ? "Di titik sambung" : `S ${num(site.trafoKva)} kVA, U ${num(ib.vac)} V, uk ${num(site.trafoUkPct, 2)} %`, `${num(short.ka, 1)} kA`, "Icu pemutus tidak boleh di bawahnya", "Syarat beli"]
+    duty ? ["Arus hubung singkat", "IEC 60909", duty.from, `${num(duty.ka, 1)} kA`, "Icu pemutus tidak boleh di bawahnya", duty.firm ? "Syarat beli" : "Perkiraan"]
       : ["Kapasitas putus", "Icu ≥ arus hubung singkat", "Belum ada data PLN atau trafo", "belum ada", "", "Data kurang"]] };
   const o = s.optimiser;
   if (!o) return sheet;

@@ -4,18 +4,21 @@ import type { StudioDesign } from "../design";
 import { num } from "../format";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { loadOf, type LoadChoice } from "../load";
-import type { Gap, SiteData } from "../siteData";
-import { harmonics, parseSpectrum, type Harmonics } from "./harmonics";
-import { V_MAX_PCT, V_MIN_PCT } from "./limits";
+import { STUDY_GROUPS, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { faultsOf, impedanceNeeds, inverterFaultA, need } from "./fault";
+import { harmonics, parseSpectrum, rss, stepped, type Harmonics, type Order } from "./harmonics";
+import { HARM_NEEDED, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
-import { MV_VOLTS, buildNetwork, zTo, type GridNode, type Network } from "./network";
-import { shortCircuits, type ScBus } from "./short";
-import { atMost, fingerprint, worstOf, type Verdict } from "./verdict";
+import { buildNetwork, gridMva, zTo, type GridNode, type Network } from "./network";
+import type { ScBus } from "./short";
+import { atMost, basisOf, fingerprint, within, worstOf, type Basis, type Verdict } from "./verdict";
 
-export type CaseId = "puncak" | "siang" | "normal" | "ekspor";
-export const CASES: Array<{ id: CaseId; label: string; short: string; load: "peakKw" | "dayMinKw" | "dayKw"; pv: boolean }> = [
-  { id: "puncak", label: "PLTS mati, beban puncak", short: "Beban puncak", load: "peakKw", pv: false },
+export type CaseId = "puncak" | "siang" | "sepi" | "normal" | "ekspor";
+/** `low`: the source voltage and capacitor shown for the case; every case is judged at all of them. */
+export const CASES: Array<{ id: CaseId; label: string; short: string; load: "peakKw" | "dayMinKw" | "dayKw"; pv: boolean; low?: boolean }> = [
+  { id: "puncak", label: "PLTS mati, beban puncak", short: "Beban puncak", load: "peakKw", pv: false, low: true },
   { id: "siang", label: "PLTS penuh, beban siang terendah", short: "Siang sepi", load: "dayMinKw", pv: true },
+  { id: "sepi", label: "PLTS mati, beban siang terendah", short: "Sepi tanpa PLTS", load: "dayMinKw", pv: false },
   { id: "normal", label: "PLTS penuh, beban normal", short: "Siang normal", load: "dayKw", pv: true },
   { id: "ekspor", label: "Dengan batas ekspor, beban siang terendah", short: "Batas ekspor", load: "dayMinKw", pv: true },
 ];
@@ -26,14 +29,20 @@ export interface StudyInput { design: StudioDesign; site?: SiteData; load?: Load
 
 export interface BusResult { vPct: number; amps: number; /** Positive: from the source towards this node. */ p: number; q: number; lossKw: number; loadingPct: number | null; busbarPct: number | null }
 export interface Flow { buses: Map<string, BusResult>; /** Positive: bought from PLN. */ exchangeKw: number; invKw: number; loadKw: number; lossKw: number; converged: boolean }
-export interface CaseResult { id: CaseId; label: string; short: string; flow: Flow | null; missing: Gap[] }
-export interface Finding { node: string; text: string; bad: boolean }
+/** The hardest one node sees in a case, over both source voltages and the capacitor off and on. */
+export interface Range { vMin: number; vMax: number; loadingPct: number | null; busbarPct: number | null }
+export interface CaseResult { id: CaseId; label: string; short: string; flow: Flow | null; range: Map<string, Range> | null; converged: boolean; missing: Gap[] }
+export type Check = "vHigh" | "vLow" | "load" | "busbar" | "icu" | "icw" | "ipk" | "cap" | "conv";
+export interface Finding { node: string; check: Check; text: string; bad: boolean }
 export interface Study {
   net: Network; cases: CaseResult[]; findings: Finding[];
   sc: Map<string, ScBus> | null; scMissing: Gap[];
-  /** Fault currents on the 20 kV side, kA. */ mvKa: number | null;
-  harm: Harmonics | null; harmMissing: Gap[]; /** Only the total distortion is known: the most the TDD can be. */ thdOnly: { thdPct: number; tddMaxPct: number | null } | null; ilA: number | null;
+  /** Fault currents on the 20 kV side, kA, and the short circuit power there, MVA. */ mvKa: number | null; mvMva: number | null;
+  harm: Harmonics | null; harmMissing: Gap[]; /** Only the total distortion is known: the most the TDD can be. */ thdOnly: { thdPct: number; tddMaxPct: number | null } | null;
+  /** Demand current the harmonics are judged against: the smaller of load and plant, which is the harder. */ ilA: number;
+  /** TDD against each of the two, since the regulation does not say which current is meant. */ tdd: { loadA: number | null; loadPct: number | null; pvA: number; pvPct: number | null };
   assumed: string[];
+  /** Everything each kind of result still lacks or assumes: no result of that kind is a pass while any is left. */ basis: { flow: Basis; fault: Basis; harm: Basis };
   /** False while the inverters' share of a fault is unknown: the currents are then only a lower bound. */ scComplete: boolean;
   /** What a sign-off covers, the sign-off that still holds, and whether an older one has lapsed. */ key: string; signed: SiteData["engSign"] | null; lapsed: boolean;
 }
@@ -55,22 +64,23 @@ export function inverterPower(net: Network, site: SiteData): Array<{ node: strin
   });
 }
 
-/** One load flow. `invKw`: what all inverters together give, shared by their size; `limitKw`: most that may leave. */
-export function solve(net: Network, site: SiteData, o: { id?: CaseId; loadKw: number; loadPf: number; invKw?: number; limitKw?: number; capacitor?: boolean; extra?: Extra[] }): Flow {
+export interface SolveIn { id?: CaseId; loadKw: number; loadPf: number; /** What all inverters together give, shared by their size. */ invKw?: number; /** Most that may leave. */ limitKw?: number; /** Capacitor switched in, kvar at nominal voltage. */ capKvar?: number; /** Source voltage, percent. */ sourcePct?: number; extra?: Extra[] }
+/** One load flow. */
+export function solve(net: Network, site: SiteData, o: SolveIn): Flow {
   const units = inverterPower(net, site), full = units.reduce((a, u) => a + u.p, 0), asked = o.invKw === undefined ? full : Math.min(full, Math.max(0, o.invKw));
   const run = (share: number): Flow => {
     const at = new Map<string, { p: number; q: number }>(), put = (id: string, p: number, q: number) => { const x = at.get(id) ?? { p: 0, q: 0 }; at.set(id, { p: x.p + p, q: x.q + q }); };
     put(net.loadAt, o.loadKw, o.loadKw * tanOf(o.loadPf));
-    // The capacitor bank is switched by its own controller: counted at the peak load only.
-    if (o.capacitor && site.capKvar) put(net.loadAt, 0, -site.capKvar);
     for (const u of units) put(u.node, -u.p * share, u.q * share);
     for (const e of o.extra ?? []) put(e.bus, -(typeof e.pKw === "number" ? e.pKw : (o.id && e.pKw[o.id]) ?? 0), -(e.qKvar ?? 0));
-    const nodes: LfNode[] = net.nodes.map((n) => ({ id: n.id, parent: n.parent, feed: n.feed, ...at.get(n.id) }));
-    const r = loadFlow(nodes, net.volts * ((site.sourcePct ?? 100) / 100));
+    // A capacitor is a susceptance: what it gives goes with the square of the voltage.
+    const nodes: LfNode[] = net.nodes.map((n) => ({ id: n.id, parent: n.parent, feed: n.feed, ...at.get(n.id), ...(o.capKvar && n.id === net.loadAt ? { b: (o.capKvar * 1000) / net.volts ** 2 } : {}) }));
+    const r = loadFlow(nodes, net.volts * ((o.sourcePct ?? site.sourcePct ?? 100) / 100));
     const buses = new Map<string, BusResult>();
     for (const n of net.nodes) {
       const b = r.buses.get(n.id)!, f = n.feed;
-      const loadingPct = f?.amp ? (b.amps / f.amp) * 100 : f?.kva ? (Math.hypot(b.p, b.q) / f.kva) * 100 : null;
+      // A cable by its carrying capacity, a transformer by its rated current.
+      const amp = f?.amp ?? (f?.kva ? (f.kva * 1000) / (SQ3 * net.volts) : 0), loadingPct = amp ? (b.amps / amp) * 100 : null;
       // Everything that flows into the busbar, or out of it, whichever is more.
       let busbarPct: number | null = null;
       if (n.busbarA) {
@@ -94,91 +104,136 @@ export function solve(net: Network, site: SiteData, o: { id?: CaseId; loadKw: nu
   return flow;
 }
 
-const nameOf = (n: GridNode) => n.label;
-/** A panel stands the fault only if its breakers can break it and its busbar carries it, each rating that is given. */
-export const faultVerdict = (n: GridNode, ik3: number | null | undefined, complete: boolean): Verdict => worstOf([atMost(ik3, n.icuKa, complete), ...(n.icwKa ? [atMost(ik3, n.icwKa, complete)] : [])]);
-/** What in one load flow passes a limit or a rating. */
-export function findingsOf(net: Network, flow: Flow, when: string): Finding[] {
-  const out: Finding[] = [];
-  for (const n of net.nodes) {
-    const b = flow.buses.get(n.id)!;
-    if (b.vPct > V_MAX_PCT + 1e-9) out.push({ node: n.id, bad: true, text: `Tegangan ${nameOf(n)} ${num(b.vPct, 1)} %, di atas ${V_MAX_PCT} % (${when})` });
-    if (b.vPct < V_MIN_PCT - 1e-9) out.push({ node: n.id, bad: true, text: `Tegangan ${nameOf(n)} ${num(b.vPct, 1)} %, di bawah ${V_MIN_PCT} % (${when})` });
-    if (b.loadingPct !== null && b.loadingPct > 100) out.push({ node: n.id, bad: true, text: `${n.feed!.name} terbebani ${num(b.loadingPct)} % (${when})` });
-    if (b.busbarPct !== null && b.busbarPct > 100) out.push({ node: n.id, bad: true, text: `Busbar ${nameOf(n)} terbebani ${num(b.busbarPct)} % (${when})` });
+const most = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+function rangeOf(flows: Flow[]): Map<string, Range> {
+  const out = new Map<string, Range>();
+  for (const f of flows) for (const [id, b] of f.buses) {
+    const r = out.get(id);
+    out.set(id, r ? { vMin: Math.min(r.vMin, b.vPct), vMax: Math.max(r.vMax, b.vPct), loadingPct: most(r.loadingPct, b.loadingPct), busbarPct: most(r.busbarPct, b.busbarPct) } : { vMin: b.vPct, vMax: b.vPct, loadingPct: b.loadingPct, busbarPct: b.busbarPct });
   }
-  if (!flow.converged) out.push({ node: "source", bad: true, text: `Perhitungan tidak konvergen (${when}): periksa beban dan ukuran kabel` });
   return out;
 }
+
+export const voltVerdict = (r: Range | undefined, basis: Basis): Verdict => (r ? worstOf([within(r.vMin, V_MIN_PCT, V_MAX_PCT, basis), within(r.vMax, V_MIN_PCT, V_MAX_PCT, basis)]) : "belum");
+/** A case passes when every voltage, cable, transformer and busbar does; a flow that did not settle does not pass. */
+export function caseVerdict(c: CaseResult, basis: Basis): Verdict {
+  if (!c.range) return "belum";
+  if (!c.converged) return "gagal";
+  return worstOf([...c.range.values()].flatMap((r) => [voltVerdict(r, basis), ...(r.loadingPct === null ? [] : [atMost(r.loadingPct, 100, basis)]), ...(r.busbarPct === null ? [] : [atMost(r.busbarPct, 100, basis)])]));
+}
+/** A panel stands the fault only if its breakers can break it and its busbar carries it, thermally and at the peak. */
+export const faultVerdict = (n: GridNode, bus: ScBus | undefined, basis: Basis): Verdict => worstOf([atMost(bus?.ik3, n.icuKa, basis), atMost(bus?.ik3, n.icwKa, basis), atMost(bus?.ip, n.ipkKa, basis)]);
+export const orderVerdict = (o: Order, basis: Basis): Verdict => worstOf([atMost(o.pct, o.limitPct, basis), atMost(o.vPct, VH_MAX_PCT, basis)]);
+/** The two totals of the harmonics. */
+export const totalVerdicts = (s: Study): { tdd: Verdict; thdv: Verdict } => ({ tdd: atMost(s.harm?.tddPct, TDD_MAX_PCT, s.basis.harm), thdv: atMost(s.harm?.thdvPct, THDV_MAX_PCT, s.basis.harm) });
+
+/** What in one case passes a limit or a rating. */
+export function findingsOf(net: Network, c: CaseResult): Finding[] {
+  const out: Finding[] = [], when = c.short.toLowerCase(), add = (node: string, check: Check, text: string) => out.push({ node, check, bad: true, text: `${text} (${when})` });
+  for (const n of net.nodes) {
+    const r = c.range?.get(n.id);
+    if (!r) continue;
+    if (r.vMax > V_MAX_PCT + 1e-9) add(n.id, "vHigh", `Tegangan ${n.label} ${num(r.vMax, 1)} %, di atas ${V_MAX_PCT} %`);
+    if (r.vMin < V_MIN_PCT - 1e-9) add(n.id, "vLow", `Tegangan ${n.label} ${num(r.vMin, 1)} %, di bawah ${V_MIN_PCT} %`);
+    if (r.loadingPct !== null && r.loadingPct > 100) add(n.id, "load", `${n.feed!.name} terbebani ${num(r.loadingPct)} %`);
+    if (r.busbarPct !== null && r.busbarPct > 100) add(n.id, "busbar", `Busbar ${n.label} terbebani ${num(r.busbarPct)} %`);
+  }
+  if (c.range && !c.converged) add("source", "conv", "Perhitungan tidak konvergen, periksa beban dan ukuran kabel");
+  return out;
+}
+
+/** Every typed value the study reads; a sign-off lapses when any of them changes. */
+const keys = (): SiteKey[] => [...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key)), "trafoKva", "trafoUkPct", "iscKa", "iscKaAt", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz"];
 
 export function study(o: StudyInput): Study | null {
   const site = o.site ?? o.design.site, net = buildNetwork(o.design, site, o.acCableId);
   if (!net) return null;
-  const loads = loadsOf(site, o.load), pfGap: Gap[] = site.loadPf ? [] : [{ text: "Faktor daya beban", key: "loadPf" }], assumed = [...net.assumed];
-  const pf = site.invPf;
+  const loads = loadsOf(site, o.load), assumed = [...net.assumed], pf = site.invPf;
+  const pfGap: Gap[] = need(site, "loadPf");
   if (pf === undefined) assumed.push("Faktor daya inverter belum diisi: dihitung cos φ 1,00.");
   else if (pf < 1 && !site.invPfMode) assumed.push("Arah daya reaktif inverter belum dipilih: dianggap menyerap.");
-  if (!site.sourcePct) assumed.push("Tegangan sumber tanpa beban dianggap 100 % dari nominal.");
-  assumed.push("PLTS penuh = daya AC nominal tiap inverter, paling besar sebesar daya DC-nya.");
+  if (!site.sourcePct || !site.sourceMinPct) assumed.push("Tegangan sumber yang belum diisi dianggap 100 % dari nominal.");
+  assumed.push("Tiap kasus dinilai pada tegangan sumber tertinggi dan terendah.", "PLTS penuh = daya AC nominal tiap inverter, paling besar sebesar daya DC-nya.");
   if (o.load && (site.loadDayMinKw === undefined || site.loadNormalKw === undefined) && o.load.dayMinKw !== undefined) assumed.push("Beban siang dari data meter: terendah dan rata-rata antara pukul 08.00 dan 16.00.");
-  if (site.capKvar) assumed.push("Kapasitor bank dihitung aktif hanya pada kasus beban puncak.");
+  if (site.capKvar) assumed.push("Kapasitor bank dinilai mati dan hidup penuh di tiap kasus (tegangan di antaranya berada di antara keduanya), sebagai suseptansi tetap.");
 
+  const sources = [...new Set([site.sourcePct ?? 100, site.sourceMinPct ?? 100])], caps = site.capKvar ? [0, site.capKvar] : [0];
+  const hi = Math.max(...sources), lo = Math.min(...sources);
   const cases: CaseResult[] = [], findings: Finding[] = [];
   for (const k of CASES) {
     const kw = loads[k.load];
     if (k.id === "ekspor" && site.exportKw === undefined) continue;
     const missing: Gap[] = [...net.flowGaps, ...(kw === undefined ? [LOAD_GAP[k.load]] : []), ...pfGap];
-    const flow = missing.length ? null : solve(net, site, { id: k.id, loadKw: kw!, loadPf: site.loadPf!, invKw: k.pv ? undefined : 0, limitKw: k.id === "ekspor" ? site.exportKw : undefined, capacitor: k.id === "puncak", extra: o.extra });
-    cases.push({ id: k.id, label: k.label, short: k.short, flow, missing });
-    if (flow) findings.push(...findingsOf(net, flow, k.short.toLowerCase()));
+    let flow: Flow | null = null, all: Flow[] = [];
+    if (!missing.length) {
+      const at = (sourcePct: number, capKvar: number) => solve(net, site, { id: k.id, loadKw: kw!, loadPf: site.loadPf!, invKw: k.pv ? undefined : 0, limitKw: k.id === "ekspor" ? site.exportKw : undefined, capKvar, sourcePct, extra: o.extra });
+      flow = at(k.low ? lo : hi, k.low ? 0 : caps.at(-1)!);
+      all = [flow, ...sources.flatMap((s) => caps.map((q) => at(s, q)))];
+    }
+    const result: CaseResult = { id: k.id, label: k.label, short: k.short, flow, range: flow ? rangeOf(all) : null, converged: all.every((f) => f.converged), missing };
+    cases.push(result);
+    findings.push(...findingsOf(net, result));
   }
 
-  // Fault currents. The inverters add what their datasheet says, scaled by rated current where types differ.
-  const scMissing = [...net.scGaps];
-  const faultA = (site.invFaultA ? net.rows.reduce((a, r) => a + site.invFaultA! * (r.ibA / net.rows[0].ibA), 0) : 0) + (o.extra ?? []).reduce((a, e) => a + (e.faultA ?? 0), 0);
-  if (!site.invFaultA) assumed.push("Kontribusi inverter ke arus hubung singkat belum dihitung: isi arus hubung singkat maksimum inverter.");
+  // Fault currents.
+  const scMissing = [...net.scGaps], { sc, mvKa } = faultsOf(net, site, (o.extra ?? []).reduce((a, e) => a + (e.faultA ?? 0), 0));
+  if (!inverterFaultA(net, site)) assumed.push("Kontribusi inverter ke arus hubung singkat belum dihitung: isi arus hubung singkat maksimum inverter.");
   else if (new Set(net.rows.map((r) => r.inverter.id)).size > 1) assumed.push("Arus hubung singkat tipe inverter lain diskalakan menurut arus nominalnya.");
-  const sc = scMissing.length ? null : shortCircuits(net.nodes.map((n) => ({ id: n.id, parent: n.parent, max: n.feed?.sc, loop: n.feed?.loop })), net.volts, faultA);
   const tn = !!site.earthing?.startsWith("TN");
   if (sc && !tn) { for (const b of sc.values()) b.ik1 = null; assumed.push(site.earthing ? `Sistem ${site.earthing}: arus gangguan satu fase tidak dihitung dari impedansi loop.` : "Sistem pembumian belum diisi: arus gangguan satu fase minimum belum dihitung."); }
-  else if (sc) assumed.push("Arus satu fase minimum: loop fase dan PE pada 70 °C, c = 0,95, tanpa kontribusi inverter.");
-  // The 20 kV bus was worked out as seen from the low voltage side; its currents are given at its own voltage here,
-  // and only when the utility said how strong the network is. No fault loop of one phase there.
-  const zMv = sc?.get("mv"), ratio = net.volts / MV_VOLTS, mvKa = zMv?.ik3 && site.gridSkMva ? zMv.ik3 * ratio : null;
-  if (zMv) Object.assign(zMv, { ik3: mvKa, ik1: null, grid: zMv.grid === null || mvKa === null ? null : zMv.grid * ratio, inverters: zMv.inverters * ratio });
+  else if (sc) assumed.push("Arus satu fase minimum (IEC 60909): c = 0,95, loop fase dan PE pada suhu akhir gangguan (PVC 160 °C, XLPE 250 °C), jaringan di belakang trafo Dyn 2/3 dari Z1, tanpa inverter. Perlu daya hubung singkat jaringan.");
+  const mvMva = gridMva(site);
+  if (mvMva !== null && mvMva > MV_CAP_MVA) findings.push({ node: "mv", check: "cap", bad: true, text: `Daya hubung singkat di 20 kV ${num(mvMva, 0)} MVA, di atas ${MV_CAP_MVA} MVA yang dibolehkan PC 3.2: cocokkan dengan PLN` });
+  if (mvMva !== null) assumed.push("Studi hubung singkat satu fase ke tanah di simpul distribusi (PC 3.2) tidak dihitung: perlu ahli.");
   if (sc) for (const n of net.nodes) {
     const b = sc.get(n.id)!;
     if (!b.ik3 || !(n.kind === "main" || n.kind === "acdb")) continue;
-    if (atMost(b.ik3, n.icuKa) === "gagal") findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas Icu pemutus ${num(n.icuKa!, 1)} kA` });
-    if (atMost(b.ik3, n.icwKa) === "gagal") findings.push({ node: n.id, bad: true, text: `Arus hubung singkat ${n.label} ${num(b.ik3, 1)} kA, di atas ketahanan busbar ${num(n.icwKa!, 1)} kA` });
+    const over = (check: Check, value: number | null, limit: number | undefined, what: string) => { if (value !== null && limit && value > limit + 1e-9) findings.push({ node: n.id, check, bad: true, text: `Arus hubung singkat ${n.label} ${num(value, 1)} kA, di atas ${what} ${num(limit, 1)} kA` }); };
+    over("icu", b.ik3, n.icuKa, "Icu pemutus"); over("icw", b.ik3, n.icwKa, "Icw busbar"); over("ipk", b.ip, n.ipkKa, "Ipk busbar (nilai puncak)");
   }
 
-  // Harmonics. The demand current is the customer's peak, or the plant's own current where that is larger.
+  // Harmonics, against the demand current that makes them look worst.
   const { orders, bad } = parseSpectrum(site.harmSpectrum ?? ""), ratedA = net.rows.map((r) => r.ibA), plantA = ratedA.reduce((a, b) => a + b, 0);
-  const loadA = loads.peakKw !== undefined && site.loadPf ? (loads.peakKw * 1000) / (SQ3 * net.volts * site.loadPf) : null, ilA = loadA === null ? null : Math.max(loadA, plantA);
+  const loadA = loads.peakKw !== undefined && site.loadPf ? (loads.peakKw * 1000) / (SQ3 * net.volts * site.loadPf) : null, ilA = Math.min(loadA ?? plantA, plantA);
   const extraH = (o.extra ?? []).flatMap((e) => (e.harmonicsA ? [e.harmonicsA] : []));
-  const harmMissing: Gap[] = [];
+  const harmMissing: Gap[] = net.flowGaps.filter((g) => g.to);
   if (!orders.size && !extraH.length) harmMissing.push({ text: "Spektrum arus harmonisa inverter", key: "harmSpectrum" });
   if (bad.length) harmMissing.push({ text: `Spektrum tidak terbaca: ${bad.slice(0, 3).join(", ")}`, key: "harmSpectrum" });
-  if (orders.size && !site.harmSource) harmMissing.push({ text: "Sumber spektrum harmonisa", key: "harmSource" });
-  if (ilA === null) harmMissing.push(loads.peakKw === undefined ? LOAD_GAP.peakKw : pfGap[0]);
+  if (orders.size) {
+    const left = HARM_NEEDED.filter((h) => !orders.has(h)), sum = rss([...orders.values()]);
+    if (left.length) harmMissing.push({ text: `Spektrum belum memuat orde ${left.join(", ")}`, key: "harmSpectrum" });
+    else if (site.invThdPct !== undefined && sum < site.invThdPct - 0.05) harmMissing.push({ text: `Jumlah spektrum ${num(sum, 2)} % di bawah THDi ${num(site.invThdPct, 2)} %: belum lengkap`, key: "harmSpectrum" });
+    if (!site.harmSource) harmMissing.push({ text: "Sumber spektrum harmonisa", key: "harmSource" });
+  }
+  if (loadA === null) harmMissing.push(...(loads.peakKw === undefined ? [LOAD_GAP.peakKw] : pfGap));
   const zPcc = zTo(net, net.pcc), known = !net.scGaps.length && Math.hypot(zPcc.r, zPcc.x) > 0;
   if (!known) harmMissing.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "gridSkMva" : net.scGaps[0]?.key ?? "trafoKva" });
-  const harm = orders.size || extraH.length ? harmonics({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: net.volts, z: known ? zPcc : null, capKvar: site.capKvar, capZ: site.capKvar && !net.many ? zTo(net, net.loadAt) : null }) : null;
-  const thdOnly = !orders.size && site.invThdPct !== undefined ? { thdPct: site.invThdPct, tddMaxPct: ilA ? (site.invThdPct * plantA) / ilA : null } : null;
+  const n = Math.max(1, Math.round(site.capSteps ?? 1)), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
+  const harm = orders.size || extraH.length ? stepped({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: net.volts, z: known ? zPcc : null, capZ: site.capKvar && !net.many ? zTo(net, net.loadAt) : null }, steps) : null;
+  const thdOnly = !orders.size && site.invThdPct !== undefined ? { thdPct: site.invThdPct, tddMaxPct: (site.invThdPct * plantA) / ilA } : null;
+  const amps = harm ? rss(harm.orders.map((x) => x.amps)) : null, tdd = { loadA, loadPct: amps !== null && loadA ? (amps / loadA) * 100 : null, pvA: plantA, pvPct: amps !== null ? (amps / plantA) * 100 : null };
   if (harm) {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");
-    assumed.push(`Titik sambung: ${net.pcc === "mv" ? "sisi 20 kV" : "LVMDP"}. IL = arus beban puncak, atau arus nominal PLTS bila lebih besar.`);
+    assumed.push(`Titik sambung: ${net.pcc === "mv" ? "sisi 20 kV" : "LVMDP"}. TDD dihitung terhadap arus beban puncak dan arus nominal PLTS, dinilai yang terburuk; aturan tidak menetapkan yang mana.`);
   }
-  const out = { net, cases, findings, sc, scMissing, mvKa, harm, harmMissing, thdOnly, ilA, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
-  const key = fingerprint([net.nodes, net.volts, net.pcc, cases.map((c) => c.flow && [c.id, c.flow]), sc, harm, out.assumed, site.harmSource, site.rideThrough, site.uvV, site.ovV, site.ufHz, site.ofHz]), sign = site.engSign;
+
+  // What each kind of result rests on.
+  const impedance = impedanceNeeds(net, site), capStep = site.capKvar ? need(site, "capSteps") : [];
+  const loadGaps = cases.flatMap((c) => c.missing);
+  const basis = {
+    flow: basisOf([...loadGaps, ...impedance, ...need(site, "sourcePct", "sourceMinPct", "invPf", ...(pf !== undefined && pf < 1 ? ["invPfMode" as const] : []), "acdbBusA", ...(net.many ? [] : ["lvmdpBusA" as const])), ...capStep]),
+    fault: basisOf([...scMissing, ...impedance, ...need(site, "invFaultA")]),
+    harm: basisOf([...harmMissing, ...impedance, ...capStep]),
+  };
+  const out = { net, cases, findings, sc, scMissing, mvKa, mvMva, harm, harmMissing, thdOnly, ilA, tdd, basis, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
+  const key = fingerprint([net.nodes, net.volts, net.pcc, cases.map((c) => [c.id, c.flow, c.range]), sc, harm, out.assumed, keys().map((k) => site[k] ?? null), loads]), sign = site.engSign;
   return { ...out, key, signed: sign?.key === key ? sign : null, lapsed: !!sign && sign.key !== key };
 }
 
 /** The study of a stored project, the one call the screen, the sheets and the document list share. */
 export const studyOf = (design: StudioDesign, layout: SavedLayout | null): Study | null => study({ design, load: loadOf(layout) });
 
-/** Twenty-four load flows of one day. `loadKw` and `pvKw` are hour by hour. */
+/** Twenty-four load flows of one day, at the highest source voltage. `loadKw` and `pvKw` are hour by hour. */
 export function day(s: Study, site: SiteData, loadKw: number[], pvKw: number[], extra?: Extra[]): Flow[] | null {
   if (s.net.flowGaps.length || !site.loadPf) return null;
   return loadKw.map((l, h) => solve(s.net, site, { loadKw: l, loadPf: site.loadPf!, invKw: pvKw[h], limitKw: site.exportKw, extra }));

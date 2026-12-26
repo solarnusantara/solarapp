@@ -7,7 +7,8 @@ import { firstPin } from "./pins";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
-import { shortCircuit } from "./siteData";
+import { capacityClass } from "./cad/classes";
+import { dutyOf, icuText } from "./grid/fault";
 import { EARTH_MAX_OHM } from "./earth";
 import { lightning } from "./lightning";
 import { joinOut } from "./joins";
@@ -156,6 +157,9 @@ function earthRow(d: StudioDesign): ProtectionRow {
 /** The voltage DC parts have to stand: the coldest string, or behind optimisers the most the inverter takes. */
 export const dcPeakV = (s: ElectricalSolution): number => (s.optimiser ? s.inverter.maxDcVoltageV : s.stringVocColdV);
 
+/** Incomer of one AC panel: 1,25 times what its inverters give, the next breaker of the series. */
+export const incomerOf = (rows: InverterRow[], panel: number): number | null => nextUp(BREAKERS_A, 1.25 * rows.filter((x) => x.panel === panel).reduce((a, x) => a + x.ibA, 0));
+
 export function protection(d: StudioDesign, rows: InverterRow[], index: number): Protection | null {
   const s = d.solution, r = rows[index];
   if (!s || !r) return null;
@@ -166,12 +170,12 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const fuse = maxFuse === null ? null : nextUp(PV_FUSES_A, 1.5 * isc);
   const fuseFits = fuse !== null && maxFuse !== null && fuse <= Math.min(maxFuse, 2.4 * isc);
 
-  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), mates = rows.filter((x) => x.panel === r.panel), total = mates.reduce((a, x) => a + x.ibA, 0), incomerA = nextUp(BREAKERS_A, 1.25 * total);
+  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), mates = rows.filter((x) => x.panel === r.panel), total = mates.reduce((a, x) => a + x.ibA, 0), incomerA = incomerOf(rows, r.panel);
   const u0 = r.threePhase ? r.vac / Math.sqrt(3) : r.vac;
   const spdUc = nextUp([275, 320, 385, 440, 480, 600], 1.1 * u0);
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
   const spd = lightning(d.site).spd, weakDc = spd === "I+II" && !!d.site.dcSpd && !d.site.dcSpd.includes("I+II");
-  const site = d.site, isc3 = shortCircuit(site, r.vac), busA = (site.lvmdpMainA ?? 0) + (incomerA ?? 0);
+  const site = d.site, duty = dutyOf(d, r.panel, r.vac), busA = (site.lvmdpMainA ?? 0) + (incomerA ?? 0);
   const dcV = dcPeakV(s), o = s.optimiser;
   return {
     mccbA, incomerA, spdUc,
@@ -188,7 +192,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
       { item: "MCCB per inverter", rule: "In ≥ 1,25 × Ib", value: 1.25 * r.ibA, unit: "A", digits: 1, picked: mccbA ? `${mccbA} A` : null, check: mccbA ? "ok" : "error", source: r.ibFromDatasheet ? "Ib dari datasheet; deret IEC 60947" : "Ib dari daya nominal; deret IEC 60947" },
       { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acIzA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acIzA ? "ok" : "error",
         source: mccbA && mccbA <= s.acIzA ? layingText(s) : `KHA kurang dari MCCB. ${layingText(s)}` },
-      { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: isc3?.ka ?? null, unit: "kA", digits: 1, picked: isc3 ? `≥ ${num(Math.ceil(isc3.ka * 10 - 1e-9) / 10, 1)} kA` : null, check: isc3 ? "ok" : "need", source: !isc3 ? "Isi di Data lapangan, dari PLN atau pelat nama trafo" : isc3.from === "PLN" ? "Data PLN" : `Di terminal trafo ${num(site.trafoKva)} kVA, uk ${num(site.trafoUkPct, 2)} %; IEC 60909, c 1,05` },
+      { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: duty?.ka ?? null, unit: "kA", digits: 1, picked: duty ? icuText(duty).replace("Icu ", "") : null, check: duty?.firm ? "ok" : duty && capacityClass(d.dcKwp ?? 0) < 2 ? "warn" : "need", source: !duty ? "Isi di Data lapangan, dari PLN atau pelat nama trafo" : duty.firm ? `${duty.from}; IEC 60909` : `${duty.from}; lengkapi data di Kajian PLN` },
       { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${mates.length} inverter` },
       ...(s.acPanels.length > 1 ? [] : [{ item: "Busbar LVMDP", rule: "In busbar ≥ In utama + In incomer ACDB", value: site.lvmdpMainA && incomerA ? busA : null, unit: "A", digits: 0, picked: site.lvmdpBusA ? `${num(site.lvmdpBusA)} A` : null,
         check: !site.lvmdpMainA || !site.lvmdpBusA || !incomerA ? "need" as const : site.lvmdpBusA >= busA ? "ok" as const : "warn" as const,

@@ -1,10 +1,10 @@
 // The network as a single line, left to right: a busbar is a vertical stroke, a feeder a horizontal one. Screen and
 // sheet place and word it from here, so they cannot tell different stories.
 import { num } from "../format";
-import { V_MAX_PCT, V_MIN_PCT } from "./limits";
+import { MV_CAP_MVA } from "./limits";
 import { MV_VOLTS, type GridNode } from "./network";
-import { faultVerdict, type Flow, type Study } from "./study";
-import { within, type Verdict } from "./verdict";
+import { faultVerdict, voltVerdict, type Flow, type Range, type Study } from "./study";
+import { atMost, worstOf, type Verdict } from "./verdict";
 
 /** How full something is, for its colour; the percentage is always written beside it. */
 export type Load = "low" | "mid" | "high" | "over" | "none";
@@ -22,12 +22,13 @@ export interface Diagram { nodes: DNode[]; edges: DEdge[]; cols: number; rows: n
 export const UNKNOWN = "-";
 /** A name in two parts is written on two lines rather than cut. */
 export const twoLines = (name: string): [string, string] => { const i = name.indexOf(", "); return i < 0 ? [name, ""] : [name.slice(0, i), name.slice(i + 2)]; };
-export type Show = { flow: Flow | null } | { fault: true };
+/** `range`: the hardest each node sees in the case shown; without it the flow itself is judged. */
+export type Show = { flow: Flow | null; range?: Map<string, Range> | null } | { fault: true };
 
 export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = new Set()): Diagram {
   const all = s.net.nodes, inv = all.filter((n) => n.kind === "inverter"), fold = inv.length > maxRows;
   const nodes: DNode[] = [], edges: DEdge[] = [];
-  const flow = "flow" in show ? show.flow : null, fault = "fault" in show;
+  const flow = "flow" in show ? show.flow : null, fault = "fault" in show, range = "flow" in show ? show.range : null;
   const pct = (v: number) => `${num(v, 1)} %`;
   let row = 0, cols = 1;
 
@@ -37,12 +38,13 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
       const n = all.find((x) => x.id === ids[0])!, b = s.sc?.get(ids[0]);
       const kv = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null;
       if (n.kind === "source") return { value: "", verdict: "belum" };
-      return { value: kv === null ? UNKNOWN : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: faultVerdict(n, b?.ik3, s.scComplete) };
+      return { value: kv === null ? UNKNOWN : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: n.kind === "mv" ? atMost(s.mvMva, MV_CAP_MVA, s.basis.fault) : faultVerdict(n, b, s.basis.fault) };
     }
     const v = ids.map((id) => flow?.buses.get(id)?.vPct).filter((x): x is number => x !== undefined);
     if (!v.length) return { value: UNKNOWN, verdict: "belum" };
-    const lo = Math.min(...v), hi = Math.max(...v), verdicts = [within(lo, V_MIN_PCT, V_MAX_PCT), within(hi, V_MIN_PCT, V_MAX_PCT)];
-    return { value: hi - lo < 0.05 ? pct(hi) : `${num(lo, 1)} sampai ${pct(hi)}`, verdict: verdicts.includes("gagal") ? "gagal" : "lolos" };
+    const lo = Math.min(...v), hi = Math.max(...v);
+    const verdict = worstOf(ids.map((id) => { const x = flow!.buses.get(id)?.vPct; return voltVerdict(range?.get(id) ?? (x === undefined ? undefined : { vMin: x, vMax: x, loadingPct: null, busbarPct: null }), s.basis.flow); }));
+    return { value: hi - lo < 0.05 ? pct(hi) : `${num(lo, 1)} sampai ${pct(hi)}`, verdict };
   };
   const edge = (n: GridNode, ids: string[], at: number, col: number) => {
     const f = n.feed;

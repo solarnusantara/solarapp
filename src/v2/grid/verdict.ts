@@ -1,12 +1,19 @@
+import type { Gap } from "../siteData";
+
 // The only way a result of the study gets a word. An unknown is a value of its own, so nothing that is missing or
 // only partly computed can print as a pass: a limit already passed is a failure even on part of the sum.
 export type Verdict = "lolos" | "gagal" | "belum";
 export const VERDICT: Record<Verdict, string> = { lolos: "Lolos", gagal: "Tidak lolos", belum: "Belum bisa dihitung" };
 
 type N = number | null | undefined;
-/** `complete`: false while something that only adds to `value` is still unknown. */
-export const atMost = (value: N, limit: N, complete = true): Verdict => (value == null || limit == null || !Number.isFinite(value) ? "belum" : value > limit + 1e-9 ? "gagal" : complete ? "lolos" : "belum");
-export const within = (value: N, low: number, high: number): Verdict => (value == null || !Number.isFinite(value) ? "belum" : value < low - 1e-9 || value > high + 1e-9 ? "gagal" : "lolos");
+declare const sealed: unique symbol;
+/** What a verdict stands on: everything still missing or only assumed. Only `basisOf` makes one, so no result can be
+ * called a pass without saying what it rests on. A limit already passed stays a failure. */
+export interface Basis { readonly gaps: readonly Gap[]; readonly [sealed]: true }
+export const basisOf = (gaps: Gap[]): Basis => ({ gaps: gaps.filter((g, i) => gaps.findIndex((x) => (x.key ?? x.text) === (g.key ?? g.text)) === i) }) as unknown as Basis;
+
+export const atMost = (value: N, limit: N, basis: Basis): Verdict => (value == null || limit == null || !Number.isFinite(value) ? "belum" : value > limit + 1e-9 ? "gagal" : basis.gaps.length ? "belum" : "lolos");
+export const within = (value: N, low: number, high: number, basis: Basis): Verdict => (value == null || !Number.isFinite(value) ? "belum" : value < low - 1e-9 || value > high + 1e-9 ? "gagal" : basis.gaps.length ? "belum" : "lolos");
 export const worstOf = (all: Verdict[]): Verdict => (all.includes("gagal") ? "gagal" : all.includes("belum") || !all.length ? "belum" : "lolos");
 
 /** Short text fingerprint of anything that can be written as JSON; the sign-off of an engineer holds for one of these. */

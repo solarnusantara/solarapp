@@ -4,10 +4,10 @@ import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
 import { diagram, twoLines, type Diagram, type Show } from "../grid/diagram";
-import { GRID_CODE, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "../grid/limits";
+import { GRID_CODE, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT, VH_MAX_PCT } from "../grid/limits";
 import { requirements, type ReqState } from "../grid/require";
-import { faultVerdict, studyOf, type Study } from "../grid/study";
-import { VERDICT, atMost, within, worstOf } from "../grid/verdict";
+import { caseVerdict, faultVerdict, orderVerdict, studyOf, totalVerdicts, type Study } from "../grid/study";
+import { VERDICT, atMost } from "../grid/verdict";
 import { loadOf } from "../load";
 import { GROUPS, STUDY_GROUPS, filled, type Gap, type SiteKey } from "../siteData";
 import { capacityClass } from "./classes";
@@ -73,7 +73,7 @@ function drawNet(p: Pen, view: Diagram, from: number) {
 function inputs(d: StudioDesign, many: boolean): string[][] {
   // Only what this arrangement of transformers reads.
   const ctx = { ground: false, many, cls: 3 as const };
-  const site = d.site, keys: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "meter"];
+  const site = d.site, keys: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "iscKaAt", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "meter"];
   return [...GROUPS, ...STUDY_GROUPS].flatMap((g) => g.fields.filter((f) => (STUDY_GROUPS.includes(g) || keys.includes(f.key)) && (!f.when || f.when(ctx)) && filled(site, f.key))
     .map((f) => [f.label, `${f.kind === "number" ? num(site[f.key] as number, f.digits ?? 0) : String(site[f.key])}${f.unit ? ` ${f.unit}` : ""}`, f.key === "harmSpectrum" ? site.harmSource ?? "Sumber belum diisi" : g.from]))
     .filter((r, i, all) => all.findIndex((x) => x[0] === r[0]) === i);
@@ -85,8 +85,6 @@ function signature(p: Pen, y: number, s: Study, doc: unknown): number {
   y = table(p, STRIP_X, y, 102, { title: "Diperiksa ahli teknik tenaga listrik", widths: [0.36, 0.64], head: ["Isian", ""], rows: [["Nama", sign?.name ?? ""], ["No. sertifikat", sign?.no ?? ""], ["Tanggal", sign?.at ?? ""], ["Paraf", ""]] }, 5) + 3;
   return notes(p, y, "Status", [sign ? `Diperiksa ${sign.name}. Berlaku untuk hasil di lembar ini.` : `${UNCHECKED}.`, ...(s.lapsed ? ["Tanda tangan sebelumnya gugur karena hasil berubah."] : []), ...(doc ? [`Kajian terlampir yang dipakai: ${String(doc)}.`] : [])]);
 }
-
-const missingText = (list: Gap[]) => (list.length ? [`${VERDICT.belum}. Yang kurang: ${list.map((g) => g.text).join("; ")}.`] : []);
 
 export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: Paged): MoreSheet[] {
   const cls = capacityClass(d.dcKwp ?? 0);
@@ -104,58 +102,61 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
       out.push(page(k ? { ...o, id: `${o.id}-${k + 1}`, no: `${o.no}-${k + 1}`, title: `${o.title}, lanjutan`, missing: [] } : o, p));
     }
   };
-  const scGaps = [...s.scMissing, ...(s.scComplete ? [] : [{ text: "Arus hubung singkat maksimum inverter", key: "invFaultA" as const }])];
+  const gaps = (kind: "fault" | "flow" | "harm") => [...s.basis[kind].gaps];
+  const open = (list: Gap[]) => (list.length ? [`${VERDICT.belum} lolos. Yang kurang atau masih dianggap: ${list.map((g) => g.text).join("; ")}.`] : []);
 
   // Short circuit ----------------------------------------------------------------------------------
-  const scHead = { id: "grid-short", no: "EL-008", title: "Analisis hubung singkat", type: "Perhitungan", missing: scGaps };
+  const scGaps = gaps("fault"), scHead = { id: "grid-short", no: "EL-008", title: "Analisis hubung singkat", type: "Perhitungan", missing: scGaps };
   drawing(scHead, { fault: true }, site.docShort, (p, y) => notes(p, y, "Cara hitung", [
-    "IEC 60909: I\"k3 = c·Un / (√3·|Zk|), c = 1,05; satu fase minimum dengan c = 0,95 dan penghantar pada 70 °C.",
+    "IEC 60909: I\"k3 = c·Un / (√3·|Zk|), c = 1,05 (sumber 20 kV 1,10); satu fase minimum dengan c = 0,95 dan penghantar pada suhu akhir gangguan.",
     "Inverter sebagai sumber arus sebesar arus gangguan datasheetnya, ditambahkan di tiap titik tegangan rendah.",
-    "Trafo: uk dari data isian, koreksi K_T bila rugi beban diketahui.", ...missingText(scGaps), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."])]));
+    "Trafo: uk dari data isian, dengan koreksi K_T atas reaktansi per unit. Puncak: ip = κ·√2·I\"k.", ...open(scGaps), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."])]));
+  const ka = (v: number | null | undefined, d = 2) => (v == null ? "-" : num(v, d));
   out.push(...paged({ ...scHead, id: "grid-short-t", no: "EL-008-T", title: "Hubung singkat per titik", missing: [] }, {
-    title: "Arus hubung singkat per titik", widths: [0.24, 0.1, 0.1, 0.1, 0.1, 0.08, 0.08, 0.2], head: ["Titik", "|Zk| (mΩ)", "I\"k3 (kA)", "Inverter (kA)", "I\"k1 min (kA)", "Icu (kA)", "Icw (kA)", "Hasil"],
+    title: "Arus hubung singkat per titik (kA)", widths: [0.19, 0.08, 0.09, 0.08, 0.08, 0.08, 0.07, 0.07, 0.07, 0.19], head: ["Titik", "|Zk| (mΩ)", "I\"k3", "Inverter", "I\"k1 min", "Puncak ip", "Icu", "Icw", "Ipk", "Hasil"],
     rows: s.net.nodes.filter((n) => n.kind !== "source").map((n) => {
-      const b = s.sc?.get(n.id), ik = b?.ik3 ?? null, panel = n.kind === "main" || n.kind === "acdb";
-      return [n.label, b?.ik3 && n.kind !== "mv" ? num(Math.hypot(b.z.r, b.z.x) * 1000, 2) : "-", ik === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(ik, 2)}`, b?.ik3 && n.kind !== "mv" ? num(b.inverters, 2) : "-", b?.ik1 ? num(b.ik1, 2) : "-", n.icuKa ? num(n.icuKa, 1) : "-", n.icwKa ? num(n.icwKa, 1) : "-",
-        panel ? VERDICT[faultVerdict(n, b?.ik3, s.scComplete)] : "-"];
+      const b = s.sc?.get(n.id), ik = b?.ik3 ?? null, panel = n.kind === "main" || n.kind === "acdb", low = n.kind !== "mv" && ik !== null;
+      return [n.label, low ? num(Math.hypot(b!.z.r, b!.z.x) * 1000, 2) : "-", ik === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(ik, 2)}`, low ? ka(b!.inverters) : "-", ka(b?.ik1), ka(b?.ip), ka(n.icuKa, 1), ka(n.icwKa, 1), ka(n.ipkKa, 1),
+        panel ? VERDICT[faultVerdict(n, b, s.basis.fault)] : n.kind === "mv" && s.mvMva !== null ? `${VERDICT[atMost(s.mvMva, MV_CAP_MVA, s.basis.fault)]} (${num(s.mvMva, 0)} dari ${MV_CAP_MVA} MVA)` : "-"];
     }),
   }, (p, y) => table(p, FRAME.x0 + 4, y, 250, { title: "Data masukan", widths: [0.36, 0.3, 0.34], head: ["Data", "Nilai", "Sumber"], rows: input }), input.length + 3));
 
   // Load flow --------------------------------------------------------------------------------------
-  const noon = s.cases.find((c) => c.id === "siang")!, flowGaps = s.cases.find((c) => !c.flow)?.missing ?? [];
+  const noon = s.cases.find((c) => c.id === "siang")!, flowGaps = gaps("flow");
   const flowHead = { id: "grid-flow", no: "EL-009", title: "Kajian aliran daya", type: "Perhitungan", missing: flowGaps };
-  drawing(flowHead, { flow: noon.flow }, site.docFlow, (p, y) => {
-    y = notes(p, y, "Gambar", [`${noon.label}. Panah searah daya aktif.`, ...missingText(flowGaps)]);
-    notes(p, y, "Cara dan batas", ["Jaringan radial, backward/forward sweep, tiga fase seimbang.", `Tegangan ${V_MIN_PCT} sampai ${V_MAX_PCT} % (${GRID_CODE.title}, ${GRID_CODE.clause}).`, "Kabel, trafo dan busbar paling besar 100 % dari kemampuannya."]);
+  drawing(flowHead, { flow: noon.flow, range: noon.range }, site.docFlow, (p, y) => {
+    y = notes(p, y, "Gambar", [`${noon.label}. Panah searah daya aktif.`, ...open(flowGaps)]);
+    notes(p, y, "Cara dan batas", ["Jaringan radial, backward/forward sweep, tiga fase seimbang. Tiap kasus dinilai pada tegangan sumber tertinggi dan terendah.", `Tegangan ${V_MIN_PCT} sampai ${V_MAX_PCT} % (${GRID_CODE.title}, ${GRID_CODE.clause}).`, "Kabel, trafo dan busbar paling besar 100 % dari kemampuannya."]);
   });
   const cell = (c: Study["cases"][number], id: string) => {
-    const b = c.flow?.buses.get(id);
-    return b ? [num(b.vPct, 1), b.loadingPct === null ? "-" : num(b.loadingPct, 0)] : ["belum", "belum"];
+    const r = c.range?.get(id);
+    if (!r) return ["belum", "belum"];
+    return [r.vMax - r.vMin > 0.05 ? `${num(r.vMin, 1)}-${num(r.vMax, 1)}` : num(r.vMax, 1), r.loadingPct === null ? "-" : num(r.loadingPct, 0)];
   };
-  const w = 0.76 / (s.cases.length * 2);
+  const w = 0.8 / (s.cases.length * 2);
   const summary = s.cases.map((c) => {
-    const f = c.flow;
-    if (!f) return [c.label, VERDICT.belum, "-", "-", "-", VERDICT.belum];
-    const verdict = worstOf([...[...f.buses.values()].flatMap((b) => [within(b.vPct, V_MIN_PCT, V_MAX_PCT), ...(b.loadingPct === null ? [] : [atMost(b.loadingPct, 100)]), ...(b.busbarPct === null ? [] : [atMost(b.busbarPct, 100)])])]);
-    return [c.label, num(f.loadKw, 0), num(f.invKw, 0), f.exchangeKw < 0 ? `ekspor ${num(-f.exchangeKw, 0)}` : `impor ${num(f.exchangeKw, 0)}`, num(f.lossKw, 1), VERDICT[verdict]];
+    const f = c.flow, verdict = VERDICT[caseVerdict(c, s.basis.flow)];
+    if (!f) return [c.label, "-", "-", "-", "-", verdict];
+    return [c.label, num(f.loadKw, 0), num(f.invKw, 0), f.exchangeKw < 0 ? `ekspor ${num(-f.exchangeKw, 0)}` : `impor ${num(f.exchangeKw, 0)}`, num(f.lossKw, 1), c.converged ? verdict : `${verdict}: tidak konvergen`];
   });
   out.push(...paged({ ...flowHead, id: "grid-flow-t", no: "EL-009-T", title: "Aliran daya per kasus", missing: [] }, {
-    title: "Tegangan (% nominal) dan beban (% kemampuan) per titik", widths: [0.24, ...s.cases.flatMap(() => [w, w])], head: ["Titik", ...s.cases.flatMap((c) => [`V ${c.short}`, "Beban"])],
+    title: "Tegangan (% nominal, terendah-tertinggi) dan beban (% kemampuan) per titik", widths: [0.2, ...s.cases.flatMap(() => [w, w])], head: ["Titik", ...s.cases.flatMap((c) => [`V ${c.short}`, "Beban"])],
     rows: s.net.nodes.map((n) => [n.label, ...s.cases.flatMap((c) => cell(c, n.id))]),
   }, (p, y) => {
-    y = table(p, FRAME.x0 + 4, y, 250, { title: "Ringkasan kasus", widths: [0.34, 0.12, 0.12, 0.16, 0.1, 0.16], head: ["Kasus", "Beban (kW)", "PLTS (kW)", "PLN (kW)", "Rugi (kW)", "Hasil"], rows: summary }) + 4;
+    y = table(p, FRAME.x0 + 4, y, 250, { title: "Ringkasan kasus", widths: [0.34, 0.11, 0.11, 0.15, 0.09, 0.2], head: ["Kasus", "Beban (kW)", "PLTS (kW)", "PLN (kW)", "Rugi (kW)", "Hasil"], rows: summary }) + 4;
     table(p, FRAME.x0 + 4, y, FULL, { title: "Anggapan", widths: [0.04, 0.96], head: ["No", "Anggapan"], rows: s.assumed.map((a, i) => [String(i + 1), a]) });
   }, summary.length + s.assumed.length + 6));
 
   // Harmonics --------------------------------------------------------------------------------------
   {
-    const p = new Pen(), h = s.harm, orders = h?.orders ?? [], wide = AREA.w;
-    let y = table(p, FRAME.x0 + 6, 14, wide, { title: "Arus harmonisa di titik sambung", widths: [0.1, 0.18, 0.18, 0.18, 0.18, 0.18], head: ["Orde", "Arus (A)", "% IL", "Batas (% IL)", "Tegangan (%)", "Hasil"],
-      rows: orders.length ? orders.map((o) => [String(o.h), num(o.amps, 2), o.pct === null ? "-" : num(o.pct, 2), num(o.limitPct, 2), o.vPct === null ? "-" : num(o.vPct, 3), VERDICT[atMost(o.pct, o.limitPct)]]) : [["-", "-", "-", "-", "-", VERDICT.belum]] }, 5) + 4;
-    const whole = !s.harmMissing.length;
-    y = table(p, FRAME.x0 + 6, y, wide, { title: "Total", widths: [0.4, 0.2, 0.2, 0.2], head: ["Besaran", "Nilai (%)", "Batas (%)", "Hasil"], rows: [
-      ["TDD arus", h?.tddPct != null ? num(h.tddPct, 2) : s.thdOnly?.tddMaxPct != null ? `≤ ${num(s.thdOnly.tddMaxPct, 2)}` : "-", num(TDD_MAX_PCT, 1), VERDICT[atMost(h?.tddPct, TDD_MAX_PCT, whole)]],
-      ["Distorsi tegangan total", h?.thdvPct != null ? num(h.thdvPct, 2) : "-", num(THDV_MAX_PCT, 1), VERDICT[atMost(h?.thdvPct, THDV_MAX_PCT, whole)]]] }, 5) + 8;
+    const p = new Pen(), h = s.harm, orders = h?.orders ?? [], wide = AREA.w, total = totalVerdicts(s), harmGaps = gaps("harm");
+    let y = table(p, FRAME.x0 + 6, 14, wide, { title: "Arus harmonisa di titik sambung", widths: [0.08, 0.14, 0.13, 0.13, 0.16, 0.14, 0.22], head: ["Orde", "Arus (A)", "% IL", "Batas (% IL)", "Tegangan (%)", "Batas (%)", "Hasil"],
+      rows: orders.length ? orders.map((o) => [String(o.h), num(o.amps, 2), o.pct === null ? "-" : num(o.pct, 2), num(o.limitPct, 2), o.vPct === null ? "-" : num(o.vPct, 3), num(VH_MAX_PCT, 0), VERDICT[orderVerdict(o, s.basis.harm)]]) : [["-", "-", "-", "-", "-", "-", VERDICT.belum]] }, 5) + 4;
+    y = table(p, FRAME.x0 + 6, y, wide, { title: "Total", widths: [0.46, 0.18, 0.18, 0.18], head: ["Besaran", "Nilai (%)", "Batas (%)", "Hasil"], rows: [
+      ["TDD arus, yang terburuk", h?.tddPct != null ? num(h.tddPct, 2) : s.thdOnly ? `≤ ${num(s.thdOnly.tddMaxPct!, 2)}` : "-", num(TDD_MAX_PCT, 1), VERDICT[total.tdd]],
+      [`  terhadap arus beban puncak${s.tdd.loadA === null ? "" : ` ${num(s.tdd.loadA, 0)} A`}`, s.tdd.loadPct === null ? "-" : num(s.tdd.loadPct, 2), "", ""],
+      [`  terhadap arus nominal PLTS ${num(s.tdd.pvA, 0)} A`, s.tdd.pvPct === null ? "-" : num(s.tdd.pvPct, 2), "", ""],
+      ["Distorsi tegangan total", h?.thdvPct != null ? num(h.thdvPct, 2) : "-", num(THDV_MAX_PCT, 1), VERDICT[total.thdv]]] }, 5) + 8;
     // The chart takes what the tables leave: current per order as a hollow bar, its limit as a stroke.
     const base = TITLE.y - 22, top = y + 8, x0 = FRAME.x0 + 18, step = Math.min(24, (wide - 20) / Math.max(1, orders.length));
     const most = Math.max(1, ...orders.map((o) => Math.max(o.pct ?? 0, o.limitPct))), unit = [0.5, 1, 2, 5, 10, 20, 50].find((v) => most / v <= 5) ?? 100, max = Math.ceil((most * 1.05) / unit) * unit;
@@ -167,15 +168,15 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
         const x = x0 + i * step;
         if (o.pct !== null) p.box("BUSBAR", x + step * 0.25, yy(o.pct), step * 0.5, base - yy(o.pct));
         p.line("SIMBOL", [x + step * 0.1, yy(o.limitPct)], [x + step * 0.9, yy(o.limitPct)]);
-        p.text(x + step / 2, Math.min(yy(o.pct ?? 0), yy(o.limitPct)) - 1.5, o.pct === null ? "?" : num(o.pct, 1), { h: 2.2, a: "m", b: atMost(o.pct, o.limitPct) === "gagal" });
+        p.text(x + step / 2, Math.min(yy(o.pct ?? 0), yy(o.limitPct)) - 1.5, o.pct === null ? "?" : num(o.pct, 1), { h: 2.2, a: "m", b: o.over });
         p.text(x + step / 2, base + 4, String(o.h), { h: 2.4, a: "m" });
       });
       p.text(x0, base + 9, "Kotak: arus inverter. Garis pendek: batas orde itu. Sumbu datar: orde harmonisa.", { h: 2.2 });
     }
     const side = signature(p, 16, s, site.docHarmonics);
-    notes(p, side, "Dasar", [`Batas: ${GRID_CODE.title}, ${GRID_CODE.clause}.`, `IL = ${s.ilA === null ? "belum diketahui" : `${num(s.ilA, 0)} A`}. Spektrum: ${site.harmSource ?? "belum diisi"}.`,
-      ...(h?.resonance != null ? [`Kapasitor ${num(site.capKvar!, 0)} kvar beresonansi di sekitar orde ${num(h.resonance, 1)}.`] : []), ...missingText(s.harmMissing), ...s.assumed.filter((a) => /harmonisa|Titik sambung|Kapasitor/.test(a))]);
-    out.push(page({ id: "grid-harm", no: "EL-010", title: "Dampak harmonisa", type: "Perhitungan", missing: s.harmMissing }, p));
+    notes(p, side, "Dasar", [`Batas: ${GRID_CODE.title}, ${GRID_CODE.clause}.`, `IL yang dinilai = ${num(s.ilA, 0)} A. Aturan tidak menetapkan arus beban atau arus PLTS. Spektrum: ${site.harmSource ?? "belum diisi"}.`,
+      ...(h?.resonances.length ? [`Resonansi kapasitor: ${h.resonances.map((r) => `${num(r.kvar, 0)} kvar di orde ${num(r.order, 1)}`).join("; ")}.`] : []), ...open(harmGaps), ...s.assumed.filter((a) => /harmonisa|Titik sambung|Kapasitor/.test(a))]);
+    out.push(page({ id: "grid-harm", no: "EL-010", title: "Dampak harmonisa", type: "Perhitungan", missing: harmGaps }, p));
   }
 
   // Data for the stability study, which is not computed here ----------------------------------------

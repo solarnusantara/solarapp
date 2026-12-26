@@ -18,6 +18,14 @@ export const X_SOURCE: Source = { title: "Schneider Electric, Electrical Install
 
 /** IEC 60909-0 table 1, low voltage held within +6 %. */
 export const C_MAX = 1.05, C_MIN = 0.95;
+/** The same table above 1 kV: the factor the utility's short circuit power goes with. */
+export const C_MAX_MV = 1.1;
+/** Conductor temperature while running and at the end of a fault, °C: PVC (NYY) and XLPE (NA2XY), IEC 60364-5-54 table A54.2 and 60364-4-43. */
+export const CABLE_TEMP = { Cu: { run: 70, fault: 160 }, Al: { run: 90, fault: 250 } } as const;
+/** Permen ESDM 04/2009 PC 3.2: the most the 20 kV system may carry in a fault. */
+export const MV_CAP_MVA = 500;
+/** Orders a harmonic spectrum of a three phase inverter may not leave out. */
+export const HARM_NEEDED = [5, 7, 11, 13];
 export const SC_SOURCE: Source = { title: "IEC 60909-0", clause: "Tabel 1 (faktor tegangan c)" };
 
 export const LIMIT_LIST: Array<{ what: string; value: string; source: Source }> = [
@@ -25,5 +33,6 @@ export const LIMIT_LIST: Array<{ what: string; value: string; source: Source }> 
   { what: "Distorsi tegangan harmonisa", value: "tiap orde 3 %, total 5 %", source: GRID_CODE },
   { what: "Arus harmonisa ganjil", value: "h<11: 4 %; 11–16: 2 %; 17–22: 1,5 %; 23–34: 0,6 %; h≥35: 0,3 %; TDD 5 %; genap 25 % darinya", source: GRID_CODE },
   { what: "Reaktansi kabel", value: "0,08 mΩ/m", source: X_SOURCE },
-  { what: "Faktor tegangan hubung singkat", value: "c maks 1,05, c min 0,95", source: SC_SOURCE },
+  { what: "Faktor tegangan hubung singkat", value: "c maks 1,05 (sumber 20 kV 1,10), c min 0,95", source: SC_SOURCE },
+  { what: "Daya hubung singkat di 20 kV", value: "paling besar 500 MVA", source: { ...GRID_CODE, clause: "PC 3.2" } },
 ];

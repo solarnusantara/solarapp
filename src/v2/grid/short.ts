@@ -3,6 +3,9 @@
 import { ordered } from "./loadflow";
 import { C_MAX, C_MIN } from "./limits";
 
+/** Resistance of one conductor at `temp` °C from the 20 °C table, ohm per km (α = 0,004 of IEC 60909-0). */
+export const rAt = (material: "Cu" | "Al", mm2: number, temp: number): number => (R20[material][mm2] ?? (material === "Cu" ? 18.3 : 29.4) / mm2) * (1 + 0.004 * (temp - 20));
+
 /** IEC 60228 class 2 resistance at 20 °C, ohm per km. */
 export const R20: Record<"Cu" | "Al", Record<number, number>> = {
   Cu: { 1.5: 12.1, 2.5: 7.41, 4: 4.61, 6: 3.08, 10: 1.83, 16: 1.15, 25: 0.727, 35: 0.524, 50: 0.387, 70: 0.268, 95: 0.193, 120: 0.153, 150: 0.124, 185: 0.0991, 240: 0.0754, 300: 0.0601 },
@@ -20,16 +23,16 @@ export function split(z: number, xr?: number): Z {
   const r = z / Math.hypot(1, xr);
   return { r, x: xr * r };
 }
-/** Transformer referred to `volts`. With its load losses the resistance is known and the correction K_T applies. */
-export function trafoZ(o: { kva: number; ukPct: number; pkKw?: number; volts: number }, c = C_MAX): Z & { corrected: boolean; kt: number } {
+/** Transformer referred to `volts`, with the correction K_T of IEC 60909-0 6.3.3 on its per unit reactance.
+ * Without load losses the resistance is unknown and the whole of uk counts as reactance. */
+export function trafoZ(o: { kva: number; ukPct: number; pkKw?: number; volts: number }, c = C_MAX): Z & { kt: number; plain: Z } {
   const z = ((o.ukPct / 100) * o.volts ** 2) / (o.kva * 1000);
-  if (!o.pkKw) return { r: 0, x: z, corrected: false, kt: 1 };
-  const r = Math.min(z, (o.pkKw * 1000 * o.volts ** 2) / (o.kva * 1000) ** 2), x = Math.sqrt(z * z - r * r), kt = (0.95 * c) / (1 + 0.6 * (x / z));
-  return { r: r * kt, x: x * kt, corrected: true, kt };
+  const r = o.pkKw ? Math.min(z, (o.pkKw * 1000 * o.volts ** 2) / (o.kva * 1000) ** 2) : 0, x = Math.sqrt(z * z - r * r), kt = (0.95 * c) / (1 + 0.6 * (x / (o.volts ** 2 / (o.kva * 1000))));
+  return { r: r * kt, x: x * kt, kt, plain: { r, x } };
 }
 
 export interface ScNode { id: string; parent: string | null; /** Phase impedance for the maximum, on this node's side. */ max?: Z; /** For the minimum: phase plus protective conductor, warm. Absent: no loop can be followed past here. */ loop?: Z }
-export interface ScBus { /** Impedance up to here, maximum case. */ z: Z; /** From the grid alone, kA; null for a source without impedance. */ grid: number | null; /** From the inverters, kA. */ inverters: number; ik3: number | null; ik1: number | null }
+export interface ScBus { /** Impedance up to here, maximum case. */ z: Z; /** From the grid alone, kA; null for a source without impedance. */ grid: number | null; /** From the inverters, kA. */ inverters: number; ik3: number | null; ik1: number | null; /** Peak current, kA. */ ip: number | null }
 
 /** `inverterA`: the most the inverters together push into a fault, added to every bus as the engine does. */
 export function shortCircuits(nodes: ScNode[], volts: number, inverterA = 0): Map<string, ScBus> {
@@ -41,7 +44,9 @@ export function shortCircuits(nodes: ScNode[], volts: number, inverterA = 0): Ma
     const loop = before && (n.parent === null || n.loop) ? { r: before.r + (n.loop?.r ?? 0), x: before.x + (n.loop?.x ?? 0) } : null;
     loops.set(n.id, loop);
     const mag = Math.hypot(z.r, z.x), grid = mag > 0 ? (C_MAX * volts) / (Math.sqrt(3) * mag) / 1000 : null, lm = loop ? Math.hypot(loop.r, loop.x) : 0;
-    out.set(n.id, { z, grid, inverters: inverterA / 1000, ik3: grid === null ? null : grid + inverterA / 1000, ik1: lm > 0 ? (C_MIN * volts) / Math.sqrt(3) / lm / 1000 : null });
+    // IEC 60909-0: ip = κ·√2·I"k with κ = 1,02 + 0,98·e^(−3R/X); the inverters add their own peak.
+    const kappa = 1.02 + 0.98 * Math.exp((-3 * z.r) / (z.x || 1e-12));
+    out.set(n.id, { z, grid, inverters: inverterA / 1000, ik3: grid === null ? null : grid + inverterA / 1000, ip: grid === null ? null : Math.SQRT2 * (kappa * grid + inverterA / 1000), ik1: lm > 0 ? (C_MIN * volts) / Math.sqrt(3) / lm / 1000 : null });
   }
   return out;
 }

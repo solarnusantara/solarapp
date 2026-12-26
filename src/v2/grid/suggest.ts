@@ -4,77 +4,87 @@ import { num } from "../format";
 import type { SiteData } from "../siteData";
 import { V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { TRAFO_KVA } from "./network";
-import { study, type Study, type StudyInput } from "./study";
-import { atMost } from "./verdict";
+import { study, type Check, type Finding, type Study, type StudyInput } from "./study";
 
 export interface Suggestion { id: string; problem: string; fix: string; proof: string; apply?: { electrical?: Partial<ElectricalDesignConfig>; site?: Partial<SiteData> } }
 
 export interface Worst { vMax: number; vMin: number; cable: number; trafo: number; busbar: number }
+/** The hardest of every case; an export limit never hides the case without it. */
 export function worst(s: Study): Worst {
   const w: Worst = { vMax: 0, vMin: Infinity, cable: 0, trafo: 0, busbar: 0 };
-  for (const c of s.cases) if (c.flow) for (const n of s.net.nodes) {
-    // Under an export limit is the answer to a case, not a case of its own for the voltage.
-    const b = c.flow.buses.get(n.id)!;
-    if (c.id !== "siang" || !s.cases.some((x) => x.id === "ekspor")) w.vMax = Math.max(w.vMax, b.vPct);
-    w.vMin = Math.min(w.vMin, b.vPct);
-    if (n.feed?.kind === "cable") w.cable = Math.max(w.cable, b.loadingPct ?? 0);
-    if (n.feed?.kind === "trafo") w.trafo = Math.max(w.trafo, b.loadingPct ?? 0);
-    w.busbar = Math.max(w.busbar, b.busbarPct ?? 0);
+  for (const c of s.cases) if (c.range) for (const n of s.net.nodes) {
+    const r = c.range.get(n.id)!;
+    w.vMax = Math.max(w.vMax, r.vMax); w.vMin = Math.min(w.vMin, r.vMin);
+    if (n.feed?.kind === "cable") w.cable = Math.max(w.cable, r.loadingPct ?? 0);
+    if (n.feed?.kind === "trafo") w.trafo = Math.max(w.trafo, r.loadingPct ?? 0);
+    w.busbar = Math.max(w.busbar, r.busbarPct ?? 0);
   }
   return w;
 }
 
 const PF = [0.98, 0.95, 0.9];
+const id = (f: Finding) => `${f.node}:${f.check}`;
 
 export function suggestions(input: StudyInput, base: Study): Suggestion[] {
   const site = input.site ?? input.design.site, now = worst(base), out: Suggestion[] = [];
-  const tried = (o: { site?: Partial<SiteData>; acCableId?: string }) => { const s = study({ ...input, site: { ...site, ...o.site }, acCableId: o.acCableId ?? input.acCableId })!; return { s, w: worst(s) }; };
+  const had = new Set(base.findings.map(id));
+  /** The whole study with the change, over every case and check, and what it breaks that was fine before. */
+  const tried = (o: { site?: Partial<SiteData>; acCableId?: string }) => { const s = study({ ...input, site: { ...site, ...o.site }, acCableId: o.acCableId ?? input.acCableId })!; return { s, w: worst(s), added: s.findings.filter((f) => !had.has(id(f))) }; };
+  /** A fix stands only when nothing of its own kind is left and nothing new is broken. */
+  const cures = (t: ReturnType<typeof tried>, ...checks: Check[]) => !t.added.length && !t.s.findings.some((f) => checks.includes(f.check));
   const pct = (v: number) => `${num(v, 1)} %`, hasTrafo = base.net.nodes.some((n) => n.feed?.kind === "trafo"), tap = site.trafoTapPct ?? 0;
-  const feederOver = base.net.nodes.some((n) => n.kind === "inverter" && base.cases.some((c) => (c.flow?.buses.get(n.id)?.loadingPct ?? 0) > 100));
-  const high = now.vMax > V_MAX_PCT, low = now.vMin < V_MIN_PCT && now.vMin > 0;
+  const inverterOver = (s: Study) => s.findings.some((f) => f.check === "load" && f.node.startsWith("inv-"));
+  const feederOver = inverterOver(base), high = now.vMax > V_MAX_PCT, low = now.vMin < V_MIN_PCT && now.vMin > 0;
 
   if (high || feederOver) {
     const problem = feederOver ? "Kabel inverter melebihi kemampuannya" : `Tegangan naik sampai ${pct(now.vMax)}, batasnya ${V_MAX_PCT} %`;
     // Next sizes of the same metal, the first one that settles it.
-    const bigger = IEC_AC_CABLES.filter((c) => c.material === base.net.cable.material && c.sizeMm2 > base.net.cable.sizeMm2);
-    for (const c of bigger) {
-      const { s, w } = tried({ acCableId: c.id });
-      const stillOver = s.net.nodes.some((n) => n.kind === "inverter" && s.cases.some((x) => (x.flow?.buses.get(n.id)?.loadingPct ?? 0) > 100));
-      if (stillOver || (high && w.vMax > V_MAX_PCT)) continue;
-      out.push({ id: "cable", problem, fix: `Kabel inverter ${c.label}`, proof: feederOver ? `Beban kabel terbesar ${pct(now.cable)} menjadi ${pct(w.cable)}` : `Tegangan tertinggi ${pct(now.vMax)} menjadi ${pct(w.vMax)}`, apply: { electrical: { acCableId: c.id } } });
+    for (const c of IEC_AC_CABLES.filter((c) => c.material === base.net.cable.material && c.sizeMm2 > base.net.cable.sizeMm2)) {
+      const t = tried({ acCableId: c.id });
+      if (t.added.length || inverterOver(t.s) || (high && t.w.vMax > V_MAX_PCT)) continue;
+      out.push({ id: "cable", problem, fix: `Kabel inverter ${c.label}`, proof: feederOver ? `Beban kabel terbesar ${pct(now.cable)} menjadi ${pct(t.w.cable)}` : `Tegangan tertinggi ${pct(now.vMax)} menjadi ${pct(t.w.vMax)}`, apply: { electrical: { acCableId: c.id } } });
       break;
     }
   }
   if ((high || low) && hasTrafo) for (const step of high ? [-2.5, -5] : [2.5, 5]) {
-    const t = tap + step, { w } = tried({ site: { trafoTapPct: t } });
-    if (w.vMax > V_MAX_PCT + 1e-9 || w.vMin < V_MIN_PCT - 1e-9) continue;
-    out.push({ id: "tap", problem: high ? `Tegangan naik sampai ${pct(now.vMax)}` : `Tegangan turun sampai ${pct(now.vMin)}`, fix: `Tap trafo ${t > 0 ? "+" : ""}${num(t, 1)} %`, proof: `Tegangan antara ${pct(w.vMin)} dan ${pct(w.vMax)}`, apply: { site: { trafoTapPct: t } } });
+    const v = tap + step, t = tried({ site: { trafoTapPct: v } });
+    if (!cures(t, "vHigh", "vLow")) continue;
+    out.push({ id: "tap", problem: high ? `Tegangan naik sampai ${pct(now.vMax)}` : `Tegangan turun sampai ${pct(now.vMin)}`, fix: `Tap trafo ${v > 0 ? "+" : ""}${num(v, 1)} %`, proof: `Tegangan di semua kasus antara ${pct(t.w.vMin)} dan ${pct(t.w.vMax)}`, apply: { site: { trafoTapPct: v } } });
     break;
   }
   if (high) for (const pf of PF) {
     if (pf >= (site.invPf ?? 1) && site.invPfMode?.startsWith("Menyerap")) continue;
-    const change = { invPf: pf, invPfMode: "Menyerap daya reaktif" }, { w } = tried({ site: change });
-    if (w.vMax > V_MAX_PCT) continue;
-    out.push({ id: "pf", problem: `Tegangan naik sampai ${pct(now.vMax)}`, fix: `Setel inverter cos φ ${num(pf, 2)}, menyerap daya reaktif`, proof: `Tegangan tertinggi ${pct(w.vMax)}. Daya aktif sedikit turun kalau arus inverter sudah penuh.`, apply: { site: change } });
+    const change = { invPf: pf, invPfMode: "Menyerap daya reaktif" }, t = tried({ site: change });
+    if (!cures(t, "vHigh")) continue;
+    out.push({ id: "pf", problem: `Tegangan naik sampai ${pct(now.vMax)}`, fix: `Setel inverter cos φ ${num(pf, 2)}, menyerap daya reaktif`, proof: `Tegangan tertinggi ${pct(t.w.vMax)}. Daya aktif sedikit turun kalau arus inverter sudah penuh.`, apply: { site: change } });
     break;
   }
   const noon = base.cases.find((c) => c.id === "siang")?.flow;
   if (high && noon && noon.exchangeKw < 0) {
+    // The limiter only helps the case it limits; the one without it stays judged, and is said.
+    const limited = (t: ReturnType<typeof tried>) => Math.max(...[...t.s.cases.find((c) => c.id === "ekspor")!.range!.values()].map((r) => r.vMax));
     let lo = 0, hi = Math.floor(Math.min(-noon.exchangeKw, site.exportKw ?? Infinity)), found = -1;
-    for (let i = 0; i < 12 && lo <= hi; i++) { const mid = Math.floor((lo + hi) / 2); if (tried({ site: { exportKw: mid } }).w.vMax <= V_MAX_PCT) { found = mid; lo = mid + 1; } else hi = mid - 1; }
-    if (found >= 0 && found !== site.exportKw) out.push({ id: "export", problem: `Tegangan naik sampai ${pct(now.vMax)} saat ekspor`, fix: `Batasi ekspor ${num(found)} kW di inverter`, proof: `Tegangan tertinggi ${pct(tried({ site: { exportKw: found } }).w.vMax)}`, apply: { site: { exportKw: found } } });
+    for (let i = 0; i < 12 && lo <= hi; i++) { const mid = Math.floor((lo + hi) / 2); if (limited(tried({ site: { exportKw: mid } })) <= V_MAX_PCT) { found = mid; lo = mid + 1; } else hi = mid - 1; }
+    const t = found >= 0 && found !== site.exportKw ? tried({ site: { exportKw: found } }) : null;
+    if (t && !t.added.length) out.push({ id: "export", problem: `Tegangan naik sampai ${pct(now.vMax)} saat ekspor`, fix: `Batasi ekspor ${num(found)} kW di inverter`, proof: `Dengan pembatas tegangan tertinggi ${pct(limited(t))}. Kalau pembatas gagal tetap ${pct(t.w.vMax)}, jadi perbaikan lain masih perlu.`, apply: { site: { exportKw: found } } });
   }
-  if (now.trafo > 100 && site.trafoKva) {
-    const next = TRAFO_KVA.find((k) => k > site.trafoKva! && tried({ site: { trafoKva: k, trafoPkKw: undefined } }).w.trafo <= 100);
-    if (next) out.push({ id: "trafo", problem: `Trafo terbebani ${pct(now.trafo)}`, fix: `Trafo paling sedikit ${num(next)} kVA`, proof: `Beban trafo ${pct(tried({ site: { trafoKva: next, trafoPkKw: undefined } }).w.trafo)}. Isi data pelat nama setelah trafonya dipilih.` });
+  if (now.trafo > 100 && site.trafoKva) for (const kva of TRAFO_KVA.filter((k) => k > site.trafoKva!)) {
+    const t = tried({ site: { trafoKva: kva, trafoPkKw: undefined } });
+    if (t.w.trafo > 100) continue;
+    // A larger transformer lets more current into a fault: say how much, and what it does to the breakers.
+    const bus = base.net.nodes.find((n) => n.kind === "acdb")!, was = base.sc?.get(bus.id)?.ik3, is = t.s.sc?.get(bus.id)?.ik3;
+    const icu = was && is ? ` Arus gangguan di ${bus.label} naik dari ${num(was, 1)} ke ${num(is, 1)} kA${bus.icuKa ? (is > bus.icuKa ? `, melewati Icu ${num(bus.icuKa, 1)} kA: pemutus ikut diganti` : `, Icu ${num(bus.icuKa, 1)} kA masih cukup`) : ""}.` : "";
+    out.push({ id: "trafo", problem: `Trafo terbebani ${pct(now.trafo)}`, fix: `Trafo paling sedikit ${num(kva)} kVA`, proof: `Beban trafo ${pct(t.w.trafo)}.${icu} Isi data pelat nama setelah trafonya dipilih.` });
+    break;
   }
   if (now.busbar > 100) out.push({ id: "busbar", problem: `Busbar terbebani ${pct(now.busbar)}`, fix: "Pindahkan titik sambung PLTS, atau pakai busbar yang lebih besar", proof: "Ulangi hitungan setelah data panel baru diisi." });
   if (base.sc) for (const n of base.net.nodes) {
-    const ik = base.sc.get(n.id)?.ik3;
-    if (ik && n.icuKa && atMost(ik, n.icuKa) === "gagal") out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa, 1)} kA, arus gangguan ${num(ik, 1)} kA`, fix: `Pemutus dengan Icu paling sedikit ${num(Math.ceil(ik * 10) / 10, 1)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
-    if (ik && n.icwKa && atMost(ik, n.icwKa) === "gagal") out.push({ id: `icw-${n.id}`, problem: `Ketahanan busbar ${n.label} ${num(n.icwKa, 1)} kA, arus gangguan ${num(ik, 1)} kA`, fix: `Busbar dengan Icw paling sedikit ${num(Math.ceil(ik * 10) / 10, 1)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
+    const b = base.sc.get(n.id), up = (v: number) => num(Math.ceil(v * 10) / 10, 1), has = (c: Check) => had.has(`${n.id}:${c}`);
+    if (has("icu")) out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa!, 1)} kA, arus gangguan ${num(b!.ik3!, 1)} kA`, fix: `Pemutus dengan Icu paling sedikit ${up(b!.ik3!)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
+    if (has("icw")) out.push({ id: `icw-${n.id}`, problem: `Icw busbar ${n.label} ${num(n.icwKa!, 1)} kA, arus gangguan ${num(b!.ik3!, 1)} kA`, fix: `Busbar dengan Icw paling sedikit ${up(b!.ik3!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
+    if (has("ipk")) out.push({ id: `icw-ipk-${n.id}`, problem: `Ipk busbar ${n.label} ${num(n.ipkKa!, 1)} kA, arus puncak ${num(b!.ip!, 1)} kA`, fix: `Busbar dengan Ipk paling sedikit ${up(b!.ip!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus puncak itu." });
   }
-  const res = base.harm?.resonance;
-  if (res && base.harm!.orders.some((o) => Math.abs(o.h - res) <= 1.5)) out.push({ id: "resonance", problem: `Kapasitor bank beresonansi di sekitar orde ${num(res, 1)}`, fix: "Kapasitor dengan reaktor peredam (detuned), atau ubah ukurannya", proof: "Ditentukan ahli dari data kapasitor. Isi ulang ukurannya untuk melihat hasilnya." });
+  const res = base.harm?.resonances.find((r) => base.harm!.orders.some((o) => Math.abs(o.h - r.order) <= 1.5));
+  if (res) out.push({ id: "resonance", problem: `Kapasitor bank ${num(res.kvar, 0)} kvar beresonansi di sekitar orde ${num(res.order, 1)}`, fix: "Kapasitor dengan reaktor peredam (detuned), atau ubah ukurannya", proof: "Ditentukan ahli dari data kapasitor. Isi ulang ukurannya untuk melihat hasilnya." });
   return out;
 }

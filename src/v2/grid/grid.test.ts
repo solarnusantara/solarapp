@@ -6,9 +6,10 @@ import { currentLimitPct } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { requirements } from "./require";
 import { gridZ, shortCircuits, trafoZ } from "./short";
-import { study, studyOf } from "./study";
+import { dutyOf, icuText } from "./fault";
+import { caseVerdict, faultVerdict, orderVerdict, study, studyOf, totalVerdicts, voltVerdict, type Study } from "./study";
 import { suggestions, worst } from "./suggest";
-import { atMost, within, worstOf, VERDICT } from "./verdict";
+import { atMost, basisOf, within, worstOf, VERDICT } from "./verdict";
 import { drawingSet } from "../cad/set";
 
 describe("load flow", () => {
@@ -45,27 +46,28 @@ describe("load flow", () => {
 
 describe("short circuit, the same numbers as the engine", () => {
   const z = trafoZ({ kva: 1000, ukPct: 6, volts: 400 });
-  it("gives 25,26 kA behind 6 % and 1.000 kVA", () => {
-    expect(Math.hypot(z.r, z.x)).toBeCloseTo(0.0096, 12);
+  // K_T = 0,95·1,05 / (1 + 0,6·0,06) on the transformer's own per unit reactance.
+  const kt = 0.9975 / 1.036;
+  it("gives 26,24 kA behind 6 % and 1.000 kVA without load losses", () => {
+    expect(Math.hypot(z.r, z.x)).toBeCloseTo(0.0096 * kt, 12);
     const r = shortCircuits([{ id: "s", parent: null }, { id: "t", parent: "s", max: z }], 400);
-    expect(r.get("t")!.ik3).toBeCloseTo(25.26, 1);
+    expect(r.get("t")!.ik3).toBeCloseTo((1.05 * 400) / (Math.sqrt(3) * 0.0096 * kt) / 1000, 6);
     expect(r.get("s")!.ik3).toBeNull();
   });
   it("adds 100 m of 16 mm² copper as the engine does", () => {
     const r = shortCircuits([{ id: "s", parent: null }, { id: "t", parent: "s", max: z }, { id: "p", parent: "t", max: { r: 1.15 * 0.1, x: 0 } }], 400);
-    expect(Math.hypot(r.get("p")!.z.r, r.get("p")!.z.x)).toBeCloseTo(Math.hypot(0.115, 0.0096), 9);
+    expect(Math.hypot(r.get("p")!.z.r, r.get("p")!.z.x)).toBeCloseTo(Math.hypot(0.115, 0.0096 * kt), 9);
   });
-  it("corrects a transformer whose losses are known, and takes the grid from its power or its current", () => {
-    const c = trafoZ({ kva: 1000, ukPct: 6, pkKw: 10.5, volts: 400 });
-    // R = Pk·U²/S² = 1,68 mΩ, X = √(Z² − R²), K_T = 0,95·1,05/(1 + 0,6·x_T)
-    const r = 0.00168, x = Math.sqrt(0.0096 ** 2 - r ** 2), kt = (0.95 * 1.05) / (1 + 0.6 * (x / 0.0096));
-    expect(c.r).toBeCloseTo(r * kt, 9); expect(c.x).toBeCloseTo(x * kt, 9);
+  it("splits a transformer by its load losses, and takes the grid from its power or its current", () => {
+    const c = trafoZ({ kva: 1000, ukPct: 6, pkKw: 10.5, volts: 400 }), r = 0.00168, x = Math.sqrt(0.0096 ** 2 - r ** 2);
+    expect(c.plain).toEqual({ r: expect.closeTo(r, 12), x: expect.closeTo(x, 12) });
+    expect(c.kt).toBeCloseTo(0.9975 / (1 + 0.6 * (x / 0.16)), 9);
     expect(gridZ(400, { ka: 10 })!.x).toBeCloseTo((1.05 * 400) / (Math.sqrt(3) * 10000), 12);
     expect(gridZ(400, { mva: 250 })!.x).toBeCloseTo((1.05 * 400 ** 2) / 250e6, 12);
   });
   it("adds the inverters to every bus and follows the fault loop for one phase", () => {
     const r = shortCircuits([{ id: "s", parent: null }, { id: "t", parent: "s", max: z, loop: z }, { id: "p", parent: "t", max: { r: 0.01, x: 0 }, loop: { r: 0.03, x: 0 } }], 400, 500);
-    expect(r.get("t")!.ik3).toBeCloseTo(25.26 + 0.5, 1);
+    expect(r.get("t")!.ik3).toBeCloseTo(26.24 + 0.5, 1);
     expect(r.get("p")!.ik1).toBeCloseTo((0.95 * 400) / Math.sqrt(3) / Math.hypot(0.03, z.x) / 1000, 9);
   });
 });
@@ -93,13 +95,13 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 25, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6", harmSource: "Laporan uji", exportKw: 0 };
+const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6", harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
   const s = of(flat(360));
   it("solves every case and keeps the power balance", () => {
-    expect(s.cases.map((c) => c.id)).toEqual(["puncak", "siang", "normal", "ekspor"]);
+    expect(s.cases.map((c) => c.id)).toEqual(["puncak", "siang", "sepi", "normal", "ekspor"]);
     for (const c of s.cases) {
       const f = c.flow!;
       expect(f.converged).toBe(true);
@@ -111,6 +113,7 @@ describe("the study of a design", () => {
     expect(of("puncak").buses.get("main")!.p).toBeGreaterThan(0);
     expect(of("siang").exchangeKw).toBeLessThan(-50);
     expect(of("siang").buses.get("inv-0")!.p).toBeLessThan(0);
+    expect(of("sepi").invKw).toBe(0);
     expect(-of("ekspor").exchangeKw).toBeLessThanOrEqual(0.01);
     expect(of("ekspor").invKw).toBeLessThan(of("siang").invKw);
   });
@@ -120,7 +123,7 @@ describe("the study of a design", () => {
     expect(sc.get("acdb-0")!.ik3!).toBeGreaterThan(sc.get("inv-0")!.ik3!);
     expect(sc.get("main")!.ik1!).toBeLessThan(sc.get("main")!.ik3!);
     const b = s.cases[0].flow!.buses.get("tr")!;
-    expect(b.loadingPct).toBeCloseTo((Math.hypot(b.p, b.q) / 630) * 100, 6);
+    expect(b.loadingPct).toBeCloseTo((b.amps / ((630 * 1000) / (Math.sqrt(3) * 400))) * 100, 6);
   });
   it("flags a breaker that cannot break the current", () => expect(of(flat(360), { acdbIcuKa: 6 }).findings.some((f) => f.text.includes("Icu"))).toBe(true));
   it("says what is missing and computes nothing from a guess", () => {
@@ -133,7 +136,7 @@ describe("the study of a design", () => {
     expect(none.harmMissing.map((m) => m.key)).toContain("harmSpectrum");
   });
   it("takes a supply without its own transformer from the utility's fault current", () => {
-    const lv = of(flat(360), { trafoKva: undefined, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10 });
+    const lv = of(flat(360), { trafoKva: undefined, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10, iscKaAt: "Di tegangan rendah" });
     expect(lv.sc!.get("main")!.ik3!).toBeCloseTo(10 + lv.sc!.get("main")!.inverters, 3);
     expect(lv.cases[0].flow!.converged).toBe(true);
   });
@@ -155,18 +158,45 @@ describe("the study of a design", () => {
   });
 });
 
+const verdicts = (s: Study) => ({
+  flow: [...s.cases.map((c) => caseVerdict(c, s.basis.flow)), ...s.cases.flatMap((c) => s.net.nodes.map((n) => voltVerdict(c.range?.get(n.id), s.basis.flow)))],
+  fault: s.net.nodes.filter((n) => n.kind === "main" || n.kind === "acdb").map((n) => faultVerdict(n, s.sc?.get(n.id), s.basis.fault)),
+  harm: [...(s.harm?.orders.map((o) => orderVerdict(o, s.basis.harm)) ?? []), ...Object.values(totalVerdicts(s))],
+});
+
 describe("results that cannot lie", () => {
-  it("never calls a missing or partial value a pass", () => {
-    expect(atMost(null, 25)).toBe("belum"); expect(atMost(10, undefined)).toBe("belum"); expect(atMost(NaN, 25)).toBe("belum");
-    expect(atMost(10, 25, false)).toBe("belum"); expect(atMost(30, 25, false)).toBe("gagal"); expect(atMost(25, 25)).toBe("lolos");
-    expect(within(undefined, 90, 105)).toBe("belum"); expect(within(105.1, 90, 105)).toBe("gagal");
+  it("never calls a missing, partial or assumed value a pass", () => {
+    const ok = basisOf([]), open = basisOf([{ text: "x" }]);
+    expect(atMost(null, 25, ok)).toBe("belum"); expect(atMost(10, undefined, ok)).toBe("belum"); expect(atMost(NaN, 25, ok)).toBe("belum");
+    expect(atMost(10, 25, open)).toBe("belum"); expect(atMost(30, 25, open)).toBe("gagal"); expect(atMost(25, 25, ok)).toBe("lolos");
+    expect(within(undefined, 90, 105, ok)).toBe("belum"); expect(within(105.1, 90, 105, open)).toBe("gagal"); expect(within(100, 90, 105, open)).toBe("belum");
     expect(worstOf([])).toBe("belum"); expect(worstOf(["lolos", "belum"])).toBe("belum"); expect(worstOf(["lolos", "belum", "gagal"])).toBe("gagal");
+  });
+  const whole = of(flat(360));
+  it("passes everything when everything is given", () => {
+    const v = verdicts(whole);
+    expect([whole.basis.flow.gaps, whole.basis.fault.gaps, whole.basis.harm.gaps]).toEqual([[], [], []]);
+    for (const list of Object.values(v)) expect([...new Set(list)]).toEqual(["lolos"]);
+  });
+  // Every input a result rests on: without it, not one result of that kind is left a pass.
+  const rests: Record<string, Array<"flow" | "fault" | "harm">> = {
+    gridSkMva: ["flow", "fault", "harm"], gridXr: ["flow", "fault", "harm"], trafoKva: ["flow", "fault", "harm"], trafoUkPct: ["flow", "fault", "harm"], trafoPkKw: ["flow", "fault", "harm"],
+    trafoTapPct: ["flow", "fault", "harm"], trafoCableM: ["flow", "fault", "harm"], trafoCableMm2: ["flow", "fault", "harm"], trafoCableRuns: ["flow", "fault", "harm"],
+    sourcePct: ["flow"], sourceMinPct: ["flow"], invPf: ["flow"], loadPf: ["flow", "harm"], loadPeakKw: ["flow", "harm"], loadNormalKw: ["flow"], loadDayMinKw: ["flow"],
+    lvmdpM: ["flow", "fault", "harm"], lvmdpBusA: ["flow"], acdbBusA: ["flow"], invFaultA: ["fault"], harmSpectrum: ["harm"], harmSource: ["harm"],
+    lvmdpIcuKa: ["fault"], acdbIcuKa: ["fault"], lvmdpIcwKa: ["fault"], acdbIcwKa: ["fault"], lvmdpIpkKa: ["fault"], acdbIpkKa: ["fault"],
+  };
+  it.each(Object.entries(rests))("leaves no pass without %s", (key, kinds) => {
+    const s = of(flat(360), { [key]: undefined }), v = verdicts(s);
+    // A rating belongs to one panel; everything else takes every result of its kind with it.
+    const rating = /Icu|Icw|Ipk/.test(key);
+    for (const kind of kinds) rating ? expect(v[kind].filter((x) => x === "lolos").length).toBe(v[kind].length - 1) : expect(v[kind]).not.toContain("lolos");
   });
   it("keeps a fault check open while the inverters' share is unknown", () => expect(of(flat(360), { invFaultA: undefined }).scComplete).toBe(false));
   it("drops the sign-off by itself when an input changes", () => {
     const s = of(flat(360)), sign = { name: "A", no: "1", at: "2026-12-26", key: s.key };
     expect(of(flat(360), { engSign: sign }).signed).toEqual(sign);
-    for (const change of [{ loadPeakKw: 310 }, { trafoUkPct: 4.5 }, { harmSource: "lain" }, { invFaultA: 190 }]) {
+    for (const change of [{ loadPeakKw: 310 }, { trafoUkPct: 4.5 }, { harmSource: "lain" }, { invFaultA: 190 }, { invThdPct: 1 }, { sourceMinPct: 97 }, { acdbIpkKa: 80 }]) {
       const after = of(flat(360), { engSign: sign, ...change });
       expect(after.signed).toBeNull(); expect(after.lapsed).toBe(true);
     }
@@ -188,7 +218,83 @@ describe("results that cannot lie", () => {
     expect(worst(base).vMax).toBeGreaterThan(105);
     const fixes = suggestions(input, base);
     expect(fixes.length).toBeGreaterThan(0);
-    for (const f of fixes) if (f.apply?.site) expect(worst(study({ design: d, site: { ...d.site, ...f.apply.site } })!).vMax).toBeLessThanOrEqual(105);
+    const bad = (s: Study) => new Set(s.findings.map((f) => `${f.node}:${f.check}`));
+    for (const f of fixes) if (f.apply?.site) {
+      const after = study({ design: d, site: { ...d.site, ...f.apply.site } })!;
+      // Nothing that was fine breaks, over every case and check.
+      expect([...bad(after)].filter((x) => !bad(base).has(x))).toEqual([]);
+      // A limiter never removes the case without it from judgement, and says so.
+      if (f.id === "export") expect(f.proof).toContain("Kalau pembatas gagal tetap");
+      else expect(worst(after).vMax).toBeLessThanOrEqual(105);
+    }
+  });
+});
+
+describe("what an independent check asked for", () => {
+  const lv = "Di tegangan rendah", mvl = "Di 20 kV";
+  it("needs the level of the utility's fault current, and refuses one the transformer contradicts", () => {
+    const none = of(flat(360), { iscKa: 12.5 });
+    expect(none.basis.fault.gaps.map((g) => g.key)).toEqual(["iscKaAt"]);
+    const high = of(flat(360), { gridSkMva: undefined, iscKa: 10, iscKaAt: mvl });
+    expect(high.mvMva).toBeCloseTo(Math.sqrt(3) * 200, 6);
+    expect(high.basis.flow.gaps).toEqual([]);
+    const wrong = of(flat(360), { iscKa: 30, iscKaAt: lv });
+    expect(wrong.sc).toBeNull();
+    expect(wrong.scMissing[0].text).toContain("melebihi");
+    expect(of(flat(360), { gridSkMva: 600 }).findings.map((f) => f.check)).toContain("cap");
+  });
+  it("gives no smallest fault current without the grid strength", () => {
+    expect(of(flat(360)).sc!.get("main")!.ik1).toBeGreaterThan(1);
+    expect(of(flat(360), { gridSkMva: undefined }).sc!.get("main")!.ik1).toBeNull();
+  });
+  it("does not pass an incomplete spectrum, and judges the 3 % voltage of each order", () => {
+    const some = of(flat(360), { harmSpectrum: "3=0,5", invThdPct: 6 });
+    expect(verdicts(some).harm).not.toContain("lolos");
+    expect(some.harmMissing[0].text).toContain("5, 7, 11, 13");
+    expect(of(flat(360), { invThdPct: 6 }).harmMissing[0].text).toContain("di bawah THDi");
+    expect(orderVerdict({ h: 7, amps: 1, pct: 1, limitPct: 4, vPct: 3.1, over: true }, basisOf([]))).toBe("gagal");
+  });
+  it("shows the distortion against the load and against the plant, and judges the worse", () => {
+    const s = of(flat(360));
+    expect(s.ilA).toBeCloseTo(Math.min(s.tdd.loadA!, s.tdd.pvA), 9);
+    expect(s.harm!.tddPct).toBeCloseTo(Math.max(s.tdd.loadPct!, s.tdd.pvPct!), 6);
+  });
+  it("judges a capacitor bank off and on, at every step", () => {
+    const off = of(flat(360)), on = of(flat(360), { capKvar: 120, capSteps: 3 }), at = (s: Study) => s.cases.find((c) => c.id === "siang")!.range!.get("main")!;
+    expect(at(on).vMax).toBeGreaterThan(at(off).vMax);
+    expect(at(on).vMin).toBeCloseTo(at(off).vMin, 6);
+    expect(on.harm!.resonances.map((r) => r.kvar)).toEqual([40, 80, 120]);
+    expect(verdicts(of(flat(360), { capKvar: 120 })).flow).not.toContain("lolos");
+  });
+  it("leaves one phase inverters to an expert", () => {
+    const s = of(flat(8));
+    expect(s.net.rows[0].threePhase).toBe(false);
+    expect(s.cases.every((c) => c.flow === null)).toBe(true);
+    expect(s.sc).toBeNull();
+    expect(verdicts(s).harm).not.toContain("lolos");
+  });
+  it("gives the breakers the current of the study, or a labelled estimate", () => {
+    const duty = (site: object) => dutyOf(deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: site } } as any, null), 0)!;
+    const s = of(flat(360)), firm = duty(full);
+    expect(firm.firm).toBe(true);
+    expect(firm.ka).toBeCloseTo(s.sc!.get("acdb-0")!.ik3!, 9);
+    expect(icuText(duty({ ...full, invFaultA: undefined }))).toContain("(perkiraan)");
+    expect(duty({ trafoKva: 630, trafoUkPct: 4 }).firm).toBe(false);
+  });
+  // Solved apart from this program, from the standards, for four other networks; the numbers as they came.
+  const N = (k: number) => `NYY ${k} mm² (Cu)`, spec = "3=0,5;5=1,8;7=1,2;11=0,9;13=0,7;17=0,4;19=0,3;23=0,3;25=0,2";
+  const common = { sourcePct: 100, sourceMinPct: 100, trafoTapPct: 0, invPf: 1, trafoCableRuns: 1, harmSpectrum: spec, harmSource: "x" };
+  const nets: Array<[string, any, object, Record<string, [number, number, number]>, number]> = [
+    ["250 kVA", flat(172), { trafoKva: 250, trafoUkPct: 4, trafoPkKw: 3.25, gridSkMva: 200, gridXr: 5, trafoCableM: 10, trafoCableMm2: N(240), lvmdpM: 30, loadPeakKw: 120, loadNormalKw: 70, loadDayMinKw: 15, loadPf: 0.88, earthing: "TN-C-S", invFaultA: 90 }, { "tr": [9.384, 9.474, 8.397], "main": [9.033, 9.123, 7.585], "acdb-0": [7.456, 7.546, 3.790], "inv-0": [7.085, 7.175, 3.275] }, 5.7735],
+    ["1.000 kVA", flat(586), { trafoKva: 1000, trafoUkPct: 5, trafoPkKw: 10.5, gridSkMva: 350, gridXr: 8, trafoCableM: 15, trafoCableMm2: N(240), trafoCableRuns: 4, lvmdpM: 60, loadPeakKw: 600, loadNormalKw: 380, loadDayMinKw: 60, loadPf: 0.85, earthing: "TN-S", invFaultA: 180 }, { "tr": [29.379, 29.739, 26.421], "main": [28.170, 28.530, 23.743], "acdb-0": [20.447, 20.807, 10.235], "inv-0": [15.879, 16.239, 6.281] }, 10.1036],
+    ["two transformers", plant(2), { trafoKva: 1600, trafoCableMm2: N(240), trafoCableRuns: 10, trafoUkPct: 6, trafoPkKw: 14, gridSkMva: 400, gridXr: 7, trafoLvM: 20, loadPeakKw: 1500, loadNormalKw: 900, loadDayMinKw: 200, loadPf: 0.9, earthing: "TN-S", invFaultA: 250 }, { "tr-0": [38.990, 43.240, 35.010], "acdb-0": [37.885, 42.135, 32.656], "inv-13": [14.745, 18.995, 4.780] }, 11.5470],
+    ["a weak grid", flat(360), { trafoKva: 315, trafoUkPct: 6, trafoPkKw: 4.5, gridSkMva: 15, gridXr: 1.5, trafoCableM: 80, trafoCableMm2: N(150), trafoCableRuns: 2, lvmdpM: 250, loadPeakKw: 180, loadNormalKw: 90, loadDayMinKw: 10, loadPf: 0.8, earthing: "TN-C-S", invFaultA: 180 }, { "tr": [5.972, 6.512, 5.891], "main": [5.340, 5.880, 4.215], "acdb-0": [4.040, 4.580, 2.047], "inv-2": [3.637, 4.177, 1.524] }, 0.4330],
+  ];
+  it.each(nets)("agrees within 0,5 %% with an independent solution of %s", (_, layout, site, buses, mvKa) => {
+    const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...common, ...site } } }, null), s = study({ design: d })!;
+    const near = (a: number, b: number) => expect(Math.abs(a / b - 1)).toBeLessThan(0.005);
+    near(s.mvKa!, mvKa);
+    for (const [id, [grid, ik3, ik1]] of Object.entries(buses)) { const x = s.sc!.get(id)!; near(x.grid!, grid); near(x.ik3!, ik3); near(x.ik1!, ik1); }
   });
 });
 
@@ -218,8 +324,8 @@ describe("the sheets", () => {
 describe("the 20 kV bus", () => {
   it("is given at its own voltage, with no one phase loop", () => {
     const s = of(flat(360)), mv = s.sc!.get("mv")!;
-    expect(mv.ik3).toBeCloseTo(s.mvKa!, 9);
-    expect(mv.ik3!).toBeCloseTo((1.05 * 250) / (Math.sqrt(3) * 20), 0);
+    expect(mv.grid).toBeCloseTo(s.mvKa!, 9);
+    expect(mv.ik3!).toBeCloseTo(250 / (Math.sqrt(3) * 20), 1);
     expect(mv.ik1).toBeNull();
   });
 });
