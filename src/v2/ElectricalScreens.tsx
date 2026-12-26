@@ -19,6 +19,7 @@ import { Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
+import TagLabels from "./TagLabels";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
 
@@ -328,6 +329,7 @@ export function SldScreen({ data, go }: Props) {
       </Section>
       <CableSize data={data} />
       <GapList gaps={sheets[0].missing} go={go} />
+      <TagLabels data={data} rows={rows} />
       <Section title="Ekspor">
         {sheets.map((x) => <button key={x.id} type="button" className="s2-btn is-wide" onClick={() => saveDxf(x, name)}><Download size={14} aria-hidden="true" />{x.no}, DXF</button>)}
         <button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Semua gambar dan PDF</button>

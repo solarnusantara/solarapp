@@ -44,12 +44,23 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
     for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
     if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
+    if (p0?.spdUc) add("sync-spd-fuse", "Electrical", "Fuse untuk SPD AC", "Sesuai datasheet SPD", "pcs", s.acPanels.length * (rows[0].threePhase ? 3 : 1), "Diagram satu garis, satu tiap fase");
+    // String fuses, where the module cannot take the current of the strings beside it.
+    const fuses = new Map<string, number>();
+    rows.forEach((r, i) => { const f = protection(d, rows, i)?.dc[0].picked; if (f?.startsWith("gPV")) fuses.set(f, (fuses.get(f) ?? 0) + 2 * r.strings); });
+    for (const [f, n] of fuses) add(`sync-fuse-${f.replace(/\D+/g, "")}`, "Electrical", `Fuse string ${f}`, `${num(s.stringVocColdV)} V DC atau lebih`, "pcs", n, "Dua tiap string, kutub plus dan minus");
     // What the single line diagram draws besides: listed unless the inverter has it built in.
     const separate = (v: string | undefined) => !v?.startsWith(BUILT_IN), open = (v: string | undefined) => (v ? "" : ", bawaan inverter atau terpisah belum dipastikan");
     if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
     if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", "SPD DC tipe II", `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
-    const list = cableList(d, rows), glanded = list.cables.filter((c) => c.kind === "ac" || c.kind === "main").length;
+    const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
+    // The cable to the service panel, once its length and size are known; several in parallel count one each.
+    const known = main.filter((c) => c.lengthM !== null && c.sizeMm2 !== null);
+    if (known.length) add("sync-main-cable", "Cable", `Kabel AC ${num(known[0].sizeMm2)} mm², ACDB ke ${s.acPanels.length > 1 ? "trafo" : "LVMDP"}`, known[0].type, "m", known.reduce((a, c) => a + c.lengthM!, 0), `${num(known.length)} kabel, panjang dari jadwal kabel`);
+    else if (main.length) add("sync-main-cable", "Cable", "Kabel AC ke panel induk", "Penampang menunggu panjang", "m", null, "Isi Panjang kabel ACDB ke LVMDP di Data lapangan");
+    if (s.acPanels.length > 1) add("sync-trafo", "Electrical", "Trafo step up", "Ukuran usulan di EL-001, pastikan dengan PLN", "unit", s.acPanels.length, "Diagram satu garis, satu tiap panel AC");
+    const glanded = list.cables.filter((c) => c.kind === "ac" || c.kind === "main").length;
     add("sync-gland", "Electrical", "Cable gland kabel AC", "Ukuran mengikuti diameter kabel", "pcs", 2 * glanded, "2 per kabel AC, di kedua ujung");
     const out = list.cables.reduce((n, c) => n + (c.route && (c.kind === "dc" || c.kind === "ac" || c.kind === "main") ? Math.max(0, c.route.mm - (c.route.use ? c.route.use.to - c.route.use.from : 0)) / 1000 : 0), 0);
     if (out) add("sync-conduit", "Cable Tray", d.site.outsideTray ? `Pelindung kabel: ${d.site.outsideTray.toLowerCase().replace("pvc", "PVC")}` : "Pelindung kabel di luar tray, jenis belum dipilih", d.site.conduit ?? "Ukuran belum diisi", "m", out, "Panjang kabel di luar tray, satu kabel satu jalur");
@@ -74,7 +85,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
   }
   for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   const rods = d.pins?.filter((q) => q.kind === "electrode").length ?? 0;
-  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || null, rods ? "Titik elektroda di denah" : "Tandai letak elektroda di Gambar");
+  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || 1, rods ? "Titik elektroda di denah" : "Satu menurut diagram satu garis. Tandai di Gambar kalau lebih");
   if (rods) {
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
