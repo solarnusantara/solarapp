@@ -21,6 +21,7 @@ export function designKey(layout: any): string {
     e.inverterId ? [e.inverterId, n(e.inverterCount) || 1, e.secondaryInverterId || null, n(e.secondaryInverterCount) || 0] : null,
     n(e.manualModulesPerString) || null,
     // Only when used, so results stored before these existed stay valid.
+    ...(e.otherInverters?.length ? [e.otherInverters.map((o: any) => [o.id, n(o.count)])] : []),
     ...(e.manualStrings?.length ? [e.manualStrings.map((s: any) => [s.inverter, s.mppt, s.modules])] : []),
     ...(layout.settings?.load?.id ? [`load:${layout.settings.load.id}`] : []),
   ];

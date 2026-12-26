@@ -30,3 +30,17 @@ describe("lightning protection", () => {
     expect(text(layout({}), "EL-001")).toContain("SPD AC tipe II");
   });
 });
+
+describe("third inverter type", () => {
+  it("shares the modules over all units and lets strings be assigned to it", () => {
+    const l = layout({}), one = deriveDesign(l, null).solution!;
+    const three = { ...l, electricalConfig: { inverterId: "huawei-sun2000-10ktl-m1", inverterCount: 4, secondaryInverterId: "huawei-sun2000-20ktl-m5", secondaryInverterCount: 1, otherInverters: [{ id: "huawei-sun2000-30ktl-m3", count: 1 }] } };
+    const d = deriveDesign(three, null), s = d.solution!, rows = inverterRows(d);
+    expect(one.units!.every((u) => u === one.inverter)).toBe(true);
+    expect(s.units!.map((u) => u.id)).toContain("huawei-sun2000-30ktl-m3");
+    expect(rows.at(-1)!.inverter.id).toBe("huawei-sun2000-30ktl-m3");
+    expect(rows.at(-1)!.modules).toBeGreaterThan(0);
+    expect(rows.reduce((a, r) => a + r.modules, 0)).toBe(d.modules);
+    expect(designLines(d, three).find((x) => x.id === "sync-inv-3")!.quantity).toBe(1);
+  });
+});

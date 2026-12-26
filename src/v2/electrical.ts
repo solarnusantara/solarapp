@@ -31,7 +31,7 @@ export interface InverterRow {
   vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
-export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => (i < s.inverterCount ? s.inverter : s.secondaryInverter ?? s.inverter);
+export const unitAt = (s: ElectricalSolution, i: number): DesignableInverter => s.units?.[i] ?? (i < s.inverterCount ? s.inverter : s.secondaryInverter ?? s.inverter);
 
 export function inverterRows(d: StudioDesign): InverterRow[] {
   const s = d.solution;

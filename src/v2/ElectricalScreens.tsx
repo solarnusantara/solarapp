@@ -20,6 +20,7 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
+import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
 import { lightning } from "./lightning";
 import InverterSpacing from "./InverterSpacing";
@@ -132,7 +133,7 @@ function InverterForm({ data }: { data: StudioData }) {
   /** Forgets the chosen inverter, so the suggestion follows the modules again. */
   const follow = async () => {
     setState({ busy: true, error: null, done: false });
-    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [], manualStrings: null });
+    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [], manualStrings: null, otherInverters: [] });
     setState({ busy: false, error, done: false });
   };
   const drop = async () => {
@@ -147,6 +148,7 @@ function InverterForm({ data }: { data: StudioData }) {
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
         {s.secondaryInverter && <p className="s2-note">Ditambah {num(s.secondaryInverterCount)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" disabled={state.busy} onClick={() => void drop()}>Lepas inverter kedua</button></p>}
+        <MoreInverters data={data} />
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
           <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" disabled={!!s.manualStrings} placeholder={s.manualStrings ? "Disusun sendiri" : `Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>

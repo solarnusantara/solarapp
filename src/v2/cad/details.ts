@@ -175,7 +175,7 @@ export function attachSheet(c: Ctx): Draft {
 export function inverterSheets(c: Ctx): Draft[] {
   const sol = c.d.solution;
   if (!sol) return [];
-  const pages = Math.min(MAX_ELEVATIONS, Math.ceil((sol.inverterCount + sol.secondaryInverterCount) / 4));
+  const pages = Math.min(MAX_ELEVATIONS, Math.ceil(sol.stringGroups.length / 4));
   return [...Array.from({ length: pages }, (_, k) => inverterSheet(c, 4 * k)!), ...acdbSheet(c)];
 }
 /** Beyond this the sheets would only repeat each other. */
@@ -212,7 +212,7 @@ export function inverterSheet(c: Ctx, from = 0): Draft | null {
   if (!sol) return null;
   const spec = sol.inverter, W = s.invWmm ?? spec.dimensionsMm?.[0] ?? null, H = s.invHmm ?? spec.dimensionsMm?.[1] ?? null, D = s.invDmm ?? spec.dimensionsMm?.[2] ?? null;
   const w = W ?? 500, h = H ?? 600, dp = D ?? 250, side = s.invSideMm ?? 100, top = s.invTopMm ?? 300, bottom = s.invBottomMm ?? 300, mount = s.invMountMm ?? 800;
-  const count = sol.inverterCount + sol.secondaryInverterCount, shown = Math.min(count - from, 4), pitch = w + 2 * side, frame = roofKitOf(c.layout).inverterMount !== "wall";
+  const count = sol.stringGroups.length, shown = Math.min(count - from, 4), pitch = w + 2 * side, frame = roofKitOf(c.layout).inverterMount !== "wall";
   const p = new Pen(), place = frame ? "rangka" : "dinding", total = shown * pitch + 500, high = mount + h + top + 250;
   const front = new Detail(p, { x: 21, y: 11, w: 189, h: 229 }, `Tampak depan inverter di ${place}`, { x: -250, y: -150, w: total, h: high + 150 },
     [`Inverter ${spec.manufacturer} ${spec.model}`, `Ruang bebas: samping ${mmText(s.invSideMm)}, atas ${mmText(s.invTopMm)}, bawah ${mmText(s.invBottomMm)}`, frame ? `Rangka baja: ${s.invWall || "jenis belum ada"}` : `Dinding: ${s.invWall || "jenis belum ada"}`, "Lantai"], { dimsBelow: 2 });
@@ -248,7 +248,7 @@ export function inverterSheet(c: Ctx, from = 0): Draft | null {
   strip(p, [
     ...(tight.length ? [`PERHATIAN: ruang bebas bertumpuk di denah, ${tight.slice(0, 4).join("; ")}${tight.length > 4 ? ` dan ${tight.length - 4} pasang lain` : ""}. Jarak antar inverter minimal ${num(need!)} mm.`] : []),
     ...(count > shown ? [`Lembar ini INV-${from + 1} sampai INV-${from + shown} dari ${count} inverter.${count > 4 * MAX_ELEVATIONS ? ` Setelah INV-${4 * MAX_ELEVATIONS} dipasang sama.` : ""}`] : []),
-    ...(sol.secondaryInverterCount ? ["Ukuran mengikuti inverter utama."] : []),
+    ...(sol.secondaryInverterCount || sol.others?.length ? ["Ukuran badan digambar mengikuti inverter utama."] : []),
     "Garis putus-putus adalah ruang bebas. Tidak boleh ada benda lain di dalamnya.", ...(s.invWmm || !spec.dimensionsMm ? [] : ["Ukuran badan inverter dari katalog."]), source("Sumber data inverter", s.invSource),
   ], missing);
   const n = from / 4 + 1;

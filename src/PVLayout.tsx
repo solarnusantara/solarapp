@@ -819,6 +819,7 @@ export default function PVLayout({
         inverterCount: saved.electricalConfig.inverterCount || 1,
         secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
         secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
+        ...(saved.electricalConfig.otherInverters ? { otherInverters: saved.electricalConfig.otherInverters } : {}),
         stringCableId: saved.electricalConfig.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
         acCableId: saved.electricalConfig.acCableId || "",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,

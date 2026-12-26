@@ -5,3 +5,4 @@
 .s2-tick{display:flex;gap:8px;align-items:center;min-height:32px;font-size:13px;cursor:pointer}
 .sv2 .s2-tick input{width:16px;height:16px;margin:0;accent-color:var(--text-2)}
 .s2-legend{display:flex;flex-wrap:wrap;gap:14px;margin:6px 0 0;font-size:12px;color:var(--text-2)}
+.s2-inline{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}

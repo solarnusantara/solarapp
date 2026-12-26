@@ -33,6 +33,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
   if (s) {
     add("sync-inv-1", "Inverter", `${s.inverter.manufacturer} ${s.inverter.model}`, `${num(s.inverter.ratedPowerKw)} kW, ${s.inverter.acVoltage}`, "unit", s.inverterCount, d.inverterChosen ? "Listrik, String" : "Saran otomatis, belum dipilih");
     if (s.secondaryInverter && s.secondaryInverterCount) add("sync-inv-2", "Inverter", `${s.secondaryInverter.manufacturer} ${s.secondaryInverter.model}`, `${num(s.secondaryInverter.ratedPowerKw)} kW, ${s.secondaryInverter.acVoltage}`, "unit", s.secondaryInverterCount, "Listrik, String");
+    (s.others ?? []).forEach((o, k) => add(`sync-inv-${k + 3}`, "Inverter", `${o.inverter.manufacturer} ${o.inverter.model}`, `${num(o.inverter.ratedPowerKw)} kW, ${o.inverter.acVoltage}`, "unit", o.count, "Listrik, String"));
     const strings = rows.reduce((n, r) => n + r.strings, 0);
     add("sync-dc-cable", "Cable", `PV1-F 1×${num(s.stringCable.sizeMm2)} mm²`, "1,5 kV DC", "m", rows.reduce((n, r) => n + 2 * r.strings * r.dcLengthM, 0), `${num(strings)} string × 2 × panjang rata-rata${rows.some((r) => r.dcTray) ? ", lewat tray" : ""}`);
     add("sync-mc4", "Electrical", "Konektor MC4, pasangan", "", "set", 2 * strings, "2 per string");

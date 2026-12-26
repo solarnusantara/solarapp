@@ -164,6 +164,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       inverterCount: (cfg?.inverterId && fin(cfg.inverterCount)) || rec.inverterCount,
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
       secondaryInverterCount: fin(cfg?.secondaryInverterCount) || 0,
+      ...(Array.isArray(cfg?.otherInverters) && cfg.otherInverters.length ? { otherInverters: cfg.otherInverters } : {}),
       moduleId,
       stringCableId: cfg?.stringCableId || rec.stringCableId,
       acCableId: cfg?.acCableId || rec.acCableId,
