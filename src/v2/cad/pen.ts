@@ -15,14 +15,16 @@ export const LAYERS = {
   TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },
   LOGO: { pen: 0, aci: 5 }, BUSBAR: { pen: 1, aci: 7 }, SIMBOL: { pen: 0.35, aci: 7 }, BELUM_ADA: { pen: 0.25, aci: 8, dash: [2, 1.2] }, BATAS_PANEL: { pen: 0.25, aci: 8, dash: [6, 1.5, 1, 1.5] },
   TANAH: { pen: 0.7, aci: 30 }, RANGKA: { pen: 0.35, aci: 7 }, FONDASI: { pen: 0.35, aci: 8, dash: [2.5, 1.2] },
+  // Free drawing, one per line type; a person's own layer name travels in `as`.
+  GAMBAR: { pen: 0.25, aci: 7 }, GAMBAR_PUTUS: { pen: 0.25, aci: 7, dash: [3, 1.5] }, GAMBAR_SUMBU: { pen: 0.25, aci: 7, dash: [8, 1.5, 1.5, 1.5] }, GAMBAR_TITIK: { pen: 0.25, aci: 7, dash: [0.5, 1.2] },
 } as const satisfies Record<string, { pen: number; aci: number; dash?: readonly number[] }>;
 export type Layer = keyof typeof LAYERS;
 
-export type Ent =
+export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number } } & (
   | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
   | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
-  | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean };
+  | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean });
 
 /** Where the drawing's own millimetres land on paper. */
 export interface View { scale: number; px: number; py: number; mx: number; my: number }
@@ -105,6 +107,8 @@ const r = (v: number) => Number(v.toFixed(2)) + 0;
 export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
   const X = (x: number) => r(view.mx + (x - view.px) * view.scale), Y = (y: number) => r(-(view.my + (y - view.py) * view.scale)), S = (n: number) => r(n * view.scale);
   const used = (Object.keys(LAYERS) as Layer[]).filter((l) => ents.some((e) => e.l === l)), typed = used.filter((l) => TYPES[l]);
+  const own = (e: Ent) => (e.as ? ascii(e.as.name).replace(/[<>/\\":;?*|=,']/g, "_").trim().toUpperCase() || e.l : e.l);
+  const table = new Map<string, { aci: number; type: string }>(ents.map((e) => [own(e), { aci: e.as?.aci ?? LAYERS[e.l].aci, type: TYPES[e.l] ?? "CONTINUOUS" }]));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const e of ents) for (const p of e.k === "line" ? e.pts : e.k === "area" ? e.rings.flat() : [e]) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
   const low = [10, X(x0), 20, Y(y1)], high = [10, X(x1), 20, Y(y0)];
@@ -113,25 +117,26 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LTYPE", 70, typed.length + 1, 0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, 0,
   ];
   for (const l of typed) { const d = (LAYERS[l] as { dash: readonly number[] }).dash; o.push(0, "LTYPE", 2, TYPES[l], 70, 0, 3, TYPES[l], 72, 65, 73, d.length, 40, r(d.reduce((a, b) => a + b, 0))); d.forEach((v, i) => o.push(49, i % 2 ? -v : v)); }
-  o.push(0, "ENDTAB", 0, "TABLE", 2, "LAYER", 70, used.length);
-  for (const l of used) o.push(0, "LAYER", 2, l, 70, 0, 62, LAYERS[l].aci, 6, TYPES[l] ?? "CONTINUOUS");
+  o.push(0, "ENDTAB", 0, "TABLE", 2, "LAYER", 70, table.size);
+  for (const [name, l] of table) o.push(0, "LAYER", 2, name, 70, 0, 62, l.aci, 6, l.type);
   o.push(0, "ENDTAB", 0, "TABLE", 2, "STYLE", 70, 1, 0, "STYLE", 2, "TEKNIK", 70, 0, 40, 0, 41, 0.8, 50, 0, 71, 0, 42, 2.5, 3, "isocp.shx", 4, "", 0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES");
-  const poly = (l: Layer, pts: Pt[], close: boolean) => {
+  const poly = (l: string, pts: Pt[], close: boolean) => {
     o.push(0, "POLYLINE", 8, l, 66, 1, 70, close ? 1 : 0, 10, 0, 20, 0, 30, 0);
     for (const p of pts) o.push(0, "VERTEX", 8, l, 10, X(p.x), 20, Y(p.y), 30, 0);
     o.push(0, "SEQEND", 8, l);
   };
   for (const e of ents) {
-    if (e.k === "area") for (const ring of e.rings) poly(e.l, ring, true);
-    else if (e.k === "circle") o.push(0, "CIRCLE", 8, e.l, 10, X(e.x), 20, Y(e.y), 30, 0, 40, S(e.r));
+    const l = own(e);
+    if (e.k === "area") for (const ring of e.rings) poly(l, ring, true);
+    else if (e.k === "circle") o.push(0, "CIRCLE", 8, l, 10, X(e.x), 20, Y(e.y), 30, 0, 40, S(e.r));
     else if (e.k === "text") {
       const j = e.a === "m" ? 1 : e.a === "e" ? 2 : 0;
-      o.push(0, "TEXT", 8, e.l, 10, X(e.x), 20, Y(e.y), 30, 0, 40, S(e.h), 1, ascii(e.t), 50, -(e.rot ?? 0) + 0, 41, 0.8, 7, "TEKNIK");
+      o.push(0, "TEXT", 8, l, 10, X(e.x), 20, Y(e.y), 30, 0, 40, S(e.h), 1, ascii(e.t), 50, -(e.rot ?? 0) + 0, 41, 0.8, 7, "TEKNIK");
       if (j) o.push(72, j, 11, X(e.x), 21, Y(e.y), 31, 0);
-    } else if (e.pts.length === 2 && !e.close) o.push(0, "LINE", 8, e.l, 10, X(e.pts[0].x), 20, Y(e.pts[0].y), 30, 0, 11, X(e.pts[1].x), 21, Y(e.pts[1].y), 31, 0);
+    } else if (e.pts.length === 2 && !e.close) o.push(0, "LINE", 8, l, 10, X(e.pts[0].x), 20, Y(e.pts[0].y), 30, 0, 11, X(e.pts[1].x), 21, Y(e.pts[1].y), 31, 0);
     else {
-      if (e.fill === "solid" && e.pts.length === 4) { const [a, b, c, d] = e.pts; o.push(0, "SOLID", 8, e.l, 10, X(a.x), 20, Y(a.y), 30, 0, 11, X(b.x), 21, Y(b.y), 31, 0, 12, X(d.x), 22, Y(d.y), 32, 0, 13, X(c.x), 23, Y(c.y), 33, 0); }
-      poly(e.l, e.pts, !!e.close);
+      if (e.fill === "solid" && e.pts.length === 4) { const [a, b, c, d] = e.pts; o.push(0, "SOLID", 8, l, 10, X(a.x), 20, Y(a.y), 30, 0, 11, X(b.x), 21, Y(b.y), 31, 0, 12, X(d.x), 22, Y(d.y), 32, 0, 13, X(c.x), 23, Y(c.y), 33, 0); }
+      poly(l, e.pts, !!e.close);
     }
   }
   o.push(0, "ENDSEC", 0, "EOF");
