@@ -70,7 +70,7 @@ export interface EquipmentPin {
 }
 
 /** One string somebody drew: modules by their number in the layout, inverter counted from 0, MPPT from 1. */
-export interface ManualString { inverter: number; mppt: number; modules: number[] }
+export interface ManualString { inverter: number; mppt: number; modules: number[]; /** The modules are in the order somebody wired them, plus end first. */ ordered?: boolean }
 
 /**
  * What a project uses until somebody sets it. The only copy: the layout editor saves the whole setup,
@@ -498,7 +498,7 @@ export function usableStrings(list: ManualString[] | null | undefined, ids: Read
     const all = Array.isArray(s?.modules) ? s.modules : [], fits = Number.isInteger(s?.inverter) && s.mppt >= 1 && s.mppt <= (mppts[s.inverter] ?? 0);
     const modules = fits ? all.filter((id) => ids.has(id) && !seen.has(id) && !!seen.add(id)) : [];
     lost += all.length - modules.length;
-    if (modules.length) strings.push({ inverter: s.inverter, mppt: s.mppt, modules });
+    if (modules.length) strings.push({ inverter: s.inverter, mppt: s.mppt, modules, ...(s.ordered ? { ordered: true } : {}) });
   }
   return { strings, lost };
 }

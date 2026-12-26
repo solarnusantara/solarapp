@@ -4,7 +4,7 @@ import type { PvString } from "./cad/strings";
 import { countStates, evaluate, orphans, siteNames, type Reading } from "./stringTest";
 import { labelsHtml, stringReportHtml } from "./stringTestPrint";
 
-const strings = Array.from({ length: 5 }, (_, i) => ({ name: `1.0${i + 1}`, inverter: 0, mppt: 1 + (i >> 1), at: Array(22).fill({ x: 0, y: 0 }) }) as unknown as PvString);
+const strings = Array.from({ length: 5 }, (_, i) => ({ name: `1.0${i + 1}`, key: `1.0${i + 1}`, inverter: 0, mppt: 1 + (i >> 1), at: Array(22).fill({ x: 0, y: 0 }) }) as unknown as PvString);
 const module: any = { manufacturer: "M", model: "X", voc: 50, isc: 14, tempCoeffVoc: -0.25, tempCoeffIsc: 0.05 };
 const run = (r: Record<string, Reading>, m: any = module, info = {}) => evaluate(strings, r, m, info);
 const hot = { g: 800, t: 55 }, voc = 22 * 50 * (1 - 0.0025 * 30), isc = 14 * 0.8 * 1.015;

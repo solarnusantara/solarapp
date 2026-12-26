@@ -5,6 +5,7 @@ import { around, covers, outline } from "../pv/turned";
 import { unitAt } from "./electrical";
 import { num } from "./format";
 import { currentStrings, freeMppt, give, take } from "./stringEdit";
+import { DEFAULT_FORMAT, stringName } from "./stringOpts";
 import { Section } from "./ui";
 import type { StudioData } from "./useStudioData";
 
@@ -23,7 +24,10 @@ export default function StringEditor({ data, at, pick, draft, setDraft }: { data
     return { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
   }, [d.panels, s, at]);
   const mine = draft.map((x, i) => ({ x, i })).filter(({ x }) => x.inverter === at), current = sel === null ? null : draft[sel] ?? null, unit = unitAt(s, at);
-  const nameOf = (i: number) => `${draft[i].inverter + 1}.${String(draft.slice(0, i + 1).filter((y) => y.inverter === draft[i].inverter).length).padStart(2, "0")}`;
+  const nameOf = (i: number) => {
+    const x = draft[i], before = draft.slice(0, i + 1).filter((y) => y.inverter === x.inverter);
+    return stringName(d.stringOpts?.naming?.format ?? DEFAULT_FORMAT, { i: x.inverter + 1, m: x.mppt, p: before.filter((y) => y.mppt === x.mppt).length, s: before.length, n: i + 1 });
+  };
   const paths = useMemo(() => {
     const each = draft.map(() => ""); let loose = "";
     for (const p of d.panels) { const i = owner.get(p.id); if (i === undefined) loose += outline(p); else each[i] += outline(p); }
@@ -77,6 +81,7 @@ export default function StringEditor({ data, at, pick, draft, setDraft }: { data
           <label className="s2-field"><span>MPPT</span><select className="s2-select" value={current.mppt} onChange={(e) => change({ mppt: Number(e.target.value) })}>{Array.from({ length: unitAt(s, current.inverter).mpptCount }, (_, k) => <option key={k} value={k + 1}>MPPT {k + 1}</option>)}</select></label>
           <button type="button" className="s2-btn" onClick={remove}><Trash2 size={14} aria-hidden="true" />Hapus string</button>
         </div>}
+        {current && <label className="s2-check-line"><input type="checkbox" checked={!!current.ordered} onChange={(e) => change({ ordered: e.target.checked })} /> Urutan kabel mengikuti urutan klik saya, klik pertama ujung plus</label>}
         <p className={`s2-note ${current && bad(current.modules.length) ? "is-error" : ""}`} role="status">{current
           ? `${num(current.modules.length)} modul: Voc ${num(volts(current.modules.length).cold, 1)} V dari batas ${num(unit.maxDcVoltageV)} V, Vmp ${num(volts(current.modules.length).hot, 1)} V dari minimum ${num(unit.mpptVoltageRangeV[0])} V. Klik atau seret di denah untuk memasukkan modul, klik modul string ini untuk melepasnya.`
           : "Pilih string di daftar atau klik modulnya di denah."}</p>

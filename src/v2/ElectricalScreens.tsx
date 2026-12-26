@@ -17,6 +17,8 @@ import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./Drawings
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
+import "./electrical.css";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
 
@@ -82,6 +84,7 @@ function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: numb
   return (
     <svg className="s2-plan" viewBox={box.join(" ")} role="img" aria-label="Denah modul per inverter">
       {paths.map((d, i) => <path key={i} d={d} fill={COLORS[i % COLORS.length]} fillOpacity={i === at ? 0.85 : 0.25} stroke="#0e1311" strokeWidth={r / 14} onClick={() => pick(i)} />)}
+      <StringPaths data={data} at={at} unit={r / 5} />
       {s.inverterPins.map((p, i) => (
         <g key={p.id} onClick={() => pick(i)}>
           <circle cx={p.x} cy={p.y} r={r} fill="#0c100f" stroke={COLORS[i % COLORS.length]} strokeWidth={r / 6} />
@@ -169,6 +172,7 @@ export function StringScreen({ data, go }: Props) {
       </InverterList>
       <Screen label="String" side={<>
         <InverterForm data={data} />
+        <StringRoutePanel data={data} />
         <Section title={`${inv.manufacturer} ${inv.model}`}>
           <Row label="Daya AC" value={`${num(inv.ratedPowerKw)} kW`} />
           <Row label="Jendela MPPT" value={`${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V`} />
@@ -180,7 +184,7 @@ export function StringScreen({ data, go }: Props) {
           <ul className="s2-checks">{s.validations.map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
         </Section>
       </>}>
-        {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <Plan data={data} at={at} pick={pick} />}
+        {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <><Plan data={data} at={at} pick={pick} /><p className="s2-legend"><span>■ ujung plus</span><span>○ ujung minus</span><span>Garis: urutan modul dalam string</span></p></>}
         <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
           <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
             cols={[

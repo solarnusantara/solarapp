@@ -2,8 +2,9 @@
 import { levelled, type TurnedBox } from "../../pv/turned";
 import type { ManualString } from "../../electricalEngine";
 import type { InverterRow } from "../electrical";
+import { DEFAULT_FORMAT, arrange, stringName, type StringOpts } from "../stringOpts";
 
-export interface PvString { name: string; inverter: number; mppt: number; /** Places in the module list, from plus to minus. */ at: number[]; /** Modules in it do not all face the same way. */ mixed: boolean; short: boolean }
+export interface PvString { /** As printed. */ name: string; /** Stays the same whatever the numbering: test readings are kept under it. */ key: string; /** Its number within the inverter. */ seq: number; inverter: number; mppt: number; /** Places in the module list, from plus to minus. */ at: number[]; /** Modules in it do not all face the same way. */ mixed: boolean; short: boolean }
 export interface StringPlan { strings: PvString[]; /** Modules left over: not connected to anything. */ spare: number[] }
 
 /** Row by row, there and back, so neighbours in the string are neighbours on the roof. */
@@ -14,17 +15,18 @@ function snake(modules: TurnedBox[], at: number[]): number[] {
   return rows.flatMap((r, k) => { r.sort((a, b) => a.x - b.x); return (k % 2 ? r.reverse() : r).map((m) => m.i); });
 }
 
-export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number; side: number }>, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = []): StringPlan {
-  const strings: PvString[] = [], spare: number[] = [];
+export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number; side: number }>, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = [], opts: StringOpts | null = null): StringPlan {
+  const strings: Raw[] = [], spare: number[] = [], route = opts?.route;
+  const lay = (at: number[]) => (route ? arrange(modules, at, route) : at);
   if (manual) {
     const at = new Map(ids.map((id, i) => [id, i])), used = new Set<number>(), count = new Map<number, number>();
     for (const x of [...manual].sort((a, b) => a.inverter - b.inverter || a.mppt - b.mppt)) {
       const own = x.modules.map((id) => at.get(id)).filter((i): i is number => i !== undefined), k = (count.get(x.inverter) ?? 0) + 1, blocks = [...new Set(own.map((i) => modules[i].block))];
       count.set(x.inverter, k);
       own.forEach((i) => used.add(i));
-      strings.push({ name: `${x.inverter + 1}.${String(k).padStart(2, "0")}`, inverter: x.inverter, mppt: x.mppt, at: blocks.flatMap((b) => snake(modules, own.filter((i) => modules[i].block === b))), mixed: new Set(own.map((i) => modules[i].side)).size > 1, short: own.length < perString });
+      strings.push({ key: key(x.inverter, k), inverter: x.inverter, mppt: x.mppt, at: x.ordered ? own : lay(blocks.flatMap((b) => snake(modules, own.filter((i) => modules[i].block === b)))), mixed: new Set(own.map((i) => modules[i].side)).size > 1, short: own.length < perString });
     }
-    return { strings, spare: modules.map((_, i) => i).filter((i) => !used.has(i)) };
+    return { strings: numbered(modules, strings, opts), spare: modules.map((_, i) => i).filter((i) => !used.has(i)) };
   }
   // Which modules belong to each inverter, block by block, found in one pass over the plant.
   const owned = new Map<number, Map<number, number[]>>();
@@ -39,11 +41,26 @@ export function stringPlan(modules: Array<TurnedBox & { inverter: number; block:
     r.slots.forEach((slot, k) => {
       const at = slot.side === null ? [...planes.values()].flat().slice(0, slot.modules) : (planes.get(slot.side) ?? []).splice(0, slot.modules);
       if (slot.side === null) planes.forEach((left, side) => planes.set(side, left.filter((i) => !at.includes(i))));
-      strings.push({ name: `${r.index + 1}.${String(k + 1).padStart(2, "0")}`, inverter: r.index, mppt: slot.mppt, at, mixed: new Set(at.map((i) => modules[i].side)).size > 1, short: at.length < perString });
+      strings.push({ key: key(r.index, k + 1), inverter: r.index, mppt: slot.mppt, at: lay(at), mixed: new Set(at.map((i) => modules[i].side)).size > 1, short: at.length < perString });
     });
     spare.push(...[...planes.values()].flat());
   }
-  return { strings, spare };
+  return { strings: numbered(modules, strings, opts), spare };
+}
+
+type Raw = Omit<PvString, "name" | "seq">;
+const key = (inverter: number, k: number) => `${inverter + 1}.${String(k).padStart(2, "0")}`;
+/** Gives every string its number, and lists them in the order of the numbers. */
+function numbered(modules: TurnedBox[], raw: Raw[], opts: StringOpts | null): PvString[] {
+  const format = opts?.naming?.format ?? DEFAULT_FORMAT, order = opts?.naming?.order ?? "susunan";
+  const at = (x: Raw) => { const m = modules[x.at[0]]; return m ? { x: m.x, y: m.y } : { x: 0, y: 0 }; };
+  const sorted = order === "susunan" ? raw : [...raw].sort((a, b) => a.inverter - b.inverter || (order === "mppt" ? a.mppt - b.mppt : order === "kiri" ? at(a).x - at(b).x || at(a).y - at(b).y : at(a).y - at(b).y || at(a).x - at(b).x));
+  const seq = new Map<number, number>(), place = new Map<string, number>();
+  const next = <K,>(map: Map<K, number>, k: K) => { const n = (map.get(k) ?? 0) + 1; map.set(k, n); return n; };
+  return sorted.map((x, i) => {
+    const s = next(seq, x.inverter), p = next(place, `${x.inverter}/${x.mppt}`);
+    return { ...x, seq: s, name: stringName(format, { i: x.inverter + 1, m: x.mppt, p, s, n: i + 1 }) };
+  });
 }
 
 /** "7 × 14 + 1 × 6": what the strings of one inverter really are. */

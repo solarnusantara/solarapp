@@ -1,3 +1,4 @@
+import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
@@ -49,6 +50,8 @@ export interface StudioDesign {
   suggestionFits: boolean;
   /** What was brought from site, the utility and the datasheets. */
   site: SiteData;
+  /** Pattern and numbering of the strings, when somebody chose them. */
+  stringOpts?: StringOpts;
   /** Things placed on the plan besides modules and inverters. */
   pins?: NamedPin[];
   /** Resistance of one earth rod from the soil data, when all of it is given. */
@@ -181,7 +184,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
+    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
   // The solver judges the drop from an average string. Here every string is routed, so the check names the worst one,
   // with the same number as the cable schedule.

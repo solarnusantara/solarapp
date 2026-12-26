@@ -25,6 +25,7 @@ import { mountingSheets } from "./mountingSheets";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
+import { numberingNote, routeNote } from "../stringOpts";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 
@@ -41,7 +42,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const { layout, project, design: d } = given, proposed = unplaced(d), plan = planOf(d, layout);
   if (!plan) return null;
   const s = d.solution, rows = inverterRows(d), prot = rows.map((_, i) => protection(d, rows, i)!), inputs = mountingInputs(layout), meta = reportMeta(layout), turn = Number((layout?.site as any)?.rotationDeg) || 0;
-  const strings = s ? stringPlan(plan.modules, rows, s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id)) : null;
+  const strings = s ? stringPlan(plan.modules, rows, s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id), d.stringOpts) : null;
   const date = (meta.date ? new Date(meta.date) : new Date()).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
   const placeNote = proposed ? ["Posisi inverter dan ACDB adalah usulan otomatis, belum dikonfirmasi."] : [], placeGap: Gap[] = proposed ? [{ text: "Konfirmasi posisi inverter dan panel AC", to: "cad" }] : [];
   const many = (s?.acPanels.length ?? 1) > 1, gap = siteGaps(d.site, { many }), service = many || !rows.length ? null : serviceCable(d, rows, prot[0].incomerA);
@@ -119,14 +120,14 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   if (s && strings) {
     const wiring: SheetTable = {
       title: "String per inverter", widths: [0.1, 0.24, 0.13, 0.1, 0.43], head: ["Inverter", "String × modul", "kWp", "Tegangan", "MPPT: nomor string"], notes: [],
-      rows: rows.map((r) => { const mine = strings.strings.filter((x) => x.inverter === r.index); return [r.label, stringsText(mine), num((mine.reduce((a, x) => a + x.at.length, 0) * d.moduleWatts) / 1000, 2), `${num(s.stringVocColdV, 0)} V`, r.mppt.map((m) => { const on = mine.filter((x) => x.mppt === m.mppt).map((x) => Number(x.name.split(".")[1])); return `${m.mppt}: ${on.length > 1 ? `${on[0]}-${on.at(-1)}` : on[0]}`; }).join("; ")]; }),
+      rows: rows.map((r) => { const mine = strings.strings.filter((x) => x.inverter === r.index); return [r.label, stringsText(mine), num((mine.reduce((a, x) => a + x.at.length, 0) * d.moduleWatts) / 1000, 2), `${num(s.stringVocColdV, 0)} V`, r.mppt.map((m) => { const on = mine.filter((x) => x.mppt === m.mppt).map((x) => (d.stringOpts?.naming ? x.name : x.seq)); return `${m.mppt}: ${on.length > 1 ? `${on[0]}${d.stringOpts?.naming ? " sampai " : "-"}${on.at(-1)}` : on[0]}`; }).join("; ")]; }),
     };
     const common = {
       kind: "string" as const, table: wiring,
       signs: [...base, { l: "STRING", t: "Urutan modul dalam satu string" }, { l: "STRING", as: "dot", t: "Ujung plus" }, { l: "STRING", as: "ring", t: "Ujung minus" }, ...(strings.spare.length ? [{ l: "SISA_MODUL", as: "cross", t: "Modul belum masuk string" } as Sign] : [])] as Sign[],
       notes: [
-        "Nomor 1.02 berarti inverter 1, string 2. Warna latar modul membedakan inverter.",
-        `Tegangan adalah Voc string terpanjang pada ${num(s.tMinC)} °C.`, "Urutan string adalah usulan dari letak modul, disusun baris demi baris.",
+        numberingNote(d.stringOpts),
+        `Tegangan adalah Voc string terpanjang pada ${num(s.tMinC)} °C.`, routeNote(d.stringOpts),
         ...(strings.spare.length ? [`${strings.spare.length} modul belum tersambung ke string. Kurangi modulnya atau ubah jumlah modul per string.`] : []),
         ...(odd.length ? [`String ${names(odd)} lebih pendek dari pasangan paralelnya di MPPT yang sama. Pindahkan ke MPPT sendiri.`] : []),
         ...(mixed.length ? [`String ${names(mixed)} memakai modul dari bidang dengan arah berbeda. Arusnya mengikuti bidang yang paling gelap.`] : []), ...placeNote,
