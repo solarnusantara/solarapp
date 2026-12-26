@@ -1,5 +1,11 @@
 import SimPackage from "./SimPackage";
 import { useMemo, useRef, useState } from "react";
+import Revisions from "./issue/Revisions";
+import { CommentRegister, RfiRegister, type Ask } from "./issue/Registers";
+import { lastOf, issuesOf } from "./issue/model";
+import { withComments } from "./issue/sheets";
+import { sheetSig } from "./issue/store";
+import "./issue/issue.css";
 import { flushSync } from "react-dom";
 import { CircleCheck, Clock, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
@@ -65,6 +71,8 @@ export function CableSize({ data }: { data: StudioData }) {
   );
 }
 
+const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi: "Pertanyaan" } as const;
+
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover"), [every, setEvery] = useState(false);
@@ -73,12 +81,25 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const [dwg, setDwg] = useState<string | null>(null);
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
+  const [view, setView] = useState<keyof typeof VIEWS>("sheets"), [ask, setAsk] = useState<Ask | null>(null), [marks, setMarks] = useState(false);
+  const show = (id: string, c: string | null = null) => { setView("sheets"); open(id); setComment(c); };
   if (!set) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
   const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
-  const print = (all: boolean) => {
+  const switcher = <div className="s2-chips iv-switch" role="group" aria-label="Tampilan">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((v) => <button type="button" key={v} className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => { setView(v); setAsk(null); }}>{VIEWS[v]}</button>)}</div>;
+  const numbers = new Map(set.sheets.map((s) => [s.id, s.no]));
+  if (view === "revisions") return <Revisions data={data} go={go} set={set} openSheet={show} switcher={switcher} />;
+  if (view === "comments") return <CommentRegister data={data} sheets={numbers} openSheet={show} switcher={switcher} />;
+  if (view === "rfi") return <RfiRegister data={data} sheets={numbers} ask={ask} switcher={switcher} />;
+  // A comment on a drawing that is still exactly as issued stays with that revision.
+  const last = lastOf(issuesOf(layout), sheet.id), bound = last && last.entry.sig === sheetSig(sheet) ? { issue: last.issue.id, rev: last.entry.rev } : null;
+  const print = async (all: boolean) => {
+    if (marks) {
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      return printSheets(all ? `Gambar ${name}` : `${sheet.no} ${name}`, withComments(all ? set.sheets : [sheet], redlines.all).map((s) => renderToStaticMarkup(<SheetSvg sheet={s as CadSheet} />)));
+    }
     // Only the sheet on screen is drawn; a large plant has more than a hundred.
     if (all) flushSync(() => setEvery(true));
     printSheets(all ? `Gambar ${name}` : `${sheet.no} ${name}`, [...(stage.current?.querySelectorAll<HTMLElement>(all ? "[data-sheet]" : `[data-sheet="${sheet.id}"]`) ?? [])].map((s) => s.innerHTML));
@@ -87,14 +108,15 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const side = (
     <>
       <Section title="Unduh">
-        <button type="button" className="s2-btn is-wide is-primary" onClick={() => print(true)}><Printer size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
-        <button type="button" className="s2-btn is-wide" onClick={() => print(false)}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
+        {redlines.all.length > 0 && <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar di PDF</label>}
+        <button type="button" className="s2-btn is-wide is-primary" onClick={() => void print(true)}><Printer size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
+        <button type="button" className="s2-btn is-wide" onClick={() => void print(false)}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
         <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
         <button type="button" className="s2-btn is-wide" disabled={dwg === ""} onClick={() => { setDwg(""); void saveDwg(sheet, name).then(() => setDwg(null), (e: Error) => setDwg(e.message)); }}><Download size={14} aria-hidden="true" />{dwg === "" ? "Menyiapkan DWG" : "Lembar ini, DWG"}</button>
         {dwg && <p className="s2-note is-error" role="alert">{dwg}</p>}
         <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF dan DWG berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
       </Section>
-      <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
+      <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
       <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
@@ -115,6 +137,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   return (
     <div className="s2-with-left">
       <aside className="s2-left" aria-label="Lembar">
+        {switcher}
         <h2>Lembar</h2>
         <p className="s2-note s2-marks"><span><TriangleAlert size={12} className="is-warn" aria-hidden="true" />bisa dilengkapi sekarang</span><span><Clock size={12} className="s2-dim" aria-hidden="true" />menunggu data lapangan</span></p>
         <div className="s2-list">

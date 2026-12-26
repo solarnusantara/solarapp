@@ -16,6 +16,7 @@ import { HeatMap, SiteMap, VoltageWindow, YearBars, hasSiteMap } from "./reportP
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import { surveyOf } from "./survey";
 import { NumberField } from "./LayoutFrame";
+import { isOpen, redlinesOf } from "./redline";
 import { REPORT_STATUS, pagesOf, stringChecks, reportMeta, type ReportMeta } from "./report";
 import { reportPrError, type ReportPr, type ReportPrMode } from "../reports/reportYield";
 import type { ModuleId } from "./steps";
@@ -96,6 +97,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   }, [id, tick]);
   const plan = useMemo(() => planOf(d, layout), [d, layout]);
   const rows = useMemo(() => inverterRows(d), [d]);
+  const openComments = Object.values(redlinesOf((layout as any)?.redlines)).filter(isOpen).length;
   const m = reportMeta(layout), s = d.solution, showPr = m.pr.mode !== "hidden";
   const shown = !!(e && s && plan && project);
   useEffect(() => {
@@ -263,7 +265,8 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
       </Section>
       <Section title="Data dokumen">
         {field("no", "Nomor dokumen")}{field("rev", "Revisi")}
-        <label className="s2-field"><span>Status</span><select className="s2-select" value={m.status} onChange={(x) => void save({ status: x.target.value as ReportMeta["status"] })}>{REPORT_STATUS.map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label className="s2-field"><span>Status</span><select className="s2-select" value={m.status} onChange={(x) => void save({ status: x.target.value as ReportMeta["status"] })}>{REPORT_STATUS.map((x) => <option key={x} disabled={x === "Untuk konstruksi" && openComments > 0}>{x}</option>)}</select></label>
+        {openComments > 0 && <p className="s2-note">{openComments} komentar gambar masih terbuka, jadi belum bisa "Untuk konstruksi".</p>}
         {field("date", "Tanggal, kosong berarti hari ini")}{field("prepared", "Disiapkan oleh")}{field("checked", "Diperiksa oleh")}{field("approved", "Disetujui oleh")}
         <p className="s2-note" role="status">{note ?? "Pilih \"Simpan sebagai PDF\" di jendela cetak."}</p>
       </Section>
