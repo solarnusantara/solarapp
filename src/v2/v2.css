@@ -258,6 +258,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-float>div>button{display:grid;place-items:center;min-width:30px;height:28px;padding:0 6px;border:0;border-radius:6px;background:none;color:var(--text);font-size:12px;cursor:pointer}
 .s2-float>div>button:hover:not(:disabled){background:var(--hover)}
 .s2-float button:disabled{opacity:.35;cursor:default}
+.s2-float>div>.s2-menu-btn{display:flex;gap:8px}
 .s2-float .s2-menu-btn{height:28px;font-size:12px}
 .s2-float .s2-menu-list{top:auto;bottom:36px;transform-origin:bottom}
 .s2-float .s2-menu-list:not(.is-open){transform:translateY(6px) scale(.98)}
@@ -518,3 +519,10 @@ img.s2-avatar{display:block;object-fit:cover}
 .rz-form .s2-cell{border:1px solid var(--border);border-radius:6px}
 .rz-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .rz-notes{display:grid;gap:4px;margin:0;padding-left:18px;color:var(--text-2);font-size:12px}
+.s2-command{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);width:min(420px,calc(100% - 24px));padding:8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);z-index:6}
+.s2-command .s2-input{width:100%}
+.s2-command p{margin:6px 2px 0;font-size:12px}
+.s2-command ul{list-style:none;margin:6px 0 0;padding:0;max-height:220px;overflow:auto}
+.s2-command li button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:6px 8px;border:0;border-radius:5px;background:none;color:var(--text);font-size:13px;text-align:left;cursor:pointer}
+.s2-command li button:hover,.s2-command li button.is-on{background:var(--hover)}
+.s2-command kbd{color:var(--muted);font:inherit;font-size:12px;white-space:nowrap}

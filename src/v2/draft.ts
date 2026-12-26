@@ -6,7 +6,7 @@ import { planScale } from "../pv/slope";
 import { overlap, type TurnedBox } from "../pv/turned";
 
 export interface Pt { x: number; y: number }
-export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
+export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "mid" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const round = (p: Pt): Pt => ({ x: Math.round(p.x), y: Math.round(p.y) });
 
@@ -14,7 +14,7 @@ const round = (p: Pt): Pt => ({ x: Math.round(p.x), y: Math.round(p.y) });
  * Where the pointer lands: on the first point (closes the shape), on an existing corner, along 45 degree
  * steps or square to the previous edge, or level with another corner. `ortho` allows only level and plumb.
  */
-export function snap(raw: Pt, o: { points: Pt[]; targets: Pt[]; tol: number; ortho?: boolean; off?: boolean }): Snap {
+export function snap(raw: Pt, o: { points: Pt[]; targets: Pt[]; /** Middles of edges: a corner nearby goes first. */ mids?: Pt[]; tol: number; ortho?: boolean; off?: boolean }): Snap {
   const { points, tol } = o, last = points[points.length - 1], prev = points[points.length - 2];
   if (o.off) return { at: round(raw), kind: "free", with: [] };
   if (points.length >= 3 && dist(raw, points[0]) <= tol * 1.3) return { at: points[0], kind: "close", with: [] };
@@ -23,6 +23,8 @@ export function snap(raw: Pt, o: { points: Pt[]; targets: Pt[]; tol: number; ort
     let best: Pt | null = null;
     for (const t of all) if (dist(raw, t) <= tol && (!best || dist(raw, t) < dist(raw, best))) best = t;
     if (best) return { at: round(best), kind: "corner", with: [] };
+    for (const t of o.mids ?? []) if (dist(raw, t) <= tol && (!best || dist(raw, t) < dist(raw, best))) best = t;
+    if (best) return { at: round(best), kind: "mid", with: [] };
   }
   if (last) {
     const dirs = o.ortho ? [0, 90] : [0, 45, 90, 135];
@@ -50,6 +52,8 @@ export function level(raw: Pt, targets: Pt[], tol: number): Snap {
   }
   return { at: round({ x: x ? x.x : raw.x, y: y ? y.y : raw.y }), kind: x || y ? "line" : "free", with: [x, y].filter((p): p is Pt => !!p) };
 }
+
+export const middles = (p: Pt[]): Pt[] => p.map((a, i) => { const b = p[(i + 1) % p.length]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; });
 
 /** "12,5" is one length and "12x6" a width and a height, in metres. Returns millimetres. */
 export function typedSize(text: string): { a: number; b: number | null } | null {
@@ -141,6 +145,11 @@ export function follow(before: FieldSegment, after: FieldSegment, others: FieldS
   const block: TurnedBox[] = [...now.obstacles, ...now.walkways, ...(still ? [] : others.filter((o) => o.id !== after.id && o.visible !== false).flatMap((o) => o.panels))];
   const panels = before.panels.map((p) => (still ? p : { ...p, x: p.x + d.x, y: p.y + d.y })).filter((p) => !block.some((b) => hits(p, b)));
   return { segment: { ...after, panels: still && panels.length === before.panels.length ? before.panels : panels }, kept: false };
+}
+/** Moves segments together. What moves along is no obstacle, so nothing is lost where one lands on the old place of another. */
+export function moveTogether(list: FieldSegment[], ids: ReadonlySet<string>, d: Pt, k: Keepouts, generate: Generate): FieldSegment[] {
+  const still = list.filter((s) => !ids.has(s.id));
+  return renumber(list.map((s) => (ids.has(s.id) ? follow(s, { ...s, polygon: moveBy(s.polygon, d.x, d.y) }, still, k, k, generate).segment : s)));
 }
 
 /** Module numbers must differ over the whole layout. */

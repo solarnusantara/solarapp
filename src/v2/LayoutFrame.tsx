@@ -1,6 +1,6 @@
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Trash2, Undo2, Grid3x3 } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3 } from "lucide-react";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
@@ -245,7 +245,9 @@ export interface LayoutFrameProps {
   /** Modules picked on the canvas. */
   picked: number; onDeletePicked: () => void; onUnpick: () => void;
   onTool: (t: Tool) => void; onPane: (p: Pane) => void;
-  onSegment: (id: string) => void; onKeepout: (k: KeepoutLike) => void; onAdd: () => void;
+  /** Segments picked together; a change in the inspector goes to all of them. */
+  group: ReadonlySet<string>; onUngroup: () => void; onRemoveGroup: () => void; onCommand: () => void;
+  onSegment: (id: string, add: boolean) => void; onKeepout: (k: KeepoutLike) => void; onAdd: () => void;
   onZoom: (next: number) => void; onFit: () => void; onUndo: () => void; onRedo: () => void;
   /** Nothing is drawn yet. */
   starter: boolean; hasDraft: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
@@ -254,7 +256,7 @@ export interface LayoutFrameProps {
   onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onCsv: () => void;
 }
 
-const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
+export const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
 
 /** Tool rail, object list, canvas and inspector. The canvas and its editing rules belong to PVLayout. */
 export function LayoutFrame(p: LayoutFrameProps) {
@@ -298,7 +300,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
         <header><h2>Objek</h2><button type="button" className="s2-icon" onClick={p.onAdd} aria-label="Gambar segmen"><Plus size={16} /></button></header>
         <Group title="Segmen" note={`${num(p.segments.reduce((n, s) => n + (s.visible ? s.panels.length : 0), 0))} modul`}>
           {p.segments.map((s) => (
-            <button type="button" key={s.id} className={`${!p.activeKeepout && p.activeSegment === s.id ? "is-on" : ""} ${s.visible ? "" : "is-off"}`} title={s.name} onClick={() => p.onSegment(s.id)}>
+            <button type="button" key={s.id} className={`${!p.activeKeepout && (p.activeSegment === s.id || p.group.has(s.id)) ? "is-on" : ""} ${s.visible ? "" : "is-off"}`} title={`${s.name}. Shift+klik untuk memilih beberapa.`} onClick={(e) => p.onSegment(s.id, e.shiftKey || e.ctrlKey || e.metaKey)}>
               <Grid3x3 size={14} aria-hidden="true" /><span>{shortName(s.name)}</span>{by(`segments/${s.id}`)}<i>{compass(s.azimuth)} {num(s.azimuth)}°</i><i className="is-count">{num(s.panels.length)}</i>
             </button>
           ))}
@@ -324,7 +326,15 @@ export function LayoutFrame(p: LayoutFrameProps) {
             <button type="button" className="s2-btn" onClick={p.onUnpick}>Batal</button>
           </div>
         )}
+        {p.picked === 0 && p.group.size > 1 && (
+          <div className="s2-picked" role="status">
+            <b>{num(p.group.size)} segmen dipilih, perubahan di kanan berlaku untuk semuanya</b>
+            <button type="button" className="s2-btn" onClick={p.onRemoveGroup}><Trash2 size={14} aria-hidden="true" />Hapus</button>
+            <button type="button" className="s2-btn" onClick={p.onUngroup}>Batal</button>
+          </div>
+        )}
         <div className="s2-float">
+          <div><button type="button" className="s2-menu-btn" onClick={p.onCommand} title="Ketik perintah seperti di CAD (Ctrl+K)"><Terminal size={14} aria-hidden="true" />Perintah</button></div>
           <div><button type="button" onClick={() => p.onZoom(p.zoom / 1.2)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={p.onFit} title="Pas ke layar (F)">{Math.round(p.zoom * 100)}%</button><button type="button" onClick={() => p.onZoom(p.zoom * 1.2)} aria-label="Perbesar"><Plus size={14} /></button></div>
           <div><button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Urungkan (Ctrl+Z)"><Undo2 size={14} /></button><button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label="Ulangi (Ctrl+Y)"><Redo2 size={14} /></button></div>
           <div><Menu label="Tampilan" button={<><Layers size={14} aria-hidden="true" />Tampilan</>}>{LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={!!p.layers[k]} onChange={() => p.onLayer(k)} />{label}</label>)}</Menu></div>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { along, areaM2, badArea, moveBy, rectOf, snap, tidy, tiltOf, typedSize, type Pt, type Snap } from "./draft";
+import { polar, polarFrom } from "./commands";
 import { num } from "./format";
 import { LINE_KINDS, type LineKind } from "./roofKit";
 
@@ -12,12 +13,12 @@ const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway:
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, draftTargets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
+export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mids, draftTargets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
   tool: DraftTool; px: number; X: (mm: number) => number; Y: (mm: number) => number;
   locate: (clientX: number, clientY: number) => Pt | null; mmPerPx: () => number;
   /** The element the canvas fills; size boxes and prompts are placed in it. */
   host: HTMLElement | null;
-  targets: Pt[]; /** The corners of the CAD draft alone: what a known distance is measured between. */ draftTargets: Pt[]; panHeld: () => boolean;
+  targets: Pt[]; mids: Pt[]; /** The corners of the CAD draft alone: what a known distance is measured between. */ draftTargets: Pt[]; panHeld: () => boolean;
   /** Outline that hangs on the pointer while pasting. */
   ghost: Pt[] | null; canTurn: boolean;
   onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway" | "skylight", p: Pt[]) => void; onLine: (kind: LineKind, p: Pt[]) => void;
@@ -38,8 +39,8 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, dra
     if (!raw) return null;
     const off = e.ctrlKey || e.metaKey || tool === "place", tol = 9 * mmPerPx();
     // A box has no direction to follow; its corner only lines up with other corners.
-    if (boxy) return snap(raw, { points: [], targets, tol, off });
-    return snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? draftTargets : targets, tol, ortho: e.shiftKey && pts.length > 0, off });
+    if (boxy) return snap(raw, { points: [], targets, mids, tol, off });
+    return snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? draftTargets : targets, mids: tool === "scale" ? [] : mids, tol, ortho: e.shiftKey && pts.length > 0, off });
   };
   const finish = (list: Pt[]) => {
     const p = tidy(list), why = badArea(p);
@@ -66,8 +67,10 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, dra
     setPts([...pts, s.at]);
   };
   const enter = () => {
+    const aim = typed && last && !boxy && !done ? polar(typed) : null;
+    if (aim) { setPts([...pts, polarFrom(last, aim)]); setTyped(""); setBad(null); return; }
     const t = typed ? typedSize(typed) : null;
-    if (typed && !t) { setBad(boxy ? "Tulis seperti 12x6 atau 12,5x6." : "Tulis panjang dalam meter, misalnya 12,5."); return; }
+    if (typed && !t) { setBad(boxy ? "Tulis seperti 12x6 atau 12,5x6." : "Tulis panjang dalam meter, misalnya 12,5, atau dengan sudut: 12,5<30."); return; }
     if (t && last && at) {
       if (boxy) { if (t.b === null) { setBad("Tulis panjang x lebar, misalnya 12x6."); return; } box(last, { x: last.x + (at.x < last.x ? -t.a : t.a), y: last.y + (at.y < last.y ? -t.b : t.b) }); }
       else if (!done) { const p = along(last, at, t.a); setPts([...pts, p]); setTyped(""); setBad(null); }
@@ -90,7 +93,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, dra
     else if (k === "Escape") cancel();
     else if (k === "Enter") enter();
     else if (k === "Backspace" || k === "Delete") { if (typed || pts.length) back(); }
-    else if (last && !done && (/^[\d.,]$/.test(k) || (boxy && typed && /^[x*×]$/i.test(k)))) setTyped((typed + (/[x*×]/i.test(k) ? "x" : k)).slice(0, 14));
+    else if (last && !done && (/^[\d.,]$/.test(k) || (boxy ? typed && /^[x*×]$/i.test(k) : typed && (k === "<" ? !typed.includes("<") : k === "-" && typed.endsWith("<"))))) setTyped((typed + (/[x*×]/i.test(k) ? "x" : k)).slice(0, 14));
     else if (tool === "polygon" && k.toLowerCase() === "c" && pts.length >= 3) finish(pts);
     else used = false;
     if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
@@ -114,10 +117,10 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, dra
   const tilt = tool === "scale" && done ? tiltOf(pts[0], pts[1]) : 0;
   const prompt = bad ?? (tool === "place" ? "Klik untuk menaruh"
     : tool === "scale" ? (done ? null : pts.length ? "Klik ujung satunya" : "Klik satu ujung garis yang panjangnya diketahui")
-    : tool === "measure" ? (done ? m(len(pts[0], pts[1])) : pts.length ? "Klik titik kedua" : "Klik titik pertama")
+    : tool === "measure" ? (done ? m(len(pts[0], pts[1])) : pts.length ? "Klik titik kedua, atau ketik panjang<sudut" : "Klik titik pertama")
     : boxy ? (last ? "Klik sudut seberangnya, atau ketik ukuran" : "Klik sudut pertama")
-    : line ? (pts.length >= 2 ? "Klik belokan berikutnya, atau Enter untuk selesai" : pts.length ? "Klik titik berikutnya, atau ketik panjangnya" : "Klik ujung pertama")
-    : pts.length >= 3 ? "Klik titik awal atau Enter untuk menutup" : pts.length ? "Klik sudut berikutnya, atau ketik panjangnya" : "Klik sudut pertama");
+    : line ? (pts.length >= 2 ? "Klik belokan berikutnya, atau Enter untuk selesai" : pts.length ? "Klik titik berikutnya, atau ketik panjang<sudut" : "Klik ujung pertama")
+    : pts.length >= 3 ? "Klik titik awal atau Enter untuk menutup" : pts.length ? "Klik sudut berikutnya, atau ketik panjang<sudut" : "Klik sudut pertama");
 
   return (
     <g>
@@ -131,6 +134,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, dra
       {!boxy && tool !== "place" && shape.slice(1).map((p, i) => <g key={i}>{label(shape[i], p, m(len(shape[i], p)))}</g>)}
       {pts.map((p, i) => <rect key={i} transform={`translate(${X(p.x)} ${Y(p.y)}) scale(${px})`} x={-3.5} y={-3.5} width={7} height={7} fill="#0c100f" stroke={color} strokeWidth={1.25} />)}
       {at && (now!.s.kind === "corner" || now!.s.kind === "close") && <circle cx={X(at.x)} cy={Y(at.y)} r={8 * px} fill="none" stroke="#7ee787" strokeWidth={2} />}
+      {at && now!.s.kind === "mid" && <path transform={`translate(${X(at.x)} ${Y(at.y)}) scale(${px})`} d="M0-9L8 6H-8Z" fill="none" stroke="#7ee787" strokeWidth={2} />}
       <rect x={-20000} y={-20000} width={42000} height={42000} fill="transparent" style={{ cursor: tool === "place" ? "copy" : "crosshair" }}
         onPointerDown={(e) => {
           if (e.button === 1 || panHeld()) return; // The canvas pans.
