@@ -16,7 +16,7 @@ import { simulate } from "./simulate";
 import { read, readCalculator, readEconomics } from "./stored";
 import { tariffOf } from "./useTariff";
 import { designedBattery } from "./battery";
-import { pvSaving } from "./pvSaving";
+import { pvSaving, usedOf } from "./pvSaving";
 import { selfUseFor } from "./useStudioData";
 import { weatherOf } from "./weather";
 
@@ -50,7 +50,7 @@ export async function evaluate(project: Project, given?: SavedLayout): Promise<E
   if (saved === undefined) notes.push("Asumsi ekonomi tidak terbaca.");
   const stated = saved === undefined ? null : assumptionsFrom(saved), pln = calc === undefined ? null : tariffOf(layout, calc, engine).pln;
   // A battery project's saving comes from its own engine study, which is not run here; it is never compared as a flat tariff.
-  const saving = stated && energy && pvSaving({ annualKwh: energy.p50Kwh, share: selfUse?.share, loadKwh: load?.kwh, typed: stated.tariffIdr, pln, battery: designedBattery(layout) ? { state: "blocked", on: "calc", title: "angkanya ada di Ekonomi proyek itu" } : { state: "none" } });
+  const saving = stated && energy && pvSaving({ annualKwh: energy.p50Kwh, ...usedOf(selfUse, energy), loadKwh: load?.kwh, typed: stated.tariffIdr, pln, battery: designedBattery(layout) ? { state: "blocked", on: "calc", title: "angkanya ada di Ekonomi proyek itu" } : { state: "none" } });
   const price = stated && saving?.state === "ok" ? { ...stated, tariffIdr: saving.rate } : null;
   if (saving && saving.state !== "ok") notes.push(`Hemat belum bisa dibandingkan: ${saving.why}.`);
   return { project, design, energy, load, selfUse, assumptions: price ?? stated, money: energy && price ? economics(energy.p50Kwh, price, selfUse?.share) : null, notes, basis: saving?.state === "ok" ? saving.basis : undefined };

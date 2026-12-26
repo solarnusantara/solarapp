@@ -3,6 +3,7 @@
 import { MINIMUM_HOURS, TARIFF_SOURCE, type CustomerBill, type PvTariff } from "../tariff";
 import { kNote, typedK, type BatteryResult } from "./battery";
 import { num, rupiah } from "./format";
+import type { SelfUse } from "./load";
 
 export type PvSaving =
   | { state: "ok"; idr: number; /** Rp per used kWh that makes year one equal `idr`; later years rise from it. */ rate: number; basis: string; basisEn: string; engine: boolean }
@@ -24,8 +25,11 @@ function againstBill(used: number, rate: number, customer: CustomerBill | undefi
     noteEn: `${held ? ", limited to the customer's own bill and the PLN minimum" : ""}${unknown ? ", before the PLN minimum bill (contracted power not known)" : ""}` };
 }
 
-export function pvSaving({ annualKwh, share = 1, typed, pln, battery, loadKwh }: { annualKwh: number; share?: number; /** A year of measured load, used when the Kalkulator daya has no months. */ loadKwh?: number | null; /** A price a person typed on Ekonomi. */ typed: number | null; /** null while the class is not read. */ pln: PvTariff | null; battery: BatteryResult }): PvSaving {
-  const used = annualKwh * share;
+/** What of the production is used on site, as pvSaving wants it. Production already cut to what the building takes is all used. */
+export const usedOf = (use: SelfUse | null | undefined, energy: { exportCutKwh?: number | null }) => ({ share: use?.share ?? (energy.exportCutKwh ? 1 : undefined), atLeast: use?.atLeast });
+
+export function pvSaving({ annualKwh, share: matched, atLeast, typed, pln, battery, loadKwh }: { annualKwh: number; share?: number; /** The share is a lower limit, not a match by the hour. */ atLeast?: boolean; /** A year of measured load, used when the Kalkulator daya has no months. */ loadKwh?: number | null; /** A price a person typed on Ekonomi. */ typed: number | null; /** null while the class is not read. */ pln: PvTariff | null; battery: BatteryResult }): PvSaving {
+  const share = matched ?? 1, used = annualKwh * share;
   if (!(used > 0)) return { state: "missing", why: "energi tahunan belum ada" };
   // With a battery designed, the money is the engine's bill and nothing else.
   if (battery.state !== "none") {
@@ -40,10 +44,12 @@ export function pvSaving({ annualKwh, share = 1, typed, pln, battery, loadKwh }:
     return { state: "ok", idr, rate: idr / used, engine: true, basis: `tagihan mesin hitung${of}${note ? `; ${note}${range}` : ""}${over ? `; lebih besar dari tagihan di Kalkulator daya (sekitar ${rupiah(paid)} setahun), periksa data beban dan Kalkulator daya` : ""}`,
       basisEn: `from the simulated PLN bill${!note ? "" : k !== null ? `, K ${k} as entered` : ", K 1.5 assumed (PLN sets 1.4 to 2)"}${over ? `, above the customer's own bill of about ${rupiah(paid)} a year, to be checked` : ""}` };
   }
+  // With a load file, "all of it is used on site" is no longer an assumption but a wrong number.
+  if (matched === undefined && loadKwh) return { state: "missing", why: "data beban belum dicocokkan dengan energi, jalankan Hitung lagi" };
   const rate = typed ?? pln?.rate ?? null;
   if (rate === null) return { state: "missing", why: pln && pln.rate === null ? pln.why : "data Kalkulator daya belum terbaca" };
   const held = againstBill(used, rate, pln?.customer, loadKwh);
   return { state: "ok", idr: held.idr, rate: held.idr / used, engine: false,
-    basis: `${typed !== null ? `tarif yang diisi sendiri Rp ${num(rate, 2)}/kWh` : `tarif Rp ${num(rate, 2)}/kWh (${pln!.rate !== null ? pln!.basis : ""}, ${TARIFF_SOURCE})`}${held.note}`,
-    basisEn: `${typed !== null ? `at Rp ${num(rate, 2)}/kWh as entered` : `at the PLN tariff of Rp ${num(rate, 2)}/kWh`}${held.noteEn}` };
+    basis: `${typed !== null ? `tarif yang diisi sendiri Rp ${num(rate, 2)}/kWh` : `tarif Rp ${num(rate, 2)}/kWh (${pln!.rate !== null ? pln!.basis : ""}, ${TARIFF_SOURCE})`}${held.note}${atLeast ? "; energi terpakai sendiri dihitung dari batas bawahnya, karena PR berbeda dari hasil Hitung" : ""}`,
+    basisEn: `${typed !== null ? `at Rp ${num(rate, 2)}/kWh as entered` : `at the PLN tariff of Rp ${num(rate, 2)}/kWh`}${held.noteEn}${atLeast ? ", on-site use taken at its lower limit" : ""}` };
 }

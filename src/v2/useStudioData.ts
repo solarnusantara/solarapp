@@ -58,7 +58,11 @@ export interface StudioData {
 export function selfUseFor(e: Energy, engine: EngineResultSummary | null, sim: api.HourlySimResponse | null, load: LoadChoice, file: LoadFile | null): SelfUse | null {
   if (engine) {
     const made = Number(engine.output.annual_p50_kwh), used = Number(engine.output.annual_self_consumed_kwh);
-    return engine.load_id === load.id && made > 0 && used >= 0 ? selfUseOf(load.kwh, (used * e.p50Kwh) / made, e.p50Kwh) : null;
+    if (engine.load_id !== load.id || !(made > 0) || !(used >= 0)) return null;
+    // Another PR than the one Hitung ran with: more sun is partly exported, less sun is used at least in proportion.
+    // Without its hours only that lower limit is certain, so that is what is counted.
+    const f = e.p50Kwh / made, s = selfUseOf(load.kwh, used * Math.min(1, f), e.p50Kwh);
+    return Math.abs(f - 1) > 1e-6 ? { ...s, atLeast: true } : s;
   }
   if (!sim?.hourlyAcKwh || sim.utcOffsetH === undefined || !file || !(totalOf(sim.hourlyAcKwh) > 0)) return null;
   // The hours leave 29 February out, so they are scaled to the yearly figure on screen.
