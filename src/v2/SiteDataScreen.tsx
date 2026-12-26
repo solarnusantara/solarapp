@@ -8,6 +8,7 @@ import { NumberField } from "./LayoutFrame";
 import { dutyOf } from "./grid/fault";
 import { DOC, type DocKey } from "./grid/require";
 import { studyOf } from "./grid/study";
+import { setPitch } from "./roof/facts";
 import { filled, groupsFor, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
@@ -59,7 +60,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
     const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key];
       // An attached study is recorded for the design it was attached to.
-      else if (Object.values(DOC).includes(key as DocKey)) next.docFor = { ...next.docFor, [key]: studyOf(d, layout)?.key }; return { ...doc, settings: { ...doc.settings, siteData: next } }; });
+      else if (Object.values(DOC).includes(key as DocKey)) next.docFor = { ...next.docFor, [key]: studyOf(d, layout)?.key }; if (key === "purlinPitchMm" && doc.settings?.system !== "Ground-mounted") return setPitch(doc, v); return { ...doc, settings: { ...doc.settings, siteData: next } }; });
     setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
   };
   const input = (f: Field) => {

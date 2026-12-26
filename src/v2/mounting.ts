@@ -1,4 +1,6 @@
 import { levelled, spin, type TurnedBox } from "../pv/turned";
+import { purlinPitch } from "./roof/facts";
+
 import { letter } from "./drawings";
 import { buildingOf } from "./roof/building";
 import { onRoof, planScale } from "../pv/slope";
@@ -28,8 +30,8 @@ export interface MountingInputs {
   clampMinMm?: number | null; clampMaxMm?: number | null;
   /** A rail end may be lengthened by up to this to sit on a purlin; set by the fix offered on the screen. */
   reachMm?: number | null;
-  /** Per module id, the roof it lies on: purlins and wind zones. */
-  roofs?: Map<number, RoofFrame>;
+  /** The roof each module lies on (purlins and wind zones), by roof and module id: ids alone repeat in older drawings. */
+  roofs?: Map<string, RoofFrame>;
 }
 export const DEFAULT_MOUNTING: MountingInputs = { railStockM: 4.2, wastePct: 5, supportSpacingM: null, railKgPerM: null, windMs: null, heightM: null, exposure: null, legs: null, postSpanM: null, clearanceM: null, foundation: null };
 
@@ -64,6 +66,9 @@ export function mountingInputs(layout: SavedLayout | null): MountingInputs {
   return m;
 }
 
+/** The same inputs with the purlins and zones of one roof only: module ids repeat from roof to roof. */
+export const mountingFor = (layout: SavedLayout, seg: unknown): MountingInputs => mountingInputs({ ...layout, segments: [seg] } as SavedLayout);
+
 /** Real (level frame) to the drawing as seen from above. */
 export const toPlan = (r: RoofFrame | undefined, q: P, rot = r?.rot ?? 0): P => spin(r ? { x: r.o.x + r.f.x * (q.x - r.o.x), y: r.o.y + r.f.y * (q.y - r.o.y) } : q, rot);
 export const toReal = (r: RoofFrame, q: P): P => ({ x: r.o.x + (q.x - r.o.x) / r.f.x, y: r.o.y + (q.y - r.o.y) / r.f.y });
@@ -84,8 +89,8 @@ export function purlinLines(r: RoofFrame): Array<[P, P]> {
 }
 
 /** Purlins and zones per module; only segments that have something of either to say, or a slope to draw on. */
-export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
-  const out = new Map<number, RoofFrame>(), set = (layout?.settings ?? {}) as any, site = set.siteData ?? {}, zones = set.roofZones ?? {};
+export function roofFrames(layout: SavedLayout | null): Map<string, RoofFrame> {
+  const out = new Map<string, RoofFrame>(), ids = new Map<number, string>(), twice = new Set<number>(), set = (layout?.settings ?? {}) as any, site = set.siteData ?? {}, zones = set.roofZones ?? {};
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
   const edge = pos(zones.edgeM);
   let count = 0;
@@ -93,7 +98,7 @@ export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
     if (s.visible === false || !s.panels?.length) continue;
     // Purlins may differ from roof to roof; what a roof does not say for itself comes from the site data.
     const own = (set.purlins?.[s.id] ?? {}) as { dir?: string; pitchMm?: number; firstMm?: number };
-    const dir = (own.dir || site.purlinDir) as string | undefined, pitch = pos(own.pitchMm) ?? pos(site.purlinPitchMm), first = nonNeg(own.firstMm) ?? nonNeg(site.purlinFirstMm);
+    const dir = (own.dir || site.purlinDir) as string | undefined, pitch = pos(own.pitchMm) ?? purlinPitch(layout).mm, first = nonNeg(own.firstMm) ?? nonNeg(site.purlinFirstMm);
     const head = s.panels[0], rot = Number(head.rot) || 0, f = planScale(s), o = spin({ x: head.x, y: head.y }, -rot);
     const up = sideOf(Number(s.tilt) > 0.5 && Number.isFinite(Number(s.azimuth)) ? uphill(Number(s.azimuth), north) : -90, Number(s.tilt) > 0.5 ? rot : 0);
     const plan = (s.polygon?.length ?? 0) > 2 ? s.polygon.map((q) => spin(q, -rot)) : [];
@@ -105,8 +110,13 @@ export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
       for (let d = first; d <= hi - lo + 0.5 && at.length < 2000; d += pitch) at.push(from + sign * d);
       frame.purlins = { axis, at: at.sort((a, b) => a - b) };
     }
-    for (const p of onRoof(s.panels, s)) out.set(p.id, frame);
+    for (const p of s.panels) {
+      out.set(`${s.id} ${p.id}`, frame);
+      if (ids.has(p.id) && ids.get(p.id) !== s.id) twice.add(p.id); else ids.set(p.id, s.id);
+    }
   }
+  // A module that does not say its roof is still found while its id is on one roof only.
+  for (const [id, seg] of ids) if (!twice.has(id)) out.set(String(id), out.get(`${seg} ${id}`)!);
   return out;
 }
 
@@ -156,6 +166,12 @@ export function railRuns(panels: Box[], fixed?: "x" | "y"): Run[] {
   }
   return runs;
 }
+
+/** The roof of a module: `seg` names it; without it the id must be on one roof only. */
+export const frameOf = (i: MountingInputs, p: unknown): RoofFrame | undefined => {
+  const { id, seg } = (p ?? {}) as { id?: number; seg?: string };
+  return id === undefined ? undefined : i.roofs?.get(seg === undefined ? String(id) : `${seg} ${id}`);
+};
 
 export interface Rail {
   along: "x" | "y"; rot?: number; roof?: RoofFrame;
@@ -225,7 +241,7 @@ export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; bre
   const over = i.endOverhangMm ?? 0, stock = i.railStockM * 1000;
   let breaks = 0;
   runs.forEach((run, k) => {
-    const first = run.panels[0] as Box & { id?: number }, roof = first.id === undefined ? undefined : i.roofs?.get(first.id);
+    const roof = frameOf(i, run.panels[0]);
     const x = run.along === "x", lo = (p: Box) => (x ? p.x : p.y), hi = (p: Box) => (x ? p.x + p.w : p.y + p.h);
     // Split where the rail would grow past the maker's longest piece, always in the joint between two modules.
     const parts: Box[][] = [[]];
@@ -378,7 +394,7 @@ export function takeoff(runs: Run[], i: MountingInputs): Takeoff {
     for (const v of [...r.mids, ...r.ends]) zones[zoneAt(r.roof, pointOn(r, v))].clamps++;
     for (const v of r.supports ?? []) zones[zoneAt(r.roof, pointOn(r, v))].supports++;
   }
-  if (zoned) for (const r of runs) for (const p of r.panels as Array<Box & { id: number }>) { const roof = i.roofs?.get(p.id); if (roof?.zones) zones[zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 })].modules++; }
+  if (zoned) for (const r of runs) for (const p of r.panels) { const roof = frameOf(i, p); if (roof?.zones) zones[zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 })].modules++; }
   return {
     modules, runs: runs.length, rails: RAILS * runs.length, railM, splices, midClamps: mid, endClamps: end, breaks, issues, spans, zones: zoned ? zones : null,
     // The epsilon keeps a rail of exactly n bars from asking for one more.

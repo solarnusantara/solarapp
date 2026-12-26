@@ -71,7 +71,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   }, [id, tick]);
   const plan = useMemo(() => planOf(d, layout), [d, layout]);
   const lines = useMemo(() => designLines(d, layout), [d, layout]);
-  const shown = !!(e && d.solution && plan && project && layout);
+  const shown = !!(e && (d.solution || d.micro) && plan && project && layout);
   useEffect(() => {
     const el = stage.current?.parentElement;
     if (!el) return;
@@ -80,8 +80,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
     return () => o.disconnect();
   }, [shown]);
 
-  if (d.micro) return <Screen label="Proposal"><Title>Proposal indikatif</Title><Empty title="Proposal belum bisa dibuat untuk mikroinverter" body="Proposal butuh angka energi, dan simulasi belum bisa memodelkan mikroinverter. Cabang AC ada di Laporan." action={<button type="button" className="s2-btn" onClick={() => go("report")}>Buka Laporan</button>} /></Screen>;
-  if (!e || !d.solution || !plan || !project || !layout) return (
+  if (!e || !(d.solution || d.micro) || !plan || !project || !layout) return (
     <Screen label="Proposal"><Title>Proposal indikatif</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan proposal" body="Menunggu energi dari simulasi." />
         : data.energyStatus === "error" ? <Empty title="Energi belum ada" body="Simulasi tidak selesai. Proposal tidak dibuat dengan angka kosong." action={<button type="button" className="s2-btn" onClick={data.retry}>Coba lagi</button>} />
@@ -107,12 +106,12 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const slides = deckSlides({ brand, facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null });
   const kept = slides.filter((s) => FIXED.has(s.key) || !deck.hidden.includes(s.key));
   // A string the inverter cannot take must not reach a client as a finished design.
-  const unsafe = d.solution.validations.filter((v) => v.status === "fail");
+  const unsafe = (d.solution?.validations ?? d.micro!.checks).filter((v) => v.status === "fail");
   const gaps = read ? deckGaps({ facts, deck, report, value, section: !!section, ground: d.ground, sitePicture: !!site || !!satellite, starter, unsafe }) : [];
   const flow = deckFlow({ billsKwp: bills ? sizeSystems(bills, sizingInputs(layout)).systems?.[topologyOf(project.connection_type)].kwp ?? null : null, plnId: bills?.plnId ?? "", modules: d.modules, dcKwp: d.dcKwp, energyMwh: e.p50Kwh / 1000, boq, value });
 
   // The solver falls back to another inverter when the chosen one is not in the catalogue; that must not reach a client.
-  const c = d.config, lost = !!c && ((c.inverterId !== "" && d.solution.inverter.id !== c.inverterId) || (!!c.secondaryInverterId && d.solution.secondaryInverter?.id !== c.secondaryInverterId));
+  const c = d.config, lost = !!c && !!d.solution && ((c.inverterId !== "" && d.solution.inverter.id !== c.inverterId) || (!!c.secondaryInverterId && d.solution.secondaryInverter?.id !== c.secondaryInverterId));
 
   const store = async (key: "deck" | "report", p: object) => {
     const ok = session?.doc ? await session.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } })) : false;

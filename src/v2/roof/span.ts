@@ -59,6 +59,10 @@ export function applySpanTable<T extends Record<string, any>>(doc: T, t: SpanTab
 }
 /** The line the mounting sheet prints, only while the spacings still come from the table. */
 export function spanNote(l: SavedLayout | null): string | null {
-  const t = spanTableOf(l), from = String((l?.settings as any)?.roofZones?.spacingSource ?? "");
-  return t && from.startsWith(t.name) ? `Jarak dudukan dari tabel bentang ${from}.` : null;
+  const t = spanTableOf(l), set = (l?.settings ?? {}) as any, from = String(set.roofZones?.spacingSource ?? "");
+  if (!t || !from.startsWith(t.name)) return null;
+  // A spacing changed by hand or by a fix is no longer the table's.
+  const got = set.mounting?.windMs > 0 ? spansFor(t, set.mounting.windMs) : null;
+  const same = (has: number | null | undefined, asks: number | undefined) => asks === undefined || (has ?? null) === asks;
+  return got && same(set.mounting.supportSpacingM, got.spans.interior) && same(set.roofZones.edgeSpacingM, got.spans.edge) && same(set.roofZones.cornerSpacingM, got.spans.corner) ? `Jarak dudukan dari tabel bentang ${from}.` : null;
 }

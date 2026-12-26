@@ -5,7 +5,7 @@ import { deriveDesign } from "../design";
 import { zonesRequest } from "../roofZones.data";
 import { loadTable } from "../sheets";
 import { deadLoad, loadWarnings } from "./deadLoad";
-import { fingerprint, zoneFails, zoneLines } from "./zoneCheck";
+import { signKey, signOff, zoneLines } from "./zoneCheck";
 
 const polygon = [{ x: 0, y: 0 }, { x: 14000, y: 0 }, { x: 14000, y: 9000 }, { x: 0, y: 9000 }];
 const seg: any = { id: "a", name: "A", polygon, orientation: "landscape", tilt: 10, azimuth: 0, gap: 20, setback: 500, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true };
@@ -57,18 +57,22 @@ describe("one dead load", () => {
   });
 });
 
-describe("kept wind check", () => {
-  const report: any = { segments: [{ field_segment_id: "a", ballast: { status: "fail", required_kg_per_block: 81.4, provided_kg_per_block: 20 }, attachment: null }] };
-  it("is printed only while it describes this design", () => {
-    const fails = zoneFails(report, () => "A");
-    expect(fails[0]).toContain("perlu 81,4 kg");
-    const l = doc(), key = fingerprint(JSON.stringify(zonesRequest(l, deriveDesign(l, null))));
-    const kept = doc({ zoneCheck: { key, fails } });
-    // Keeping the answer must not change the question.
-    expect(fingerprint(JSON.stringify(zonesRequest(kept, deriveDesign(kept, null))))).toBe(key);
-    expect(zoneLines(deriveDesign(kept, null), kept)).toEqual(fails);
-    expect(words(kept, "ST-001")).toContain("81,4 kg");
-    const moved = doc({ zoneCheck: { key, fails }, roofZones: { ...roof, ballastKg: 90 } });
-    expect(zoneLines(deriveDesign(moved, null), moved)[0]).toContain("belum dijalankan");
+describe("wind check on the sheets", () => {
+  const blocks = { ...roof, kzt: 1, blocks: { a: 10 }, edgeM: 1, coef: { interior: { uplift: 1, down: 1, shear: 0.2 }, edge: { uplift: 2, down: 1, shear: 0.2 }, corner: { uplift: 3, down: 1, shear: 0.2 } }, coefSource: "uji", windSource: "uji", friction: 0.6, safety: 1.5, ballastSource: "uji" };
+  const l = doc({ roofZones: blocks, mounting: { railKgPerM: 1, supportSpacingM: 1.2, windMs: 40, heightM: 8, exposure: "C" } });
+  it("is worked out from the design as it is printed, with nothing to run first", () => {
+    expect(zoneLines(deriveDesign(l, null), l).join(" ")).toContain("pemberat kurang berat");
+    expect(words(l, "ST-001")).toContain("pemberat kurang berat");
+  });
+  it("says it cannot be checked rather than nothing while a value is missing", () => {
+    const open = doc({ roofZones: blocks, mounting: { railKgPerM: 1, supportSpacingM: 1.2 } });
+    expect(zoneLines(deriveDesign(open, null), open).join(" ")).toMatch(/belum lengkap: .*kecepatan angin dasar/);
+  });
+  it("keeps the engineer's sign-off only while the inputs are the ones signed", () => {
+    const d = deriveDesign(l, null), signed = { key: signKey(d, l), name: "A", reg: "1", date: "1/1/2026" };
+    const kept = doc({ roofZones: { ...blocks, signed }, mounting: l.settings.mounting });
+    expect(signOff(deriveDesign(kept, null), kept)!.valid).toBe(true);
+    const moved = doc({ roofZones: { ...blocks, signed, ballastKg: 90 }, mounting: l.settings.mounting });
+    expect(signOff(deriveDesign(moved, null), moved)!.valid).toBe(false);
   });
 });

@@ -77,13 +77,13 @@ describe("purlins", () => {
   it("puts every support on a purlin line when the rails cross them", () => {
     // Landscape modules on a roof falling to the right: rails run up the slope.
     const { layout, panels } = roof({ purlinDir: "Melintang lereng", purlinPitchMm: 1500, purlinFirstMm: 200 }, { mounting: { supportSpacingM: 1.6 } }, { azimuth: 90 }, 8, 1);
-    const i = mountingInputs(layout), { rails, issues } = railLayout(railRuns(panels), i), lines = i.roofs!.get(1)!.purlins!;
+    const i = mountingInputs(layout), { rails, issues } = railLayout(railRuns(panels), i), lines = i.roofs!.get("1")!.purlins!;
     expect(lines.axis).toBe("x");
     for (const r of rails) for (const s of r.supports!) expect(lines.at.some((p) => Math.abs(p - s) < 0.01)).toBe(true);
     expect(issues.filter((x) => x.code === "spacing")).toEqual([]);
   });
   it("draws them across the roof, one line each, cut to its edge", () => {
-    const { layout } = roof(site, {}, { azimuth: 180 }), frame = mountingInputs(layout).roofs!.get(1)!, lines = purlinLines(frame);
+    const { layout } = roof(site, {}, { azimuth: 180 }), frame = mountingInputs(layout).roofs!.get("1")!, lines = purlinLines(frame);
     expect(lines).toHaveLength(frame.purlins!.at.length);
     const xs = frame.plan.map((q) => q.x);
     for (const [a, b] of lines) { expect(a.y).toBeCloseTo(b.y, 3); expect(Math.abs(b.x - a.x)).toBeCloseTo(Math.max(...xs) - Math.min(...xs), 0); }
@@ -94,11 +94,11 @@ describe("purlins", () => {
   });
   it("measures the first purlin from the lower edge of the roof", () => {
     const { layout, H } = roof(site, {}, { azimuth: 180 });
-    expect(mountingInputs(layout).roofs!.get(1)!.purlins).toEqual({ axis: "y", at: [H - 3200, H - 1700, H - 200].map((v) => expect.closeTo(v, 1)) });
+    expect(mountingInputs(layout).roofs!.get("1")!.purlins).toEqual({ axis: "y", at: [H - 3200, H - 1700, H - 200].map((v) => expect.closeTo(v, 1)) });
   });
   it("moves a rail that lies along the purlins onto one inside the clamp zone, or says it cannot", () => {
     const at = (min: number, max: number) => { const { layout, panels } = roof({ ...site, purlinPitchMm: 1200, clampMinMm: min, clampMaxMm: max }, {}, { azimuth: 180 }); return { i: mountingInputs(layout), panels }; };
-    const wide = at(100, 1100), { rails } = railLayout(railRuns(wide.panels), wide.i), lines = wide.i.roofs!.get(1)!.purlins!.at;
+    const wide = at(100, 1100), { rails } = railLayout(railRuns(wide.panels), wide.i), lines = wide.i.roofs!.get("1")!.purlins!.at;
     for (const r of rails) expect(lines.some((p) => Math.abs(p - r.at) < 0.01)).toBe(true);
     const narrow = at(400, 450);
     expect(takeoff(railRuns(narrow.panels), narrow.i).issues.map((x) => x.code)).toContain("purlin-off");

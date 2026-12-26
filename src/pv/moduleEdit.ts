@@ -4,9 +4,10 @@ import { computeInsetPolygon, isPanelInsidePolygon, type FieldSegment, type Obst
 import { roomFor, type Pt } from "../v2/draft";
 import { blocks, setbackOf } from "./shape";
 import { planScale } from "./slope";
+import { clearText, tooNear, type Guard } from "../v2/roof/rules";
 import { around, levelled, overlap, placed, spin } from "./turned";
 
-export interface Keepouts { obstacles: Obstacle[]; walkways: Walkway[] }
+export interface Keepouts { obstacles: Obstacle[]; walkways: Walkway[]; /** The project's rules for one roof. */ guard?: (seg: FieldSegment) => Guard }
 export type Edit = { segments: FieldSegment[]; ids: number[] } | { why: string };
 
 const short = (s: string) => s.split(" (")[0];
@@ -31,6 +32,8 @@ export function blockedBy(list: Panel[], seg: FieldSegment, segments: FieldSegme
     if (list.some((p) => there.some((q) => overlap(p, q, 1)))) return s.id === seg.id ? "Menimpa modul lain." : `Menimpa modul di ${short(s.name)}.`;
   }
   for (const o of [...k.obstacles, ...k.walkways]) if (list.some((p) => blocks(o, p, 1))) return `Menimpa ${o.label || "penghalang"}.`;
+  const guard = k.guard?.(seg), broken = guard && list.map((p) => tooNear(p, guard.clear)).find(Boolean);
+  if (broken) return `Modul ${clearText(broken)}. Kalau disengaja, beri alasannya di Periksa jalur dan tepi.`;
   return null;
 }
 

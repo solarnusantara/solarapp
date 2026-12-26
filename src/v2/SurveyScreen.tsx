@@ -10,9 +10,10 @@ import { SURVEY_FIELDS, surveyDone, surveyOf, type Finding, type Survey } from "
 import { Section, Status, Screen, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { buildingOf, setHeight } from "./roof/building";
+import { ROOF_TYPES } from "../pv/roofPlanes";
 
 const OPTIONS = {
-  roofType: ["Metal, bentang lebar", "Metal, standing seam", "Dak beton", "Genteng", "Tanah", "Carport"],
+  roofType: ROOF_TYPES,
   covering: ["Zincalume", "Galvalum berlapis warna", "Beton", "Genteng beton", "Genteng keramik", "Lainnya"],
   condition: ["Baik", "Perlu perbaikan kecil", "Perlu perbaikan besar"],
   supply: ["400 V, 3 fase", "230 V, 1 fase", "20 kV, 3 fase"],

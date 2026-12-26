@@ -99,7 +99,7 @@ describe("microinverter sheets and energy", () => {
     expect(text("EL-007")).toContain("WT1");
     expect(microCalc(d).rows.find((r) => r[0] === "Voc per input, dingin")![5]).toBe("Lolos");
     expect(buildSimRequest(d, lossesOf(l as any, null).condition, null)).toBeNull();
-    expect(collectWarnings({ design: d, energy: null, energyFailed: false, losses: lossesOf(l as any, null), shading: { state: "none" } as never }).map((w) => w.id)).toContain("micro-energy");
+    expect(collectWarnings({ design: d, energy: null, energyFailed: false, losses: lossesOf(l as any, null), shading: { state: "none" } as never }).map((w) => w.id)).toContain("mlpe-data");
   });
 });
 

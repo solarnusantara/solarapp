@@ -1,29 +1,33 @@
 // Shade that obstacles, parapets and the row in front throw on each module.
 import type { SavedLayout } from "../../engine/layoutStore";
+import { heightAt, inPolygon, riseAt, roofPlanes, type RoofPlane } from "../../pv/roofPlanes";
 import { levelled, spin } from "../../pv/turned";
 import { moduleShade, type Blocker, type Obstacle } from "../shading";
 import { parapetMm } from "./building";
 
 const RAD = Math.PI / 180;
-export interface Parapet { ax: number; ay: number; bx: number; by: number; /** Above the plane of the modules, m. */ heightM: number }
+export interface Parapet { ax: number; ay: number; bx: number; by: number; /** Above the plane of the modules, m. */ heightM: number; /** Height of the roof at the two ends, m above the eaves; absent on a flat roof. */ za?: number; zb?: number }
 
 /** Edges somebody gave a parapet. Its height counts from the module plane: less the gap under the modules, when that is known. */
 export function parapetsOf(layout: SavedLayout | null): Parapet[] {
   const under = Number((layout?.settings as any)?.siteData?.standOffMm) || 0;
+  const planes = roofPlanes(layout ?? null, (layout?.settings as any)?.system === "Ground-mounted");
   return ((layout?.segments ?? []) as any[]).filter((s) => s.visible !== false && Array.isArray(s.parapets)).flatMap((s) => s.polygon.flatMap((a: any, i: number) => {
     const b = s.polygon[(i + 1) % s.polygon.length], heightM = (parapetMm(s, i) - under) / 1000;
-    return heightM > 0 ? [{ ax: a.x, ay: a.y, bx: b.x, by: b.y, heightM }] : [];
+    const on = planes.find((p) => p.id === String(s.id));
+    return heightM > 0 ? [{ ax: a.x, ay: a.y, bx: b.x, by: b.y, heightM, ...(on && { za: riseAt(on, a.x, a.y), zb: riseAt(on, b.x, b.y) }) }] : [];
   }));
 }
 
-export function parapetShade(walls: Parapet[]): Blocker | undefined {
+export function parapetShade(walls: Parapet[], planes: RoofPlane[] = []): Blocker | undefined {
   if (!walls.length) return undefined;
   return (bearing, tan) => {
     const sx = Math.sin(bearing), sy = -Math.cos(bearing);
     const rays = walls.map((w) => ({ w, ex: w.bx - w.ax, ey: w.by - w.ay, len: (w.heightM * 1000) / tan })).map((r) => ({ ...r, det: sx * r.ey - sy * r.ex })).filter((r) => Math.abs(r.det) > 1e-9);
-    return (x, y) => rays.some(({ w, ex, ey, len, det }) => {
+    return (x, y, z = heightAt(planes, x, y)) => rays.some(({ w, ex, ey, len, det }) => {
       const qx = w.ax - x, qy = w.ay - y, t = (qx * ey - qy * ex) / det, u = (qx * sy - qy * sx) / det;
-      return t > 0 && t < len && u >= 0 && u <= 1;
+      // The wall stands on the slope and the point too: what counts is the difference.
+      return t > 0 && u >= 0 && u <= 1 && t < (w.za === undefined && !z ? len : ((w.heightM + (w.za ?? 0) + u * ((w.zb ?? 0) - (w.za ?? 0)) - z) * 1000) / tan);
     });
   };
 }
@@ -92,17 +96,42 @@ export function rowShade(tables: Table[]): Blocker | undefined {
 
 const both = (a?: Blocker, b?: Blocker): Blocker | undefined => (!a || !b ? a ?? b : (bearing, tan) => {
   const f = a(bearing, tan), g = b(bearing, tan);
-  return !f || !g ? f ?? g : (x, y) => f(x, y) || g(x, y);
+  return !f || !g ? f ?? g : (x, y, z) => f(x, y, z) || g(x, y, z);
 });
 
-/** What shades besides drawn obstacles: parapets, and the row in front. */
-export const buildingShade = (walls: Parapet[], tables: Table[]): Blocker | undefined => both(parapetShade(walls), rowShade(tables));
+/** One roof plane in the way of the sun on another: the other side of a ridge, or a roof that climbs in front. */
+export function slopeShade(planes: RoofPlane[]): Blocker | undefined {
+  if (planes.length < 2) return undefined;
+  const tops = planes.map((p) => Math.max(...p.polygon.map((q) => riseAt(p, q.x, q.y))));
+  return (bearing, tan) => {
+    const sx = Math.sin(bearing), sy = -Math.cos(bearing);
+    return (x, y, z0) => {
+      const own = planes.findIndex((p) => inPolygon(x, y, p.polygon)), z = z0 ?? (own < 0 ? 0 : riseAt(planes[own], x, y));
+      return planes.some((p, k) => {
+        if (k === own || tops[k] <= z) return false;
+        // Height along a straight ray is linear on a plane, so where the ray crosses the outline says it all.
+        for (let i = 0, j = p.polygon.length - 1; i < p.polygon.length; j = i++) {
+          const a = p.polygon[j], ex = p.polygon[i].x - a.x, ey = p.polygon[i].y - a.y, det = sx * ey - sy * ex;
+          if (Math.abs(det) < 1e-9) continue;
+          const qx = a.x - x, qy = a.y - y, t = (qx * ey - qy * ex) / det, u = (qx * sy - qy * sx) / det;
+          // 1 cm, so that two planes meeting at a ridge do not shade each other along the line they share.
+          if (t > 0 && u >= 0 && u <= 1 && riseAt(p, x + sx * t, y + sy * t) > z + (t * tan) / 1000 + 0.01) return true;
+        }
+        return false;
+      });
+    };
+  };
+}
+
+/** What shades besides drawn obstacles: parapets, the row in front, and the roof itself. */
+export const buildingShade = (walls: Parapet[], tables: Table[], planes: RoofPlane[] = []): Blocker | undefined => both(both(parapetShade(walls, planes), rowShade(tables)), slopeShade(planes));
 
 /** Whether anything here can shade a module at all. */
 export const canShade = (layout: SavedLayout | null, ground: boolean, obstacles: Obstacle[]): boolean =>
-  obstacles.some((o) => o.heightM > 0) || parapetsOf(layout).length > 0 || rowShade(rackTables(layout, ground)) !== undefined;
+  obstacles.some((o) => o.heightM > 0) || roofPlanes(layout, ground).length > 1 || parapetsOf(layout).length > 0 || rowShade(rackTables(layout, ground)) !== undefined;
 
 /** Part of a year's direct sun each of these modules loses, 0 to 1, under a clear sky. */
 export function moduleLoss(layout: SavedLayout | null, ground: boolean, panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }>, obstacles: Obstacle[], lat: number, north: number): Float64Array {
-  return moduleShade(panels, obstacles, lat, north, buildingShade(parapetsOf(layout), rackTables(layout, ground)));
+  const planes = roofPlanes(layout, ground);
+  return moduleShade(panels, obstacles, lat, north, buildingShade(parapetsOf(layout), rackTables(layout, ground), planes), planes.length ? (x, y) => heightAt(planes, x, y) : undefined);
 }

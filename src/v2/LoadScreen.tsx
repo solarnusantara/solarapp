@@ -7,7 +7,10 @@ import { mountingInputs, velocityPressure, type MountingInputs } from "./mountin
 import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
+import { purlinPitch, setPitch } from "./roof/facts";
 import RoofZones from "./RoofZones";
+import { zoneInputs } from "./roofZones.data";
+import { strength } from "./roof/strength";
 import { deadLoad, loadWarnings, worstPart } from "./roof/deadLoad";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Table, Title } from "./ui";
@@ -22,19 +25,24 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   const mounting = mountingInputs(layout);
   const member: MemberInputs = { ...DEFAULT_MEMBER, ...((layout?.settings as any)?.member ?? {}) };
   const t = useMemo(() => takeoffOf(d.ground, d.roofPanels, mounting), [d.ground, d.roofPanels, JSON.stringify(mounting)]);
+  // Purlins of a roof are worked by the one strength check, so this screen, the map and the sheets agree.
+  const found = useMemo(() => strength(d, layout), [d, layout]), purlin = found.purlin;
   if (!d.modules) return (
     <Screen label="Beban struktur"><Title>Beban struktur</Title>
       <Empty title="Belum ada modul" body="Beban dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
     </Screen>
   );
   const areaM2 = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
-  const { kg, oneType } = moduleKg(layout, d), wind = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
+  const { kg, oneType } = moduleKg(layout, d), zi = zoneInputs(layout), flat = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
+  // The pressure the zone checks use: with the topographic factor once it is confirmed.
+  const wind = flat && { ...flat, q: flat.q * (d.ground ? 1 : zi.kzt ?? 1) };
   const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
   // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
   const ballastKg = load.parts.some((p) => p.ballast?.kg === null) ? null : load.parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);
   const hardwareKg = load.parts.reduce((n, p) => n + p.clampKg + p.supportKg, 0);
-  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member, purlinDead: heaviest });
+  const pitch = purlinPitch(layout), putPitch = (mm: number | undefined) => void session?.patch((doc: any) => setPitch(doc, mm));
+  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member: d.ground ? member : { ...member, purlinSpacingM: pitch.mm === null ? null : pitch.mm / 1000 }, purlinDead: heaviest });
   const save = (key: "mounting" | "member") => (p: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } }));
   const setMount = save("mounting") as (p: Partial<MountingInputs>) => void, setMember = save("member") as (p: Partial<MemberInputs>) => void;
   const optional = <T extends object>(set: (p: T) => void, key: keyof T, label: string, unit: string, digits: number, min: number, max: number, value: unknown) =>
@@ -53,10 +61,11 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
     { item: "Tekanan kecepatan angin", value: v(wind?.q ?? null, 3), unit: "kN/m²", from: wind ? "SNI 1727:2020" : "Isi data angin di Struktur dan mounting" },
     { item: `Tarikan angin per ${on}`, value: v(r.upliftKn === null ? null : Math.max(0, r.upliftKn), 3), unit: "kN", from: r.upliftKn === null ? `Perlu data angin, koefisien angin, berat ${rail} dan jumlah ${on}` : `0,9 D + 1,0 W, rata-rata semua ${on}` },
   ];
+  const stress = d.ground ? r.stressMpa : purlin?.stress ?? null, sag = d.ground ? r.deflectionMm : purlin?.sag ?? null, sagLimit = d.ground ? r.deflectionLimitMm : purlin?.sagLimit ?? null;
   const checks: Check[] = [
-    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: capacity ? "Beban belum lengkap" : "Isi kapasitas atap di Survey" }]),
-    { item: "Tegangan lentur gording", value: r.stressMpa === null ? null : `${num(r.stressMpa, 1)} MPa`, limit: member.limitMpa ? `${num(member.limitMpa)} MPa` : null, share: shareOf(r.stressMpa, member.limitMpa), need: "Isi data gording" },
-    { item: "Lendutan gording", value: r.deflectionMm === null ? null : `${num(r.deflectionMm, 1)} mm`, limit: r.deflectionLimitMm === null ? null : `${num(r.deflectionLimitMm, 1)} mm`, share: shareOf(r.deflectionMm, r.deflectionLimitMm), need: "Isi data gording" },
+    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity && zi.capacitySource.trim() ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: !capacity ? "Isi kapasitas atap di Survey" : !zi.capacitySource.trim() ? "Isi sumber kapasitas atap" : "Beban belum lengkap" }]),
+    { item: "Tegangan lentur gording", value: stress === null ? null : `${num(stress, 1)} MPa`, limit: member.limitMpa ? `${num(member.limitMpa)} MPa` : null, share: shareOf(stress, member.limitMpa), need: "Isi data gording dan data angin" },
+    { item: "Lendutan gording", value: sag === null ? null : `${num(sag, 1)} mm`, limit: sagLimit === null ? null : `${num(sagLimit, 1)} mm`, share: shareOf(sag, sagLimit), need: "Isi data gording dan data angin" },
   ];
   const side = (
     <>
@@ -67,7 +76,9 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
         <p className="s2-note">Koefisien dari ahli struktur, SNI 1727:2020. Data angin ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p>
       </Section>
       {!d.ground && <Section title="Gording di bawah rel">
-        {optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)}
+        {d.ground ? optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)
+          : <NumberField label="Jarak antar gording" unit="m" digits={3} min={0.2} max={12} value={pitch.mm === null ? NaN : pitch.mm / 1000} onCommit={(v) => putPitch(Math.round(v * 1000))} onClear={() => putPitch(undefined)} />}
+        {!d.ground && pitch.conflict && <p className="s2-note is-warn">Tersimpan dua kali dan berbeda. {pitch.conflict.map((mm, i) => <button key={mm} type="button" className="s2-link" onClick={() => putPitch(mm)}>Pakai {num(mm / 1000, 2)} m ({i ? "isian lama" : "Data lapangan"}) </button>)}</p>}
         {optional(setMember, "purlinSpanM", "Bentang gording", "m", 2, 0.5, 20, member.purlinSpanM)}
         <div className="s2-form-2">
           {optional(setMember, "wCm3", "Modulus W", "cm³", 1, 0.1, 5000, member.wCm3)}
@@ -95,7 +106,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
         { head: "Yang diperiksa", cell: (x) => x.item, width: "38%" }, { head: "Hasil", right: true, cell: (x) => x.value ?? "-" }, { head: "Batas", right: true, cell: (x) => x.limit ?? "-" },
         { head: "Bagian dari batas", width: "28%", cell: (x) => (x.share === null ? <span className="s2-dim">{x.need}</span> : x.share > 100 ? <CheckMark v="error" /> : `${num(x.share, 0)} % terpakai oleh PLTS`) },
       ]} />
-        <p className="s2-note">Gording dianggap tertumpu sederhana dan hanya memikul tambahan dari PLTS. Beban atap yang sudah ada, beban hidup, angin dan gempa belum masuk. Kekuatan atap tetap harus dibuktikan ahli struktur.</p>
+        <p className="s2-note">Gording dianggap tertumpu sederhana dan hanya memikul beban dari PLTS: berat array, angin tekan dan hisap angin. Beban atap yang sudah ada, beban hidup dan gempa belum masuk. Kekuatan atap tetap harus dibuktikan ahli struktur.</p>
       </Section>}
       {!d.ground && <RoofZones data={data} go={go} />}
     </Screen>

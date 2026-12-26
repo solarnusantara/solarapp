@@ -41,7 +41,7 @@ export function addMountingParts(scene: THREE.Scene, layout: SavedLayout | null,
   const inputs = mountingInputs(layout);
   for (const seg of (layout?.segments ?? []) as any[]) {
     if (seg.visible === false || !seg.panels?.length) continue;
-    for (const r of railLayout(runsOf(false, onRoof(seg.panels, seg)), inputs).rails) bar(at(map(toPlan(r.roof, pointOn(r, r.s0), r.rot ?? 0)), 0.04), at(map(toPlan(r.roof, pointOn(r, r.s1), r.rot ?? 0)), 0.04), 0.05);
+    for (const r of railLayout(runsOf(false, onRoof(seg.panels.map((p: object) => ({ ...p, seg: seg.id })), seg)), inputs).rails) bar(at(map(toPlan(r.roof, pointOn(r, r.s0), r.rot ?? 0)), 0.04), at(map(toPlan(r.roof, pointOn(r, r.s1), r.rot ?? 0)), 0.04), 0.05);
   }
   // Drawn width and overshoot only where the ladder has none entered; its height is where the roof is.
   const l = ladderOf(layout), half = (l.widthMm ?? 450) / 2000, over = (l.topMm ?? 1000) / 1000;

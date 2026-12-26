@@ -128,3 +128,12 @@ export function applyPvsystPreset(base: ConditionSet): PresetResult {
 }
 
 export { finite };
+
+/** What the engine's P90 status codes mean; the codes themselves are never printed. */
+const P90_TEXT: Record<string, string> = {
+  needs_multi_year_weather: "P90 belum dihitung: butuh data cuaca beberapa tahun. Pilih cuaca multi-tahun di Sumber cuaca.",
+  needs_uncertainty_inputs: "P90 belum dihitung: isi sigma dan sumber untuk kesepuluh komponen di bawah.",
+  needs_iav: "P90 belum dihitung: variasi cuaca antar tahun belum diketahui.",
+  not_in_plan: "P90 tidak termasuk paket akun ini.",
+};
+export const p90Note = (status: string): string => P90_TEXT[status] ?? "P90 belum dihitung oleh mesin hitung.";
