@@ -1,6 +1,6 @@
 // Per-inverter tables derived from the solved design. A value that needs data nobody entered is null,
 // and its row says which data is missing.
-import { BREAKERS_A, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption } from "../electricalEngine";
+import { BREAKERS_A, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption, type StringSlot } from "../electricalEngine";
 import { cableRun } from "../pv/cableRoute";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
@@ -21,7 +21,7 @@ export const acVoltage = (label: string | undefined): number | null => { const m
 export interface MpptRow { mppt: number; strings: number; modules: number; /** Modules in its longest and its shortest string. */ longest: number; shortest: number; impA: number; check: Check }
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
-  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; dcLengthM: number; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
+  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; slots: StringSlot[]; dcLengthM: number; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
   vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
@@ -44,18 +44,15 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const inv = unitAt(s, i), pin = s.inverterPins[i], panel = panelOf.get(i) ?? 0, mdp = s.acPanels[panel];
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const own = s.manualStrings?.filter((x) => x.inverter === i);
-    const wired = own ? own.reduce((a, x) => a + x.modules.length, 0) : Math.min(g.totalModules, g.stringCount * g.modulesPerString);
-    // One string is shorter when the modules do not divide evenly; it gets an MPPT of its own.
-    const short = g.stringCount * g.modulesPerString - wired, full = short ? g.stringCount - 1 : g.stringCount, shared = short && full ? Math.max(1, n - 1) : n, lone = short ? Math.min(full, n - 1) : -1;
+    const wired = g.slots.reduce((a, x) => a + x.modules, 0);
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
       if (own) {
         const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length), longest = Math.max(0, ...lengths), shortest = lengths.length ? Math.min(...lengths) : 0;
         // Strings of different length in parallel hold each other back, and the full calculation refuses them.
         return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: lengths.length > inputs || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) || longest !== shortest ? "error" as const : "ok" as const };
       }
-      if (k === lone) { const m = g.modulesPerString - short; return { mppt: k + 1, strings: 1, modules: m, longest: m, shortest: m, impA: s.moduleSpec.imp, check: "ok" as const }; }
-      const strings = k < shared ? Math.floor(full / shared) + (k < full % shared ? 1 : 0) : 0;
-      return { mppt: k + 1, strings, modules: strings * g.modulesPerString, longest: g.modulesPerString, shortest: g.modulesPerString, impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
+      const here = g.slots.filter((x) => x.mppt === k + 1).map((x) => x.modules);
+      return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * s.moduleSpec.imp, check: here.length > inputs ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
     const dcLengthM = dist[i].n ? Math.max(5, dist[i].sum / dist[i].n + 4) : 0;
     const dcDropPct = calcDcVoltageDropPct(dcLengthM, s.moduleSpec.imp, s.stringVmpNomV, s.stringCable);
@@ -66,7 +63,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const acDropPct = acDrop(acLengthM, ibA, threePhase, vac, s.acCable);
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
-      panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt,
+      panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt, slots: g.slots,
       dcLengthM, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
       acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",

@@ -13,7 +13,7 @@ export interface Line { x1: number; y1: number; x2: number; y2: number }
 /** One segment: `x y w h` is around its modules, `outline` is the edge somebody drew. Sizes in mm on the roof itself. */
 export interface Block extends Rect { name: string; modules: number; outline: Array<{ x: number; y: number }>; kwp: number; tilt: number | null; azimuth: number | null; moduleW: number; moduleH: number; gap: number | null; setback: number | null; /** Rails run up and down the slope; false when they lie across it, null when it is flat or at an angle. */ railDown: boolean | null; turned: boolean }
 export interface Plan {
-  modules: Array<Rect & { inverter: number; block: number }>;
+  modules: Array<Rect & { inverter: number; /** Roof plane, as the solver counts them. */ side: number; block: number }>;
   blocks: Block[];
   /** The site as drawn on the map, when somebody drew it. */
   site: Array<{ x: number; y: number }> | null;
@@ -54,7 +54,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const segs = (layout?.segments ?? []).filter((x) => x.visible !== false && x.panels?.length);
   // `d.panels` is the segments' modules one after another.
   const owner = segs.flatMap((x, i) => x.panels.map(() => i));
-  const modules = d.panels.map((p, i) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, inverter: s?.panelClusterMap.get(p.id) ?? 0, block: owner[i] ?? 0 }));
+  const modules = d.panels.map((p, i) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, inverter: s?.panelClusterMap.get(p.id) ?? 0, side: s?.panelSideMap.get(p.id) ?? 0, block: owner[i] ?? 0 }));
   const inputs = mountingInputs(layout);
   const blocks = segs.map((x, i): Block => {
     const real = onRoof([x.panels[0] as Rect], x)[0], tilt = fin(x.tilt), azimuth = fin(x.azimuth), rot = real.rot ?? 0;

@@ -43,7 +43,7 @@ export function siteNames(strings: PvString[]): Map<string, string> {
 export function projectStrings(d: StudioDesign, layout: SavedLayout | null): PvString[] {
   const s = d.solution, plan = s && planOf(d, layout);
   if (!s || !plan) return [];
-  return stringPlan(plan.modules, (b) => `${plan.blocks[b]?.tilt}/${plan.blocks[b]?.azimuth}`, inverterRows(d), s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id)).strings;
+  return stringPlan(plan.modules, inverterRows(d), s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id)).strings;
 }
 
 export type State = "todo" | "ok" | "check" | "fail";

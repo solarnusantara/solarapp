@@ -20,7 +20,7 @@ const setOf = (layout: any) => drawingSet({ design: deriveDesign(layout, null), 
 
 describe("strings on the roof", () => {
   const layout = two(), d = deriveDesign(layout, null), plan = planOf(d, layout)!, rows = inverterRows(d), per = d.solution!.chosenModulesPerString;
-  const s = stringPlan(plan.modules, (b) => String(b), rows, per);
+  const s = stringPlan(plan.modules, rows, per);
   it("uses every module once, and names the ones without a string", () => {
     const all = [...s.strings.flatMap((x) => x.at), ...s.spare];
     expect(new Set(all).size).toBe(d.modules); expect(all).toHaveLength(d.modules);
@@ -111,7 +111,7 @@ describe("documents for the utility", () => {
   it.each([[9.9, 1], [10, 3], [100, 3], [100.1, 8], [500.1, 9], [3001, 10]])("asks at %d kWp for %i documents", (kwp, n) => expect(utilityDocuments(kwp, true).rows).toHaveLength(n));
   it("does not call a study done that nobody made", () => { expect(utilityDocuments(5000, true).rows.filter((r) => r[1] === "Ada")).toHaveLength(1); expect(utilityDocuments(5000, false).rows.some((r) => r[1] === "Ada")).toBe(false); expect(capacityClass(3000)).toBe(3); });
   it("gives every string its own line to test, with the voltage of its own length", () => {
-    const layout = two(), d = deriveDesign(layout, null), s = d.solution!, plan = stringPlan(planOf(d, layout)!.modules, (b) => String(b), inverterRows(d), s.chosenModulesPerString), t = stringTests(s, plan);
+    const layout = two(), d = deriveDesign(layout, null), s = d.solution!, plan = stringPlan(planOf(d, layout)!.modules, inverterRows(d), s.chosenModulesPerString), t = stringTests(s, plan);
     expect(t.rows).toHaveLength(plan.strings.length);
     t.rows.forEach((r, i) => expect(Number(r[4].replace(/\./g, "").replace(",", "."))).toBeCloseTo(plan.strings[i].at.length * s.moduleSpec.voc, 1));
   });
