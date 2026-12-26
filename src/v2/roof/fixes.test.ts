@@ -25,6 +25,6 @@ describe("cari perbaikan", () => {
   });
   it("says why when the dead load alone is over the roof", () => {
     const weak = roof({ survey: { capacityKnM2: 0.01 } }), got = searchFixes(weak, null);
-    expect(got.why).toContain("melebihi kapasitas atap");
+    expect(got.why).toMatch(/^Klem atau jarak dudukan apa pun tidak bisa mengatasi ini.*melebihi kapasitas atap.*hanya sanggup \d+ kg/);
   });
 });

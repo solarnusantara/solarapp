@@ -1,6 +1,6 @@
 // The key of the strength and fire maps: same place and look as the sun map's.
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { X } from "lucide-react";
 import type { Project } from "../../api";
 import type { LayoutSession } from "../../collab/session";
 import type { SavedLayout } from "../../engine/layoutStore";
@@ -12,34 +12,33 @@ import { NOT_APPROVAL, type FireFinding } from "./fire";
 import { searchFixes, type Fix, type FixSearch } from "./fixes";
 import { STRENGTH_CLASSES, strengthClass } from "./mapClass";
 import RulesPreset from "./RulesPreset";
-import { CHECK_LABEL, percent, type CheckKind, type Gap, type Strength } from "./strength";
+import { CHECK_LABEL, checksOf, percent, type CheckKind, type Gap, type Strength } from "./strength";
 import { signOff } from "./zoneCheck";
 
 export interface Jump { to: ModuleId; at?: string; press?: string[] }
 
-/** Folds to its title, so the roof under it can be seen on a narrow canvas. */
-function Frame({ title, note, onClose, children }: { title: string; note?: ReactNode; onClose: () => void; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
-  return (
-    <div className="s2-sun s2-map" role="region" aria-label={title}>
-      <header><b>{title}</b>{note && <span>{note}</span>}
-        <button type="button" className="s2-icon" aria-expanded={open} aria-label={open ? "Ciutkan" : "Buka rincian"} title={open ? "Ciutkan" : "Buka rincian"} onClick={() => setOpen((v) => !v)}>{open ? <ChevronDown size={14} /> : <ChevronUp size={14} />}</button>
-        <button type="button" className="s2-icon" aria-label={`Tutup ${title.toLowerCase()}`} onClick={onClose}><X size={14} /></button></header>
-      {/* Hidden, not removed: a search already made stays. */}
-      <div hidden={!open}>{children}</div>
-    </div>
-  );
-}
+const Frame = ({ title, note, onClose, children }: { title: string; note?: ReactNode; onClose: () => void; children: ReactNode }) => (
+  <div className="s2-sun s2-roofmap" role="region" aria-label={title}>
+    <header><b>{title}</b>{note && <span>{note}</span>}<button type="button" className="s2-icon" aria-label={`Tutup ${title.toLowerCase()}`} onClick={onClose}><X size={14} /></button></header>
+    {children}
+  </div>
+);
+/** The one line left on the canvas; the rest of the map sits in the inspector. */
+export const MapLine = ({ title, keys, note, onOpen }: { title: string; keys?: Array<{ color: string; label: string; count: number; hatch?: string }>; note?: string; onOpen: () => void }) => (
+  <div className="s2-map-line s2-roofmap"><button type="button" onClick={onOpen} title={`${title}: buka rincian di panel kanan`}>
+    <b>{title}</b>{keys?.map((k) => <span key={k.label}><i className={k.hatch ? `is-${k.hatch}` : ""} style={{ backgroundColor: k.color }} />{k.label}: {num(k.count)}</span>)}{note && <span>{note}</span>}
+  </button></div>
+);
 const Link = ({ go, to, children }: { go: (j: Jump) => void; to: Jump; children: ReactNode }) => <button type="button" className="s2-link" onClick={() => go(to)}>{children}</button>;
 
 const fixLine = (w: Fix["worst"]) => (Object.keys(w) as CheckKind[]).map((k) => `${CHECK_LABEL[k].toLowerCase()} ${percent(w[k]!.ratio)}`).join(", ");
 
 interface StrengthProps {
-  data: Strength; design: StudioDesign; layout: SavedLayout; project: Project | null; picked: number | null;
+  data: Strength; /** The same modules judged by the check the map shows. */ view: Strength; check: CheckKind | null; onCheck: (k: CheckKind | null) => void; design: StudioDesign; layout: SavedLayout; project: Project | null; picked: number | null;
   speed: number | null; onSpeed: (v: number | null) => void; onApply: (fix: Fix) => void; onGo: (j: Jump) => void; onClose: () => void;
 }
-export function StrengthPanel({ data, design, layout, project, picked, speed, onSpeed, onApply, onGo, onClose }: StrengthProps) {
-  const counts = useMemo(() => { const c = STRENGTH_CLASSES.map(() => 0); for (const m of data.modules) c[strengthClass(m)]++; return c; }, [data]);
+export function StrengthPanel({ data, view, check, onCheck, design, layout, project, picked, speed, onSpeed, onApply, onGo, onClose }: StrengthProps) {
+  const counts = useMemo(() => { const c = STRENGTH_CLASSES.map(() => 0); for (const m of view.modules) c[strengthClass(m)]++; return c; }, [view]);
   // A search belongs to the design it looked at; any change takes it off the screen.
   const [found, setFound] = useState<{ for: SavedLayout; search: FixSearch } | null>(null), search = found?.for === layout ? found.search : null;
   const [busy, setBusy] = useState(false);
@@ -47,8 +46,9 @@ export function StrengthPanel({ data, design, layout, project, picked, speed, on
   const module = picked === null ? null : data.modules.find((m) => m.id === picked), signed = signOff(design, layout);
   const at = data.critical, ground = design.ground;
   return (
-    <Frame title="Kekuatan atap" onClose={onClose} note={data.modules.length ? `${data.over ? `${num(data.over)} modul lewat` : data.missing ? "" : "semua di bawah kapasitas"}${data.over && data.missing ? ", " : ""}${data.missing ? `${num(data.missing)} data kurang` : ""}${speed !== null ? ` pada ${num(speed, 1)} m/s (coba)` : ""}` : null}>
+    <Frame title="Kekuatan atap" onClose={onClose} note={view.modules.length ? `${view.over ? `${num(view.over)} modul lewat` : view.missing ? "" : "semua di bawah kapasitas"}${view.over && view.missing ? ", " : ""}${view.missing ? `${num(view.missing)} data kurang` : ""}${check ? ` (${CHECK_LABEL[check].toLowerCase()} saja)` : ""}${speed !== null ? ` pada ${num(speed, 1)} m/s (coba)` : ""}` : null}>
       {ground ? <p>Peta ini untuk modul di atap. Untuk tiang tanah, lihat Struktur dan mounting.</p> : !data.modules.length ? <p>Taruh modul dulu.</p> : <>
+        <label className="s2-map-check">Cek yang ditampilkan<select className="s2-select" value={check ?? ""} onChange={(e) => onCheck((e.target.value || null) as CheckKind | null)}><option value="">Yang menentukan (terberat)</option>{checksOf(data).map((k) => <option key={k} value={k}>{CHECK_LABEL[k]}</option>)}</select></label>
         <ul className="s2-map-key">{STRENGTH_CLASSES.map((c, i) => <li key={c.label}><i className={c.hatch ? `is-${c.hatch}` : ""} style={{ backgroundColor: c.color }} /><span>{c.label}<small>{num(counts[i])} modul</small></span></li>)}</ul>
         {data.gaps.length > 0 && <p className="s2-map-gaps">Belum diisi: {data.gaps.map((g: Gap, i) => <span key={g.key}>{i > 0 && "; "}<Link go={onGo} to={g}>{g.text}</Link></span>)}</p>}
         {module ? <div className="s2-map-one" aria-live="polite">
@@ -64,7 +64,7 @@ export function StrengthPanel({ data, design, layout, project, picked, speed, on
         {data.over > 0 && <button type="button" className="s2-btn" disabled={busy || speed !== null} onClick={look}>{busy ? "Mencari" : "Cari perbaikan"}</button>}
         {search && <div className="s2-map-fixes">
           {search.why && <p role="status">{search.why}</p>}
-          {search.options.map((o) => <div key={o.id}><span><b>{o.label}</b><small>{num(o.modules)} modul, {num(o.kwp, 1)} kWp{o.removed ? ` (${num(o.removed)} dimatikan)` : ""}. {o.over ? `Masih ${num(o.over)} modul lewat` : o.missing ? "Tidak ada yang lewat, masih ada data kurang" : "Semua lolos"}: {fixLine(o.worst)}</small></span><button type="button" className="s2-btn" onClick={() => onApply(o)}>Terapkan</button></div>)}
+          {search.options.map((o) => { const pass = !o.over && !o.missing; return <div key={o.id}><span><b>{o.label}</b><small>{pass ? "Semua lolos" : `Belum cukup: ${o.over ? `masih ${num(o.over)} modul lewat` : "masih ada data kurang"}`}. {num(o.modules)} modul, {num(o.kwp, 1)} kWp{o.removed ? ` (${num(o.removed)} dimatikan)` : ""}: {fixLine(o.worst)}</small></span>{pass && <button type="button" className="s2-btn" onClick={() => onApply(o)}>Terapkan</button>}</div>; })}
         </div>}
         <p>{signed?.valid ? `Disetujui ${signed.signed.name} pada ${signed.signed.date}.` : "Harus disetujui ahli struktur sebelum dipasang."} <Link go={onGo} to={{ to: "structure", at: "Angin per zona" }}>Beban struktur</Link> · <Link go={onGo} to={{ to: "mounting", at: "Angin" }}>Struktur dan mounting</Link> · <Link go={onGo} to={{ to: "cad" }}>Gambar</Link></p>
       </>}

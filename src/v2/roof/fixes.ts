@@ -8,6 +8,7 @@ import { mountingInputs, type Zone } from "../mounting";
 import { zoneInputs } from "../roofZones.data";
 import { ballastOf } from "./ballast";
 import { roofBlocks } from "./blocks";
+import { deadLoad } from "./deadLoad";
 import { omitModules, restoreModules } from "./omit";
 import { edgeDistance, roofEdges } from "./rules";
 import { ZONE_NAME, strength, type CheckKind, type Strength } from "./strength";
@@ -122,10 +123,12 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   let why: string | null = null;
   if (!options.some((o) => !o.over)) {
     const dead = now.worst.dead;
-    why = dead && dead.ratio > 1 ? `Tidak ada yang lolos: beban mati ${num(dead.demand, 3)} kN/m² melebihi kapasitas atap ${num(dead.limit, 3)} kN/m² sebesar ${num(dead.demand - dead.limit, 3)} kN/m².`
+    // Said first: no clamp or spacing takes weight off a roof.
+    const load = dead && dead.ratio > 1 ? deadLoad(d, layout) : null, cap = load?.capacityKnM2 ?? 0;
+    why = dead && load ? `Klem atau jarak dudukan apa pun tidak bisa mengatasi ini: beban mati ${num(dead.demand, 3)} kN/m² melebihi kapasitas atap ${num(dead.limit, 3)} kN/m² sebesar ${num(dead.demand - dead.limit, 3)} kN/m². ${load.parts.filter((p) => p.knownKnM2 > cap).map((p) => `${p.label}: atap hanya sanggup ${num((cap * 1000 * p.areaM2) / 9.80665, 0)} kg tambahan di ${num(p.areaM2, 0)} m² luas modul, sekarang ${num(p.knownKg, 0)} kg.`).join(" ")}`
       : (now.worst.purlin?.ratio ?? 0) > 1 ? `Tidak ada yang lolos: gording lewat batas (${now.worst.purlin!.formula}).`
       : "Tidak ada perubahan di atas yang membuat semuanya lolos. Minta ahli struktur memilih klem atau rangka lain.";
-    why += note;
+    if (!load) why += note;
   }
   return { options, why };
 }

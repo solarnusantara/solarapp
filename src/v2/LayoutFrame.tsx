@@ -267,7 +267,7 @@ export interface LayoutFrameProps {
   starter: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
   /** Menu on the canvas. */
   overlay: ReactNode;
-  /** The key of the open roof map. */ mapKey: ReactNode; map: MapKind | null; onPickMap: (kind: MapKind | null) => void; onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDwg: () => void; onDxfBack: () => void; onCsv: () => void;
+  /** The open roof map: its details for the inspector and one line for the canvas. */ mapPanel: ReactNode; mapLine: ReactNode; showFields: boolean; onShowFields: (v: boolean) => void; map: MapKind | null; onPickMap: (kind: MapKind | null) => void; onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDwg: () => void; onDxfBack: () => void; onCsv: () => void;
 }
 
 export const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
@@ -340,7 +340,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
           </div>
         )}
         <div className="s2-float">
-          {p.mapKey}
+          {p.mapLine}
           <div><button type="button" className="s2-menu-btn" onClick={p.onCommand} title="Ketik perintah seperti di CAD (Ctrl+K)"><Terminal size={14} aria-hidden="true" />Perintah</button></div>
           <div><button type="button" onClick={() => p.onZoom(p.zoom / 1.2)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={p.onFit} title="Pas ke layar (F)">{Math.round(p.zoom * 100)}%</button><button type="button" onClick={() => p.onZoom(p.zoom * 1.2)} aria-label="Perbesar"><Plus size={14} /></button></div>
           <div><button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Urungkan (Ctrl+Z)"><Undo2 size={14} /></button><button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label="Ulangi (Ctrl+Y)"><Redo2 size={14} /></button></div>
@@ -350,7 +350,12 @@ export function LayoutFrame(p: LayoutFrameProps) {
         </div>
       </div>
       <aside className="s2-side" aria-label="Pengaturan objek">
-        <div className="s2-swap" key={p.pane}>{p.side}</div>
+        {p.mapPanel && <>
+          <div className="s2-toggle" role="group" aria-label="Isi panel kanan"><button type="button" aria-pressed={!p.showFields} onClick={() => p.onShowFields(false)}>Peta</button><button type="button" aria-pressed={p.showFields} onClick={() => p.onShowFields(true)}>Isian objek</button></div>
+          {/* Hidden, not removed: a search already made stays. */}
+          <div hidden={p.showFields}>{p.mapPanel}</div>
+        </>}
+        <div className="s2-swap" key={p.pane} hidden={!!p.mapPanel && !p.showFields}>{p.side}</div>
       </aside>
     </section>
   );

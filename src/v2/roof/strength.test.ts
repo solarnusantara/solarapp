@@ -7,7 +7,7 @@ import { roofWind } from "./wind";
 import { zoneLines } from "./zoneCheck";
 
 const G = 9.80665;
-// 0.613 x Kz x 0.85 x 40², Kz = 2.01 (10 / 274.32)^(2 / 9.5).
+// 0.613 x Kz x 0.85 x 40Â², Kz = 2.01 (10 / 274.32)^(2 / 9.5).
 const Q = 0.613 * 2.01 * (10 / 274.32) ** (2 / 9.5) * 0.85 * 40 * 40;
 const press = { interior: 1.5 * Q, edge: 2.2 * Q, corner: 3 * Q };
 

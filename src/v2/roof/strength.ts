@@ -57,6 +57,14 @@ export function verdict(ratios: number[], missing: string[]): Verdict {
   if (ratio === null || missing.length) return { state: "missing", ratio, missing: (missing.length ? missing : ["spacing"]) as [string, ...string[]] };
   return { state: "ok", ratio, missing: [] };
 }
+/** The map of one check alone. A module without a number for it is grey, never a pass. */
+export function onlyCheck(s: Strength, check: CheckKind | null): Strength {
+  if (!check) return s;
+  const modules = s.modules.map((m) => { const it = m.items.find((x) => x.check === check); return { ...m, ...verdict(it ? [it.ratio] : [], it ? [] : [check]) } as ModuleStrength; });
+  return { ...s, modules, over: modules.filter((m) => m.state === "over").length, missing: modules.filter((m) => m.state === "missing").length };
+}
+/** The checks a map can be narrowed to: ballast and purlin only where the design has them. */
+export const checksOf = (s: Strength): CheckKind[] => (Object.keys(CHECK_LABEL) as CheckKind[]).filter((k) => (k !== "ballast" && k !== "purlin") || s.modules.some((m) => m.items.some((x) => x.check === k)));
 export type ModuleStrength = Verdict & { id: number; seg: string; zone: Zone; items: Item[] };
 export interface ZoneRow { seg: string; label: string; zone: Zone; modules: number; over: number; missing: number; worst: Partial<Record<CheckKind, Item>> }
 export interface Strength {

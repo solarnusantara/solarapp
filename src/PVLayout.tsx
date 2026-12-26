@@ -47,9 +47,11 @@ import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
 import { fireExtra, fireReport } from "./v2/roof/fire";
 import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
-import { FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
+import { MapLine, FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
+import { STRENGTH_CLASSES, strengthClass } from "./v2/roof/mapClass";
+import { SHADE_CLASSES, shadeSummary } from "./v2/roof/shadeClass";
 import { takeMap, type MapKind } from "./v2/roof/mapState";
-import { strength } from "./v2/roof/strength";
+import { CHECK_LABEL, onlyCheck, type CheckKind, strength } from "./v2/roof/strength";
 import type { SavedLayout } from "./engine/layoutStore";
 import { deriveDesign } from "./v2/design";
 import { planOf } from "./v2/drawings";
@@ -1256,6 +1258,7 @@ export default function PVLayout({
     if (t === "skylight" || t in LINE_KINDS) setActiveStep(6);
     if (t === "polygon" || t === "rectangle") setActiveStep(2);
     if (t === "keepout" || t === "walkway") setActiveStep(3);
+    if (t !== "select" && t !== "pan") setMapFields(true);
     if (t !== "pan") setSelectedIds(new Set());
     setMenu(null);
     setToolMode(t);
@@ -1412,7 +1415,14 @@ export default function PVLayout({
   const [shadeLimit, setShadeLimit] = useState(5);
   // The whole roof at once, only while the map is open; dragging keeps the last picture away instead of showing a wrong one.
   const [map, setMap] = useState<MapKind | null>(takeMap), sunMap = map === "sun";
-  useEffect(() => { const on = (e: Event) => setMap((e as CustomEvent<MapKind>).detail); window.addEventListener("s2-map", on); return () => window.removeEventListener("s2-map", on); }, []);
+  // While a map is on the inspector shows it, unless somebody asked for the object's own fields.
+  const [mapFields, setMapFields] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => { setMap((e as CustomEvent<MapKind>).detail); setMapFields(false); }, fields = () => setMapFields(true);
+    window.addEventListener("s2-map", on); window.addEventListener("s2-fields", fields);
+    return () => { window.removeEventListener("s2-map", on); window.removeEventListener("s2-fields", fields); };
+  }, []);
+  const [mapCheck, setMapCheck] = useState<CheckKind | null>(null);
   const sunlit = useMemo<Sunlit | null>(() => {
     if (!sunMap || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return null;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any, panels = segments.filter((s) => s.visible !== false).flatMap((s) => s.panels);
@@ -1427,12 +1437,13 @@ export default function PVLayout({
   const mapDesign = useMemo(() => (mapDoc ? deriveDesign(mapDoc, mapProject) : null), [mapDoc]);
   const [trySpeed, setTrySpeed] = useState<number | null>(null), shownSpeed = useDeferredValue(trySpeed);
   const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, shownSpeed ?? undefined) : null), [map, mapDoc, mapDesign, shownSpeed]);
+  const shown = useMemo(() => held && onlyCheck(held, mapCheck), [held, mapCheck]);
   const fire = useMemo(() => {
     if (map !== "fire" || !mapDoc) return null;
     return { findings: fireReport(mapDoc, mapDesign!, fireExtra(mapDesign!, planOf(mapDesign!, mapDoc))), clear: clearances(mapDoc) };
   }, [map, mapDoc, mapDesign]);
   const jump = (j: Jump) => {
-    if (j.to === "layout") setActiveStep(6); else go?.(j.to);
+    if (j.to === "layout") { setActiveStep(6); setMapFields(true); } else go?.(j.to);
     if (j.at) void reveal(j);
   };
   const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
@@ -2975,7 +2986,7 @@ export default function PVLayout({
                 ))}
 
                 {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
-                {held && <StrengthLayer data={held} panels={segments.filter((s) => s.visible !== false).flatMap((s) => s.panels) as any} px={px} scale={scale} originX={originX} originY={originY} />}
+                {shown && <StrengthLayer data={shown} panels={segments.filter((s) => s.visible !== false).flatMap((s) => s.panels) as any} px={px} scale={scale} originX={originX} originY={originY} />}
                 {fire && <FireLayer findings={fire.findings} clear={fire.clear} px={px} scale={scale} originX={originX} originY={originY} />}
                 {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
@@ -3424,17 +3435,22 @@ export default function PVLayout({
           onTool={pickTool}
           onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}
           group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
-          onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
-          onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
+          onSegment={(id, add) => { setMapFields(true); pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
+          onKeepout={(k) => { setMapFields(true); focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}
           onZoom={(next) => setZoom(Math.min(MAX_ZOOM, Math.max(0.4, next)))}
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
           onUndo={() => { draw.cancel(); handleUndo(); }}
           onRedo={() => { draw.cancel(); handleRedo(); }}
           map={map}
-          onPickMap={(k) => { setMap(k); setTrySpeed(null); }}
-          mapKey={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />
-            : held && mapDoc ? <StrengthPanel data={held} design={mapDesign!} layout={mapDoc} project={mapProject} picked={selectedIds.size === 1 ? [...selectedIds][0] : null} speed={trySpeed} onSpeed={setTrySpeed} onApply={(fix) => { variantStep(fix.forth, fix.back); setNotice(`${fix.label}. Ctrl+Z untuk membatalkan.`); }} onGo={jump} onClose={() => setMap(null)} />
+          onPickMap={(k) => { setMap(k); setMapFields(false); setMapCheck(null); setTrySpeed(null); }}
+          showFields={mapFields}
+          onShowFields={setMapFields}
+          mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : undefined} onOpen={() => setMapFields(false)} />
+            : shown ? <MapLine title={mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
+              : fire ? <MapLine title="Risiko kebakaran" note={`${fire.findings.filter((f) => f.level === "fail").length} dilanggar, ${fire.findings.filter((f) => f.level === "missing").length} belum ada data`} onOpen={() => setMapFields(false)} /> : null}
+          mapPanel={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />
+            : held && mapDoc ? <StrengthPanel data={held} view={shown!} check={mapCheck} onCheck={setMapCheck} design={mapDesign!} layout={mapDoc} project={mapProject} picked={selectedIds.size === 1 ? [...selectedIds][0] : null} speed={trySpeed} onSpeed={setTrySpeed} onApply={(fix) => { variantStep(fix.forth, fix.back); setNotice(`${fix.label}. Ctrl+Z untuk membatalkan.`); }} onGo={jump} onClose={() => setMap(null)} />
               : fire && mapDoc ? <FirePanel findings={fire.findings} layout={mapDoc} session={session} onShow={(boxes) => { const xs = boxes.flatMap((b) => [b.x, b.x + b.w]), ys = boxes.flatMap((b) => [b.y, b.y + b.h]); zoomTo.current({ x: Math.min(...xs) - 3000, y: Math.min(...ys) - 3000 }, { x: Math.max(...xs) + 3000, y: Math.max(...ys) + 3000 }); }} onGo={jump} onClose={() => setMap(null)} /> : null}
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
