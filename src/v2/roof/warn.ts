@@ -7,5 +7,5 @@ import { findings, rulesOf } from "./rules";
 
 export function ruleWarnings(layout: SavedLayout | null, d: StudioDesign): Warning[] {
   const supports = rulesOf(layout).padEdgeM ? planOf(d, layout)?.supports ?? [] : [];
-  return findings(layout, supports).map((f) => ({ id: `rule-${f.code}`, title: "Jalur dan jarak tepi", body: f.text, action: { label: "Buka Layout", to: "layout" } }));
+  return findings(layout, supports).map((f) => ({ id: `rule-${f.code}`, level: "limit", name: "Jarak dan jalur atap", title: "Jalur dan jarak tepi", body: f.text, action: { label: "Buka Layout", to: "layout" } }));
 }

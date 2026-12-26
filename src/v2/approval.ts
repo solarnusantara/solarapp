@@ -2,10 +2,11 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import { STEPS, stepOf, type StepId } from "./steps";
 import type { StudioData } from "./useStudioData";
+import { LEVELS, ofLevel, type Warning } from "./warnings";
 
 export interface Approval { by: string; at: string; key: string }
 export type StepState = "empty" | "filled" | "approved" | "changed";
-export interface StepInfo { state: StepState; /** Open warnings that are solved in this step. */ open: number; approval: Approval | null; key: string }
+export interface StepInfo { state: StepState; /** Open warnings that are solved in this step. */ open: Warning[]; approval: Approval | null; key: string }
 
 function hash(v: unknown): string {
   const s = JSON.stringify(v) ?? "";
@@ -26,8 +27,8 @@ function contents(step: StepId, d: StudioData): unknown {
 }
 const cache = new WeakMap<object, Partial<Record<StepId, string>>>();
 
-/** One list of missing data for the whole design. A place that shows part of it says so. */
-export const missingLabel = (total: number, here = total): string => (!here ? "" : here < total ? `${here} dari ${total} perlu data di langkah ini` : `${here} perlu data`);
+/** What is open, counted per level, the dangerous one first: "1 di luar batas, 3 isian kurang". */
+export const openLabel = (list: Warning[]): string => LEVELS.flatMap(({ id, one }) => { const n = ofLevel(list, id).length; return n ? [`${n} ${one}`] : []; }).join(", ");
 
 export function stepInfo(d: StudioData): Record<StepId, StepInfo> {
   const filled: Record<StepId, boolean> = {
@@ -44,7 +45,7 @@ export function stepInfo(d: StudioData): Record<StepId, StepInfo> {
     const key = id === "layout" ? (keys![id] ??= hash(contents(id, d))) : hash(contents(id, d));
     const approval = stored[id] ?? null;
     const state: StepState = !filled[id] ? "empty" : !approval ? "filled" : approval.key === key ? "approved" : "changed";
-    return [id, { state, approval, key, open: d.warnings.filter((w) => w.action && stepOf(w.action.to)?.id === id).length }];
+    return [id, { state, approval, key, open: d.warnings.filter((w) => w.action && stepOf(w.action.to)?.id === id) }];
   })) as Record<StepId, StepInfo>;
 }
 

@@ -109,13 +109,13 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
   const capex = a.capexIdr > 0, last = e?.years[e.years.length - 1];
   const missing = saving && saving.state !== "ok" ? saving.why : null;
   const need: Warning[] = [
-    ...(capex ? [] : [{ id: "capex", title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
-    ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
-    ...(pr.mode === "manual" ? [{ id: "pr", title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
+    ...(capex ? [] : [{ id: "capex", level: "missing" as const, title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
+    ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", level: "note" as const, title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
+    ...(pr.mode === "manual" ? [{ id: "pr", level: "note" as const, title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
     // With zero export the engine has already taken off what the load could not use.
-    ...(use || (energy.exportCutKwh && !data.load) ? [] : [data.load ? { id: "load", title: "Beban belum dicocokkan dengan energi", body: energy.source === "engine" ? "Hasil Hitung dijalankan sebelum data beban ini. Hitung ulang supaya hemat memakai porsi yang benar-benar terpakai." : "Hemat belum ditampilkan sampai data beban dicocokkan dengan energi." }
-      : { id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.", action: { label: "Unggah data beban", to: "calculator" as ModuleId } }]),
-    ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
+    ...(use || (energy.exportCutKwh && !data.load) ? [] : [data.load ? { id: "load", level: "note" as const, title: "Beban belum dicocokkan dengan energi", body: energy.source === "engine" ? "Hasil Hitung dijalankan sebelum data beban ini. Hitung ulang supaya hemat memakai porsi yang benar-benar terpakai." : "Hemat belum ditampilkan sampai data beban dicocokkan dengan energi." }
+      : { id: "load", level: "missing" as const, title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.", action: { label: "Unggah data beban", to: "calculator" as ModuleId } }]),
+    ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", level: "note" as const, title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
   ];
   const side = (
     <>
