@@ -6,7 +6,7 @@ import { fileUrl, putFile } from "./files";
 const HOURS = 8760, DAY = 86400000, WEEK = 7 * 24;
 export type LoadUnit = "kwh" | "kw";
 export interface LoadFile { name: string; stepMin: number; /** Clock of the meter, hours ahead of UTC. */ utcOffsetH: number; hourly: number[] }
-export interface LoadChoice { id: string; name: string; stepMin: number; utcOffsetH: number; kwh: number; /** Highest average over one interval. */ peakKw: number; /** Hours the meter really measured; the others repeat the same hour of the same weekday. */ measured: number }
+export interface LoadChoice { id: string; name: string; stepMin: number; utcOffsetH: number; kwh: number; /** Highest average over one interval. */ peakKw: number; /** Hours the meter really measured; the others repeat the same hour of the same weekday. */ measured: number; /** Lowest and average hour between 08.00 and 16.00. */ dayMinKw?: number; dayKw?: number }
 export interface ParsedLoad { file: LoadFile; peakKw: number; measured: number; unit: LoadUnit; notes: string[] }
 
 export const loadOf = (l: SavedLayout | null): LoadChoice | null => ((l?.settings as any)?.load as LoadChoice | undefined) ?? null;
@@ -96,6 +96,11 @@ export function parseLoad(text: string, fileName: string, o: { unit: LoadUnit | 
 }
 
 export const totalOf = (hourly: number[]) => hourly.reduce((a, b) => a + b, 0);
+/** The hours the sun carries the plant: what the building takes then decides how much leaves it. */
+export function dayStats(hourly: number[]): { dayMinKw: number; dayKw: number } {
+  const day = hourly.filter((_, i) => i % 24 >= 8 && i % 24 < 16);
+  return { dayMinKw: Math.round(day.reduce((a, b) => Math.min(a, b), Infinity) * 10) / 10, dayKw: Math.round((totalOf(day) / day.length) * 10) / 10 };
+}
 /** Average kW for each hour of the day. */
 export const averageDay = (hourly: number[]): number[] => Array.from({ length: 24 }, (_, h) => { let s = 0; for (let i = h; i < hourly.length; i += 24) s += hourly[i]; return (s * 24) / hourly.length; });
 
@@ -121,7 +126,7 @@ export async function storeLoad(project: string, p: ParsedLoad): Promise<LoadCho
   const id = `load-${sha.slice(0, 32)}`;
   await putFile(project, id, new Blob([text], { type: "application/json" }));
   cache.set(`${project}/${id}`, Promise.resolve(p.file));
-  return { id, name: p.file.name, stepMin: p.file.stepMin, utcOffsetH: p.file.utcOffsetH, kwh: Math.round(totalOf(p.file.hourly)), peakKw: Math.round(p.peakKw * 10) / 10, measured: p.measured };
+  return { id, name: p.file.name, stepMin: p.file.stepMin, utcOffsetH: p.file.utcOffsetH, kwh: Math.round(totalOf(p.file.hourly)), peakKw: Math.round(p.peakKw * 10) / 10, measured: p.measured, ...dayStats(p.file.hourly) };
 }
 export function readLoad(project: string, id: string): Promise<LoadFile> {
   const key = `${project}/${id}`;

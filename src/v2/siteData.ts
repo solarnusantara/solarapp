@@ -1,5 +1,6 @@
 // What only the site, the utility, a datasheet or an engineer can tell. Everything here is typed by a person and says
 // who it comes from; a value nobody gave stays empty, and the sheet that needs it points back to its field.
+import { IEC_AC_CABLES } from "../electricalEngine";
 import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
@@ -16,6 +17,12 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
+  // What the grid study needs beside the above.
+  trafoPkKw?: number; trafoTapPct?: number; sourcePct?: number; gridSkMva?: number; gridXr?: number; trafoCableM?: number; trafoCableMm2?: string; trafoCableRuns?: number; trafoLvM?: number;
+  loadPeakKw?: number; loadDayMinKw?: number; loadNormalKw?: number; loadPf?: number;
+  lvmdpIcuKa?: number; lvmdpIcwKa?: number; acdbBusA?: number; acdbIcuKa?: number; acdbIcwKa?: number;
+  invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; capKvar?: number; rideThrough?: string;
+  engName?: string; engNo?: string; engDate?: string;
 }
 export type SiteKey = keyof SiteData;
 export const siteOf = (layout: SavedLayout | null): SiteData => ((layout?.settings as any)?.siteData ?? {}) as SiteData;
@@ -29,6 +36,43 @@ export interface Field { key: SiteKey; label: string; kind: "number" | "text" | 
 export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string; /** Optimisers or microinverters, once chosen. */ mlpe?: string }
 export interface Group { id: string; title: string; from: string; fields: Field[] }
 const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
+/** Choices of the transformer cable, the same list the calculation picks from. */
+const AC_CABLE_NAMES = IEC_AC_CABLES.map((x) => x.label);
+const study = (from = 2) => asked(from), studyOne = (c: SiteContext) => asked(2)(c) && !c.many, studyMany = (c: SiteContext) => asked(2)(c) && c.many;
+/** What the grid study of the Listrik step needs; typed there or on the field data page, once. */
+export const STUDY_GROUPS: Group[] = [
+  { id: "net", title: "Jaringan untuk kajian PLN", from: "PLN, pelat nama trafo dan survey", fields: [
+    { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Kosong berarti jaringan dianggap tak terbatas." },
+    { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
+    { key: "sourcePct", label: "Tegangan sumber tanpa beban", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur. Kosong berarti 100 %." },
+    { key: "trafoPkKw", label: "Rugi beban trafo (Pk)", kind: "number", unit: "kW", digits: 2, min: 0.1, max: 500, when: study(), hint: "Di pelat nama atau lembar uji trafo." },
+    { key: "trafoTapPct", label: "Posisi tap trafo", kind: "number", unit: "%", digits: 1, min: -10, max: 10, when: study(), hint: "Positif menaikkan tegangan sisi 400 V." },
+    { key: "trafoCableM", label: "Panjang kabel trafo ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 2000, when: studyOne },
+    { key: "trafoCableMm2", label: "Kabel trafo ke LVMDP", kind: "choice", options: AC_CABLE_NAMES, when: studyOne },
+    { key: "trafoCableRuns", label: "Jumlah kabel paralel", kind: "number", digits: 0, min: 1, max: 12, when: studyOne },
+    { key: "trafoLvM", label: "Panjang kabel tiap trafo ke ACDB", kind: "number", unit: "m", digits: 1, min: 1, max: 2000, when: studyMany },
+    { key: "lvmdpIcuKa", label: "Icu pemutus di LVMDP", kind: "number", unit: "kA", digits: 1, min: 1, max: 200, when: studyOne },
+    { key: "lvmdpIcwKa", label: "Ketahanan busbar LVMDP (Icw)", kind: "number", unit: "kA", digits: 1, min: 1, max: 200, when: studyOne },
+    { key: "acdbIcuKa", label: "Icu pemutus di ACDB", kind: "number", unit: "kA", digits: 1, min: 1, max: 200, when: study() },
+    { key: "acdbIcwKa", label: "Ketahanan busbar ACDB (Icw)", kind: "number", unit: "kA", digits: 1, min: 1, max: 200, when: study() },
+    { key: "acdbBusA", label: "Kemampuan busbar ACDB", kind: "number", unit: "A", min: 10, max: 10000, when: study() },
+    { key: "capKvar", label: "Kapasitor bank", kind: "number", unit: "kvar", digits: 0, min: 1, max: 100000, when: study(), hint: "Kosong berarti tidak ada." }] },
+  { id: "beban", title: "Beban pelanggan", from: "meter, tagihan PLN atau pengukuran", fields: [
+    { key: "loadPeakKw", label: "Beban puncak", kind: "number", unit: "kW", digits: 1, min: 0.1, max: 200000, when: study() },
+    { key: "loadNormalKw", label: "Beban siang normal", kind: "number", unit: "kW", digits: 1, min: 0, max: 200000, when: study() },
+    { key: "loadDayMinKw", label: "Beban siang terendah", kind: "number", unit: "kW", digits: 1, min: 0, max: 200000, when: study(), hint: "Misalnya hari libur." },
+    { key: "loadPf", label: "Faktor daya beban", kind: "number", digits: 2, min: 0.3, max: 1, when: study(), hint: "cos φ, dari tagihan atau pengukuran." }] },
+  { id: "inv-grid", title: "Inverter untuk kajian PLN", from: "datasheet dan laporan uji inverter", fields: [
+    { key: "invFaultA", label: "Arus hubung singkat maksimum inverter", kind: "number", unit: "A", digits: 1, min: 1, max: 10000, when: study(), hint: "Per unit, di sisi AC. Di datasheet: max. output fault current." },
+    { key: "invPf", label: "Faktor daya yang disetel", kind: "number", digits: 2, min: 0.8, max: 1, when: study(), hint: "Kosong berarti 1,00." },
+    { key: "invPfMode", label: "Arah daya reaktif", kind: "choice", options: ["Menyerap daya reaktif", "Memberi daya reaktif"], when: study(), hint: "Menyerap menurunkan tegangan." },
+    { key: "harmSpectrum", label: "Spektrum arus harmonisa", kind: "text", when: study(), hint: "Persen arus nominal per orde, contoh: 3=0,5; 5=1,8; 7=1,2" },
+    { key: "harmSource", label: "Sumber spektrum", kind: "text", when: study(), hint: "Nomor laporan uji atau nama berkas pabrik." },
+    { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dipakai hanya kalau spektrum tidak ada." },
+    { key: "rideThrough", label: "Setelan ride-through inverter", kind: "text", when: study(3), hint: "Batas dan waktu tahan tegangan dan frekuensi." }] },
+  { id: "ahli", title: "Pemeriksa kajian", from: "ahli teknik tenaga listrik", fields: [
+    { key: "engName", label: "Nama ahli pemeriksa", kind: "text", when: study() }, { key: "engNo", label: "Nomor sertifikat kompetensi", kind: "text", when: study() }, { key: "engDate", label: "Tanggal periksa", kind: "date", when: study() }] },
+];
 export const GROUPS: Group[] = [
   { id: "grid", title: "Trafo dan titik sambung", from: "PLN atau pelat nama trafo", fields: [
     { key: "trafoKva", label: "Daya trafo", kind: "number", unit: "kVA", min: 1, max: 100000 },
@@ -79,6 +123,7 @@ export const GROUPS: Group[] = [
   { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+  ...STUDY_GROUPS,
   LPS_GROUP,
   ...MLPE_GROUPS,
   ...MOUNT_GROUPS,
