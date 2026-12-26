@@ -1,7 +1,7 @@
 import SimPackage from "./SimPackage";
 import { useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { CircleCheck, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
 import type { Plan } from "./drawings";
@@ -21,6 +21,7 @@ import { groundingInputs, type GroundingInputs } from "./sheets";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { GapList } from "./SiteDataScreen";
 
 /** On paper everything is black on white, on screen and in print alike. */
 export const PAPER_CSS = `
@@ -95,7 +96,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
       <SimPackage data={data} go={go} />
-      {set.proposed && sheet.missing.some((m) => m.startsWith("Konfirmasi posisi")) && <AcceptPlaces data={data} go={go} />}
+      {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
       <Section title="Isi lembar">
         <Row label="Modul" value={num(data.design.modules)} />
@@ -108,17 +109,18 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label="Panjang batang" unit="m" digits={1} min={0.5} max={60} value={earth.rodM ?? NaN} onCommit={(v) => setEarth({ rodM: v })} onClear={() => setEarth({ rodM: null })} />
         <NumberField label="Diameter batang" unit="mm" digits={1} min={5} max={100} value={earth.rodMm ?? NaN} onCommit={(v) => setEarth({ rodMm: v })} onClear={() => setEarth({ rodMm: null })} />
       </Section>}
-      {sheet.missing.length > 0 && <Section title="Data yang belum ada">{sheet.missing.map((m) => <p key={m} className="s2-note">{m}.</p>)}</Section>}
+      <GapList gaps={sheet.missing} go={go} />
     </>
   );
   return (
     <div className="s2-with-left">
       <aside className="s2-left" aria-label="Lembar">
         <h2>Lembar</h2>
+        <p className="s2-note s2-marks"><span><TriangleAlert size={12} className="is-warn" aria-hidden="true" />bisa dilengkapi sekarang</span><span><Clock size={12} className="s2-dim" aria-hidden="true" />menunggu data lapangan</span></p>
         <div className="s2-list">
           {set.sheets.map((s) => (
             <button type="button" key={s.id} className={s === sheet ? "is-on" : undefined} aria-current={s === sheet || undefined} onClick={() => open(s.id)}>
-              <span><b>{s.no}</b>{s.missing.length ? <TriangleAlert size={14} className="is-warn" aria-label="Ada data kosong" /> : <CircleCheck size={14} className="is-ok" aria-label="Lengkap" />}</span>
+              <span><b>{s.no}</b>{s.missing.some((m) => m.to) ? <TriangleAlert size={14} className="is-warn" aria-label="Bisa dilengkapi sekarang" /> : s.missing.length ? <Clock size={14} className="s2-dim" aria-label="Menunggu data lapangan" /> : <CircleCheck size={14} className="is-ok" aria-label="Lengkap" />}</span>
               <small>{s.title}{((n) => (n ? `, ${n} komentar` : ""))(redlines.all.filter((r) => r.sheet === s.id && !r.outcome).length)}</small>
             </button>
           ))}

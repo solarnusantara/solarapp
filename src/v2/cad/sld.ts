@@ -1,12 +1,13 @@
 // Single line diagram. Solid lines come from the design; dashed ones need survey, utility or datasheet values.
 import type { ElectricalSolution } from "../../electricalEngine";
-import { peSizeMm2, type InverterRow, type Protection } from "../electrical";
+import { peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
+import { BUILT_IN, breaking, type SiteData } from "../siteData";
 import type { Pen } from "./pen";
 import { stringsText, type StringPlan } from "./strings";
 
 export const PER_SHEET = 5;
-export interface SldInput { rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
+export interface SldInput { rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; site: SiteData; /** AC panel to the main panel, once its length is known. */ service: ServiceCable | null; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
 const mm2 = (v: number) => num(v, v % 1 ? 1 : 0);
 export const tag = (r: InverterRow) => r.label.replace("INV-", "");
 
@@ -34,9 +35,9 @@ export const SYMBOL = {
 const cores = (p: Pen, x: number, y: number, n: string) => { p.line("SIMBOL", [x - 1.4, y + 1.4], [x + 1.4, y - 1.4]); p.text(x + 2, y - 0.2, n, { h: 1.8 }); };
 
 const X0 = 24, X1 = 296, BUS = 150, PE_BAR = 179;
-export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of }: SldInput) {
+export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service }: SldInput) {
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
-  const inc = prot[rows[0].index], dcPeak = `${num(s.stringVocColdV, 0)} V`;
+  const inc = prot[rows[0].index], dcPeak = `${num(s.stringVocColdV, 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3, q, { h: 1.8, w, b: !k }));
@@ -46,11 +47,11 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of }: 
     cores(p, x, 33, `2 × ${r.strings}`);
     say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`);
     if (fused) { SYMBOL.fuse(p, x, 45); p.text(x - 2.4, 45.5, fused, { a: "e", h: 1.6 }); }
-    SYMBOL.isolator(p, x, 54, "BELUM_ADA");
-    say(53, `QD${n} isolator DC`, `Ue ≥ ${dcPeak}`);
+    SYMBOL.isolator(p, x, 54, known(site.dcIsolator));
+    say(53, `QD${n} isolator DC${where(site.dcIsolator)}`, `Ue ≥ ${dcPeak}`);
     p.line("KABEL_DC", [x, 59], [x, 79]);
-    p.line("KABEL_DC", [x, 63], [x - 7, 63], [x - 7, 65]); SYMBOL.spd(p, x - 7, 68, "BELUM_ADA"); p.line("PE", [x - 7, 71], [x - 7, 74]); SYMBOL.earth(p, x - 7, 76);
-    say(66, `FD${n} SPD DC tipe II`, `Ucpv ≥ ${dcPeak}`);
+    p.line("KABEL_DC", [x, 63], [x - 7, 63], [x - 7, 65]); SYMBOL.spd(p, x - 7, 68, known(site.dcSpd)); p.line("PE", [x - 7, 71], [x - 7, 74]); SYMBOL.earth(p, x - 7, 76);
+    say(66, `FD${n} SPD DC ${site.dcSpd?.split(", ")[1] ?? "tipe II"}${where(site.dcSpd)}`, `Ucpv ≥ ${dcPeak}`);
     SYMBOL.inverter(p, x, 86, r.threePhase);
     say(82, r.label, r.inverter.model, `${num(r.inverter.ratedPowerKw, r.inverter.ratedPowerKw % 1 ? 1 : 0)} kW, ${r.mppt.length} dari ${r.inverter.mpptCount} MPPT`, `Iac ${num(r.ibA, 1)} A`);
     p.line("KABEL_AC", [x, 93], [x, 131]);
@@ -59,7 +60,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of }: 
     cores(p, x, 99, r.threePhase ? "3 + N" : "1 + N");
     say(106, `WA${n}`, `${mm2(s.acCable.sizeMm2)} mm² ${s.acCable.material} + PE ${mm2(peSizeMm2(s.acCable.sizeMm2))}`, `L ${r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 0)} m`}, ΔV ${r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`}`);
     SYMBOL.breaker(p, x, 136);
-    say(134.5, `QA${n} MCCB ${num(pr.mccbA)} A`, "Icu menunggu data PLN");
+    say(134.5, `QA${n} MCCB ${num(pr.mccbA)} A`, icu);
     p.line("KABEL_AC", [x, 141], [x, BUS]);
   });
   // The panel: everything inside the chain line is one enclosure.
@@ -79,9 +80,9 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of }: 
   p.text(sx + 3.5, 159.5, "Fuse menurut datasheet SPD", { w: sw });
   p.text(sx + 3.5, 169.5, "FA1 SPD AC tipe II", { b: true, w: sw }); p.text(sx + 3.5, 172.5, `Uc ${num(inc.spdUc)} V`, { w: sw });
   p.line("KABEL_AC", [c, BUS], [c, 161]); SYMBOL.breaker(p, c, 166); p.line("KABEL_AC", [c, 171], [c, y], [c + 14, y]);
-  p.text(c + 5, 165, `QA0 incomer ${num(inc.incomerA)} A`, { b: true, w: cw }); p.text(c + 5, 168, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, { w: cw }); p.text(c + 5, 171, "Icu menunggu data PLN", { w: cw });
+  p.text(c + 5, 165, `QA0 incomer ${num(inc.incomerA)} A`, { b: true, w: cw }); p.text(c + 5, 168, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, { w: cw }); p.text(c + 5, 171, icu, { w: cw });
   p.line("PE", [X0 + 9, PE_BAR], [X0 + 9, 222]); SYMBOL.earth(p, X0 + 9, 225);
-  p.text(X0 + 14, 226, "Elektroda bumi, tahanan diukur saat commissioning");
+  p.text(X0 + 14, 226, `Elektroda bumi${site.electrode ? `, ${site.electrode}` : ""}, tahanan diukur saat commissioning`);
   if (pages > 1) p.text(X1 - 2, 132, `Lanjut ke ${pages - 1} lembar berikutnya`, { a: "e" });
   if (of) {
     p.text(c + 3, 192, `WA0 ke trafo TR${of.no}`, { b: true }); p.text(c + 3, 195, "kabel paralel atau busduct, menunggu jarak");
@@ -89,13 +90,13 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of }: 
     p.line("BELUM_ADA", [c + 26.6, y], [c + 50, y]); p.text(c + 52, y + 0.8, "Busbar 20 kV, lihat EL-001", { b: true });
     return;
   }
-  p.text(c + 3, 192, "WA0 ke LVMDP", { b: true }); p.text(c + 3, 195, "penampang menunggu panjang dan rute");
+  p.text(c + 3, 192, "WA0 ke LVMDP", { b: true }); p.text(c + 3, 195, service ? `${serviceText(service)}, ${num(service.lengthM, 0)} m, ΔV ${num(service.dropPct, 2)}%` : "penampang menunggu panjang dan rute");
   // The way to the grid.
-  const dash = (a: number, b: number) => p.line("BELUM_ADA", [a, y], [b, y]);
-  p.box("BELUM_ADA", c + 14, y - 8, 26, 16); p.text(c + 27, y - 0.6, "LVMDP", { h: 2.2, a: "m", b: true }); p.text(c + 27, y + 3, "eksisting", { a: "m" });
-  p.line("BELUM_ADA", [c + 27, y + 8], [c + 27, y + 12]); p.line("BELUM_ADA", [c + 26, y + 10.4], [c + 27, y + 12], [c + 28, y + 10.4]); p.text(c + 29.5, y + 12, "Beban eksisting");
-  dash(c + 40, c + 55); SYMBOL.meter(p, c + 60, y, "BELUM_ADA"); p.text(c + 60, y - 7, "Advanced meter PLN", { a: "m" });
-  dash(c + 65, c + 84.7); SYMBOL.transformer(p, c + 91, y, "BELUM_ADA"); p.text(c + 91, y + 8, "Trafo, kVA belum ada", { a: "m" });
+  const main = known(site.lvmdpMainA && site.lvmdpBusA), trafo = known(site.trafoKva), dash = (a: number, b: number) => p.line(trafo === "SIMBOL" ? "KABEL_AC" : "BELUM_ADA", [a, y], [b, y]);
+  p.box(main, c + 14, y - 8, 26, 16); p.text(c + 27, y - 0.6, "LVMDP", { h: 2.2, a: "m", b: true }); p.text(c + 27, y + 3, site.lvmdpMainA ? `utama ${num(site.lvmdpMainA)} A` : "eksisting", { a: "m" }); if (site.lvmdpBusA) p.text(c + 27, y + 6, `busbar ${num(site.lvmdpBusA)} A`, { a: "m" });
+  p.line(main, [c + 27, y + 8], [c + 27, y + 12]); p.line(main, [c + 26, y + 10.4], [c + 27, y + 12], [c + 28, y + 10.4]); p.text(c + 29.5, y + 12, "Beban eksisting");
+  dash(c + 40, c + 55); SYMBOL.meter(p, c + 60, y, known(site.meter)); p.text(c + 60, y - 7, "Advanced meter PLN", { a: "m" }); if (site.meter) p.text(c + 60, y + 8, site.meter, { a: "m", w: 30 });
+  dash(c + 65, c + 84.7); SYMBOL.transformer(p, c + 91, y, trafo); p.text(c + 91, y + 8, site.trafoKva ? `Trafo ${num(site.trafoKva)} kVA${site.trafoUkPct ? `, uk ${num(site.trafoUkPct, 2)}%` : ""}` : "Trafo, kVA belum ada", { a: "m" });
   dash(c + 97.3, c + 112); p.line("SIMBOL", [c + 112, y - 6], [c + 112, y + 6]); p.text(c + 113, y - 7, "Jaringan PLN", { a: "m", b: true });
 }
 

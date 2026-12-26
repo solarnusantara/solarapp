@@ -1,0 +1,93 @@
+// What only the site, the utility, a datasheet or an engineer can tell. Everything here is typed by a person and says
+// who it comes from; a value nobody gave stays empty, and the sheet that needs it points back to its field.
+import type { SavedLayout } from "../engine/layoutStore";
+import { num } from "./format";
+import type { ModuleId } from "./steps";
+
+export interface SiteData {
+  trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
+  lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
+  dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
+  dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
+  purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
+  approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
+  docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
+}
+export type SiteKey = keyof SiteData;
+export const siteOf = (layout: SavedLayout | null): SiteData => ((layout?.settings as any)?.siteData ?? {}) as SiteData;
+
+/** Something a sheet still lacks. `key`: a person has to bring it from outside. `to`: it can be settled in the design now. */
+export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
+
+export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
+export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
+export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
+export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number }
+export interface Group { id: string; title: string; from: string; fields: Field[] }
+const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
+export const GROUPS: Group[] = [
+  { id: "grid", title: "Trafo dan titik sambung", from: "PLN atau pelat nama trafo", fields: [
+    { key: "trafoKva", label: "Daya trafo", kind: "number", unit: "kVA", min: 1, max: 100000 },
+    { key: "trafoUkPct", label: "Impedansi trafo (uk)", kind: "number", unit: "%", digits: 2, min: 1, max: 20, hint: "Tertulis di pelat nama sebagai uk, Ucc atau impedance." },
+    { key: "iscKa", label: "Arus hubung singkat dari PLN", kind: "number", unit: "kA", digits: 1, min: 0.1, max: 300, hint: "Boleh kosong. Kalau kosong, dihitung dari daya dan impedansi trafo." },
+    { key: "mvPoint", label: "Titik sambung 20 kV dan nomor surat PLN", kind: "text", when: (c) => c.many },
+    { key: "trafoPlace", label: "Letak trafo yang disetujui", kind: "text", when: (c) => c.many }] },
+  { id: "panel", title: "Panel induk dan meter", from: "survey lapangan", fields: [
+    { key: "lvmdpMainA", label: "Pemutus utama LVMDP", kind: "number", unit: "A", min: 6, max: 10000, when: one },
+    { key: "lvmdpBusA", label: "Kemampuan busbar LVMDP", kind: "number", unit: "A", min: 6, max: 10000, when: one },
+    { key: "lvmdpM", label: "Panjang kabel ACDB ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 5000, when: one, hint: "Sepanjang jalurnya, termasuk naik dan turun." },
+    { key: "meter", label: "Meter", kind: "choice", options: ["Langsung, 1 fase", "Langsung, 3 fase", "Lewat trafo arus (CT)", "Tegangan menengah (CT dan PT)"] },
+    { key: "earthing", label: "Sistem pembumian", kind: "choice", options: ["TN-C-S", "TN-S", "TT", "IT"] }] },
+  { id: "inverter", title: "Inverter", from: "datasheet dan setelan pabrik", fields: [
+    { key: "dcIsolator", label: "Isolator DC", kind: "choice", options: [BUILT_IN, SEPARATE] },
+    { key: "dcSpd", label: "SPD DC", kind: "choice", options: [`${BUILT_IN}, tipe II`, `${BUILT_IN}, tipe I+II`, `${SEPARATE}, tipe II`, `${SEPARATE}, tipe I+II`] },
+    { key: "uvV", label: "Batas tegangan bawah", kind: "number", unit: "V", digits: 1, min: 50, max: 1000 }, { key: "ovV", label: "Batas tegangan atas", kind: "number", unit: "V", digits: 1, min: 50, max: 1500 },
+    { key: "ufHz", label: "Batas frekuensi bawah", kind: "number", unit: "Hz", digits: 2, min: 40, max: 50 }, { key: "ofHz", label: "Batas frekuensi atas", kind: "number", unit: "Hz", digits: 2, min: 50, max: 60 },
+    { key: "docInverter", label: "Datasheet dan sertifikat anti-islanding", kind: "text", hint: "Nama berkas atau nomor sertifikat yang dilampirkan." }] },
+  { id: "route", title: "Jalur kabel dan pembumian", from: "survey lapangan", fields: [
+    { key: "dropRoute", label: "Jalur turun dari atap", kind: "text" }, { key: "trayWmm", label: "Lebar tray", kind: "number", unit: "mm", min: 25, max: 2000 }, { key: "trayHmm", label: "Tinggi tray", kind: "number", unit: "mm", min: 15, max: 500 },
+    { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] }] },
+  { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [
+    { key: "purlinDir", label: "Arah gording atap", kind: "choice", options: [PURLIN.across, PURLIN.along], when: roof },
+    { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof },
+    { key: "frame", label: "Profil rangka", kind: "text", when: (c) => c.ground }, { key: "foundation", label: "Ukuran fondasi dan nomor uji tanah", kind: "text", when: (c) => c.ground }] },
+  { id: "approval", title: "Persetujuan struktur", from: "ahli struktur berlisensi", fields: [
+    { key: "approvedBy", label: "Nama", kind: "text" }, { key: "approvedNo", label: "Nomor lisensi", kind: "text" }, { key: "approvedAt", label: "Tanggal", kind: "date" }, { key: "approvedDoc", label: "Nomor surat atau laporan", kind: "text" }] },
+  { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
+    { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
+    { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+];
+export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);
+export const filled = (s: SiteData, k: SiteKey): boolean => s[k] !== undefined && s[k] !== null && s[k] !== "";
+const all = (s: SiteData, ...k: SiteKey[]) => k.every((x) => filled(s, x));
+
+/** Highest voltage factor for a low voltage grid that stays within +6 %, IEC 60909-0 table 1. */
+const C_MAX = 1.05;
+export interface ShortCircuit { ka: number; from: "PLN" | "trafo" }
+/** At the terminals of the transformer. Grid and cables before the panel are left out, so the real current is lower. */
+export function shortCircuit(s: SiteData, volts: number): ShortCircuit | null {
+  if (s.iscKa) return { ka: s.iscKa, from: "PLN" };
+  return s.trafoKva && s.trafoUkPct ? { ka: (C_MAX * s.trafoKva) / (Math.sqrt(3) * volts * (s.trafoUkPct / 100)), from: "trafo" } : null;
+}
+export const breaking = (s: SiteData, volts: number): string => { const i = shortCircuit(s, volts); return i ? `Icu ≥ ${num(Math.ceil(i.ka * 10 - 1e-9) / 10, 1)} kA` : "Icu menunggu data PLN"; };
+
+/** Every gap that a field on the site page closes, by the name the sheets use. */
+export function siteGaps(s: SiteData, c: { many: boolean }) {
+  const need = (ok: boolean, text: string, key: SiteKey): Gap[] => (ok ? [] : [{ text, key }]), first = (...k: SiteKey[]) => k.find((x) => !filled(s, x)) ?? k[0];
+  return {
+    short: need(!!s.iscKa || all(s, "trafoKva", "trafoUkPct"), "Arus hubung singkat di titik sambung, dari PLN atau data trafo", first("trafoKva", "trafoUkPct")),
+    supply: c.many
+      ? [...need(filled(s, "mvPoint"), "Titik sambung 20 kV dan syaratnya, dari PLN", "mvPoint"), ...need(filled(s, "trafoPlace"), "Letak trafo, sekarang usulan", "trafoPlace")]
+      : [...need(all(s, "lvmdpMainA", "lvmdpBusA", "meter", "trafoKva"), "Data LVMDP, meter dan trafo, dari survey", first("lvmdpMainA", "lvmdpBusA", "meter", "trafoKva")), ...need(filled(s, "lvmdpM"), "Panjang kabel ACDB ke LVMDP, dari survey", "lvmdpM")],
+    panel: c.many ? [] : need(all(s, "lvmdpMainA", "meter"), "Data LVMDP dan meter, dari survey", first("lvmdpMainA", "meter")),
+    dc: need(all(s, "dcIsolator", "dcSpd"), "Isolator dan SPD DC inverter, dari datasheet", first("dcIsolator", "dcSpd")),
+    earthing: need(filled(s, "earthing"), "Sistem pembumian di titik sambung, dari survey", "earthing"),
+    drop: need(all(s, "dropRoute", "trayWmm", "trayHmm"), "Jalur turun dan ukuran tray, dari survey", first("dropRoute", "trayWmm", "trayHmm")),
+    electrode: need(filled(s, "electrode"), "Letak elektroda, dari survey", "electrode"),
+    pe: need(filled(s, "peRoute"), "Jalur PE dari rangka ke inverter", "peRoute"),
+    purlin: need(all(s, "purlinDir", "purlinPitchMm", "purlinFirstMm"), "Letak gording atap, dari survey", first("purlinDir", "purlinPitchMm", "purlinFirstMm")),
+    frame: need(filled(s, "frame"), "Profil rangka, dari ahli struktur", "frame"), foundation: need(filled(s, "foundation"), "Ukuran fondasi, dari uji tanah", "foundation"),
+    approval: need(all(s, "approvedBy", "approvedNo", "approvedAt", "approvedDoc"), "Persetujuan ahli struktur", first("approvedBy", "approvedNo", "approvedAt", "approvedDoc")),
+  };
+}
+export const approvalText = (s: SiteData): string | null => (all(s, "approvedBy", "approvedNo", "approvedAt", "approvedDoc") ? `Persetujuan tercatat: ${s.approvedBy}, ${s.approvedNo}, ${new Date(`${s.approvedAt}T00:00`).toLocaleDateString("id-ID")}, ${s.approvedDoc}.` : null);

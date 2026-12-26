@@ -2,7 +2,8 @@
 // prints as "-" with the data it needs; nothing here fills a gap with a typical number.
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
-import { peSizeMm2, type InverterRow } from "./electrical";
+import { peSizeMm2, protection, serviceCable, serviceText, type InverterRow } from "./electrical";
+import { approvalText } from "./siteData";
 import { num } from "./format";
 import { letter } from "./drawings";
 import { onRoof } from "../pv/slope";
@@ -32,13 +33,14 @@ export function moduleKg(layout: SavedLayout | null, d: StudioDesign): { kg: num
 }
 
 export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLayout | null): SheetTable {
-  const s = d.solution!, survey = surveyOf(layout);
+  const s = d.solution!, survey = surveyOf(layout), site = d.site, incomer = s.acPanels.length > 1 ? null : protection(d, rows, 0)?.incomerA ?? null, service = serviceCable(d, rows, incomer);
   return {
     title: "Kabel AC", widths: [0.24, 0.3, 0.14, 0.16, 0.16], head: ["Ruas", "Kabel", "Panjang", "Arus", "Drop tegangan"],
-    rows: rows.map((r) => [`${r.label} ke ${s.acPanels.length > 1 ? `ACDB-${r.panel + 1}` : "panel AC"}`, `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2), peSizeMm2(s.acCable.sizeMm2) % 1 ? 1 : 0)} mm²`, r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)}%`]),
+    rows: rows.map((r) => [`${r.label} ke ${s.acPanels.length > 1 ? `ACDB-${r.panel + 1}` : "panel AC"}`, `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2), peSizeMm2(s.acCable.sizeMm2) % 1 ? 1 : 0)} mm²`, r.acLengthM === null ? "-" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, r.acDropPct === null ? "-" : `${num(r.acDropPct, 2)}%`]).concat(service ? [["Panel AC ke LVMDP", serviceText(service), `${num(service.lengthM, 1)} m`, `${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, `${num(service.dropPct, 2)}%`]] : []),
     notes: [
       "Jalur digambar mengikuti sumbu atap dari inverter ke panel AC. Panjang termasuk cadangan 5 m, belum termasuk turun ke lantai bawah.",
       ...(survey.route ? [`Jalur menurut survey: ${survey.route}.`] : []), ...(survey.lvmdp ? [`Lokasi LVMDP: ${survey.lvmdp}.`] : []),
+      ...(site.dropRoute ? [`Jalur turun: ${site.dropRoute}.`] : []), ...(site.trayWmm && site.trayHmm ? [`Tray ${num(site.trayWmm)} × ${num(site.trayHmm)} mm.`] : []),
     ],
   };
 }
@@ -58,7 +60,8 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
     notes: [
       `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL), dibuktikan dengan pengukuran di lapangan.`,
       ...(r !== null && r > EARTH_MAX_OHM ? [`Satu batang belum cukup: ${num(r, 1)} Ω. Jumlah dan jarak batang ditentukan ahli grounding.`] : []),
-      `Letak elektroda dan jalur PE dari ${rail} ke panel AC belum ditentukan. Penangkal petir tidak termasuk lembar ini.`,
+      `${d.site.electrode ? `Elektroda: ${d.site.electrode}.` : "Letak elektroda belum ditentukan."} ${d.site.peRoute ? `PE dari ${rail}: ${d.site.peRoute.toLowerCase().replace("dc", "DC")}.` : `Jalur PE dari ${rail} belum ditentukan.`} Penangkal petir tidak termasuk lembar ini.`,
+      ...(d.site.earthing ? [`Sistem pembumian di titik sambung ${d.site.earthing}.`] : []),
     ],
   };
 }
@@ -106,6 +109,7 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
       ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
       ...(inputs.railKgPerM ? [] : [`Berat ${d.ground ? "gording" : "rel"} belum diisi di Struktur dan mounting, jadi beban mati belum lengkap.`]),
       d.ground ? "Rangka, tiang, clamp, angin dan beban pekerja belum termasuk. Fondasi diputuskan ahli struktur." : "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
+      ...((t) => (t ? [t] : []))(approvalText(d.site)),
     ],
   };
 }

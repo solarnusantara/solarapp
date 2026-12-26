@@ -6,6 +6,7 @@ import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type Electri
 import { acVoltage } from "./electrical";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
+import { siteOf, type SiteData } from "./siteData";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { onRoof } from "../pv/slope";
 import type { TurnedBox } from "../pv/turned";
@@ -43,6 +44,8 @@ export interface StudioDesign {
   inverterChosen: boolean;
   /** false: no inverter in the catalogue passes every string check for this layout, so the suggestion is only the closest. */
   suggestionFits: boolean;
+  /** What was brought from site, the utility and the datasheets. */
+  site: SiteData;
 }
 
 const fin = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -171,7 +174,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits,
+    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout),
   };
 }
 

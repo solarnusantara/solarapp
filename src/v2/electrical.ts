@@ -1,9 +1,11 @@
 // Per-inverter tables derived from the solved design. A value that needs data nobody entered is null,
 // and its row says which data is missing.
-import { BREAKERS_A, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption, type StringSlot } from "../electricalEngine";
+import { BREAKERS_A, IEC_AC_CABLES, acFactors, calcDcVoltageDropPct, type ElectricalSolution, type IecCableOption, type StringSlot } from "../electricalEngine";
 import { cableRun } from "../pv/cableRoute";
 import type { DesignableInverter } from "../pvDatabase";
 import type { StudioDesign } from "./design";
+import { num } from "./format";
+import { shortCircuit } from "./siteData";
 
 export { BREAKERS_A };
 export type Check = "ok" | "warn" | "error" | "need";
@@ -92,6 +94,21 @@ export function unequalMppts(d: StudioDesign): string[] {
   return (d.solution?.manualStrings ? inverterRows(d) : []).flatMap((r) => r.mppt.filter((m) => m.longest !== m.shortest).map((m) => `${r.label} MPPT ${m.mppt} (${m.shortest} dan ${m.longest} modul)`));
 }
 
+export interface ServiceCable { runs: number; cable: IecCableOption; izA: number; lengthM: number; dropPct: number }
+export const MAX_RUNS = 8;
+/** AC panel to the main panel: the fewest parallel cables, then the thinnest, that carry the incomer and stay within 2 %. */
+export function serviceCable(d: StudioDesign, rows: InverterRow[], incomerA: number | null): ServiceCable | null {
+  const m = d.site.lvmdpM, r = rows[0];
+  if (!m || !incomerA || !r || !d.config) return null;
+  const amps = rows.reduce((a, x) => a + x.ibA, 0);
+  for (let runs = 1; runs <= MAX_RUNS; runs++) for (const cable of IEC_AC_CABLES) {
+    const izA = runs * cable.ampacityA * acFactors(cable, d.config, runs).total, dropPct = acDrop(m, amps / runs, r.threePhase, r.vac, cable);
+    if (izA >= incomerA && dropPct <= 2) return { runs, cable, izA, lengthM: m, dropPct };
+  }
+  return null;
+}
+export const serviceText = (c: ServiceCable): string => `${c.runs > 1 ? `${c.runs} × ` : ""}${c.cable.label}`;
+
 export interface ProtectionRow { item: string; rule: string; value: number | null; unit: string; digits: number; picked: string | null; check: Check; source: string }
 export interface Protection { dc: ProtectionRow[]; ac: ProtectionRow[]; earth: ProtectionRow[]; mccbA: number | null; incomerA: number | null; spdUc: number | null }
 
@@ -109,6 +126,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const u0 = r.threePhase ? r.vac / Math.sqrt(3) : r.vac;
   const spdUc = nextUp([275, 320, 385, 440, 480, 600], 1.1 * u0);
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
+  const site = d.site, isc3 = shortCircuit(site, r.vac), busA = (site.lvmdpMainA ?? 0) + (incomerA ?? 0);
   return {
     mccbA, incomerA, spdUc,
     dc: [
@@ -116,15 +134,18 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
         picked: needsFuse === null ? null : needsFuse ? (fuseFits ? `gPV ${fuse} A` : null) : "Tidak perlu",
         check: needsFuse === null ? "need" : !needsFuse || fuseFits ? "ok" : "error",
         source: maxFuse === null ? "IEC 62548; fuse maks tidak ada di data modul" : `IEC 62548; fuse maks modul ${maxFuse} A` },
-      { item: "Isolator DC", rule: "Ue ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: null, check: "need", source: "Data isolator inverter belum ada" },
-      { item: "SPD DC tipe II", rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: null, check: "need", source: "Data SPD inverter belum ada" },
+      { item: "Isolator DC", rule: "Ue ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcIsolator ?? null, check: site.dcIsolator ? "ok" : "need", source: site.dcIsolator ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
+      { item: "SPD DC tipe II", rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: site.dcSpd ? "ok" : "need", source: site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
     ],
     ac: [
       { item: "MCCB per inverter", rule: "In ≥ 1,25 × Ib", value: 1.25 * r.ibA, unit: "A", digits: 1, picked: mccbA ? `${mccbA} A` : null, check: mccbA ? "ok" : "error", source: r.ibFromDatasheet ? "Ib dari datasheet; deret IEC 60947" : "Ib dari daya nominal; deret IEC 60947" },
       { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acIzA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acIzA ? "ok" : "error",
         source: mccbA && mccbA <= s.acIzA ? layingText(s) : `KHA kurang dari MCCB. ${layingText(s)}` },
-      { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: null, unit: "kA", digits: 0, picked: null, check: "need", source: "Data trafo atau PLN" },
+      { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: isc3?.ka ?? null, unit: "kA", digits: 1, picked: isc3 ? `≥ ${num(Math.ceil(isc3.ka * 10 - 1e-9) / 10, 1)} kA` : null, check: isc3 ? "ok" : "need", source: !isc3 ? "Isi di Data lapangan, dari PLN atau pelat nama trafo" : isc3.from === "PLN" ? "Data PLN" : `Di terminal trafo ${num(site.trafoKva)} kVA, uk ${num(site.trafoUkPct, 2)} %; IEC 60909, c 1,05` },
       { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${mates.length} inverter` },
+      ...(s.acPanels.length > 1 ? [] : [{ item: "Busbar LVMDP", rule: "In busbar ≥ In utama + In incomer ACDB", value: site.lvmdpMainA && incomerA ? busA : null, unit: "A", digits: 0, picked: site.lvmdpBusA ? `${num(site.lvmdpBusA)} A` : null,
+        check: !site.lvmdpMainA || !site.lvmdpBusA || !incomerA ? "need" as const : site.lvmdpBusA >= busA ? "ok" as const : "warn" as const,
+        source: !site.lvmdpMainA || !site.lvmdpBusA ? "Isi di Data lapangan, dari survey" : site.lvmdpBusA >= busA ? "Dua sumber bekerja bersama" : "Dua sumber bekerja bersama bisa melebihi busbar. Pindahkan titik sambung atau perkecil pemutus utama" }]),
       { item: "SPD AC tipe II", rule: "Uc ≥ 1,1 × U0", value: 1.1 * u0, unit: "V", digits: 0, picked: spdUc ? `${spdUc} V` : null, check: spdUc ? "ok" : "error", source: `U0 ${Math.round(u0)} V` },
     ],
     earth: [

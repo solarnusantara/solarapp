@@ -1,3 +1,4 @@
+import { GapList } from "./SiteDataScreen";
 import { around, outline } from "../pv/turned";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleCheck, Download, TriangleAlert } from "lucide-react";
@@ -315,7 +316,7 @@ export function SldScreen({ data, go }: Props) {
         <Row label="Feeder AC" value={s.acCable.label} /><Row label="PE feeder" value={`${peSizeMm2(s.acCable.sizeMm2)} mm²`} />
       </Section>
       <CableSize data={data} />
-      <Section title="Data yang belum ada">{sheets[0].missing.map((m) => <p key={m} className="s2-note">{m}.</p>)}</Section>
+      <GapList gaps={sheets[0].missing} go={go} />
       <Section title="Ekspor">
         {sheets.map((x) => <button key={x.id} type="button" className="s2-btn is-wide" onClick={() => saveDxf(x, name)}><Download size={14} aria-hidden="true" />{x.no}, DXF</button>)}
         <button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Semua gambar dan PDF</button>

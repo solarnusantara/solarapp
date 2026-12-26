@@ -526,3 +526,8 @@ img.s2-avatar{display:block;object-fit:cover}
 .s2-command li button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:6px 8px;border:0;border-radius:5px;background:none;color:var(--text);font-size:13px;text-align:left;cursor:pointer}
 .s2-command li button:hover,.s2-command li button.is-on{background:var(--hover)}
 .s2-command kbd{color:var(--muted);font:inherit;font-size:12px;white-space:nowrap}
+.s2-gap{display:flex;width:100%;gap:8px;align-items:flex-start;padding:7px 6px;margin:0 -6px;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background .12s}
+.s2-gap:hover{background:var(--panel-hover)}.s2-gap span{flex:1}.s2-gap svg{flex:none;margin-top:2px}.s2-gap svg:last-child{opacity:0;transform:translateX(-4px);transition:opacity .12s,transform .12s}.s2-gap:hover svg:last-child,.s2-gap:focus-visible svg:last-child{opacity:1;transform:none}
+.s2-marks{display:flex;flex-direction:column;gap:2px}.s2-marks span{display:flex;gap:6px;align-items:center}
+@media(prefers-reduced-motion:reduce){.s2-gap,.s2-gap svg:last-child{transition:none}}
+.s2-site{display:flex;flex-direction:column;gap:28px}

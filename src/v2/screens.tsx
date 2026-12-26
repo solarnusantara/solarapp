@@ -19,6 +19,7 @@ import StringTestScreen from "./StringTestScreen";
 import AsBuiltScreen from "./AsBuiltScreen";
 import DroneScreen from "./DroneScreen";
 import SurveyScreen from "./SurveyScreen";
+import SiteDataScreen from "./SiteDataScreen";
 import Tools from "./Tools";
 import type { ModuleId } from "./steps";
 import type { StudioData } from "./useStudioData";
@@ -57,6 +58,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "energy": return <EnergyScreen data={p.data} go={p.go} />;
     case "location": return <LocationScreen data={p.data} onProject={p.onProject} edit={p.editProject} />;
     case "survey": return <SurveyScreen data={p.data} go={p.go} />;
+    case "site": return <SiteDataScreen key={p.data.project?.id} data={p.data} go={p.go} />;
     case "cad": return <DrawingsScreen data={p.data} go={p.go} />;
     case "report": return <ReportScreen data={p.data} go={p.go} />;
     case "proposal": return <DeckScreen data={p.data} projects={p.projects} go={p.go} />;
