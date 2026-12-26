@@ -13,7 +13,7 @@ import { num } from "../format";
 import { PIN_KINDS } from "../pins";
 import type { Gap } from "../siteData";
 import type { SheetTable } from "../sheets";
-import { SIGN_NOTE, shutdownSteps, signList, microShutdown } from "./signs";
+import { SIGN_NOTE, UNPROPOSED, shutdownSteps, signList, signWording, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
 import { Pen, dimension, textW, wrapText, type View } from "./pen";
@@ -249,12 +249,13 @@ function signSheets(c: MoreInput): MoreSheet[] {
   }
   for (const q of things) { const at = p.at(q), r = beside(at.x, at.y + 4, at, textW(q.tag, 2, true), 2); p.text(r.x + r.w / 2, r.y + 2, q.tag, { h: 2, a: "m", b: true, clear: true }); }
   panes(p, TITLE.y);
-  const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
+  const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), signWording(x), x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);
   let y = notes(p, 14, "Urutan pemutusan darurat (usulan)", d.micro ? microShutdown(d.micro.branches.length) : shutdownSteps(c.rows, d.solution!.acPanels.length));
   const unplaced = signs.filter((x) => x.at.some((q) => !q)).map((x) => x.where);
   if (unplaced.length) notes(p, y, "Letak belum ada di denah", unplaced);
   const missing: Gap[] = (["lvmdp", "meter", "access"] as const).filter((k) => !plan.pins.some((q) => q.kind === k)).map((k) => ({ text: `Letak ${PIN_KINDS[k].label} di denah`, to: "cad" }));
+  for (const x of signs) if (!x.text) missing.push({ text: `Tulisan ${UNPROPOSED[x.id]} (isi di panel lembar ini)`, to: "cad" });
   return [{ id: "signs", no: "SG-001", title: "Label dan rambu peringatan", type: "Gambar tata letak", scale: view.scale, missing, pen: p }];
 }
 

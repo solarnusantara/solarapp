@@ -113,3 +113,19 @@ describe("written scales", () => {
     expect(stated(of(a4))[0]).toBeCloseTo(stated(of(a3))[0] * (420 / 297), 0);
   }, 60000);
 });
+
+describe("labels with no proposed wording", () => {
+  const sg = (signs: Record<string, string>) => { const base = optimiser(), layout = { ...base, settings: { ...base.settings, signs } }; return drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets.find((s) => s.no === "SG-001")!; };
+  const said = (s: ReturnType<typeof sg>) => s.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join("\n"), gaps = (s: ReturnType<typeof sg>) => s.missing.map((m) => m.text).join("\n");
+  it("lists the optimiser and rapid shutdown labels as not written", () => {
+    const s = sg({});
+    expect(said(s)).toContain("Belum diisi"); expect(said(s)).toContain("di tiap inverter");
+    expect(gaps(s)).toContain("label optimiser");
+    expect(gaps(s)).toContain("label rapid shutdown");
+  }, 60000);
+  it("prints what was typed, and drops a function the system does not have", () => {
+    const s = sg({ optimiser: "Tulisan dari manual", rsd: "Tidak ada" });
+    expect(said(s)).toContain("Tulisan dari manual"); expect(said(s)).not.toContain("Belum diisi"); expect(said(s)).not.toContain("Rapid shutdown");
+    expect(gaps(s)).not.toMatch(/label optimiser|rapid shutdown/);
+  }, 60000);
+});
