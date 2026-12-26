@@ -6,7 +6,7 @@ import { takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
 import { num } from "../format";
 import { loadNotes } from "../mountingParts";
-import { toDxf } from "./pen";
+import { toDxf } from "./dxfOut";
 import { drawingSet } from "./set";
 import { plant } from "./big.test";
 

@@ -1,4 +1,7 @@
 import { useMemo, useRef, useState } from "react";
+import IssueForm from "./issue/IssueForm";
+import { useDrawings } from "./DrawingsScreen";
+import { issuesOf } from "./issue/model";
 import { Camera, Lock, Printer, X } from "lucide-react";
 import { asBuiltOf, changesOf, freeze, reasonFor, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, type Change, type Frozen, type Mod } from "./asBuilt";
 import { fileUrl } from "./files";
@@ -45,6 +48,7 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
   const now = useMemo(() => freeze(design, layout, projectStrings(design, layout)), [design, layout]);
   const changes = useMemo(() => (saved ? changesOf(saved.base, now) : []), [saved, now]);
   const [picked, setPicked] = useState<string[]>([]), [text, setText] = useState(""), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null), map = useRef<HTMLDivElement>(null);
+  const set = useDrawings(data), issued = issuesOf(layout);
   const meta = reportMeta(layout), name = project?.name ?? "Proyek";
   const act = async (work: () => Promise<boolean | undefined>, then?: () => void) => {
     setBusy(true); setNote(null);
@@ -53,7 +57,9 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
   };
   const patch = async (f: (doc: any) => any) => session?.patch(f) ?? false;
   const stamp = () => ({ by: person, at: new Date().toISOString() });
-  const issue = () => void act(() => patch((doc) => { const { asBuiltReasons: _r, asBuiltPhotos: _p, ...rest } = doc; return { ...rest, asBuilt: { base: now, rev: meta.rev || "0", ...stamp() } }; }), () => setPicked([]));
+  // Replacing the baseline or reopening keeps what was there.
+  const past = saved ? [...((saved as any).past ?? []), { base: saved.base, rev: saved.rev, by: saved.by, at: saved.at, done: saved.done ?? null, reasons }].slice(-5) : [];
+  const issue = () => void act(() => patch((doc) => { const { asBuiltReasons: _r, asBuiltPhotos: _p, ...rest } = doc; return { ...rest, asBuilt: { base: now, rev: issued.filter((i) => i.status === "construction").at(-1)?.code ?? (meta.rev || "0"), ...stamp(), past } }; }), () => setPicked([]));
 
   if (!saved) return (
     <Screen label="As-built"><Title>As-built</Title>
@@ -81,17 +87,21 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
     <>
       <Section title="Pembanding">
         <Row label="Revisi" value={saved.rev} /><Row label="Dibekukan" value={day(saved.at)} /><Row label="Oleh" value={saved.by} />
-        {!done && <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => { if (confirm("Ganti pembanding dengan desain sekarang? Pembanding lama, alasan dan foto as-built di sini hilang.")) issue(); }}>Bekukan ulang dari desain sekarang</button>}
+        {!done && <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => { if (confirm("Ganti pembanding dengan desain sekarang? Pembanding lama disimpan di riwayat; alasan dan foto mulai dari kosong.")) issue(); }}>Bekukan ulang dari desain sekarang</button>}
       </Section>
       {!done && changes.length > 0 && <Section title="Beri alasan">
         <p className="s2-note">{chosen.length ? `Untuk ${num(chosen.length)} perubahan yang dicentang.` : "Centang satu atau beberapa perubahan dulu."}</p>
         <label className="s2-field">Alasan<textarea className="s2-input" rows={3} maxLength={MAX_REASON} value={text} onChange={(e) => setText(e.target.value)} /></label>
         <button type="button" className="s2-btn is-wide is-primary" disabled={busy || !chosen.length || !text.trim()} onClick={saveReason}>Simpan alasan</button>
       </Section>}
+      {done && !drifted && set && <Section title="Gambar as-built">
+        <p className="s2-note">Semua lembar dibekukan dengan cap As-built, ditambah daftar perubahan ini. Lihat hasilnya di Gambar, Revisi.</p>
+        <IssueForm data={data} go={go} set={set} fixed="asbuilt" appendix={{ title: "Daftar perubahan terpasang", rows: done.changes.map((c) => ({ subject: c.subject, detail: c.detail, reason: ((r) => (r ? `${r.text} (${r.by}, ${day(r.at)})` : ""))(reasonFor(c, reasons)) })) }} />
+      </Section>}
       <Section title="Selesai">
         {done ? <>
           <Row label="Diselesaikan" value={day(done.at)} /><Row label="Oleh" value={done.by} />
-          <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: null } })))}>Buka lagi</button>
+          <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: null, reopened: [...(doc.asBuilt.reopened ?? []), { ...doc.asBuilt.done, opened: stamp() }] } })))}>Buka lagi</button>
         </> : <>
           <p className="s2-note">{missing.length ? `${num(missing.length)} perubahan belum punya alasan.` : "Semua perubahan sudah punya alasan."}</p>
           <button type="button" className="s2-btn is-wide is-primary" disabled={busy || !session || missing.length > 0} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: { ...stamp(), changes } } })), () => setPicked([]))}>Selesaikan as-built</button>

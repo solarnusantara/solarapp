@@ -69,7 +69,7 @@ describe("text in a drawing from others", () => {
 });
 
 describe("the files to send", () => {
-  const list = () => ["PV-001", "EL/001"].map((no, i) => { const p = sheet(); return { id: String(i), no, title: "Tata letak", ents: p.ents, view: p.view, scale: 100, missing: [] }; });
+  const list = () => ["PV-001", "EL/001"].map((no, i) => { const p = sheet(); return { id: String(i), no, title: "Tata letak", ents: p.ents, view: p.view, scale: 100, body: 0, missing: [] }; });
   it("makes one A3 page a sheet, with letters outside the usual set", async () => {
     const s = list(); s[0].ents.push({ k: "text", l: "TEKS", x: 20, y: 20, h: 2.5, t: "ρ Σ √ ≥ Ω" });
     const pdf = new TextDecoder("latin1").decode(await (await sheetsPdf(s, "Uji", { fonts: FONTS })).arrayBuffer());

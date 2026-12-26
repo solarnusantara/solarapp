@@ -1,7 +1,7 @@
 // The sheets as a vector PDF of A3 pages at true scale, without a print window in between.
 import type { jsPDF } from "jspdf";
 import { A3 } from "./frame";
-import { LAYERS, textW, type Ent, type Pt } from "./pen";
+import { LAYERS, inkOf, textW, type Ent, type Pt } from "./pen";
 
 const FONT = "SonusGambar", INK = "#111111", PT = 72 / 25.4;
 
@@ -26,7 +26,7 @@ export function drawEnts(d: jsPDF, ents: Ent[]) {
   for (const e of ents) {
     if (e.k === "text") {
       const size = e.h / 0.7;
-      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(INK);
+      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(inkOf(e.l));
       const w = d.getTextWidth(e.t), back = e.a === "m" ? w / 2 : e.a === "e" ? w : 0, a = ((e.rot ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), at = (u: number, v: number): Pt => ({ x: e.x + u * c - v * s, y: e.y + u * s + v * c });
       if (e.clear) { const wide = Math.max(w, textW(e.t, e.h) * 0.92), left = (e.a === "m" ? -wide / 2 : e.a === "e" ? -wide : 0) - 0.4; pen(0, undefined, "#ffffff"); trace([at(left, -e.h - 0.5), at(left + wide + 0.8, -e.h - 0.5), at(left + wide + 0.8, 0.5), at(left, 0.5)], true); d.fill(); }
       const p = at(-back, 0);
@@ -36,7 +36,7 @@ export function drawEnts(d: jsPDF, ents: Ent[]) {
     else {
       const l = LAYERS[e.l], fill = e.fill === "solid" ? INK : e.fill ?? null;
       pen(l.pen, "dash" in l ? l.dash : undefined, fill);
-      d.setDrawColor(e.l === "PV_MODUL" ? "#555555" : INK);
+      d.setDrawColor(e.l === "PV_MODUL" ? "#555555" : inkOf(e.l));
       if (e.k === "circle") d.circle(e.x, e.y, e.r, fill ? "FD" : "S");
       else if (e.pts.length > 1) { trace(e.pts, !!e.close); if (fill) d.fillStroke(); else d.stroke(); }
     }

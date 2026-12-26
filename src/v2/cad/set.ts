@@ -12,6 +12,8 @@ import { reportMeta } from "../report";
 import { loadOf } from "../load";
 import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
+import { bookOf, sigOf } from "../issue/model";
+import { cloudEnts } from "../issue/marks";
 import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
@@ -24,7 +26,7 @@ import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 
-export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
+export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
 export interface DrawingSet { sheets: CadSheet[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
 const kitSigns = (kit: Plan["kit"]): Sign[] => (Object.keys(KIT_LAYER) as Array<keyof typeof KIT_LAYER>).filter((k) => kit.some((l) => l.kind === k)).map((k) => ({ l: KIT_LAYER[k], t: LINE_KINDS[k].label }));
 const PLAN = "Gambar tata letak", SCHEME = "Diagram rangkaian";
@@ -52,7 +54,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : [])];
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
-  type Draft = Omit<CadSheet, "ents" | "view"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void };
+  type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void };
   const drafts: Draft[] = [];
   const blocked: DrawingSet["blocked"] = [];
 
@@ -253,10 +255,8 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   // The cover comes first and lists what follows, so it is made last.
   const cover = new Pen(), mark = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos" } as Record<string, string>;
   const all = [{ no: "GN-001", title: "Daftar gambar dan data sistem", scale: null as number | null }, ...drafts], half = 134;
-  let y = table(cover, 24, 14, half, { title: "Daftar gambar", widths: [0.18, 0.44, 0.13, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: all.slice(0, 64).map((q) => [q.no, q.title, q.scale ? `1:${num(q.scale)}` : "-", meta.rev || "0", date]) });
-  if (all.length > 64) cover.text(24, y + 3.5, `${all.length - 64} lembar berikutnya memakai nomor lanjutan.`);
   const x2 = 24 + half + 8;
-  y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
+  let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
     ["Proyek", project?.name ?? "belum diisi"], ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
     ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : "belum ada"],
     ["String", strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : "belum ada"]] });
@@ -264,13 +264,21 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
   if (gaps.size) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, 24).map(([a, b]) => [a, b.join(", ")]) });
+  // The list is drawn last: with issued revisions each row carries that sheet's own letter.
+  const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigOf(q.pen.ents))]));
+  const coverSig = sigOf([...cover.ents, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);
+  if (states) states.set("cover", book!("cover", coverSig));
+  const listEnd = table(cover, 24, 14, half, { title: "Daftar gambar", widths: [0.18, 0.44, 0.13, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: all.slice(0, 64).map((q, i) => { const r = states?.get(i ? drafts[i - 1].id : "cover"); return [q.no, q.title, q.scale ? `1:${num(q.scale)}` : "-", r ? r.rev : meta.rev || "0", r ? r.date : date]; }) });
+  if (all.length > 64) cover.text(24, listEnd + 3.5, `${all.length - 64} lembar berikutnya memakai nomor lanjutan.`);
   cover.lines(TITLE.x, 232, 176, s ? "Standar acuan dan dasar desain ada di GN-002." : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
   drafts.unshift({ id: "cover", no: "GN-001", title: "Daftar gambar dan data sistem", type: "Daftar", scale: null, missing: [], pen: cover });
 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const sheets = drafts.map((q, i): CadSheet => {
-    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta, date, owner: given.owner });
-    return { id: q.id, no: q.no, title: q.title, ents: q.pen.ents, view: q.pen.view, scale: q.scale, fit: q.fit, missing: q.missing };
+    const body = q.pen.ents.length, r = states?.get(q.id);
+    for (const c of r?.clouds ?? []) q.pen.ents.push(...cloudEnts(c.box, c.label));
+    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta: r ? { ...meta, rev: r.rev, status: r.status as typeof meta.status } : meta, date: r?.date ?? date, owner: given.owner, history: r?.history });
+    return { id: q.id, no: q.no, title: q.title, body, sig: q.id === "cover" ? coverSig : undefined, ents: q.pen.ents, view: q.pen.view, scale: q.scale, fit: q.fit, missing: q.missing };
   });
   return { sheets, blocked, plan, proposed, strings };
 }

@@ -1,5 +1,11 @@
 import SimPackage from "./SimPackage";
 import { useMemo, useRef, useState } from "react";
+import Revisions from "./issue/Revisions";
+import { CommentRegister, RfiRegister, type Ask } from "./issue/Registers";
+import { lastOf, issuesOf } from "./issue/model";
+import { withComments } from "./issue/sheets";
+import { sheetSig } from "./issue/store";
+import "./issue/issue.css";
 import { CircleCheck, Clock, Download, Package, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
@@ -67,6 +73,8 @@ export function CableSize({ data }: { data: StudioData }) {
   );
 }
 
+const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi: "Pertanyaan" } as const;
+
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover");
@@ -76,30 +84,42 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const make = async (what: string, job: () => Promise<string | void>) => { setBusy(what); setWrong(null); try { setWrong((await job()) ?? null); } catch (e) { setWrong(e instanceof Error ? e.message : "Berkasnya gagal dibuat. Coba lagi."); } finally { setBusy(null); } };
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
+  const [view, setView] = useState<keyof typeof VIEWS>("sheets"), [ask, setAsk] = useState<Ask | null>(null), [marks, setMarks] = useState(false);
+  const show = (id: string, c: string | null = null) => { setView("sheets"); open(id); setComment(c); };
   if (!set) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
   const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
+  const switcher = <div className="s2-chips iv-switch" role="group" aria-label="Tampilan">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((v) => <button type="button" key={v} className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => { setView(v); setAsk(null); }}>{VIEWS[v]}</button>)}</div>;
+  const numbers = new Map(set.sheets.map((s) => [s.id, s.no]));
+  if (view === "revisions") return <Revisions data={data} go={go} set={set} openSheet={show} switcher={switcher} />;
+  if (view === "comments") return <CommentRegister data={data} sheets={numbers} openSheet={show} switcher={switcher} />;
+  if (view === "rfi") return <RfiRegister data={data} sheets={numbers} ask={ask} switcher={switcher} />;
+  // A comment on a drawing that is still exactly as issued stays with that revision.
+  const last = lastOf(issuesOf(layout), sheet.id), bound = last && last.entry.sig === sheetSig(sheet) ? { issue: last.issue.id, rev: last.entry.rev } : null;
   // Every sheet keeps its own scale; zero gives it back to the program.
   const setScale = (n: number) => void session?.patch((doc: any) => { const { [sheet.id]: _, ...rest } = doc.settings?.sheetScales ?? {}; return { ...doc, settings: { ...doc.settings, sheetScales: n ? { ...rest, [sheet.id]: n } : rest } }; });
-  const print = () => printSheets(`${sheet.no} ${name}`, [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
+  /** What goes out: the sheets, with the comments drawn on them when asked. */
+  const out = (list: CadSheet[]) => (marks ? (withComments(list, redlines.all) as CadSheet[]) : list);
+  const print = async () => printSheets(`${sheet.no} ${name}`, marks ? await import("react-dom/server").then(({ renderToStaticMarkup }) => out([sheet]).map((s) => renderToStaticMarkup(<SheetSvg sheet={s} />))) : [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
   const side = (
     <>
       <Section title="Unduh">
-        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(set.sheets, name, setBusy); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
-        <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(set.sheets, `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
+        {redlines.all.length > 0 && <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar di berkas</label>}
+        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(out(set.sheets), name, setBusy); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
+        <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(out(set.sheets), `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
         <div className="s2-files" role="group" aria-label={`Unduh lembar ${sheet.no}`}><span>Lembar ini</span>
-          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf([sheet], `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
-          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat DWG", () => saveDwg(sheet, name))}>DWG</button>
-          <button type="button" className="s2-btn" onClick={() => saveDxf(sheet, name)}>DXF</button>
-          <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={print}><Printer size={14} aria-hidden="true" /></button>
+          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf(out([sheet]), `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
+          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat DWG", () => saveDwg(out([sheet])[0], name))}>DWG</button>
+          <button type="button" className="s2-btn" onClick={() => saveDxf(out([sheet])[0], name)}>DXF</button>
+          <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={() => void print()}><Printer size={14} aria-hidden="true" /></button>
         </div>
         {busy && <p className="s2-note" role="status">{busy}...</p>}
         {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
         <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
       </Section>
-      <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
+      <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
       <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
@@ -122,6 +142,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   return (
     <div className="s2-with-left">
       <aside className="s2-left" aria-label="Lembar">
+        {switcher}
         <h2>Lembar</h2>
         <p className="s2-note s2-marks"><span><TriangleAlert size={12} className="is-warn" aria-hidden="true" />bisa dilengkapi sekarang</span><span><Clock size={12} className="s2-dim" aria-hidden="true" />menunggu data lapangan</span></p>
         <div className="s2-list">

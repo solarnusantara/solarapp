@@ -306,7 +306,7 @@ describe("lembar gambar dan kecepatan", () => {
   const s = seg(rectOf({ x: 0, y: 0 }, { x: 20000, y: 10000 }));
   const layout: any = { segments: [{ ...s, panels: fill(s, [], { obstacles: [], walkways: [] }, gen) }], obstacles: [], walkways: [], drawObjects: { t: { id: "t", layer: "0", t: "text", at: { x: 1000, y: 14000 }, text: "Catatan lapangan", h: 2.5 } } };
   it("A45 catatan tampil di PV-001, dan proyek tanpa gambar tidak berubah", () => {
-    const d: any = { panels: layout.segments[0].panels, segments: [], ground: false, solution: null };
+    const d: any = { panels: layout.segments[0].panels, roofPanels: layout.segments[0].panels, segments: [], ground: false, solution: null };
     const sheet = (l: any) => { const plan = planOf(d, l)!, p = new Pen(planView(plan, "layout", { x: 0, y: 0, w: 280, h: 200 })); drawPlan(p, plan, "layout", { north: 0 }); return p.ents; };
     const ents = sheet(layout), note = ents.find((e) => e.k === "text" && e.t === "Catatan lapangan") as any;
     expect(note.h).toBe(2.5);
