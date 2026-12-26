@@ -53,16 +53,16 @@ export interface Pane { x0: number; y0: number; x1: number; y1: number; scale: n
 export const PAPER_VIEW: View = { scale: 1, px: 0, py: 0, mx: 0, my: 0 };
 
 /** Paper width of a line of text with capitals `h` high. Measured generously, so nothing runs out of its cell. */
-export const textW = (t: string, h: number) => t.length * h * 0.8;
+export const textW = (t: string, h: number, bold?: boolean) => t.length * h * (bold ? 0.9 : 0.8);
 export function wrapText(t: string, w: number, h: number): string[] {
   const out: string[] = [];
   for (const word of t.split(" ")) { const last = out.at(-1); if (last === undefined || textW(`${last} ${word}`, h) > w) out.push(word); else out[out.length - 1] = `${last} ${word}`; }
   return out;
 }
 /** Smaller letters first, then dots: a cut text must look cut. */
-export function fitText(t: string, w: number, h: number): { t: string; h: number } {
-  const small = Math.max(1.4, Math.min(h, (h * w) / Math.max(textW(t, h), 0.01)));
-  const n = Math.floor(w / (small * 0.8));
+export function fitText(t: string, w: number, h: number, bold?: boolean): { t: string; h: number } {
+  const small = Math.max(1.4, Math.min(h, (h * w) / Math.max(textW(t, h, bold), 0.01)));
+  const n = Math.floor(w / textW("x", small, bold));
   return { h: small, t: t.length > n ? `${t.slice(0, Math.max(1, n - 2))}..` : t };
 }
 
@@ -78,7 +78,7 @@ export class Pen {
   circle(l: Layer, x: number, y: number, r: number, fill?: string) { this.ents.push({ k: "circle", l, x, y, r, fill }); }
   text(x: number, y: number, t: string, o: { h?: number; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; l?: Layer; w?: number } = {}) {
     if (!t) return;
-    const f = o.w ? fitText(t, o.w, o.h ?? 1.8) : { t, h: o.h ?? 1.8 };
+    const f = o.w ? fitText(t, o.w, o.h ?? 1.8, o.b) : { t, h: o.h ?? 1.8 };
     this.ents.push({ k: "text", l: o.l ?? "TEKS", x, y, h: f.h, t: f.t, a: o.a, rot: o.rot, b: o.b, clear: o.clear });
   }
   /** Lines of text, returns the y below them. */
@@ -110,11 +110,11 @@ export function dimension(p: Pen, dir: "x" | "y", a: number, b: number, at: numb
   for (const e of p.ents.slice(first)) if (e.k === "line") e.part = true; else if (e.k === "text") e.dim = { a: P(a, from), b: P(b, from), at: P(a, at), turn: dir === "x" ? 0 : -90, mm };
 }
 
-/** A chain of dimensions between edges; edges closer than 2 mm on paper cannot carry a value and are joined. Returns whether it was drawn. */
+/** A chain of dimensions between edges; edges closer than 2,5 mm on paper cannot carry a value of their own and are joined. Returns whether it was drawn. */
 export function chain(p: Pen, dir: "x" | "y", edges: number[], at: number, from: number): boolean {
   const on = dir === "x" ? p.X : p.Y, out: number[] = [];
   const sorted = [...edges].sort((a, b) => a - b), last = sorted.at(-1)!;
-  for (const e of sorted) if (!out.length || on(e) - on(out[out.length - 1]) >= 2) out.push(e);
+  for (const e of sorted) if (!out.length || on(e) - on(out[out.length - 1]) >= 2.5) out.push(e);
   if (out.length > 1 && last - out[out.length - 1] > 1) out[out.length - 1] = last;
   if (out.length < 3 || out.length > 24) return false;
   for (let i = 1; i < out.length; i++) dimension(p, dir, on(out[i - 1]), on(out[i]), at, from, out[i] - out[i - 1]);

@@ -61,17 +61,29 @@ export class Detail {
   }
   /** Horizontal dimension under the drawing; each level is one row lower. */
   dimX(a: number, b: number, from: number, text: string, level = 0) {
-    const at = this.bottom + 5.5 + level * 5.5;
-    this.below = Math.max(this.below, level + 1);
-    this.dim("x", this.X(a), this.X(b), at, this.Y(from), text);
+    this.below = Math.max(this.below, level + this.clear(level, (l) => this.dim("x", this.X(a), this.X(b), this.bottom + 5.5 + l * 5.5, this.Y(from), text)) + 1);
   }
   /** Vertical dimension left of the drawing; each level is one column further out. */
   dimY(a: number, b: number, from: number, text: string, level = 0) {
-    const at = Math.min(this.X(this.real.x), this.X(from)) - 5 - level * 6;
-    this.left = Math.max(this.left, level + 1);
-    this.dim("y", this.Y(b), this.Y(a), Math.max(this.box.x + 4.5, at), this.X(from), text);
+    const near = Math.min(this.X(this.real.x), this.X(from)) - 5;
+    this.left = Math.max(this.left, level + this.clear(level, (l) => this.dim("y", this.Y(b), this.Y(a), Math.max(this.box.x + 4.5, near - l * 6), this.X(from), text)) + 1);
   }
   private dim(dir: "x" | "y", a: number, b: number, at: number, from: number, text: string) { dimText(this.p, dir, a, b, at, from, text); }
+  private values: Array<[number, number, number, number]> = [];
+  /** A value that would lie on an earlier one moves its dimension a level out. Returns how many levels it moved. */
+  private clear(level: number, draw: (level: number) => void): number {
+    const from = this.p.ents.length;
+    for (let up = 0; ; up++) {
+      draw(level + up);
+      const e = this.p.ents.slice(from).find((x) => x.k === "text");
+      if (e?.k !== "text") return up;
+      // The box the lettering takes, turned or not.
+      const w = textW(e.t, e.h), back = e.a === "m" ? w / 2 : e.a === "e" ? w : 0;
+      const r: [number, number, number, number] = e.rot ? [e.x - e.h, e.y - w + back, e.x, e.y + back] : [e.x - back, e.y - e.h, e.x - back + w, e.y];
+      if (up === 2 || !this.values.some((o) => r[0] < o[2] && o[0] < r[2] && r[1] < o[3] && o[1] < r[3])) { this.values.push(r); return up; }
+      this.p.ents.length = from;
+    }
+  }
   /** A numbered part; its balloon goes to the right side and the text to the list under the drawing. */
   item(x: number, y: number) { this.items.push({ text: this.labels[this.items.length] ?? "", to: [this.X(x), this.Y(y)] }); }
   note(x: number, y: number, t: string, a?: "m" | "e") { this.p.text(this.X(x), this.Y(y), t, { h: 1.8, a, clear: true }); }

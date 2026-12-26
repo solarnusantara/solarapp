@@ -2,9 +2,10 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import { sheet, source, strip, APPROVAL, type Draft } from "../cad/details";
 import { Detail, dimText, mmText } from "../cad/detailKit";
-import { Pen } from "../cad/pen";
+import { Pen, textW } from "../cad/pen";
 import type { StudioDesign } from "../design";
 import type { Plan } from "../drawings";
+import { around } from "../../pv/turned";
 import { num } from "../format";
 import type { Gap } from "../siteData";
 import { ZONE_LABEL, ballastPlan, type BallastPlan, type Zone } from "./ballast";
@@ -15,7 +16,7 @@ import { zoneLines } from "./zoneCheck";
 import { LADDER_TYPES, climbM, ladderOf, laddersOf } from "./ladder";
 import { FOOTING, MEMBERS, engineerOf, membersOf } from "./members";
 
-const AREA = { x: 24, y: 14, w: 272, h: 222 };
+const AREA = { x: 28, y: 14, w: 268, h: 222 };
 
 type Spot = { x: number; y: number };
 /** Text of this size and the room a two-digit count takes beside its mark, mm on paper. */
@@ -68,7 +69,7 @@ function baseChain(p: Pen, bases: BallastPlan["bases"], w: Window, k: number, ar
   const own = bases.filter((q) => q.x >= w.x && q.x < w.x + w.w && q.y >= w.y && q.y < w.y + w.h);
   for (const [dir, key] of [["x", "x"], ["y", "y"]] as const) {
     const at: number[] = [];
-    for (const v of own.map((q) => q[key]).sort((a, b) => a - b)) if (!at.length || v - at[at.length - 1] > 20) at.push(v);
+    for (const v of own.map((q) => q[key]).sort((a, b) => a - b)) if (!at.length || (v - at[at.length - 1]) * k >= 5.5) at.push(v); // closer than a value is wide, two would lie on each other
     // More positions than can be read apart stay without a chain; the setting-out sheets have them.
     if (at.length < 2 || at.length > 40) continue;
     const on = (v: number) => (dir === "x" ? area.x + (v - w.x) * k : area.y + (v - w.y) * k);
@@ -79,7 +80,9 @@ function baseChain(p: Pen, bases: BallastPlan["bases"], w: Window, k: number, ar
 /** The plan of the ballast; where the counts do not all fit on one sheet, enlarged parts follow it. */
 function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] {
   // With a mat, the plan gives up the bottom of the sheet to the section through one base.
-  const p = new Pen(), view = plan.view, area = { ...AREA, h: b.pad ? AREA.h - 70 : AREA.h }, k = Math.min(area.w / view.w, area.h / view.h);
+  // The roof itself: equipment and pins off the roof belong to other sheets, and would make the roof look larger than it is.
+  const p = new Pen(), view = around([...plan.modules, ...plan.blocks.flatMap((x) => x.outline.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 })))]);
+  const area = { ...AREA, h: b.pad ? AREA.h - 80 : AREA.h }, k = Math.min(area.w / view.w, area.h / view.h);
   const whole = { x: view.x, y: view.y, w: view.w + 1, h: view.h + 1 };
   const fits = places(b.bases.map((q) => ({ x: (q.x - view.x) * k, y: (q.y - view.y) * k }))).every(Boolean);
   // Enlarge until the closer pairs of bases stand a label apart, then cut the roof into sheets of that scale.
@@ -92,7 +95,7 @@ function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] 
     .filter((w) => b.bases.some((q) => q.x >= w.x && q.x < w.x + w.w && q.y >= w.y && q.y < w.y + w.h));
   const pages = windows.length <= MAX_PAGES ? windows : [];
   const none = drawBases(p, plan, b.bases, whole, k, area, fits);
-  pages.forEach((w, i) => { const x = area.x + (w.x - view.x) * k, y = area.y + (w.y - view.y) * k, ww = Math.min(w.w, view.x + view.w - w.x) * k, hh = Math.min(w.h, view.y + view.h - w.y) * k; p.box("UKURAN", x, y, ww, hh); p.text(x + 1, y + 3, `PV-008-${i + 2}`, { h: 2.2, b: true }); });
+  pages.forEach((w, i) => { const x = area.x + (w.x - view.x) * k, y = area.y + (w.y - view.y) * k, ww = Math.min(w.w, view.x + view.w - w.x) * k, hh = Math.min(w.h, view.y + view.h - w.y) * k; p.box("UKURAN", x, y, ww, hh); p.text(Math.min(x + 1, area.x + view.w * k - textW(`PV-008-${i + 2}`, 2.2, true)), y + 3, `PV-008-${i + 2}`, { h: 2.2, b: true }); });
   if (b.pad) {
     const det = new Detail(p, { x: 21, y: 170, w: 200, h: 70 }, "Potongan satu alas pemberat", { x: -150, y: -80, w: 800, h: 320 }, [`Alas pelindung membran: ${b.pad}`, "Alas dudukan", "Blok pemberat", "Membran atap"], { dimsBelow: 0 });
     det.line("SEGMEN", [-150, 0], [650, 0]); det.hatch("concrete", -150, -60, 800, 60);
@@ -104,9 +107,12 @@ function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] 
   const zones = (Object.keys(ZONE_LABEL) as Zone[]).map((z) => ({ z, own: b.bases.filter((q) => q.zone === z) })).filter((x) => x.own.length);
   const missing: Gap[] = [...b.missing.map((text) => ({ text, to: "layout" as const })), ...(b.kg ? [] : [{ text: "Berat satu blok pemberat", to: "layout" as const }])];
   const key = `Kotak hitam: alas di sudut atap. Kotak abu: di tepi. Lingkaran: di tengah.${b.blocks === null ? " Tanda tanya: jumlah blok untuk zona alas itu belum diisi." : ""}`;
-  dimText(p, "x", area.x, area.x + view.w * k, area.y + view.h * k + 5, area.y + view.h * k, String(Math.round(view.w)));
-  dimText(p, "y", area.y, area.y + view.h * k, area.x - 5, area.x, String(Math.round(view.h)));
-  p.text(area.x, 238, `Skala kira-kira 1:${num(Math.round(1 / k))}`, { h: 2 });
+  // Overall sizes only where they are sizes of the roof: around a turned block they would be those of a box nobody can measure.
+  if (!plan.blocks.some((x) => x.turned)) {
+    dimText(p, "x", area.x, area.x + view.w * k, area.y + view.h * k + 5, area.y + view.h * k, String(Math.round(view.w)));
+    dimText(p, "y", area.y, area.y + view.h * k, area.x - 5, area.x, String(Math.round(view.h)));
+  }
+  p.text(area.x, area.y + view.h * k + 11, `Skala kira-kira 1:${num(Math.round(1 / k))}`, { h: 2 });
   strip(p, [
     key + (fits ? " Angka: jumlah blok di alas itu." : pages.length ? ` Angka per alas ada di lembar PV-008-2 sampai PV-008-${pages.length + 1}.` : ` ${num(none)} alas tidak diberi angka sendiri karena terlalu rapat; jumlahnya menurut tanda zonanya di bawah ini.`),
     ...zones.map(({ z, own }) => `${ZONE_LABEL[z]}: ${num(own.length)} alas × ${own[0].blocks === null ? "belum ada" : num(own[0].blocks)} blok${own[0].blocks === null ? "" : ` = ${num(own.length * own[0].blocks)}`}.`),
@@ -170,7 +176,7 @@ function memberSheet(d: StudioDesign, layout: SavedLayout | null): Draft {
   plan.rect("FONDASI", 0, 0, L, W, "#eee"); plan.rect("RANGKA", L / 2 - 90, W / 2 - 90, 180, 180, "#fff"); plan.rect("RANGKA", L / 2 - 40, W / 2 - 40, 80, 80, "#fff");
   plan.dimX(0, L, 0, mmText(m.footingL)); plan.dimY(0, W, 0, `lebar ${mmText(m.footingW)}`);
   plan.end();
-  let y = 172;
+  let y = det.box.y + det.box.h + 11;
   for (const [k, label] of Object.entries(MEMBERS) as Array<[keyof typeof MEMBERS, string]>) { p.text(26, y, label, { h: 2.4, b: true }); p.text(80, y, m[k] ?? "belum ada", { h: 2.4 }); y += 6; }
   p.text(26, y + 2, `Ahli struktur: ${who.name || "nama belum diisi"}${who.no ? `, ${who.no}` : ""}`, { h: 2.8, b: true });
   const missing: Gap[] = [...(Object.keys(MEMBERS) as Array<keyof typeof MEMBERS>).filter((k) => !m[k] && (k !== "footing" && k !== "anchor" && k !== "column" ? d.ground : true)).map((k) => ({ text: `${MEMBERS[k]}, dari ahli struktur`, to: "mounting" as const })),

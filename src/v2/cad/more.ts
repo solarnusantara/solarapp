@@ -16,7 +16,8 @@ import type { SheetTable } from "../sheets";
 import { SIGN_NOTE, shutdownSteps, signList, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
-import { Pen, dimension, wrapText, type View } from "./pen";
+import { Pen, dimension, textW, wrapText, type View } from "./pen";
+import { around8, place, type Room } from "./plan";
 
 export interface MoreSheet { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen }
 export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; project: Project | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[]; turn: number; energy: boolean; /** Numbers of the sheets already in the set, to say what the hand-over file really holds. */ drawn?: string[] }
@@ -133,14 +134,21 @@ function setoutSheets({ plan }: MoreInput): MoreSheet[] {
 // DC routes and trays ------------------------------------------------------------------------------
 const size = (t: TrayLeg) => (t.widthMm && t.heightMm ? `${num(t.widthMm)} × ${num(t.heightMm)}` : "belum ada");
 const FILL = { ok: "Cukup", warn: "Lewat batas", error: "Tidak muat", need: "Perlu data" } as const;
+const trayName = (t: TrayLeg) => (t.widthMm && t.heightMm ? `${t.name} ${t.widthMm}×${t.heightMm}` : t.name);
 function routeSheets({ design: d, plan, list, legs, turn }: MoreInput): MoreSheet[] {
   const s = d.solution!, trays = s.trays, routes = list.strings.flatMap((x) => [x.plus, x.minus]);
   const view = fit([...plan.modules.flatMap(cornersOf), ...trays.flat(), ...plan.inverters], { x: FRAME.x0 + 10, y: FRAME.y0 + 10, w: STRIP_X - FRAME.x0 - 30, h: TITLE.y - 45 }), p = new Pen(view);
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
   for (const r of routes) p.mLine("KABEL_DC", r.pts);
   for (const t of trays) p.mLine("TRAY_KABEL", t);
-  for (const t of legs) if (t.dc + t.ac + t.pe > 0) p.text(p.X((t.a.x + t.b.x) / 2), p.Y((t.a.y + t.b.y) / 2) - 0.8, t.widthMm && t.heightMm ? `${t.name} ${t.widthMm}×${t.heightMm}` : t.name, { h: 2, a: "m", b: true, clear: true });
-  for (const x of list.strings) p.text(p.X(x.plus.pts[0].x), p.Y(x.plus.pts[0].y) + 0.7, x.name, { h: 1.4, a: "m", clear: true });
+  for (const t of legs) if (t.dc + t.ac + t.pe > 0) p.text(p.X((t.a.x + t.b.x) / 2), p.Y((t.a.y + t.b.y) / 2) - 0.8, trayName(t), { h: 2, a: "m", b: true, clear: true });
+  // Each string is named at its plus end, or beside it on a short leader where another name or an inverter stands.
+  const taken: Room[] = [...plan.inverters.map((i) => ({ x: p.X(i.x) - 6, y: p.Y(i.y) - 2.2, w: 12, h: 4.4 })), ...legs.filter((t) => t.dc + t.ac + t.pe > 0).map((t) => { const w = textW(trayName(t), 2, true); return { x: p.X((t.a.x + t.b.x) / 2) - w / 2, y: p.Y((t.a.y + t.b.y) / 2) - 2.8, w, h: 2 }; })];
+  for (const x of list.strings) {
+    const at = p.at(x.plus.pts[0]), w = textW(x.name, 1.4), spots = around8(at.x, at.y, w, 1.4, 8), r = place(spots, taken) ?? spots[0];
+    if (Math.hypot(r.x - spots[0].x, r.y - spots[0].y) > 3) p.line("UKURAN", [at.x, at.y], [r.x + w / 2, r.y + (r.y < at.y ? 1.4 : 0)]);
+    p.text(r.x + w / 2, r.y + 1.4, x.name, { h: 1.4, a: "m", clear: true });
+  }
   for (const i of plan.inverters) { p.box("INVERTER", p.X(i.x) - 6, p.Y(i.y) - 2.2, 12, 4.4, "#fff"); p.text(p.X(i.x), p.Y(i.y) + 1, i.label, { h: 2, a: "m", b: true }); }
   panes(p, TITLE.y); scaleBar(p, FRAME.x0 + 6, TITLE.y - 4, view.scale); north(p, FRAME.x1 - 13, 27, turn);
   let y = legend(p, 40, [{ l: "KABEL_DC", t: "Kabel DC, dari ujung string ke inverter" }, { l: "TRAY_KABEL", t: "Tray kabel, nama ruas T" }, { l: "INVERTER", as: "box", t: "Inverter" }]);
@@ -202,8 +210,15 @@ function signSheets(c: MoreInput): MoreSheet[] {
   // The numbers of one place stand beside each other.
   const spots: Array<{ x: number; y: number; nos: number[] }> = [];
   signs.forEach((s, i) => { for (const q of s.at) if (q) { const x = p.X(q.x), y = p.Y(q.y), here = spots.find((o) => Math.hypot(o.x - x, o.y - y) < 4); if (!here) spots.push({ x, y, nos: [i + 1] }); else if (!here.nos.includes(i + 1)) here.nos.push(i + 1); } });
-  for (const q of things) { const x = p.X(q.x), y = p.Y(q.y); p.box("INVERTER", x - 2, y - 2, 4, 4, "#fff"); p.text(x, y + 5, q.tag, { h: 2, a: "m", b: true, clear: true }); }
-  for (const o of spots) { const up = things.some((q) => Math.hypot(p.X(q.x) - o.x, p.Y(q.y) - o.y) < 4) ? 4.6 : 0; o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y - up, 2.2, "#fff"); p.text(x, o.y - up + 0.8, String(n), { h: 2.2, a: "m", b: true }); }); }
+  const taken: Room[] = things.map((q) => ({ x: p.X(q.x) - 2, y: p.Y(q.y) - 2, w: 4, h: 4 }));
+  for (const q of things) p.box("INVERTER", p.X(q.x) - 2, p.Y(q.y) - 2, 4, 4, "#fff");
+  // The numbers of a place stand above the thing there, its name below; both move on to free paper with a leader back.
+  const beside = (x: number, y: number, at: { x: number; y: number }, w: number, h: number) => { const list = around8(x, y, w, h, 8), r = place(list, taken) ?? list[0]; if (r !== list[0]) p.line("UKURAN", [at.x, at.y], [r.x + w / 2, r.y + h / 2]); return r; };
+  for (const o of spots) {
+    const up = things.some((q) => Math.hypot(p.X(q.x) - o.x, p.Y(q.y) - o.y) < 4) ? 4.6 : 0, w = o.nos.length * 4.6 - 0.2, r = beside(o.x, o.y - up, o, w, 4.4);
+    o.nos.forEach((n, k) => { p.circle("INVERTER", r.x + 2.2 + k * 4.6, r.y + 2.2, 2.2, "#fff"); p.text(r.x + 2.2 + k * 4.6, r.y + 3, String(n), { h: 2.2, a: "m", b: true }); });
+  }
+  for (const q of things) { const at = p.at(q), r = beside(at.x, at.y + 4, at, textW(q.tag, 2, true), 2); p.text(r.x + r.w / 2, r.y + 2, q.tag, { h: 2, a: "m", b: true, clear: true }); }
   panes(p, TITLE.y);
   const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);

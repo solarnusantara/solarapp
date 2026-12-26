@@ -168,10 +168,25 @@ function holds(poly: Pt[], p: Pt): boolean {
   return on;
 }
 
-/** A cut down the slope of the largest roof: ground, wall, roof, parapet and the module rows where they are drawn. */
-function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
-  if (d.ground || !plan.blocks.length) return null;
-  const k = plan.blocks.reduce((a, b, i) => (b.modules > plan.blocks[a].modules ? i : a), 0), b = plan.blocks[k], panels = blockPanels(d, plan, k);
+/** A cut down the slope of every roof area. Areas that come out identical share one sheet, named after all of them. */
+function roofSections(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft[] {
+  if (d.ground) return [];
+  const made = new Map<string, { names: string[]; draw: (names: string) => Draft }>();
+  plan.blocks.forEach((b, k) => {
+    const cut = cutOf(d, layout, inputs, plan, k);
+    if (!cut) return;
+    const same = made.get(cut.key);
+    if (same) same.names.push(b.name); else made.set(cut.key, { names: [b.name], draw: cut.draw });
+  });
+  return [...made.values()].map((x, i) => {
+    const out = x.draw(x.names.join(", "));
+    return made.size > 1 ? { ...out, id: i ? `roof-section-${x.names[0]}` : "roof-section", no: `PV-006-${String.fromCharCode(65 + i)}` } : out;
+  });
+}
+
+/** The section of one area: what it looks like, as a key, and how to draw it. */
+function cutOf(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan, k: number): { key: string; draw: (names: string) => Draft } | null {
+  const b = plan.blocks[k], panels = blockPanels(d, plan, k);
   const frame = inputs.roofs?.get(panels[0]?.id);
   if (!frame) return null;
   const framed = tiltedOnFlat(layout, d).some((s) => s.id === frame.segment), tilt = framed ? 0 : b.tilt ?? 0, lean = framed ? b.tilt ?? 0 : 0, t = (tilt * Math.PI) / 180;
@@ -190,8 +205,10 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   const par = ends ? Math.max(ends.eave, ends.ridge) : d.site.parapetMm ?? 0, parAt = (s: number) => (ends ? (s === ridge ? ends.ridge : ends.eave) : par);
   const pt = (s: number, off = 0): [number, number] => [(s - eave) * Math.cos(t) - off * Math.sin(t), hh + (s - eave) * Math.sin(t) + off * Math.cos(t)];
   const top = hh + L * Math.sin(t) + Math.max(par, stand + thick + (lean ? (rows[0][1] - rows[0][0]) * Math.sin((lean * Math.PI) / 180) : 0)) + 300, W = L * Math.cos(t);
+  const key = JSON.stringify([rows.map(([a, c]) => [Math.round((a - eave) / 10), Math.round((c - eave) / 10)]), Math.round(L / 10), tilt, lean, par, ends, !!edge]);
+  const draw = (names: string): Draft => {
   const p = new Pen();
-  const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${b.name}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
+  const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${names}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
     ["Muka tanah", "Dinding bangunan", survey.roofType === "Dak beton" ? "Pelat dak beton" : `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(par)}`] : [])], { dimsBelow: 3 });
   det.line("TANAH", [-600, 0], [W + 600, 0]);
   for (const s of [0, W]) det.rect("RANGKA", s - (s ? 150 : 0), 0, 150, s ? hh + L * Math.sin(t) - 150 : hh - 150);
@@ -218,6 +235,8 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   const missing: Gap[] = [...(height === null ? [{ text: "Tinggi atap, dari survey", to: "survey" as const }] : []), ...needs(d.site, ends ? "Jarak modul dari atap" : "Jarak modul dari atap dan tinggi parapet", ends ? ["standOffMm"] : ["standOffMm", "parapetMm"], "frameSource")];
   strip(p, [...(bld.ridgeM ? [`Tinggi nok diisi ${mmText(Math.round(bld.ridgeM * 1000))}; dari kemiringan dan panjang lereng blok ini ${mmText(height === null ? null : Math.round(hh + L * Math.sin(t)))}.`] : []), edge ? "Panjang atap diambil dari garis atap di layout." : "Garis atap belum digambar, ujung atap di potongan ini perkiraan 500 mm dari modul.", "Parapet 0 berarti tidak ada parapet. Isi 0 kalau memang tidak ada.", source("Sumber data potongan", d.site.frameSource)], missing);
   return sheet("roof-section", "PV-006", "Potongan atap dengan baris modul", p, missing);
+  };
+  return { key, draw };
 }
 
 /** The parapet across the low and the high end of the slope, from the edges that run across it. */
@@ -269,6 +288,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const last = setouts.filter((x) => x.type !== "Tabel").at(-1);
   if (plan.blocks.length > n && last) last.pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), ...roofSections(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
   return out.filter((x): x is Draft => !!x);
 }

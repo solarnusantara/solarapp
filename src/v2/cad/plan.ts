@@ -39,11 +39,6 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
     if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
-  if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
-    const a = p.at(e.a), b = p.at(e.b);
-    p.mLine("BATAS_AREA", [e.a, e.b]);
-    p.text((a.x + b.x) / 2, (a.y + b.y) / 2 - 1, e.label, { h: 2.2, a: "m", b: true, clear: true, rot: Math.abs(b.y - a.y) > Math.abs(b.x - a.x) ? -90 : undefined });
-  }
   if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
@@ -64,17 +59,23 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind !== "string") for (const b of plan.blocks) if (angled(b) && b.tilt && b.azimuth !== null) { const at = angleAt(p, b, o.north); taken.push({ x: at.x - 3.5, y: at.y - 1.8, w: 7, h: 3.6 }); }
   // And the number on the height dimension keeps its place.
   { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
+  // Ridge and gutter names: the middle of their edge, or along it where another name already stands.
+  if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
+    const a = p.at(e.a), b = p.at(e.b), up = Math.abs(b.y - a.y) > Math.abs(b.x - a.x), w = textW(e.label, 2.2, true);
+    p.mLine("BATAS_AREA", [e.a, e.b]);
+    const spot = place([0.5, 0.3, 0.7, 0.15, 0.85].map((f) => { const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f - 1; return up ? { x: x - 2.2, y: y - w / 2, w: 2.2, h: w } : { x: x - w / 2, y: y - 2.2, w, h: 2.2 }; }), taken);
+    if (spot) p.text(up ? spot.x + 2.2 : spot.x + w / 2, up ? spot.y + w / 2 : spot.y + 2.2, e.label, { h: 2.2, a: "m", b: true, clear: true, rot: up ? -90 : undefined });
+  }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
   if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
   if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
-    // The number stands at the longest leg, where equipment does not cover it.
-    const pts = c.points.map(p.at), long = pts.slice(1).reduce((best, q, i) => (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) > Math.hypot(pts[best + 1].x - pts[best].x, pts[best + 1].y - pts[best].y) ? i : best), 0), a = pts[long], b = pts[long + 1], t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
-    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2 }));
-    const spot = at.find((q) => free({ ...q, w, h: 2.6 }, taken)) ?? at[0];
-    taken.push({ ...spot, w, h: 2.6 });
-    p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
+    // The number stands at the longest leg with room for it. A cable with none goes unnamed here: it carries the number of its inverter.
+    const pts = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`, w = textW(t, 2.2);
+    const legs = pts.slice(1).map((b, i) => ({ a: pts[i], b })).sort((u, v) => Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y) - Math.hypot(u.b.x - u.a.x, u.b.y - u.a.y));
+    const spot = place(legs.flatMap(({ a, b }) => { const flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6, w, h: 2.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2, w, h: 2.6 })); }), taken);
+    if (spot) p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
   }
   if (kind !== "string") for (const b of plan.blocks) blockSign(p, b, o.north, angled(b));
   // Edges of roof and array in one chain, so the free border can be read as well as the size.
@@ -92,8 +93,16 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "layout" && !o.plain && plan.draw) emitCad(p, plan.draw);
 }
 
-interface Room { x: number; y: number; w: number; h: number }
+export interface Room { x: number; y: number; w: number; h: number }
 const free = (r: Room, taken: Room[]) => !taken.some((t) => r.x < t.x + t.w + 0.3 && r.x + r.w + 0.3 > t.x && r.y < t.y + t.h + 0.3 && r.y + r.h + 0.3 > t.y);
+/** The first of the places that nothing stands on, which it then holds; null when every one is taken. */
+export function place(spots: Room[], taken: Room[]): Room | null {
+  const r = spots.find((s) => free(s, taken)) ?? null;
+  if (r) taken.push(r);
+  return r;
+}
+/** Places round a point, the given one first, then ever further out. */
+export const around8 = (x: number, y: number, w: number, h: number, reach = 4): Room[] => Array.from({ length: reach + 1 }, (_, k) => k).flatMap((k) => (k ? [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [[0, 0]]).map(([i, j]) => ({ x: x - w / 2 + i * k * (w / 2 + 1), y: y - h / 2 + j * k * (h + 0.4), w, h })));
 
 /** Obstacle names, clear of the block letters with their arrows and of each other. */
 function keepoutNames(p: Pen, plan: Plan, north: number) {
