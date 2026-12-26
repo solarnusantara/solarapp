@@ -61,7 +61,7 @@ describe("cable schedule", () => {
     expect(here.length).toBeGreaterThan(0);
   });
   it("asks for nothing more once short circuit, inverter and site data are filled", () => {
-    const full = of(doc({}, { trafoKva: 1000, trafoUkPct: 5, lvmdpMainA: 1600, lvmdpBusA: 2000, dcIsolator: "Bawaan inverter", dcSpd: "Bawaan inverter", moduleMaxFuseA: 25, earthOhm: 2 }));
+    const full = of(doc({}, { trafoKva: 1000, trafoUkPct: 5, gridSkMva: 250, gridXr: 7, trafoPkKw: 10.5, trafoTapPct: 0, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, invFaultA: 180, lvmdpM: 40, lvmdpMainA: 1600, lvmdpBusA: 2000, dcIsolator: "Bawaan inverter", dcSpd: "Bawaan inverter", moduleMaxFuseA: 25, earthOhm: 2 }));
     const p = protection(full.d, full.rows, 0)!;
     expect([...p.dc, ...p.ac, ...p.earth].filter((r) => r.check === "need").map((r) => r.item)).toEqual([]);
   });

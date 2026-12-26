@@ -12,6 +12,8 @@ const numbered = (segments: FieldSegment[]) => { let id = 0; return segments.map
 export const standard = (): any => ({ settings: { system: "Rooftop", areaWidth: 90000, areaHeight: 60000 }, segments: numbered([seg("A", 5000, 5000, 56000, 15000, { azimuth: 90, tilt: 30 }), seg("B", 42000, 22000, 17000, 9000)]) });
 
 const SITE = { iscKa: 25, trafoKva: 1000, trafoUkPct: 5, lvmdpMainA: 1600, lvmdpBusA: 1600, lvmdpM: 45, earthing: "TN-S", dcIsolator: "Bawaan inverter", dcSpd: "Bawaan inverter, tipe II", dropRoute: "Dinding selatan", trayWmm: 300, trayHmm: 50, trayFillPct: 40, outsideTray: "Dalam konduit PVC", conduit: "32 mm", electrode: "Sisi selatan", peRoute: "Satu tray dengan kabel DC", earthRods: 3, earthMm2: 50, purlinDir: "Melintang lereng", purlinPitchMm: 1500, purlinFirstMm: 300, endOverhangMm: 50, cantileverPct: 33, maxRailM: 15, breakGapMm: 30, spliceClearMm: 100, railSource: "Manual uji", clampMinMm: 300, clampMaxMm: 400, midTorqueNm: 16, endTorqueNm: 16, standOffMm: 120, parapetMm: 900, frameSource: "Manual uji", lps: "Tidak ada" };
+/** What the grid study reads, all of it filled, with a switched capacitor so that its longest notes are printed. */
+const STUDY = { iscKaAt: "Di tegangan rendah", sourcePct: 104, sourceMinPct: 97, gridSkMva: 250, gridXr: 7, trafoPkKw: 10.5, trafoTapPct: 0, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 6, lvmdpIcuKa: 36, lvmdpIcwKa: 36, lvmdpIpkKa: 75, acdbBusA: 1250, acdbIcuKa: 36, acdbIcwKa: 36, acdbIpkKa: 75, capKvar: 300, capSteps: 6, loadPeakKw: 600, loadNormalKw: 380, loadDayMinKw: 60, loadPf: 0.85, exportKw: 0, invFaultA: 180, invPf: 1, harmSpectrum: "3=0,4; 5=2,6; 7=1,8; 11=1,1; 13=0,8; 17=0,5; 19=0,4; 23=0,3; 25=0,2; 2-50=0", harmSource: "Laporan uji pabrik nomor contoh", invThdPct: 3.6, uvV: 340, ovV: 440, ufHz: 49, ofHz: 51, rideThrough: "Sesuai setelan pabrik" };
 const coef = (uplift: number) => ({ down: 0.5, shear: 0.2, uplift });
 /** A long industrial roof with everything the mounting, safety and hand-over sheets can show. */
 export const rich = (): any => ({
@@ -20,7 +22,7 @@ export const rich = (): any => ({
     system: "Rooftop", areaWidth: 61200, areaHeight: 31200,
     survey: { roofType: "Metal, bentang lebar", heightM: 8, capacityKnM2: 0.25, lvmdp: "Ruang panel", supplyKva: 1100, supply: "400 V, 3 fase" },
     mounting: { supportSpacingM: 1.4, railKgPerM: 0.9, windMs: 35, heightM: 8, exposure: "C" },
-    siteData: SITE, building: { ridgeM: 10.65, gutterM: 7.8 },
+    siteData: { ...SITE, ...STUDY }, building: { ridgeM: 10.65, gutterM: 7.8 },
     rules: { edgeM: 0.5, pathM: 0.6, maxArrayM: 30, fallM: 2, parapetSafeMm: 1100, padEdgeM: 1 },
     ballast: { per: { interior: 4, corner: 2, edge: 3 }, pad: "Karet EPDM 10 mm" },
     roofZones: { ballastKg: 20, edgeSpacingM: 1, cornerSpacingM: 0.7, spacingSource: "Ahli uji", coef: { interior: coef(1.3), edge: coef(1.8), corner: coef(2.6) }, edgeM: 1.5, coefSource: "Ahli uji", windSource: "Peta uji", clampUpliftN: 1500, clampShearN: 800, clampSource: "Datasheet uji", capacitySource: "Ahli uji", friction: 0.5, safety: 1.5 },

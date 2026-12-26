@@ -8,6 +8,7 @@ import DeckScreen from "./DeckScreen";
 import DrawingsScreen from "./DrawingsScreen";
 import EconomicsScreen from "./EconomicsScreen";
 import EnergyScreen from "./EnergyScreen";
+import KajianScreen from "./KajianScreen";
 import { CableScreen, ProtectionScreen, SldScreen, StringScreen } from "./ElectricalScreens";
 import Home from "./Home";
 import LoadScreen from "./LoadScreen";
@@ -71,6 +72,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "stringtest": return <StringTestScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "drone": return <DroneScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "asbuilt": return <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
+    case "kajian": return <KajianScreen data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
     case "mounting": return <MountingScreen data={p.data} go={p.go} />;
     default: return null;

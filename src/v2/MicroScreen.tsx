@@ -7,7 +7,7 @@ import { PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
 import { num } from "./format";
 import LightningPanel from "./LightningPanel";
 import MlpePanel, { MicroResult } from "./MlpePanel";
-import { breaking } from "./siteData";
+import { dutyOf, icuText } from "./grid/fault";
 import type { ModuleId } from "./steps";
 import { Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -25,7 +25,7 @@ export default function MicroScreen({ data, go, title }: Props) {
       <Section title="Pemutus di ACDB">
         <Table label="Pemutus" rowKey={(r) => r.tag} empty="Isi data mikroinverter di layar String."
           rows={[...m.branches.map((b) => ({ tag: `QB${b.no}`, what: `Cabang ${b.no}, ${num(b.units.length)} unit`, amps: b.currentA, pick: b.breakerA })), { tag: "QA0", what: "Incomer ACDB", amps: m.busyA || null, pick: m.incomerA }]}
-          cols={[{ head: "Kode", cell: (r) => r.tag }, { head: "Untuk", cell: (r) => r.what }, { head: "Arus", right: true, cell: (r) => v(r.amps, 1, "A") }, { head: "Pemutus", right: true, cell: (r) => v(r.pick, 0, "A") }, { head: "Kapasitas putus", cell: () => breaking(data.design.site, m.vac ?? 0) }]} />
+          cols={[{ head: "Kode", cell: (r) => r.tag }, { head: "Untuk", cell: (r) => r.what }, { head: "Arus", right: true, cell: (r) => v(r.amps, 1, "A") }, { head: "Pemutus", right: true, cell: (r) => v(r.pick, 0, "A") }, { head: "Kapasitas putus", cell: () => icuText(dutyOf(data.design, undefined, m.vac ?? 0)) }]} />
       </Section>
     </Screen>
   );

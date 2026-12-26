@@ -3,14 +3,14 @@ import { cablePath } from "../../pv/cableRoute";
 import type { ElectricalSolution } from "../../electricalEngine";
 import { dcPeakV, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
-import { BUILT_IN, breaking, type SiteData } from "../siteData";
+import { BUILT_IN, type SiteData } from "../siteData";
 import { wrapCell, type Pen } from "./pen";
 import { lightning } from "../lightning";
 import type { Join } from "../joins";
 import { stringsText, type StringPlan } from "./strings";
 
 export const PER_SHEET = 5;
-export interface SldInput { joins?: Join[]; rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; site: SiteData; /** AC panel to the main panel, once its length is known. */ service: ServiceCable | null; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
+export interface SldInput { joins?: Join[]; rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; site: SiteData; /** The breaking capacity to buy for this panel. */ icu: string; /** AC panel to the main panel, once its length is known. */ service: ServiceCable | null; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
 const mm2 = (v: number) => num(v, v % 1 ? 1 : 0);
 export const tag = (r: InverterRow) => r.label.replace("INV-", "");
 
@@ -40,13 +40,13 @@ export const SYMBOL = {
 const cores = (p: Pen, x: number, y: number, n: string) => { p.line("SIMBOL", [x - 1.4, y + 1.4], [x + 1.4, y - 1.4]); p.text(x + 2, y - 0.2, n, { h: 1.8 }); };
 
 const X0 = 24, X1 = 296, BUS = 150, PE_BAR = 179;
-export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service, joins = [] }: SldInput) {
+export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, icu, service, joins = [] }: SldInput) {
   const tray = site.trayWmm && site.trayHmm ? `tray ${num(site.trayWmm)}×${num(site.trayHmm)}` : "tray belum diukur", out = site.outsideTray ? `${site.outsideTray.toLowerCase().replace("pvc", "PVC").replace("dalam ", "")}${site.conduit ? ` ${site.conduit}` : ""}` : "sisanya belum dipilih";
   // What each cable is and what it lies in.
   const laid = (type: string, inTray: boolean | undefined) => `${type}, ${inTray ? tray : out}`;
   const acTray = (r: InverterRow) => { const a = s.inverterPins[r.index], b = s.acPanels[r.panel]; return a && b ? cablePath(a, b, s.trays).tray : false; };
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
-  const inc = prot[rows[0].index], opt = s.optimiser, dcPeak = `${num(dcPeakV(s), 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
+  const inc = prot[rows[0].index], opt = s.optimiser, dcPeak = `${num(dcPeakV(s), 0)} V`, known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
     const from = p.ents.length;
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
