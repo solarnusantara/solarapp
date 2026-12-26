@@ -10,7 +10,7 @@ export function monthDays(hoursSimulated: number): number[] {
   return [31, hoursSimulated === 8784 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 }
 
-export function simResponseToYield(sim: HourlySimResponse, lat: number, lng: number, tariffIdr = 1114.74): SolarYieldResult {
+export function simResponseToYield(sim: HourlySimResponse, lat: number, lng: number, tariffIdr = NaN): SolarYieldResult {
   const days = monthDays(sim.hoursSimulated);
   const annualEnergyMwh = Number((sim.energyAcKwh / 1000).toFixed(1));
   const l = sim.losses;

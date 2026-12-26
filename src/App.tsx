@@ -39,7 +39,7 @@ const VALID_MODULES = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site", "kajian"
+  "location", "string", "battery", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site", "kajian"
 ] as const satisfies readonly ModuleId[];
 const isModule = (id: string): id is ModuleId => (VALID_MODULES as readonly string[]).includes(id);
 // Fails to compile when a screen is added and its address would open another one.

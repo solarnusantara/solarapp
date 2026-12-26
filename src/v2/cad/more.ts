@@ -274,7 +274,7 @@ function materialSheets(c: MoreInput): MoreSheet[] {
 // Hand-over documents ------------------------------------------------------------------------------
 export interface Equip { id: string; item: string; type: string; qty: string; brand: string; origin: string; year: string }
 export function equipmentList({ design: d, layout }: Pick<MoreInput, "design" | "layout">): Equip[] {
-  return designLines(d, layout).filter((l) => ["PV Module", "Inverter", "Cable", "Electrical"].includes(l.category)).map((l) => {
+  return designLines(d, layout).filter((l) => ["PV Module", "Inverter", "Battery", "Cable", "Electrical"].includes(l.category)).map((l) => {
     const e = equipmentOf(layout, l.id), known = l.id === "sync-pv" ? d.module?.manufacturer : l.id === "sync-inv-1" ? d.solution?.inverter.manufacturer : l.id === "sync-inv-2" ? d.solution?.secondaryInverter?.manufacturer : undefined;
     return { id: l.id, item: CATEGORY[l.category] ?? l.category, type: l.description, qty: l.quantity === null ? "" : `${l.quantity} ${l.unit}`, brand: e.brand ?? known ?? "", origin: e.origin ?? "", year: e.year ?? "" };
   });

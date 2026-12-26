@@ -50,6 +50,8 @@ const PLACES: Place[] = [
   { label: "Aliran daya dan hubung singkat", to: "kajian", words: "kajian pln load flow short circuit kA daya balik ekspor" },
   { label: "Harmonisa dan TDD", to: "kajian", words: "harmonic thdi resonansi kapasitor" },
   { label: "Label dan penanda kabel", to: "sld", at: "Label dan penanda kabel", words: "tag marker cetak stiker" },
+  { label: "Baterai dan pangkas beban puncak", to: "battery", words: "bess battery storage peak shaving simpan energi cadangan padam ups hybrid wbp" },
+  { label: "Taruh kabinet baterai di denah", to: "layout", press: ["Kabel"], words: "bess lokasi posisi jarak bebas" },
   { label: "Penampang kabel string", to: "cable", at: "Penampang kabel string", words: "drop tegangan voltage kha" },
   { label: "Kop gambar, logo dan pemeriksa", to: "cad", at: "Kop gambar", words: "title block etiket perusahaan" },
   { label: "Ukuran kertas dan warna cetak", to: "cad", at: "Pilihan cetak", words: "a1 a2 a3 a4 pdf plot print" },

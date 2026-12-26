@@ -392,8 +392,6 @@ const DEFAULT_INDONESIA_GHI = [4.58, 4.39, 4.97, 4.97, 4.83, 4.71, 4.99, 5.53, 5
 
 const DEFAULT_INDONESIA_TEMP = [24.4, 24.3, 24.6, 25.0, 25.1, 24.6, 24.1, 24.2, 25.0, 25.6, 25.4, 24.7];
 
-const TARIF_PLN_INDUSTRI_IDR = 1114.74; // Tarif I-3 / TM per kWh reguler PLN
-
 const EMISI_GRID_JAWA_BALI = 0.809; // ton CO₂ / MWh (faktor emisi ESDM)
 
 
@@ -547,14 +545,15 @@ export async function fetchSolarClimatology(
   }
 
   const carbonOffsetTons = Math.round(annualEnergyMwh * EMISI_GRID_JAWA_BALI * 10) / 10;
-  const annualSavingsIdr = Math.round(annualEnergyMwh * 1000 * TARIF_PLN_INDUSTRI_IDR);
+  // The price follows the customer's class, which this function does not know; no page prints this.
+  const annualSavingsIdr = NaN;
 
   // Month-by-month calculation
   const monthly: MonthlySolarData[] = monthlyGhi.map((ghi, idx) => {
     const days = DAYS_IN_MONTH[idx];
     const dailyEnergyKwh = Math.round(capacityKwp * ghi * pr * 10) / 10;
     const monthlyEnergyKwh = Math.round(dailyEnergyKwh * days);
-    const savingsIdr = Math.round(monthlyEnergyKwh * TARIF_PLN_INDUSTRI_IDR);
+    const savingsIdr = NaN;
     return {
       month: MONTH_FULL[idx],
       monthIndex: idx,

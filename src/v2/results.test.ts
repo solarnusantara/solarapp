@@ -24,7 +24,7 @@ describe("economics", () => {
     expect(economics(1000, { ...flat, capexIdr: 20_000_000 }).paybackYears).toBeNull();
   });
   it("keeps a stored zero but not a missing or absurd value", () => {
-    expect(assumptionsFrom({ escalationPct: 0, tariffIdr: 0, lifetimeYears: 90 } as any)).toMatchObject({ escalationPct: 0, tariffIdr: 1114.74, lifetimeYears: 35, omPct: 1 });
+    expect(assumptionsFrom({ escalationPct: 0, tariffIdr: 0, lifetimeYears: 90 } as any)).toMatchObject({ escalationPct: 0, tariffIdr: null, lifetimeYears: 35, omPct: 1 });
   });
 });
 

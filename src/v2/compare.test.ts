@@ -3,6 +3,8 @@ import type { Project } from "../api";
 import { copyName, copyProject, filesIn, layoutFor } from "./copyProject";
 import { deriveDesign } from "./design";
 import { economics, DEFAULT_ASSUMPTIONS } from "./economics";
+
+const priced = { ...DEFAULT_ASSUMPTIONS, tariffIdr: 1000 };
 import { unfair, type Evaluation } from "./evaluate";
 import { totalOf } from "./load";
 import { sampleBills, sampleLayout, sampleLoad } from "./sample";
@@ -81,7 +83,7 @@ describe("comparing", () => {
     expect(unfair([e({}), e({ selfUse: {} })])).toHaveLength(1);
   });
   it("values only what is used on site, and leaves the energy itself alone", () => {
-    const all = economics(1000, DEFAULT_ASSUMPTIONS), half = economics(1000, DEFAULT_ASSUMPTIONS, 0.5);
+    const all = economics(1000, priced), half = economics(1000, priced, 0.5);
     expect(half.years[0].savings).toBeCloseTo(all.years[0].savings / 2, 9);
     expect(half.years[4].kwh).toBe(all.years[4].kwh);
   });

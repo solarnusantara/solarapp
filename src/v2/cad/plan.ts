@@ -17,7 +17,7 @@ interface Area { x: number; y: number; w: number; h: number }
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
 /** Which placed things belong on which plan. */
-const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder"], earth: ["electrode", "airTerminal", "downLead"] };
+const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder", "battery"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder", "battery"], earth: ["electrode", "airTerminal", "downLead"] };
 const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
 export function extent(plan: Plan, kind: PlanKind) {
   const free = kind === "layout" && plan.draw ? extentOf(plan.draw) : null, more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
@@ -54,6 +54,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
   if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
+  // Battery cabinets at their datasheet size, with the free space the datasheet asks for.
+  const bat = plan.battery, at = pinsFor(plan, kind).find((q) => q.kind === "battery");
+  if (bat?.size && at) {
+    const w = bat.size.w * bat.count, h = bat.size.d, c = bat.clear, x = at.x - w / 2, y = at.y - h / 2;
+    p.mBox("INVERTER", { x, y, w, h });
+    if (c) p.mLine("BELUM_ADA", [{ x: x - c.side, y: y - c.back }, { x: x + w + c.side, y: y - c.back }, { x: x + w + c.side, y: y + h + c.front }, { x: x - c.side, y: y + h + c.front }], true);
+  }
   // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
   const same = plan.blocks.every((b) => b.tilt === plan.blocks[0]?.tilt && b.azimuth === plan.blocks[0]?.azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
   const angled = (b: Block) => (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24);
@@ -72,6 +79,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
   // Names and tags go on last, each looking for room round everything already written, the block signs and their arrows.
   const taken: Room[] = occupied(p.ents);
+  if (bat?.size && at) { const w = bat.size.w * bat.count, h = bat.size.d; taken.push({ x: p.X(at.x - w / 2), y: p.Y(at.y - h / 2), w: p.X(at.x + w / 2) - p.X(at.x - w / 2), h: p.Y(at.y + h / 2) - p.Y(at.y - h / 2) }); }
   // Ridge and gutter names: the middle of their edge, or along it where another name already stands.
   if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
     const a = p.at(e.a), b = p.at(e.b), up = Math.abs(b.y - a.y) > Math.abs(b.x - a.x), w = textW(e.label, 2.2, true);

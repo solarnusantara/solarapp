@@ -1,6 +1,6 @@
 // Reading what a project has stored. A failed read must never look like "nothing stored yet",
 // because the next save would then write over prices and assumptions that are still on the server.
-import type { EconomicsData } from "../api";
+import type { EconomicsData, PowerCalculatorData } from "../api";
 import type { BoqItem } from "./boq";
 
 export async function read(url: string): Promise<any> {
@@ -19,4 +19,10 @@ export async function readEconomics(id: string): Promise<EconomicsData | null> {
   const d = await read(`/api/design/economics/${encodeURIComponent(id)}`);
   if (d?.ok !== true) throw new Error("economics not readable");
   return d.economics ?? null;
+}
+/** The Kalkulator daya as stored; null when the project has none. A failed read throws, like the others. */
+export async function readCalculator(id: string): Promise<PowerCalculatorData | null> {
+  const d = await read(`/api/design/calculator/${encodeURIComponent(id)}`);
+  if (d?.ok !== true) throw new Error("calculator not readable");
+  return d.calculator ?? null;
 }

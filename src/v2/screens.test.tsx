@@ -4,6 +4,7 @@ import type { Project, SonusUser } from "../api";
 import PVLayout from "../PVLayout";
 import PVLayout3D from "../PVLayout3D";
 import AsBuiltScreen from "./AsBuiltScreen";
+import BatteryScreen from "./BatteryScreen";
 import BoqScreen from "./BoqScreen";
 import CalcScreen from "./CalcScreen";
 import CalculatorScreen from "./CalculatorScreen";
@@ -33,7 +34,7 @@ const SHOWS: Record<ModuleId, unknown> = {
   dashboard: Home, projects: Home, components: CatalogScreen, tools: Tools, tray: Tools, breaker: Tools, settings: SettingsScreen, admin: AdminStudio,
   location: LocationScreen, survey: SurveyScreen, site: SiteDataScreen, calculator: CalculatorScreen,
   layout: PVLayout, drone: DroneScreen, layout3d: PVLayout3D, mounting: MountingScreen, structure: LoadScreen,
-  string: StringScreen, electrical: StringScreen, cable: CableScreen, protection: ProtectionScreen, sld: SldScreen, kajian: KajianScreen, stringtest: StringTestScreen,
+  string: StringScreen, electrical: StringScreen, battery: BatteryScreen, cable: CableScreen, protection: ProtectionScreen, sld: SldScreen, kajian: KajianScreen, stringtest: StringTestScreen,
   energy: EnergyScreen, economics: EconomicsScreen, boq: BoqScreen, cad: DrawingsScreen, asbuilt: AsBuiltScreen, report: ReportScreen, proposal: DeckScreen, calc: CalcScreen,
 };
 const modules = Object.keys(SHOWS) as ModuleId[];

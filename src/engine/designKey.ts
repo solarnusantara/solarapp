@@ -35,13 +35,15 @@ export function designKey(layout: any): string {
     ...roofKey(layout),
     ...(layout.settings?.siteData?.mlpe ? [((s: any) => [s.mlpe, n(s.microPer), n(s.microW), n(s.microEff), n(s.microVac), n(s.optPer), n(s.optEff)])(layout.settings.siteData)] : []),
   ];
-  // Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question.
-  const text = JSON.stringify(parts);
+  return `1-${hashOf(JSON.stringify(parts))}`;
+}
+/** Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question. */
+export function hashOf(text: string): string {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
   b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return `1-${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
+  return `${(b >>> 0).toString(16).padStart(8, "0")}${(a >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 /** One square of the coarsest weather data (NASA POWER) is about 55 km; beyond twice that it is the weather of another place. */

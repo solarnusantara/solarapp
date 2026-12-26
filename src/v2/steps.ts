@@ -3,7 +3,7 @@ export type ModuleId =
   | "dashboard" | "projects" | "calculator" | "layout" | "layout3d" | "electrical" | "cable" | "protection"
   | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report"
   | "components" | "settings" | "admin"
-  | "location" | "string" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone" | "site" | "kajian";
+  | "location" | "string" | "battery" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone" | "site" | "kajian";
 
 export type StepId = "lokasi" | "layout" | "listrik" | "hasil";
 export interface Tab { id: ModuleId; label: string }
@@ -27,6 +27,7 @@ export const STEPS: readonly Step[] = [
     { id: "string", label: "String" },
     { id: "cable", label: "Kabel" },
     { id: "protection", label: "Proteksi dan grounding" },
+    { id: "battery", label: "Baterai" },
     { id: "sld", label: "SLD" },
     { id: "kajian", label: "Kajian PLN" },
     { id: "stringtest", label: "Uji string" },

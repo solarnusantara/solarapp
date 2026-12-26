@@ -28,6 +28,8 @@ export const rich = (): any => ({
     roofZones: { ballastKg: 20, edgeSpacingM: 1, cornerSpacingM: 0.7, spacingSource: "Ahli uji", coef: { interior: coef(1.3), edge: coef(1.8), corner: coef(2.6) }, edgeM: 1.5, coefSource: "Ahli uji", windSource: "Peta uji", clampUpliftN: 1500, clampShearN: 800, clampSource: "Datasheet uji", capacitySource: "Ahli uji", friction: 0.5, safety: 1.5 },
     ladder: { widthMm: 400, rungMm: 300, topMm: 1100, type: "rail" },
     members: { column: "SHS 40x40x2", footingL: 400 },
+    // A battery with cabinets and free space, so its box, notes, single line and quantities are on the sheets too.
+    battery: { goal: "peak", count: 3, coupling: "ac", target: { mode: "pct", value: 80 }, unit: { name: "Baterai uji 100 kWh dengan nama datasheet yang panjang", source: "Datasheet uji", chemistry: "lfp", kwh: 100, chargeKw: 50, dischargeKw: 50, socMin: 5, socMax: 95, rtePct: 91, acVoltage: 400, acCurrentA: 76, phases: 3, widthMm: 1200, depthMm: 900, heightMm: 2000, weightKg: 1200, clearFrontMm: 1000, clearSideMm: 300, clearBackMm: 100, priceIdr: 500_000_000 } },
   },
   segments: numbered([
     seg("A", 600, 600, 60000, 15000, { moduleWidth: 2278, parapets: [900, 900, 900, 900] } as never),
@@ -35,7 +37,7 @@ export const rich = (): any => ({
   ]),
   electricalConfig: { mdpPin: { x: 46000, y: 32500, userDragged: true } },
   obstacles: [{ id: 1, x: 34949, y: 7979, w: 1204, h: 1205, heightM: 1.04, label: "Ventilasi", visible: true }],
-  sitePins: [{ id: "p1", kind: "access", x: 2000, y: 31000, note: "Gerbang" }, { id: "p2", kind: "road", x: 30000, y: 36000, note: "Jalan lingkungan" }],
+  sitePins: [{ id: "p1", kind: "access", x: 2000, y: 31000, note: "Gerbang" }, { id: "p2", kind: "road", x: 30000, y: 36000, note: "Jalan lingkungan" }, { id: "p3", kind: "battery", x: 52000, y: 32500 }],
 });
 
 const small = (site: object) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp: 100, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };

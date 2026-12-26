@@ -3,12 +3,16 @@ import { Pencil, Printer } from "lucide-react";
 import * as api from "../api";
 import type { EconomicsData } from "../api";
 import { designLines, mergeBoq, type BoqItem } from "./boq";
+import { useBattery } from "./batteryStore";
+import { pvSaving } from "./pvSaving";
 import { calculatorOf } from "./calculator";
 import { DeckViewContext, SlideView, elementsOf } from "./DeckElements";
 import { EditBar, Handles, elementAt } from "./DeckEditor";
 import { designOnly, mergeEdit, staleEdits, type DeckEdit } from "./deckEdits";
 import { FIXED, DECK_CSS, deckSlides } from "./DeckPages";
 import { useAccount, useBrand } from "./account";
+import { assumptionsFrom } from "./economics";
+import { useTariff } from "./useTariff";
 import { SOURCE, boqCost, deckFacts, deckFlow, deckGaps, deckMeta, projectValue, type DeckMeta, type FlowState } from "./deck";
 import { planOf } from "./drawings";
 import { fileUrl, putFile } from "./files";
@@ -29,6 +33,7 @@ import { readBoq, readEconomics } from "./stored";
 import { surveyOf } from "./survey";
 import { Empty, Screen, Section, Status, Title, type Tone } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { useBatteryPrint } from "./BatterySections";
 import { whenRead } from "./whenRead";
 
 interface Stored { id: string; economics: EconomicsData | null; boq: BoqItem[]; bills: api.PowerCalculatorData | null }
@@ -80,6 +85,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
     return () => o.disconnect();
   }, [shown]);
 
+  const battery = useBatteryPrint(data), study = useBattery(data).result, tariff = useTariff(data.project, data.layout, data.engineResult);
   if (!e || !(d.solution || d.micro) || !plan || !project || !layout) return (
     <Screen label="Proposal"><Title>Proposal indikatif</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan proposal" body="Menunggu energi dari simulasi." />
@@ -92,7 +98,8 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const deck = deckMeta(layout), report = reportMeta(layout), survey = surveyOf(layout);
   const bills = read?.bills ? calculatorOf(read.bills, project) : null;
   const boq = read && boqCost(mergeBoq(lines, read.boq)), value = projectValue(deck, boq, read?.economics?.capexIdr ?? null);
-  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, tariffIdr: read?.economics?.tariffIdr ?? null, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
+  const saving = read ? pvSaving({ annualKwh: e.p50Kwh, share: data.selfUse?.share, typed: assumptionsFrom(read.economics).tariffIdr, pln: tariff.pln, battery: study }) : null;
+  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, saving, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
 
   const view = picturesOf(layout).find((p) => p.kind === "view" && p.modules === d.modules), viewSrc = view ? fileUrl(project.id, view.id) : null;
   // Without a cropped map picture the coordinates are enough for a plain one.
@@ -103,11 +110,14 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const site = sites.find((x) => x.id === deck.picture) ?? sites.find((x) => x.id === wide?.id) ?? sites.find((x) => x.id === "map" || x.id === "view");
   const part = d.ground ? groundParts(layout, d).reduce((p, q) => (q.slopeM > p.slopeM ? q : p)) : null, section = part && sectionOf(part, mountingInputs(layout));
 
-  const slides = deckSlides({ brand, facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null });
+  const slides = deckSlides({ brand, facts, deck, docNo: report.no, layout, ground: d.ground, modules: d.modules, dcKwp: d.dcKwp, satellite, site: site?.src ?? null, view: viewSrc, plan, section, valueIdr: value?.idr ?? null, battery });
   const kept = slides.filter((s) => FIXED.has(s.key) || !deck.hidden.includes(s.key));
   // A string the inverter cannot take must not reach a client as a finished design.
   const unsafe = (d.solution?.validations ?? d.micro!.checks).filter((v) => v.status === "fail");
   const gaps = read ? deckGaps({ facts, deck, report, value, section: !!section, ground: d.ground, sitePicture: !!site || !!satellite, starter, unsafe }) : [];
+  if (saving && saving.state !== "ok") gaps.push({ id: "tariff", text: `Hemat tidak ditulis: ${saving.why}.`, to: study.state === "none" ? "economics" : "battery" });
+  if (battery && !battery.ready) gaps.push({ id: "battery", text: "Hasil baterai belum mutakhir, jadi angkanya tidak ditulis.", to: "battery" });
+  if (battery && value?.source === "capex") gaps.push({ id: "battery-value", text: "Nilai proyek dari capex PLTS di Ekonomi, belum termasuk baterai.", to: "economics" });
   const flow = deckFlow({ billsKwp: bills ? sizeSystems(bills, sizingInputs(layout)).systems?.[topologyOf(project.connection_type)].kwp ?? null : null, plnId: bills?.plnId ?? "", modules: d.modules, dcKwp: d.dcKwp, energyMwh: e.p50Kwh / 1000, boq, value });
 
   // The solver falls back to another inverter when the chosen one is not in the catalogue; that must not reach a client.

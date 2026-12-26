@@ -4,6 +4,7 @@ import AdminStudio from "../AdminStudio";
 import PVLayout from "../PVLayout";
 import PVLayout3D from "../PVLayout3D";
 import type { Project, SonusUser } from "../api";
+import BatteryScreen from "./BatteryScreen";
 import BoqScreen from "./BoqScreen";
 import CalcScreen from "./CalcScreen";
 import CalculatorScreen from "./CalculatorScreen";
@@ -89,6 +90,7 @@ export function screenFor(p: ScreenProps): ReactElement {
     case "stringtest": return <StringTestScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "drone": return <DroneScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "asbuilt": return <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
+    case "battery": return <BatteryScreen key={p.data.project?.id} data={p.data} go={p.go} />;
     case "kajian": return <KajianScreen data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
     case "mounting": return <MountingScreen data={p.data} go={p.go} />;

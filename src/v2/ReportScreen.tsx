@@ -1,9 +1,14 @@
+import { useBatteryPrint } from "./BatterySections";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Printer } from "lucide-react";
 import { whenRead } from "./whenRead";
 import { PAPER_CSS, PlanDrawing } from "./DrawingsScreen";
 import { fitScale, planOf } from "./drawings";
+import { BILL_LEAVES_OUT } from "./battery";
+import { useBattery } from "./batteryStore";
+import { pvSaving } from "./pvSaving";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
+import { useTariff } from "./useTariff";
 import { inverterRows, type InverterRow } from "./electrical";
 import MicroReport, { microElectrical } from "./MicroReport";
 import { MONTHS, dateTime, isNum, num, rupiah, shortName, signedPct } from "./format";
@@ -45,7 +50,7 @@ export const CSS = `
 .rp .cover img{height:128mm;margin:0 0 12mm}.rp .cover h1{font-size:30pt}.rp .cover .sub{font-size:14pt}.rp .cover .nums{margin-top:12mm}.rp .cover .nums dd{font-size:14pt}
 ${PAPER_CSS}`;
 /** Pages a person can leave out. The summary and the basis of the numbers always stay. */
-const OPTIONAL: Array<[string, string]> = [["cover", "Sampul"], ["map", "Lokasi"], ["view", "Gambar 3D"], ["shade", "Bayangan"], ["energy", "Energi"], ["heat", "Produksi per jam"], ["plan", "Tata letak"], ["segments", "Segmen"], ["electrical", "Listrik"], ["voltage", "Tegangan string"], ["mounting", "Struktur"], ["money", "Ekonomi"], ["years", "Proyeksi tahunan"]];
+const OPTIONAL: Array<[string, string]> = [["cover", "Sampul"], ["map", "Lokasi"], ["view", "Gambar 3D"], ["shade", "Bayangan"], ["energy", "Energi"], ["heat", "Produksi per jam"], ["plan", "Tata letak"], ["segments", "Segmen"], ["electrical", "Listrik"], ["voltage", "Tegangan string"], ["mounting", "Struktur"], ["money", "Ekonomi"], ["battery", "Baterai"], ["years", "Proyeksi tahunan"]];
 
 type Cell = ReactNode;
 const T = ({ head, rows, right = [], total }: { head: string[]; rows: Cell[][]; right?: number[]; total?: Cell[] }) => (
@@ -87,6 +92,7 @@ function PrSection({ saved, simPct, onSave }: { saved: Partial<ReportPr> | undef
 export default function ReportScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { project, design: d, forReport: e, layout, session, warnings } = data, id = project?.id ?? null;
   const [money, setMoney] = useState<{ id: string; a: Assumptions } | "failed" | null>(null);
+  const tariff = useTariff(data.project, data.layout, data.engineResult), study = useBattery(data).result;
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const sheets = useRef<HTMLDivElement>(null);
@@ -97,6 +103,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     return whenRead(readEconomics(id), (x) => setMoney({ id, a: assumptionsFrom(x) }), () => setMoney("failed"));
   }, [id, tick]);
   const plan = useMemo(() => planOf(d, layout), [d, layout]);
+  const battery = useBatteryPrint(data);
   const rows = useMemo(() => inverterRows(d), [d]);
   const openComments = Object.values(redlinesOf((layout as any)?.redlines)).filter(isOpen).length;
   const m = reportMeta(layout), s = d.solution, showPr = m.pr.mode !== "hidden";
@@ -118,7 +125,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     </Screen>
   );
 
-  const a = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
+  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, share: use?.share, typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
   const p90 = e.pValues.find((p) => p.p === 90)?.kwh;
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -132,7 +139,8 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const roofPhoto = surveyOf(layout).photos?.find((p) => p.slot === "roof");
   const covers = [...(view ? [{ id: "view", label: "Gambar 3D", src: fileUrl(project.id, view.id) }] : []), ...(roofPhoto ? [{ id: "photo", label: "Foto atap dari survey", src: fileUrl(project.id, roofPhoto.id) }] : []), ...(hasSiteMap(layout) ? [{ id: "map", label: "Citra satelit", src: layout.backgroundImage! }] : [])];
   const cover = covers.find((c) => c.id === m.cover) ?? covers[0];
-  const assumed = a ?? DEFAULT_ASSUMPTIONS, future = economics(e.p50Kwh, assumed).years, tons = (kwh: number) => (m.co2 === null ? null : (kwh / 1000) * m.co2);
+  // The projection below uses energy only, so it needs no price.
+  const assumed = a ?? { ...(typed ?? DEFAULT_ASSUMPTIONS), tariffIdr: 0 }, future = economics(e.p50Kwh, assumed).years, tons = (kwh: number) => (m.co2 === null ? null : (kwh / 1000) * m.co2);
   const sun = future.reduce((n, y) => n + y.kwh, 0), half = Math.ceil(future.length / 2);
 
   const all: Array<{ key?: string; title: string; body: ReactNode }> = [];
@@ -220,11 +228,19 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <p className="note">{d.ground ? "Rangka, tiang dan fondasi" : "Kekuatan atap"} harus dibuktikan ahli struktur. Tanda - berarti datanya belum ada.</p>
   </> });
   if (a && eco) pages.push({ key: "money", title: "Ekonomi", body: <>
-    <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun</p>
+    <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun. Dasar hemat: {saving?.state === "ok" ? saving.basis : ""}.</p>
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-    <h2>Asumsi</h2><Pairs rows={[["Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
+    <h2>Asumsi</h2><Pairs rows={[[saving?.state === "ok" && saving.engine ? "Setara tarif, dari tagihan mesin hitung" : "Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
-    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.</p>
+    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
+  </> });
+  if (battery) pages.push({ key: "battery", title: "Baterai", body: <>
+    <h1>Baterai</h1><p className="sub">Tambahan di atas PLTS; halaman lain di laporan ini untuk PLTS saja</p><div style={{ height: "5mm" }} />
+    {/* Whole sentences: these cells wrap, unlike the number tables elsewhere. */}
+    <table><tbody>{battery.rows.filter(([k]) => k && k !== "Catatan mesin hitung").map(([k, v]) => <tr key={k}><td style={{ width: "34%" }}>{k}</td><td style={{ whiteSpace: "normal" }}>{v}</td></tr>)}</tbody></table>
+    {battery.rows.filter(([k]) => !k || k === "Catatan mesin hitung").map(([, w]) => <p key={w} className="note">{w}</p>)}
+    <p className="note">{battery.ready ? "Dihitung jam demi jam dengan data beban terukur oleh mesin hitung. Hemat adalah selisih tagihan dengan dan tanpa baterai; balik modal adalah perkiraan dari tahun pertama. Puncak dan hari gagal berlaku untuk data beban itu, bukan jaminan." : "Hasil baterai untuk desain ini belum dihitung, jadi belum ada angka energi atau rupiah."}</p>
+    <p className="note">Persyaratan kebakaran dan ventilasi ruang baterai ditetapkan dari datasheet dan ahli proteksi kebakaran sebelum pemasangan.</p>
   </> });
   const yearTable = (list: typeof future) => <T head={["Tahun", "Energi, MWh", "Dari tahun 1", ...(m.co2 !== null ? ["CO₂, ton"] : [])]} right={[1, 2, 3]} rows={list.map((y) => [y.year, num(y.kwh / 1000, 1), `${num((y.kwh / e.p50Kwh) * 100, 1)} %`, ...(m.co2 !== null ? [num(tons(y.kwh), 0)] : [])])} />;
   pages.push({ key: "years", title: "Proyeksi tahunan", body: <>
@@ -255,6 +271,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const side = (
     <>
       <button type="button" className="s2-btn is-primary is-wide" disabled={busy || money === "failed"} onClick={print}><Printer size={14} aria-hidden="true" />{busy ? "Menyiapkan" : `Simpan PDF, ${shownPages.length} halaman`}</button>
+      {saving && saving.state !== "ok" && typed!.capexIdr > 0 && <p className="s2-note is-warn">Halaman Ekonomi tidak dibuat: {saving.why}. <button type="button" className="s2-link" onClick={() => go("economics")}>Buka Ekonomi</button></p>}
       {money === "failed" && <p className="s2-note is-error">Data ekonomi belum terbaca. <button type="button" className="s2-link" onClick={() => setTick((n) => n + 1)}>Coba lagi</button></p>}
       <Section title="Halaman">
         <div className="s2-checks">{OPTIONAL.filter(([k]) => has.has(k)).map(([k, label]) => <label key={k}><input type="checkbox" checked={!m.hidden.includes(k)} onChange={(x) => void save({ hidden: x.target.checked ? m.hidden.filter((h) => h !== k) : [...m.hidden, k] })} />{label}</label>)}</div>
