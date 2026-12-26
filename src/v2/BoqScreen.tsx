@@ -127,7 +127,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
       {old > 0 && <p className="s2-note">{num(old)} baris perkiraan mounting diganti BOM vendor. <button type="button" className="s2-link" aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}>{showOld ? "Sembunyikan perkiraan awal" : "Lihat perkiraan awal"}</button> <button type="button" className="s2-link" onClick={() => void data.session?.patch((d: any) => { const { vendorBom: _gone, ...settings } = d.settings ?? {}; return { ...d, settings }; })}>Lepas BOM vendor</button></p>}
       <div className="s2-chips" role="group" aria-label="Kategori">{chip(null, "Semua item", rows.length)}{cats.map((c) => chip(c, CATEGORY[c] ?? c, rows.filter((r) => r.category === c).length))}</div>
       <div className="s2-table-wrap">
-        <table className="s2-table s2-boq" aria-label="Bill of Quantities">
+        <table className="s2-table s2-boq s2-bill" aria-label="Bill of Quantities">
           <colgroup><col style={{ width: "47%" }} /><col style={{ width: "11%" }} /><col style={{ width: "21%" }} /><col style={{ width: "15%" }} /><col style={{ width: "6%" }} /></colgroup>
           <thead><tr><th scope="col">Uraian dan asal kuantitas</th><th scope="col" className="r">Qty</th><th scope="col" className="r">Harga satuan (Rp)</th><th scope="col" className="r">Jumlah</th><th scope="col"><span className="s2-sr">Hapus</span></th></tr></thead>
           <tbody>

@@ -768,7 +768,8 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-warn-group.is-limit h2,.s2-level.is-limit{color:var(--error)}.s2-level.is-note,.s2-level.is-missing{color:var(--warn)}
 .s2-warnings small.s2-level{display:block;font-size:12px}
 .s2-warn-group+.s2-warn-group{margin-top:12px}
-.s2-foot-warn{gap:4px;flex:none}.s2-foot-warn .s2-menu-btn{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+/* The lists open from the left edge of the three buttons, so the last one does not run off the screen. */
+.s2-foot-warn{gap:4px;flex:none;position:relative}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
 .s2-foot-warn .is-limit .s2-menu-btn{color:var(--error)}
 .s2-foot-cells{display:contents}
 @media(max-width:1500px){.s2-footer:has(.s2-foot-warn) .s2-foot-cell{gap:4px;padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-end{padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-warn{padding:0 4px;gap:0}}
@@ -784,4 +785,5 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-chips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-chips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
 .sv2 .s2-chips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-chips i{font-style:normal;color:var(--muted);margin-left:2px}
 .sv2 .s2-boq small.is-need{color:var(--warn)}
+@media(max-width:700px){.sv2 .s2-bill{min-width:520px}}
 @media(pointer:coarse){.sv2 .s2-chips button{min-height:44px}}
