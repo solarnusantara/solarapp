@@ -3,6 +3,10 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
+import { mountingInputs } from "./mounting";
+import { LINE_KINDS, lengthM, roofKitOf, roofLinesOf } from "./roofKit";
+import { groundingInputs } from "./sheets";
+import { GROUPS, siteOf } from "./siteData";
 import type { PvString } from "./cad/strings";
 
 interface FrozenRoof { name: string; tilt: number | null; azimuth: number | null; /** x, y, x, y */ outline: number[]; /** x, y, w, h, turn of each module */ modules: number[] }
@@ -11,6 +15,8 @@ export interface Frozen {
   roofs: Record<string, FrozenRoof>; keepouts: Record<string, { label: string; box: number[] }>;
   /** modules, inverter from 0, MPPT */
   strings: Record<string, [number, number, number]>; equipment: Record<string, [number, number]>;
+  /** Everything else that is drawn: supports, rails, roof lines, earthing, site data. Records frozen before this have none. */
+  other?: Record<string, { label: string; value: string }>;
 }
 export interface Change { key: string; subject: string; detail: string }
 export interface Reason { detail: string; text: string; by: string; at: string }
@@ -24,10 +30,27 @@ export const sitePhotosOf = (l: SavedLayout | null): Record<string, SitePhoto> =
 
 const R = Math.round, deg = (v: unknown) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null);
 
+const MOUNTING = { railStockM: "Panjang batang rel (m)", wastePct: "Sisa potong (%)", supportSpacingM: "Jarak dudukan (m)", railKgPerM: "Berat rel (kg/m)", windMs: "Kecepatan angin (m/s)", heightM: "Tinggi bangunan (m)", exposure: "Kelas paparan angin", legs: "Jumlah tiang per rangka", postSpanM: "Jarak tiang (m)", clearanceM: "Jarak bebas ke tanah (m)", foundation: "Jenis fondasi" } as const;
+function otherOf(layout: SavedLayout | null): NonNullable<Frozen["other"]> {
+  const out: NonNullable<Frozen["other"]> = {}, put = (key: string, label: string, v: unknown) => { if (v !== null && v !== undefined && v !== "") out[key] = { label, value: typeof v === "number" ? num(v, Number.isInteger(v) ? 0 : 2) : String(v) }; };
+  const m = mountingInputs(layout) as any, g = groundingInputs(layout), site = siteOf(layout) as any, kit = roofKitOf(layout) as any;
+  for (const [k, label] of Object.entries(MOUNTING)) put(`m:${k}`, label, m[k]);
+  put("g:soil", "Resistivitas tanah (Ω·m)", g.soilOhmM); put("g:rod", "Panjang batang bumi (m)", g.rodM); put("g:dia", "Diameter batang bumi (mm)", g.rodMm);
+  for (const f of GROUPS.flatMap((x) => x.fields)) put(`s:${f.key}`, f.label, site[f.key]);
+  for (const [k, v] of Object.entries(kit)) put(`k:${k}`, `Perlengkapan atap, ${k}`, v);
+  const seen: Record<string, number> = {};
+  for (const l of roofLinesOf(layout)) {
+    const name = `${LINE_KINDS[l.kind].label} ${(seen[l.kind] = (seen[l.kind] ?? 0) + 1)}`;
+    out[`l:${l.id}`] = { label: name, value: `${num(lengthM(l), 1)} m|${l.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}` };
+  }
+  return out;
+}
+
 export function freeze(d: StudioDesign, layout: SavedLayout | null, strings: PvString[]): Frozen {
   const s = d.solution, cable = (c: { sizeMm2: number; material: string }) => `${num(c.sizeMm2)} mm² ${c.material}`;
   const boxes = (kind: string, name: string, list: any[] | undefined) => (list ?? []).map((o, i) => [`${kind}-${o.id}`, { label: String(o.label || `${name} ${i + 1}`), box: [o.x, o.y, o.w, o.h].map(R) }] as const);
   return {
+    other: otherOf(layout),
     module: d.module && d.moduleChosen ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`,
     inverter: s ? [[s.inverterCount, s.inverter] as const, [s.secondaryInverterCount, s.secondaryInverter] as const].flatMap(([n, i]) => (i && n > 0 ? [`${num(n)} × ${i.manufacturer} ${i.model}`] : [])).join(" + ") : "",
     stringCable: s ? cable(s.stringCable) : "", acCable: s ? cable(s.acCable) : "",
@@ -119,6 +142,13 @@ export function changesOf(was: Frozen, now: Frozen): Change[] {
   for (const k of new Set([...Object.keys(was.keepouts), ...Object.keys(now.keepouts)])) {
     const a = was.keepouts[k], b = now.keepouts[k];
     add(`area:${k}`, b?.label ?? a.label, !a ? ["ditambah"] : !b ? ["dihapus"] : sameNums(a.box, b.box) ? [] : ["posisi atau ukurannya berubah"]);
+  }
+  // Both sides must know about these, or an old baseline would report every one of them as new.
+  if (was.other && now.other) for (const k of new Set([...Object.keys(was.other), ...Object.keys(now.other)])) {
+    const a = was.other[k], b = now.other[k], label = b?.label ?? a.label;
+    if (a?.value === b?.value) continue;
+    if (k.startsWith("l:")) add(k, label, !a ? [`ditambah, ${b.value.split("|")[0]}`] : !b ? ["dihapus"] : [a.value.split("|")[0] === b.value.split("|")[0] ? "jalurnya dipindah" : `jalurnya berubah, ${a.value.split("|")[0]} menjadi ${b.value.split("|")[0]}`]);
+    else swap(k, label, a?.value ?? "", b?.value ?? "");
   }
   return out;
 }

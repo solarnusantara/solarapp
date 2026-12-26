@@ -1,0 +1,131 @@
+// Everything a revision adds to a sheet: what differs from another revision, clouds, the superseded stamp
+// and review comments. All of it is made of `Ent`s, so screen, PDF and DXF show the same.
+import { STRIP_X, TITLE } from "../cad/frame";
+import { textW, type Ent, type Layer, type Pt, type View } from "../cad/pen";
+
+export type Box = [number, number, number, number];
+
+// Through thousandths first, so a stored sheet and a fresh one round the same way at a boundary.
+const r1 = (v: number) => Math.round(Math.round(v * 1000) / 100);
+function keyOf(e: Ent): string {
+  const head = `${e.l}|${e.k}|`;
+  if (e.k === "text") return `${head}${r1(e.x)},${r1(e.y)},${e.rot ?? 0},${e.t}`;
+  if (e.k === "circle") return `${head}${r1(e.x)},${r1(e.y)},${r1(e.r)}`;
+  let s = head + (e.k === "line" && e.close ? "z" : "");
+  for (const p of e.k === "line" ? e.pts : e.rings.flat()) s += `${r1(p.x)},${r1(p.y)};`;
+  return s;
+}
+
+/** Layers that draw things on the roof, as opposed to lettering, dimensions and tables. */
+const ROOF: ReadonlySet<Layer> = new Set(["BATAS_AREA", "SEGMEN", "PENGHALANG", "JALUR_JALAN", "PV_MODUL", "PV_BLOK", "STRING", "SISA_MODUL", "REL", "TIANG", "DUDUKAN", "INVERTER", "KABEL_AC", "KABEL_DC", "PE", "BONDING", "TALI_PENGAMAN", "PIPA_AIR", "TRAY_KABEL"]);
+/** On the roof and in the drawing pane; the legend beside it uses the same layers. */
+const onRoof = (e: Ent) => e.k !== "text" && ROOF.has(e.l) && (e.k === "circle" ? [e] : e.k === "line" ? e.pts : e.rings.flat()).every((p) => p.x < STRIP_X - 4 && p.y < TITLE.y);
+
+export interface Placed { ents: Ent[]; body: number; view: View }
+/**
+ * Two versions of a sheet, ready to compare. A plan that grew is drawn at another scale or place; the old one is then
+ * laid onto the new roof by its real coordinates, and only what is on the roof counts as changed.
+ */
+export function compareSheets(was: Placed | null, now: Placed | null): Diff {
+  const a = was ? was.ents.slice(0, was.body) : [], b = now ? now.ents.slice(0, now.body) : [];
+  const p = was?.view, q = now?.view;
+  if (!p || !q || (p.scale === q.scale && p.px === q.px && p.py === q.py && p.mx === q.mx && p.my === q.my)) return diffEnts(a, b);
+  const at = (c: Pt): Pt => ({ x: q.px + (p.mx + (c.x - p.px) * p.scale - q.mx) / q.scale, y: q.py + (p.my + (c.y - p.py) * p.scale - q.my) / q.scale });
+  const moved = a.filter(onRoof).map((e): Ent => (e.k === "line" ? { ...e, pts: e.pts.map(at) } : e.k === "circle" ? { ...e, ...at(e), r: (e.r * p.scale) / q.scale } : e));
+  const d = diffEnts(moved, b.filter(onRoof));
+  return { same: [...d.same, ...b.filter((e) => !onRoof(e))], added: d.added, removed: d.removed };
+}
+
+export interface Diff { same: Ent[]; removed: Ent[]; added: Ent[] }
+export function diffEnts(was: Ent[], now: Ent[]): Diff {
+  const left = new Map<string, Ent[]>();
+  for (const e of was) { const k = keyOf(e), at = left.get(k); if (at) at.push(e); else left.set(k, [e]); }
+  const same: Ent[] = [], added: Ent[] = [];
+  for (const e of now) { if (left.get(keyOf(e))?.pop()) same.push(e); else added.push(e); }
+  return { same, added, removed: [...left.values()].flat() };
+}
+export const onLayer = (ents: Ent[], l: Layer): Ent[] => ents.map((e) => ({ ...e, l }));
+
+const CELL = 5, NX = Math.ceil(420 / CELL), NY = Math.ceil(297 / CELL);
+/** The areas of the paper where something changed, a few millimetres wider than the change. */
+export function changedBoxes(ents: Ent[]): Box[] {
+  const hit = new Uint8Array(NX * NY);
+  const mark = (x: number, y: number) => { const i = Math.min(NX - 1, Math.max(0, Math.floor(x / CELL))), j = Math.min(NY - 1, Math.max(0, Math.floor(y / CELL))); hit[j * NX + i] = 1; };
+  const area = (x0: number, y0: number, x1: number, y1: number) => { for (let x = x0; ; x += CELL) { for (let y = y0; ; y += CELL) { mark(Math.min(x, x1), Math.min(y, y1)); if (y >= y1) break; } if (x >= x1) break; } };
+  // Lines are followed, not boxed: the border of a table must not cloud the whole table.
+  const path = (pts: Pt[], close: boolean) => {
+    for (let i = 0; i < pts.length - (close ? 0 : 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (CELL / 2)));
+      for (let k = 0; k <= n; k++) mark(a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n);
+    }
+  };
+  for (const e of ents) {
+    if (e.k === "text") { const w = textW(e.t, e.h), x = e.x - (e.a === "m" ? w / 2 : e.a === "e" ? w : 0); if (e.rot) area(e.x - e.h, e.y - w / 2, e.x, e.y + w / 2); else area(x, e.y - e.h, x + w, e.y); }
+    else if (e.k === "circle") area(e.x - e.r, e.y - e.r, e.x + e.r, e.y + e.r);
+    else if (e.k === "line") path(e.pts, !!e.close);
+    else for (const ring of e.rings) path(ring, true);
+  }
+  const seen = new Uint8Array(NX * NY), boxes: Box[] = [];
+  for (let s = 0; s < hit.length; s++) {
+    if (!hit[s] || seen[s]) continue;
+    let x0 = NX, y0 = NY, x1 = 0, y1 = 0;
+    const todo = [s]; seen[s] = 1;
+    while (todo.length) {
+      const c = todo.pop()!, i = c % NX, j = (c - i) / NX;
+      x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j);
+      // One empty cell between two changes still makes them one cloud.
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const u = i + dx, v = j + dy, k = v * NX + u;
+        if (u >= 0 && u < NX && v >= 0 && v < NY && hit[k] && !seen[k]) { seen[k] = 1; todo.push(k); }
+      }
+    }
+    boxes.push([Math.max(6, x0 * CELL - 1), Math.max(6, y0 * CELL - 1), Math.min(414, (x1 + 1) * CELL + 1), Math.min(291, (y1 + 1) * CELL + 1)]);
+  }
+  // Boxes that run into each other are one.
+  for (let merged = true; merged; ) {
+    merged = false;
+    for (let i = 0; i < boxes.length; i++) for (let j = boxes.length - 1; j > i; j--) {
+      const a = boxes[i], b = boxes[j];
+      if (a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]) { boxes[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; boxes.splice(j, 1); merged = true; }
+    }
+  }
+  return boxes;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Arcs bulging outwards along a box, as a polyline so that DXF has them too. */
+export function cloudPts([x0, y0, x1, y1]: Box, arc = 6): Pt[] {
+  const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], out: Pt[] = [];
+  for (let side = 0; side < 4; side++) {
+    const [[ax, ay], [bx, by]] = [c[side], c[side + 1]], len = Math.hypot(bx - ax, by - ay) || 1, n = Math.max(1, Math.round(len / arc)), ux = (bx - ax) / len, uy = (by - ay) / len, step = len / n;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 6; k++) {
+      const t = (k / 6) * Math.PI, along = i * step + (step / 2) * (1 - Math.cos(t)), out_ = (step / 3) * Math.sin(t);
+      out.push({ x: r2(ax + ux * along + uy * out_), y: r2(ay + uy * along - ux * out_) });
+    }
+  }
+  return out;
+}
+/** A cloud with the revision in a triangle at its corner. */
+export function cloudEnts(box: Box, label: string): Ent[] {
+  const x = Math.min(box[2] + 1, 405), y = Math.max(box[1] - 1, 15);
+  return [{ k: "line", l: "REVISI", pts: cloudPts(box), close: true },
+    { k: "line", l: "REVISI", pts: [{ x, y: y - 4 }, { x: x + 4, y: y + 2.5 }, { x: x - 4, y: y + 2.5 }], close: true, fill: "#fff" },
+    { k: "text", l: "REVISI", x, y: y + 1.6, h: 2.2, t: label, a: "m", b: true }];
+}
+
+/** Across the drawing, so an old print cannot be mistaken for the current one. */
+export function supersededEnts(rev: string): Ent[] {
+  const t = `DIGANTIKAN revisi ${rev}`, w = textW(t, 9) / 2 + 6, x = 165, y = 110;
+  return [{ k: "line", l: "CAP", close: true, fill: "#fff", pts: [{ x: x - w, y: y - 14 }, { x: x + w, y: y - 14 }, { x: x + w, y: y + 5 }, { x: x - w, y: y + 5 }] },
+    { k: "text", l: "CAP", x, y, h: 9, t, a: "m", b: true }];
+}
+
+export interface Mark { n: number; area: [number, number] | Box }
+/** Numbered pins and clouds of review comments. */
+export function markEnts(marks: Mark[]): Ent[] {
+  return marks.flatMap(({ n, area: a }): Ent[] => [
+    ...(a.length === 4 ? [{ k: "line" as const, l: "KOMENTAR" as const, pts: cloudPts(a), close: true }] : []),
+    { k: "circle", l: "KOMENTAR", x: a[0], y: a[1], r: 3.4, fill: "#fff" },
+    { k: "text", l: "KOMENTAR", x: a[0], y: a[1] + 1.2, h: 2.4, t: String(n), a: "m", b: true },
+  ]);
+}

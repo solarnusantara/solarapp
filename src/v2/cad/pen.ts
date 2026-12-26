@@ -14,8 +14,11 @@ export const LAYERS = {
   INVERTER: { pen: 0.5, aci: 7 }, KABEL_AC: { pen: 0.5, aci: 1 }, KABEL_DC: { pen: 0.35, aci: 4 }, PE: { pen: 0.35, aci: 3, dash: [5, 1.2, 1, 1.2] }, BONDING: { pen: 0.35, aci: 3 },
   TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },
   LOGO: { pen: 0, aci: 5 }, BUSBAR: { pen: 1, aci: 7 }, SIMBOL: { pen: 0.35, aci: 7 }, BELUM_ADA: { pen: 0.25, aci: 8, dash: [2, 1.2] }, BATAS_PANEL: { pen: 0.25, aci: 8, dash: [6, 1.5, 1, 1.5] },
+  // Revisions: `ink` is the colour on screen and paper; blue and orange stay apart for colour-blind readers.
+  REVISI: { pen: 0.5, aci: 1 }, REV_LAMA: { pen: 0.6, aci: 30, dash: [1.6, 0.9], ink: "#d55e00" }, REV_BARU: { pen: 0.6, aci: 5, ink: "#0072b2" },
+  CAP: { pen: 0.7, aci: 1, ink: "#b00020" }, KOMENTAR: { pen: 0.6, aci: 1, ink: "#be123c" },
   TANAH: { pen: 0.7, aci: 30 }, RANGKA: { pen: 0.35, aci: 7 }, FONDASI: { pen: 0.35, aci: 8, dash: [2.5, 1.2] },
-} as const satisfies Record<string, { pen: number; aci: number; dash?: readonly number[] }>;
+} as const satisfies Record<string, { pen: number; aci: number; dash?: readonly number[]; ink?: string }>;
 export type Layer = keyof typeof LAYERS;
 
 export type Ent =

@@ -6,7 +6,17 @@ export type Area = [number, number] | [number, number, number, number];
 export interface Redline {
   sheet: string; area: Area; text: string; by: string; at: string;
   outcome?: "done" | "rejected"; answer?: string; answeredBy?: string; answeredAt?: string;
+  /** The issued revision whose sheet was marked; empty on the working drawing. */
+  issue?: string; rev?: string;
+  assignee?: string; /** yyyy-mm-dd */ due?: string;
+  replies?: Note[];
+  /** What happened to it, oldest first; `text` says what. */
+  log?: Note[];
+  /** Hidden from the drawings, never thrown away. */
+  deleted?: { by: string; at: string };
 }
+export interface Note { by: string; at: string; text: string }
+export const isOpen = (r: Redline) => !r.outcome && !r.deleted;
 export type Redlines = Record<string, Redline>;
 export const OUTCOME: Record<NonNullable<Redline["outcome"]>, string> = { done: "Diikuti", rejected: "Tidak diikuti" };
 export const MAX_TEXT = 1000;
@@ -31,13 +41,24 @@ export function cloudPath([x0, y0, x1, y1]: [number, number, number, number], ar
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+const notes = (v: unknown): Note[] => (Array.isArray(v) ? v.flatMap((n: any) => (n && str(n.text, MAX_TEXT) ? [{ by: str(n.by, 120), at: str(n.at, 40), text: str(n.text, MAX_TEXT) }] : [])) : []);
+function extras(r: any): Partial<Redline> {
+  const out: Partial<Redline> = {}, replies = notes(r.replies), log = notes(r.log);
+  if (str(r.issue, 60)) { out.issue = str(r.issue, 60); out.rev = str(r.rev, 8); }
+  if (str(r.assignee, 120)) out.assignee = str(r.assignee, 120);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(r.due)) out.due = r.due;
+  if (replies.length) out.replies = replies;
+  if (log.length) out.log = log;
+  if (r.deleted) out.deleted = { by: str(r.deleted.by, 120), at: str(r.deleted.at, 40) };
+  return out;
+}
 /** The stored value is shared, so only complete comments reach the screen. */
 export function redlinesOf(raw: unknown): Redlines {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return Object.fromEntries(Object.entries(raw).flatMap(([id, r]: [string, any]) => {
     if (!r || typeof r.sheet !== "string" || !str(r.text, MAX_TEXT) || !Array.isArray(r.area) || ![2, 4].includes(r.area.length) || !r.area.every(isNum)) return [];
     const outcome = r.outcome === "done" || r.outcome === "rejected" ? r.outcome : undefined;
-    return [[id, { sheet: r.sheet, area: r.area, text: str(r.text, MAX_TEXT), by: str(r.by, 120), at: str(r.at, 40), ...(outcome && { outcome, answer: str(r.answer, MAX_TEXT), answeredBy: str(r.answeredBy, 120), answeredAt: str(r.answeredAt, 40) }) } as Redline]];
+    return [[id, { sheet: r.sheet, area: r.area, text: str(r.text, MAX_TEXT), by: str(r.by, 120), at: str(r.at, 40), ...extras(r), ...(outcome && { outcome, answer: str(r.answer, MAX_TEXT), answeredBy: str(r.answeredBy, 120), answeredAt: str(r.answeredAt, 40) }) } as Redline]];
   }));
 }
 
