@@ -1,5 +1,5 @@
 // Kajian PLN: what the grid connection of this capacity asks for, computed from the design and drawn live.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleCheck, CircleDashed, TriangleAlert, UserCheck } from "lucide-react";
 import GridDiagram, { bandColour } from "./GridDiagram";
 import HarmonicsChart from "./GridHarmonics";
@@ -10,16 +10,17 @@ import { dayProfiles, type DayProfile } from "./grid/day";
 import { BANDS, diagram } from "./grid/diagram";
 import { LIMIT_LIST, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./grid/limits";
 import { MV_VOLTS } from "./grid/network";
-import { SHEET_OF, STATE_LABEL, requirements, type Requirement } from "./grid/require";
+import { SHEET_OF, STATE_LABEL, inputGaps, requirements, type Requirement } from "./grid/require";
 import { CASES, caseVerdict, day, faultVerdict, studyOf, totalVerdicts, voltVerdict, type CaseId, type CaseResult, type Flow, type Study } from "./grid/study";
 import { suggestions, type Suggestion } from "./grid/suggest";
 import { VERDICT, atMost, type Basis, type Verdict } from "./grid/verdict";
+import { SOURCES, bySource, fieldKeys, grow, hold, missingOf, type Held, type Missing } from "./kajianMissing";
 import { readLoad, type LoadFile } from "./load";
-import { GROUPS, STUDY_GROUPS, groupsFor, lapse, migrateSite, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { GROUPS, STUDY_GROUPS, filled, groupsFor, lapse, migrateSite, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import { useHourlyPv } from "./gridHours";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
-import { Empty, Fold, Row, Screen, Section, Table, Title } from "./ui";
+import { Empty, Fold, NotSigned, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import "./kajian.css";
 
@@ -29,14 +30,17 @@ const SHEETS = [["short", "Hubung singkat"], ["flow", "Aliran daya"], ["harm", "
 const SHARED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscMaxKa", "iscMinKa", "iscOne", "iscKaAt", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz", "docShort", "docFlow", "docHarmonics", "docStability"];
 const ICON = { siap: CircleCheck, batas: TriangleAlert, data: CircleDashed, ahli: UserCheck };
 const tone = (v: Verdict) => (v === "gagal" ? "error" as const : v === "belum" ? "muted" as const : "ok" as const);
+const openFolds = (e: Element) => { for (let d = e.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true; };
 const focusField = (label: string) => {
-  const span = [...document.querySelectorAll(".kj-inputs label > span, .kj-inputs .s2-field > span")].find((x) => x.textContent?.startsWith(label));
-  if (!span) return false;
-  const box = span.closest("details"); if (box) box.open = true;
-  const input = span.parentElement!.querySelector<HTMLElement>("input,select");
+  // By the words of the whole field: a number field has its label as bare text, and its only span holds the unit.
+  const box = [...document.querySelectorAll(".kj-inputs .s2-field")].find((x) => x.textContent?.startsWith(label));
+  if (!box) return false;
+  openFolds(box);
+  const input = box.querySelector<HTMLElement>("input,select");
   input?.scrollIntoView({ block: "center" }); input?.focus();
   return !!input;
 };
+const count = (n: number) => `${n} isian kurang`;
 
 export default function KajianScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { design, layout } = data, site = design.site;
@@ -49,7 +53,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     return [{ id: "data", title: "Trafo, panel dan proteksi", from: GROUPS[0].from, fields: shared }, ...own];
   }, [design, layout, site.mlpe]);
   const fields = groups.flatMap((g) => g.fields);
-  const [mode, setMode] = useState<Mode>("siang"), [picked, setPicked] = useState<string | null>(null), [opened, setOpened] = useState<Set<number>>(new Set());
+  const [chosen, setMode] = useState<Mode | null>(null), [picked, setPicked] = useState<string | null>(null), [opened, setOpened] = useState<Set<number>>(new Set());
 
   // The meter file, only for the hour by hour view.
   const loadId = data.load?.id, projectId = data.project?.id;
@@ -71,10 +75,18 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 
   const fixes = useMemo(() => (study ? suggestions({ design, load: data.load }, study) : []), [study, design, data.load]);
   const [undo, setUndo] = useState<{ label: string; run: () => Promise<unknown> } | null>(null), [error, setError] = useState<string | null>(null);
+  // What was missing, and whether there was a result, when this project's study opened: the page keeps that shape.
+  const seen = useRef<{ project?: string; held: Held; solved: boolean } | null>(null);
 
   if (!study) return <Screen label="Kajian PLN"><Title>Kajian PLN</Title><Empty title="Belum ada inverter di desain" body="Gambar modul di layout lebih dulu. Kajian dihitung dari desain itu, tanpa diketik ulang." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka layout</button>} /></Screen>;
 
   const reqs = requirements(study, site, design.dcKwp ?? 0, !!data.load), asked = reqs.filter((r) => r.asked), shown = asked.length ? asked : reqs.filter((r) => r.id !== "stab");
+  const missing = missingOf(shown, study, site, !!data.load);
+  const hasFlow = study.cases.some((c) => c.flow), hasFault = [...(study.sc?.values() ?? [])].some((b) => b.ik3), solvedNow = hasFlow || hasFault;
+  if (!seen.current || seen.current.project !== projectId) seen.current = { project: projectId, held: hold(missing, site), solved: solvedNow };
+  else seen.current.held = grow(seen.current.held, missing);
+  const { held, solved: solvedAtOpen } = seen.current, keys = fieldKeys(held);
+  const mode: Mode = chosen ?? (!hasFlow && hasFault ? "fault" : "siang");
   const act = (gap: Gap) => {
     if (gap.to) return go(gap.to);
     // A stored figure nobody sorted is answered where it is asked, not in a field.
@@ -83,10 +95,13 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     const f = fields.find((x) => x.key === gap.key);
     if (!f || !focusField(f.label)) go("site");
   };
+  const toMissing = () => document.getElementById("kj-missing")?.scrollIntoView({ block: "start" });
   const see = (r: Requirement) => {
     if (r.id === "short") setMode("fault");
     if (r.id === "flow") setMode("siang");
-    document.getElementById(r.id === "harm" ? "kj-harm" : "kj-net")?.scrollIntoView({ block: "start" });
+    const at = document.getElementById(r.id === "harm" ? "kj-harm" : "kj-net"), fold = at?.querySelector("details");
+    if (r.id !== "harm" && fold) fold.open = true;
+    at?.scrollIntoView({ block: "start" });
   };
 
   const current = study.cases.find((c) => c.id === mode);
@@ -94,7 +109,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
   // An hour that did not settle has no numbers to read.
   const solved = flow && flow.converged ? flow : null;
   const view = diagram(study, mode === "fault" ? { fault: true } : { flow, range: mode === "jam" ? hours?.[hour]?.range : current?.range }, 24, opened);
-  const basis: Basis = mode === "fault" ? study.basis.fault : study.basis.flow, lacking = mode === "fault" ? [...basis.gaps, ...study.open.filter((g) => /I(cu|cw|pk)Ka$/.test(g.key ?? ""))] : basis.gaps, computed = mode === "fault" ? !!study.sc : !!flow;
+  const lacking = inputGaps(mode === "fault" ? "short" : "flow", study, site, !!data.load), computed = mode === "fault" ? !!study.sc : !!flow;
 
   const save = async (patch: Partial<SiteData>) => {
     if (!data.session?.doc) return "Proyek belum terbaca dari server. Coba lagi sebentar.";
@@ -127,6 +142,38 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     { id: "fault", label: "Hubung singkat" },
   ];
 
+  const diagramBlock = (
+    <div id="kj-net">
+    <Fold title="Diagram dan tabel aliran daya" state={hasFlow ? `${study.net.nodes.length} titik` : hasFault ? "arus hubung singkat saja" : `${VERDICT.belum}, menunggu isian`} alert={solvedNow} warn={!solvedNow}>
+        <div className="kj-bar">
+          <div className="gb-tabs" role="group" aria-label="Keadaan yang dihitung">
+            {tabs.map((t) => <button key={t.id} type="button" className={mode === t.id ? "is-on" : ""} aria-pressed={mode === t.id} disabled={!!t.off} title={t.off} onClick={() => { setMode(t.id); setPicked(null); }}>{t.label}</button>)}
+          </div>
+          {tabs.find((t) => t.id === "jam")?.off && <span className="s2-note">Per jam: {tabs.find((t) => t.id === "jam")!.off}.</span>}
+        </div>
+        {mode === "jam" && profile && <div className="kj-hour">
+          <select className="s2-select" aria-label="Hari" value={profile.id} onChange={(e) => setDayId(e.target.value)}>{days.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
+          <b>{String(hour).padStart(2, "0")}.00</b>
+          <input type="range" min={0} max={23} step={1} value={hour} aria-label="Jam" onChange={(e) => setHour(Number(e.target.value))} />
+          <span>Beban {num(profile.load[hour], 0)} kW · PLTS {num(flow?.invKw ?? 0, 0)} kW</span>
+        </div>}
+        {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW. Hasil kasus ini di semua tegangan sumber: ${VERDICT[caseVerdict(current, study.basis.flow)]}.` : ""}</p>}
+        {mode === "jam" && flow && !flow.converged && <p className="s2-note is-error" role="alert">Jam {String(hour).padStart(2, "0")}.00 tidak konvergen: beban terlalu berat untuk kabel atau trafo ini. Tidak ada angka yang bisa dipakai.</p>}
+        {mode === "jam" && solved && <p className="s2-note">{solved.overKw > 0 && "Melewati batas ekspor. "}{solved.exchangeKw < -0.05 ? `Dikirim ke PLN ${num(-solved.exchangeKw, 0)} kW (daya balik).` : `Diambil dari PLN ${num(Math.max(0, solved.exchangeKw), 0)} kW.`}{site.capKvar ? " Dengan kapasitor bank hidup." : ""}</p>}
+        {lacking.length > 0 && <p className="s2-note is-warn" role="status">{computed ? "Belum bisa dinyatakan lolos, angka di bawah masih memakai anggapan" : VERDICT.belum}: <button type="button" className="s2-link" onClick={toMissing}>{count(lacking.length)}</button>.</p>}
+        <Fixes list={fixes.filter((f) => !f.id.startsWith("resonance") && /^ic[uw]-/.test(f.id) === (mode === "fault"))} />
+        <GridDiagram view={view} picked={picked} pick={(id) => setPicked(id === picked ? null : id)} open={(panel) => setOpened(new Set([...opened, panel]))} />
+        <div className="kj-legend">
+          {mode !== "fault" ? <>{BANDS.map((b) => <span key={b.id}><i style={{ background: bandColour[b.id] }} />{b.label}</span>)}<span>Garis bergerak searah daya aktif. Tegangan batas {V_MIN_PCT} sampai {V_MAX_PCT} %.</span></>
+            : <span>Arus hubung singkat tiga fase maksimum di tiap titik.{study.scComplete ? "" : " Tanda ≥: kontribusi inverter belum diketahui."}</span>}
+        </div>
+        {picked && <Picked study={study} id={picked} flow={mode === "fault" ? null : solved} current={current} fault={mode === "fault"} go={go} />}
+
+        <Results study={study} flow={mode === "fault" ? null : solved} fault={mode === "fault"} />
+    </Fold>
+    </div>
+  );
+
   return (
     <Screen label="Kajian PLN" side={<>
       {fixes.length > 0 && <div id="kj-fixes"><Section title="Saran perbaikan">{fixes.map((f) => (
@@ -152,14 +199,19 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       <Fold title="Tidak dihitung di sini" state={`${study.notCovered.length} hal`}><ul className="kj-sources">{study.notCovered.map((a) => <li key={a}>{a}</li>)}</ul></Fold>
       <Fold title="Anggapan" state={`${study.assumed.length} hal`}><ul className="kj-sources">{study.assumed.map((a) => <li key={a}>{a}</li>)}</ul></Fold>
     </>}>
-      <Title sub={asked.length ? `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: yang diminta Permen ESDM 2/2024 untuk kapasitas ini.` : `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: di bawah 100 kWp, Permen ESDM 2/2024 tidak meminta kajian ini.`}>Kajian PLN</Title>
+      <Title end={!study.signed && <NotSigned>Belum diperiksa ahli</NotSigned>} sub={asked.length ? `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: yang diminta Permen ESDM 2/2024 untuk kapasitas ini.` : `PLTS ${num(design.dcKwp ?? 0, 1)} kWp: di bawah 100 kWp, Permen ESDM 2/2024 tidak meminta kajian ini.`}>Kajian PLN</Title>
       <div>{shown.map((r) => {
         const Icon = ICON[r.state];
         return (
           <div key={r.id} className="kj-req">
             <b>{r.label}</b>
             <span className={`kj-state is-${r.state}`}><Icon size={14} aria-hidden="true" />{STATE_LABEL[r.state]}</span>
-            <p>{r.note}{r.fails > 0 && <em>{r.fails} hasil melewati batas</em>}</p>
+            <div className="kj-why">
+              {r.state !== "data" ? <p>{r.note}</p>
+                : r.gaps.length === 1 ? <p><Gaps list={r.gaps} act={act} none={none} /></p>
+                  : <Fold title={count(r.gaps.length)} state={`${r.gaps[0].text}, …`}><p><Gaps list={r.gaps} act={act} none={none} /></p></Fold>}
+              {r.fails > 0 && <em>{r.fails} hasil melewati batas</em>}
+            </div>
             {r.state === "data" && r.gap ? <button type="button" className="s2-btn" onClick={() => act(r.gap!)}>{r.gap.to ? "Buka" : "Isi"}</button>
               : r.stale ? <button type="button" className="s2-btn" onClick={() => void save({ docFor: { ...site.docFor, [r.stale!]: study.key } }).then(setError)}>Masih berlaku</button>
               : (r.state === "ahli" || r.state === "batas") && r.id !== "stab" ? <button type="button" className="s2-btn" onClick={() => see(r)}>Lihat hasil</button>
@@ -168,39 +220,19 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
         );
       })}</div>
 
-      <div className="kj-bar" id="kj-net">
-        <div className="gb-tabs" role="group" aria-label="Keadaan yang dihitung">
-          {tabs.map((t) => <button key={t.id} type="button" className={mode === t.id ? "is-on" : ""} aria-pressed={mode === t.id} disabled={!!t.off} title={t.off} onClick={() => { setMode(t.id); setPicked(null); }}>{t.label}</button>)}
-        </div>
-        {tabs.find((t) => t.id === "jam")?.off && <span className="s2-note">Per jam: {tabs.find((t) => t.id === "jam")!.off}.</span>}
-      </div>
-      {mode === "jam" && profile && <div className="kj-hour">
-        <select className="s2-select" aria-label="Hari" value={profile.id} onChange={(e) => setDayId(e.target.value)}>{days.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>
-        <b>{String(hour).padStart(2, "0")}.00</b>
-        <input type="range" min={0} max={23} step={1} value={hour} aria-label="Jam" onChange={(e) => setHour(Number(e.target.value))} />
-        <span>Beban {num(profile.load[hour], 0)} kW · PLTS {num(flow?.invKw ?? 0, 0)} kW</span>
-      </div>}
-      {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW. Hasil kasus ini di semua tegangan sumber: ${VERDICT[caseVerdict(current, study.basis.flow)]}.` : ""}</p>}
-      {mode === "jam" && flow && !flow.converged && <p className="s2-note is-error" role="alert">Jam {String(hour).padStart(2, "0")}.00 tidak konvergen: beban terlalu berat untuk kabel atau trafo ini. Tidak ada angka yang bisa dipakai.</p>}
-      {mode === "jam" && solved && <p className="s2-note">{solved.overKw > 0 && "Melewati batas ekspor. "}{solved.exchangeKw < -0.05 ? `Dikirim ke PLN ${num(-solved.exchangeKw, 0)} kW (daya balik).` : `Diambil dari PLN ${num(Math.max(0, solved.exchangeKw), 0)} kW.`}{site.capKvar ? " Dengan kapasitor bank hidup." : ""}</p>}
-      {lacking.length > 0 && <p className="s2-note is-warn" role="status">{computed ? "Belum bisa dinyatakan lolos, angka di bawah masih memakai anggapan. Yang kurang" : `${VERDICT.belum}. Yang kurang`}: <Gaps list={lacking} act={act} none={none} />.</p>}
       <PlnAsk data={data} />
-      <Fixes list={fixes.filter((f) => !f.id.startsWith("resonance") && /^ic[uw]-/.test(f.id) === (mode === "fault"))} />
-      <GridDiagram view={view} picked={picked} pick={(id) => setPicked(id === picked ? null : id)} open={(panel) => setOpened(new Set([...opened, panel]))} />
-      <div className="kj-legend">
-        {mode !== "fault" ? <>{BANDS.map((b) => <span key={b.id}><i style={{ background: bandColour[b.id] }} />{b.label}</span>)}<span>Garis bergerak searah daya aktif. Tegangan batas {V_MIN_PCT} sampai {V_MAX_PCT} %.</span></>
-          : <span>Arus hubung singkat tiga fase maksimum di tiap titik.{study.scComplete ? "" : " Tanda ≥: kontribusi inverter belum diketahui."}</span>}
-      </div>
-      {picked && <Picked study={study} id={picked} flow={mode === "fault" ? null : solved} current={current} fault={mode === "fault"} go={go} />}
-
-      <Results study={study} flow={mode === "fault" ? null : solved} fault={mode === "fault"} />
-      <Harm study={study} act={act} none={none} />
+      {solvedAtOpen && diagramBlock}
+      <MissingFields data={data} held={held} now={missing} keys={keys} fields={fields} act={act} none={none} />
+      {!solvedAtOpen && diagramBlock}
+      <Harm study={study} toMissing={toMissing} />
 
       <div className="kj-inputs">
-        {groups.map((g) => {
-          const miss = study.basis.flow.gaps.concat(study.basis.fault.gaps, study.basis.harm.gaps).some((m) => g.fields.some((f) => f.key === m.key));
-          return <Fold key={g.id} title={g.title} state={`${g.fields.filter((f) => site[f.key] !== undefined).length} dari ${g.fields.length} terisi`} alert={miss}><SiteFields data={data} fields={g.fields as Field[]} />{g.id === "beban" && data.load && <p className="s2-note">Kosong berarti dari data meter: puncak {num(data.load.peakKw, 0)} kW{data.load.dayKw !== undefined ? `, siang ${num(data.load.dayKw, 0)} kW, siang terendah ${num(data.load.dayMinKw ?? NaN, 0)} kW` : ""}.</p>}</Fold>;
-        })}
+        <Fold title={`Semua isian (${fields.length})`} state={`${fields.filter((f) => filled(site, f.key)).length} dari ${fields.length} terisi`}>
+          {groups.map((g) => {
+            const rest = (g.fields as Field[]).filter((f) => !keys.first.has(f.key) && !keys.later.has(f.key));
+            return rest.length ? <div key={g.id} className="kj-group"><h3>{g.title}</h3><SiteFields data={data} fields={rest} />{g.id === "beban" && <MeterNote load={data.load} />}</div> : null;
+          })}
+        </Fold>
       </div>
     </Screen>
   );
@@ -210,6 +242,37 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 function Gaps({ list, act, none }: { list: readonly Gap[]; act: (g: Gap) => void; none: () => void }) {
   return <>{list.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button>
     {m.key === "capKvar" && !m.clash && <> (<button type="button" className="s2-link" onClick={none}>Tidak ada kapasitor bank</button>)</>}</span>)}</>;
+}
+
+const MeterNote = ({ load }: { load: StudioData["load"] }) => (load ? <p className="s2-note">Kosong berarti dari data meter: puncak {num(load.peakKw, 0)} kW{load.dayKw !== undefined ? `, siang ${num(load.dayKw, 0)} kW, siang terendah ${num(load.dayMinKw ?? NaN, 0)} kW` : ""}.</p> : null);
+
+/** Only what the study lacks, by who has it. What gets filled stays where it is until the screen is opened again. */
+function MissingFields({ data, held, now, keys, fields, act, none }: { data: StudioData; held: Held; now: Missing[]; keys: ReturnType<typeof fieldKeys>; fields: Field[]; act: (g: Gap) => void; none: () => void }) {
+  if (!held.first.length && !held.later.length) return null;
+  const open = new Set(now.map((m) => m.id));
+  const part = (title: string, items: Missing[], own: Set<SiteKey>, id: string) => {
+    const inputs = [...new Set(items.flatMap((m) => (m.gap.key && own.has(m.gap.key) ? [m.gap.key] : [])))].flatMap((k) => fields.filter((f) => f.key === k));
+    // Said beside the fields: what has no field here, and what a field's name alone does not say.
+    const notes = items.filter((m) => !inputs.some((f) => f.key === m.gap.key && m.gap.text.startsWith(f.label)));
+    const left = items.filter((m) => open.has(m.id)).length;
+    return (
+      <div key={id} className="kj-group">
+        <h3>{title}<span className={left ? "is-warn" : undefined}>{left ? `${left} kurang` : "sudah diisi"}</span></h3>
+        {inputs.length > 0 && <SiteFields data={data} fields={inputs} />}
+        {inputs.some((f) => f.key === "capKvar") && data.design.site.capKvar === undefined && <p className="s2-note"><button type="button" className="s2-link" onClick={none}>Tidak ada kapasitor bank</button></p>}
+        {inputs.some((f) => f.key.startsWith("load")) && <MeterNote load={data.load} />}
+        {notes.length > 0 && <ul className="kj-notes">{notes.map((m) => <li key={m.id} className={open.has(m.id) ? undefined : "is-done"}><button type="button" className="s2-link" onClick={() => act(m.gap)}>{m.gap.text}</button></li>)}</ul>}
+      </div>
+    );
+  };
+  return (
+    <div id="kj-missing" className="kj-inputs kj-missing">
+      <Section title={now.length ? `Yang masih kurang (${now.length})` : "Isian sudah lengkap"}>
+        {bySource(held.first).map((g) => part(SOURCES[g.source], g.items, keys.first, g.source))}
+        {held.later.length > 0 && part("Muncul sesudah isian tadi", held.later, keys.later, "later")}
+      </Section>
+    </div>
+  );
 }
 
 /** How many fixes there are for what is on screen, and the first of them; the rest are beside. */
@@ -290,12 +353,12 @@ function Results({ study, flow, fault }: { study: Study; flow: Flow | null; faul
 }
 
 /** Current per order against its limit. */
-function Harm({ study, act, none }: { study: Study; act: (g: Gap) => void; none: () => void }) {
+function Harm({ study, toMissing }: { study: Study; toMissing: () => void }) {
   const h = study.harm, orders = h?.orders ?? [], total = totalVerdicts(study), { tdd } = study, gaps = study.basis.harm.gaps;
   const pct = (v: number | null, limit: number) => (v === null ? (h?.resonant ? "Resonansi" : VERDICT.belum) : `${beside(v, 2, limit)} %`);
   return (
     <div id="kj-harm"><Section title="Harmonisa di titik sambung">
-      {gaps.length > 0 && <p className="s2-note is-warn">{VERDICT.belum}{orders.length ? " lolos" : ""}. Yang kurang: <Gaps list={gaps} act={act} none={none} />.</p>}
+      {gaps.length > 0 && <p className="s2-note is-warn">{orders.length ? `${VERDICT.belum} lolos` : VERDICT.belum}: <button type="button" className="s2-link" onClick={toMissing}>{count(gaps.length)}</button>.</p>}
       {study.thdOnly && <p className="s2-note">Hanya THDi {num(study.thdOnly.thdPct, 2)} % yang diketahui. TDD, batas tiap orde, distorsi tegangan dan resonansi belum bisa dihitung tanpa spektrum.</p>}
       {orders.length > 0 && <>
         <HarmonicsChart orders={orders} ilA={study.ilA} />
@@ -326,7 +389,7 @@ function SignOff({ study, save }: { study: Study; save: (p: Partial<SiteData>) =
     <Section title="Pemeriksaan ahli">
       {study.lapsed && <p className="s2-note is-warn">Data berubah sejak diperiksa. Tanda tangan lama tidak berlaku lagi.</p>}
       <p className="s2-note">Lembar tertulis &quot;belum diperiksa ahli&quot; sampai ahli teknik tenaga listrik menandatangani hasil ini.</p>
-      {gap ? <p className="s2-note">Bisa ditandatangani setelah hitungan lengkap. Kurang: {gap.text}.</p> : <>
+      {gap ? <p className="s2-note">Bisa ditandatangani setelah hitungan lengkap. {gap.key || gap.to ? "Yang kurang ada di daftar isian halaman ini." : `${gap.text}.`}</p> : <>
         <label className="s2-field"><span>Nama ahli pemeriksa</span><input className="s2-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="s2-field"><span>Nomor sertifikat kompetensi</span><input className="s2-input" value={no} onChange={(e) => setNo(e.target.value)} /></label>
         <button type="button" className="s2-btn is-wide" disabled={!name.trim() || !no.trim()} onClick={async () => setError(await save({ engSign: { name: name.trim(), no: no.trim(), at: new Date().toISOString().slice(0, 10), key: study.key } }))}>Saya sudah memeriksa hasil ini</button>

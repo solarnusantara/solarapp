@@ -763,3 +763,12 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .is-two .s2-rule-chip{top:60px}
 .s2-side .s2-roofmap li.is-fail span,.s2-side .s2-roofmap .s2-map-list span{white-space:normal;overflow-wrap:anywhere}.s2-side .s2-roofmap header{flex-wrap:wrap;gap:4px 12px}
 .s2-not-signed{white-space:nowrap;align-self:flex-start}
+/* Uji string: the table is the only list; its filters and the chosen string */
+.s2-test-form{outline:0;scroll-margin-top:8px}
+.s2-test-chips{display:flex;flex-wrap:wrap;gap:6px}
+.s2-test-chips button{min-height:32px;padding:0 12px;border:1px solid var(--border);border-radius:16px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.s2-test-chips button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--green);color:var(--text)}
+.s2-test-chips button b{font-weight:600}
+.s2-test-chips .is-check.has b{color:var(--warn)}.s2-test-chips .is-fail.has b{color:var(--error)}
+.sv2 .s2-table tr:has([aria-current=true]) td{background:var(--accent-soft)}.sv2 .s2-table tr:has([aria-current=true]) td:first-child{box-shadow:inset 3px 0 var(--green)}
+@media(pointer:coarse){.s2-test-chips button{min-height:40px}}

@@ -16,6 +16,8 @@ import type { StudioData } from "./useStudioData";
 const MARK = { todo: "need", ok: "ok", check: "warn", fail: "error" } as const;
 const Mark = ({ s }: { s: Result["state"] }) => (s === "todo" ? <span className="s2-dim">{stateWord(s)}</span> : <CheckMark v={MARK[s]} />);
 const pct = (v: number | null) => (v === null ? "-" : `${v > 0 ? "+" : ""}${num(v, 1)}%`);
+/** The table's filters, in the order the work goes. */
+const FILTERS = ["all", "todo", "check", "fail", "ok"] as const;
 
 type ScreenProps = { data: StudioData; go: (m: ModuleId) => void; person: string };
 
@@ -33,9 +35,10 @@ function Strings({ data, go, person }: ScreenProps) {
   // Behind optimisers the datasheet of the module says nothing about the voltage of a string.
   const rows = useMemo(() => evaluate(strings, readingsOf(layout), module, testInfoOf(layout)), [strings, layout, module]);
   const [pick, setPick] = useState(() => new URLSearchParams(location.search).get("s")), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  // "Berikutnya" also moves along the list, which runs sideways on a phone.
-  const here = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (pick) here.current?.scrollIntoView({ block: "nearest", inline: "center" }); }, [pick]);
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const form = useRef<HTMLDivElement>(null);
+  // Choosing in the table brings the form back: on a phone it is far above the row that was tapped.
+  const choose = (key: string) => { setPick(key); form.current?.scrollIntoView({ block: "nearest" }); form.current?.focus({ preventScroll: true }); };
   if (!rows.length) return (
     <Screen label="Uji string"><Title>Uji string</Title>
       <Empty title="Belum ada string" body="Daftar uji dibuat dari string di Listrik." action={<button type="button" className="s2-btn is-primary" onClick={() => go(design.modules ? "string" : "layout")}>{design.modules ? "Buka String" : "Buka Layout"}</button>} />
@@ -65,10 +68,6 @@ function Strings({ data, go, person }: ScreenProps) {
   };
   const side = (
     <>
-      <Section title="Hasil">
-        <Row label="Lolos" value={num(n.ok)} /><Row label="Perlu diperiksa" value={num(n.check)} tone={n.check ? "warn" : undefined} /><Row label="Tidak lolos" value={num(n.fail)} tone={n.fail ? "error" : undefined} /><Row label="Belum diukur" value={num(n.todo)} />
-        {left.length > 0 && <p className="s2-note is-warn">Ada hasil ukur untuk string yang sudah tidak ada di desain: {left.slice(0, 6).join(", ")}{left.length > 6 ? " dan lainnya" : ""}.</p>}
-      </Section>
       <Section title="Cetak">
         <button type="button" className="s2-btn is-wide" onClick={() => printDocument(`Label string ${name}`, LABEL_CSS, labelsHtml(rows, name, (s) => `${location.origin}/design/${project?.id ?? ""}/stringtest?s=${encodeURIComponent(s)}`))}><Tags size={14} aria-hidden="true" />Label string, + dan −</button>
         <p className="s2-note">Stiker 70 × 37 mm, 24 per lembar A4. Cetak di skala 100%. Pindai QR-nya dengan HP untuk langsung mengisi string itu.</p>
@@ -86,19 +85,10 @@ function Strings({ data, go, person }: ScreenProps) {
     </>
   );
   return (
-    <div className="s2-with-left">
-      <aside className="s2-left" aria-label="Daftar string">
-        <h2>String</h2>
-        <div className="s2-list s2-string-list">
-          {rows.map((r, i) => (
-            <button type="button" key={r.key} ref={i === at ? here : undefined} className={i === at ? "is-on" : undefined} aria-pressed={i === at} onClick={() => setPick(r.key)}>
-              <span><b>{r.name}</b><i className={`is-${r.state}`}>{stateWord(r.state)}</i></span><small>INV-{r.inverter + 1} {r.site}, {num(r.modules)} modul</small>
-            </button>
-          ))}
-        </div>
-      </aside>
-      <Screen label="Uji string" side={side}>
+    <Screen label="Uji string" side={side}>
         <Title sub={`${num(rows.length - n.todo)} dari ${num(rows.length)} string sudah diukur. Bisa diisi dari HP di atap, juga tanpa sinyal kalau proyeknya pernah dibuka di HP itu.`}>Uji string</Title>
+        {left.length > 0 && <p className="s2-note is-warn">Ada hasil ukur untuk string yang sudah tidak ada di desain: {left.slice(0, 6).join(", ")}{left.length > 6 ? " dan lainnya" : ""}.</p>}
+        <div className="s2-test-form" ref={form} tabIndex={-1}>
         <Section title={`String ${row.name}`} end={<Mark s={row.state} />}>
           <p className="s2-note">INV-{row.inverter + 1}, MPPT {row.mppt}, label {row.site}, {num(row.modules)} modul.{row.vocStc !== null ? ` Datasheet: Voc ${num(row.vocStc, 1)} V, Isc ${num(row.iscStc, 2)} A pada 1.000 W/m² dan 25 °C.` : ""}</p>
           {!module && <p className="s2-note is-warn">Tipe modul belum dipilih, jadi hasil hanya dibandingkan antar string. <button type="button" className="s2-link" onClick={() => go("layout")}>Pilih di Layout</button></p>}
@@ -123,9 +113,14 @@ function Strings({ data, go, person }: ScreenProps) {
             <button type="button" className="s2-btn is-primary" disabled={at === rows.length - 1} onClick={() => setPick(rows[at + 1].key)}>Berikutnya<ChevronRight size={14} aria-hidden="true" /></button>
           </div>
         </Section>
+        </div>
         <Section title="Semua string">
-          <Table label="Hasil semua string" rows={rows} rowKey={(r) => r.key} empty="" cols={[
-            { head: "String", width: "11%", cell: (r) => <button type="button" className="s2-link" onClick={() => setPick(r.key)}>{r.name}</button> },
+          <div className="s2-test-chips" role="group" aria-label="Saring daftar string">
+            {FILTERS.map((f) => <button key={f} type="button" className={`is-${f}${f !== "all" && n[f] ? " has" : ""}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === "all" ? "Semua" : stateWord(f)} <b>{num(f === "all" ? rows.length : n[f])}</b></button>)}
+          </div>
+          {/* The string in the form stays in the list whatever the filter says. */}
+          <Table label="Hasil semua string" rows={rows.filter((r) => filter === "all" || r.state === filter || r.key === row.key)} rowKey={(r) => r.key} empty="" cols={[
+            { head: "String", width: "11%", cell: (r) => <button type="button" className="s2-link" aria-current={r.key === row.key || undefined} onClick={() => choose(r.key)}>{r.name}</button> },
             { head: "Letak", width: "15%", cell: (r) => `INV-${r.inverter + 1} ${r.site}` },
             { head: "Voc (V)", right: true, width: "12%", cell: (r) => num(r.r.voc, 1) }, { head: "Beda Voc", right: true, width: "12%", cell: (r) => pct(r.vocDev) },
             { head: "Isc (A)", right: true, width: "11%", cell: (r) => num(r.r.isc, 2) }, { head: "Beda Isc", right: true, width: "12%", cell: (r) => pct(r.iscDev) },
@@ -147,8 +142,7 @@ function Strings({ data, go, person }: ScreenProps) {
           <label className="s2-field">Tanggal uji<input className="s2-input" type="date" value={info.date ?? ""} onChange={(e) => setInfo({ date: e.target.value || undefined })} /></label>
           <Instrument value={info.instrument ?? ""} onCommit={(v) => setInfo({ instrument: v || undefined })} />
         </div></Section>
-      </Screen>
-    </div>
+    </Screen>
   );
 }
 
