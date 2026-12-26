@@ -54,7 +54,7 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
     if (!row) {
       const out = await run(toSystem(d, n, offsetH));
       if (stale(out)) return again();
-      row = { ...rowOf(n, out, d.unit.rtePct ?? DEFAULTS.rtePct), usableKwh: usableOf(d, n) };
+      row = { ...rowOf(n, out), usableKwh: usableOf(d, n) };
       for (const w of out.warnings ?? []) warnings.add(w);
       minutes = (out.peak_shaving ?? out.battery?.peak_shaving)?.resolution_minutes ?? minutes;
       if (blackout) {
@@ -62,7 +62,7 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
         onStep(`${n} unit, saat padam`);
         const dark = await run(toSystem(d, n, offsetH, true));
         if (stale(dark)) return again();
-        const seen = rowOf(n, dark, d.unit.rtePct ?? DEFAULTS.rtePct);
+        const seen = rowOf(n, dark);
         row = { ...row, unservedKwh: seen.unservedKwh, backedKwh: seen.backedKwh };
         for (const w of dark.warnings ?? []) warnings.add(w);
       }
@@ -72,7 +72,7 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
       const worn = toSystem(d, n, offsetH);
       const old = await run({ ...worn, capacity_kwh: (worn.capacity_kwh * worn.eol_capacity_pct!) / 100 });
       if (stale(old)) return again();
-      row = { ...row, eol: rowOf(n, old, d.unit.rtePct ?? DEFAULTS.rtePct).months };
+      row = { ...row, eol: rowOf(n, old).months };
     }
     const at = rows.findIndex((r) => r.count === n);
     if (at < 0) rows.push(row); else rows[at] = row;

@@ -17,7 +17,6 @@ export function BatteryEnergy({ data, go }: Props) {
   return (
     <Section title="Dengan baterai" end={<button type="button" className="s2-link" onClick={() => go("battery")}>Buka Baterai</button>}>
       <State result={result} go={go} retry={retry} />
-      {result.state === "ready" && result.row.phantomKwh > 0 && <p className="s2-note">Mesin hitung mencatat {mwh(result.row.phantomKwh)} isi dari surya saat baterai sudah penuh. Rugi di sini sudah dikoreksi dari energi yang benar-benar keluar; tagihan dan puncak tidak terpengaruh.</p>}
       {result.state === "ready" && <Table label="Energi tanpa dan dengan baterai" empty="" rowKey={(r) => r[0]} rows={[
         ["PLTS langsung dan lepasan baterai", mwh(result.study.base.selfKwh), mwh(result.row.selfKwh)],
         ["Diekspor", mwh(result.study.base.exportKwh), result.row.exportKwh === null ? "belum bisa dihitung" : mwh(result.row.exportKwh)],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batteryOf, batteryResult, billNow, upgradeText, warningTexts, batteryRows, dayOf, toLocalClock, designedBattery, misfits, missingBattery, money, newBattery, rowOf, verdict, outageHours, savingOf, siteAc, studyKey, toSystem, type BatteryDesign, type Situation, type Study, type StudyRow } from "./battery";
+import { batteryOf, batteryResult, billNow, upgradeText, warningTexts, batteryRows, dayOf, toLocalClock, designedBattery, misfits, missingBattery, money, newBattery, verdict, outageHours, savingOf, siteAc, studyKey, toSystem, type BatteryDesign, type Situation, type Study, type StudyRow } from "./battery";
 import { parseLoad, totalOf } from "./load";
 import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
@@ -10,7 +10,7 @@ import { sampleLayout } from "./sample";
 const typed = (p: Partial<BatteryDesign> = {}): BatteryDesign => ({ ...newBattery("peak"), target: { mode: "pct", value: 20 }, count: 2, unit: { ...newBattery("peak").unit, name: "Kabinet A", source: "datasheet A", kwh: 100, chargeKw: 40, dischargeKw: 50, acVoltage: 400 }, ...p });
 const layout = (d: BatteryDesign) => ({ settings: { battery: d } });
 const site = siteAc({ model: "INV 100", acVoltage: "400 Vac 3-Ph", type: "String Inverter" });
-const row: StudyRow = { count: 2, simId: "s2", usableKwh: 180, billIdr: 900, selfKwh: 1200, exportKwh: 0, lossKwh: 10, months: [{ month: 1, before: 100, after: 80, target: null, failed: 0 }], failed: [], capacityPct: [], eolYear: null, unservedKwh: 0, backedKwh: 0, phantomKwh: 0 };
+const row: StudyRow = { count: 2, simId: "s2", usableKwh: 180, billIdr: 900, selfKwh: 1200, exportKwh: 0, lossKwh: 10, months: [{ month: 1, before: 100, after: 80, target: null, failed: 0 }], failed: [], capacityPct: [], eolYear: null, unservedKwh: 0, backedKwh: 0 };
 const base = { simId: "s0", billIdr: 1000, selfKwh: 1000, exportKwh: 200, savingIdr: 0, pvKwh: 0 };
 const run = { simulation_id: "run1", design_key: "k1" };
 const bill = { tariff: "I-3", kva: 400 };
@@ -93,31 +93,8 @@ describe("battery result", () => {
     expect(h.load_power.slice(0, 9)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
   it("reads a day from the hourly series", () => {
-    const day = dayOf({ load_power: Array(48).fill(10), pv_to_load_power: Array(48).fill(4), grid_import_power: Array(48).fill(3) }, 1, { kwh: 100, rtePct: 91 });
+    const day = dayOf({ load_power: Array(48).fill(10), pv_to_load_power: Array(48).fill(4), grid_import_power: Array(48).fill(3) }, 1);
     expect([day.length, day[0].before, day[0].after]).toEqual([24, 6, 3]);
-  });
-});
-
-describe("charge booked into a full battery", () => {
-  const out = (charge: number, exportKwh: number) => ({ simulation_id: "s", post_solar_annual_pln_bill_idr: 1, annual_self_consumed_kwh: 5000, annual_grid_export_kwh: exportKwh, battery: { usable_kwh: 90, annual_charge_kwh: charge, annual_discharge_kwh: 910 } });
-  it("takes it out of the loss, keeps what was delivered, and does not guess an export", () => {
-    const honest = rowOf(1, out(1000, 0), 91);
-    expect([honest.phantomKwh, honest.selfKwh, Math.round(honest.lossKwh)]).toEqual([0, 5000, 90]);
-    const full = rowOf(1, out(4000, 0), 91);
-    expect([Math.round(full.phantomKwh), Math.round(full.selfKwh), Math.round(full.lossKwh), full.exportKwh]).toEqual([3000, 5000, 90, 0]);
-    expect(rowOf(1, out(4000, 7), 91).exportKwh).toBeNull();
-  });
-  it("changes nothing when the engine books only what the battery takes", () => {
-    // 100 kWh, 91 % round trip: 40 kW from the sun for an hour raises the state of charge by 40 × √0,91.
-    const side = Math.sqrt(0.91), soc = Array.from({ length: 48 }, (_, i) => (i < 12 ? 20 : 20 + 40 * side)), charge = Array.from({ length: 48 }, (_, i) => (i === 12 ? 40 : 0));
-    const h = dayOf({ soc_pct: soc, bess_charge_power: charge, pv_to_batt_power: charge, pv_to_load_power: Array(48).fill(10) }, 0, { kwh: 100, rtePct: 91 });
-    expect([h[12].charge, h[12].sunToBattery, h[12].sun]).toEqual([40, 40, 50]);
-    const row = rowOf(1, out(1010, 7), 91);
-    expect([row.phantomKwh, row.selfKwh, row.exportKwh, row.lossKwh]).toEqual([0, 5000, 7, 100]);
-  });
-  it("shows no charge in an hour where the state of charge did not move", () => {
-    const flat = dayOf({ soc_pct: Array(48).fill(95), bess_charge_power: Array(48).fill(40), pv_to_batt_power: Array(48).fill(40), pv_to_load_power: Array(48).fill(10) }, 1, { kwh: 100, rtePct: 91 });
-    expect([flat[12].charge, flat[12].sunToBattery, flat[12].sun]).toEqual([0, 0, 10]);
   });
 });
 
@@ -306,7 +283,7 @@ describe("what the engine warns", () => {
 
 describe("one hour never shows both directions", () => {
   it("draws the difference and keeps the balance", () => {
-    const n = Array(24).fill(0), h = dayOf({ load_power: n.map(() => 100), soc_pct: n.map(() => 50), bess_charge_power: n.map(() => 10), grid_to_batt_power: n.map(() => 10), bess_discharge_power: n.map(() => 30), batt_to_load_power: n.map(() => 30), grid_to_load_power: n.map(() => 70), grid_import_power: n.map(() => 80) }, 0, { kwh: 10000, rtePct: 100 })[0];
+    const n = Array(24).fill(0), h = dayOf({ load_power: n.map(() => 100), soc_pct: n.map(() => 50), bess_charge_power: n.map(() => 10), grid_to_batt_power: n.map(() => 10), bess_discharge_power: n.map(() => 30), batt_to_load_power: n.map(() => 30), grid_to_load_power: n.map(() => 70), grid_import_power: n.map(() => 80) }, 0)[0];
     expect([h.netted, h.charge, h.discharge, h.batteryToLoad, h.gridToLoad, h.gridToBattery]).toEqual([true, 0, 20, 20, 80, 0]);
     expect(h.batteryToLoad + h.gridToLoad + h.sunToLoad).toBe(h.load);
   });

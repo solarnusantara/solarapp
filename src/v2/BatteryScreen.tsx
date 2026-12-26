@@ -302,7 +302,7 @@ function Days({ d, study }: { d: BatteryDesign; study: Study }) {
   const days = useMemo(() => (h ? pickDays(h) : null), [h]);
   if (!row) return <Section title="Satu hari"><p className="s2-note">{d.count} unit belum dihitung. Tekan Hitung ulang ukuran.</p></Section>;
   if (!h || !days) return <Section title="Satu hari">{failed ? <div className="s2-next"><span>Data per jam tidak terbaca. Kalau mesin hitung sudah diperbarui, hitung ulang ukurannya.</span><button type="button" className="s2-btn" onClick={() => setTick((t) => t + 1)}>Coba lagi</button></div> : <p className="s2-note" role="status">Mengambil data per jam</p>}</Section>;
-  const at = day ?? days.worst, date = dateOfDay(at), hours = dayOf(h, at, { kwh: (d.unit.kwh ?? 0) * row.count, rtePct: d.unit.rtePct ?? DEFAULTS.rtePct }), month = row.months.find((m) => m.month === date.month);
+  const at = day ?? days.worst, date = dateOfDay(at), hours = dayOf(h, at), month = row.months.find((m) => m.month === date.month);
   const iso = `2025-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
   return (
     <Section title={`Satu hari: ${date.day} ${monthName(date.month)}, ${d.count} unit`} end={<span className="s2-actions">
