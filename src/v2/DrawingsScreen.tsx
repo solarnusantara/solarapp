@@ -22,6 +22,7 @@ import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { GapList } from "./SiteDataScreen";
+import { Attachments, EquipmentOrigin, ListDownload, Notes, Places, SignEditor } from "./HandoverPanel";
 
 /** On paper everything is black on white, on screen and in print alike. */
 export const PAPER_CSS = `
@@ -68,7 +69,7 @@ export function CableSize({ data }: { data: StudioData }) {
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover"), [every, setEvery] = useState(false);
-  const stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
   /** Empty while the server makes the file, otherwise what went wrong. */
   const [dwg, setDwg] = useState<string | null>(null);
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
@@ -77,6 +78,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
   const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
+  // The same thing missing on several sheets is listed once, at the first of them.
+  const everyGap = [...new Map(set.sheets.flatMap((s) => s.missing.map((gap) => [gap.text, { sheet: s.id, gap }] as const)).reverse()).values()].reverse();
+  const toPanel = () => { const at = panel.current?.querySelector<HTMLElement>("select, input, textarea, summary, button"); at?.scrollIntoView({ block: "nearest" }); at?.focus(); };
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
   const print = (all: boolean) => {
     // Only the sheet on screen is drawn; a large plant has more than a hundred.
@@ -92,6 +96,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
         <button type="button" className="s2-btn is-wide" disabled={dwg === ""} onClick={() => { setDwg(""); void saveDwg(sheet, name).then(() => setDwg(null), (e: Error) => setDwg(e.message)); }}><Download size={14} aria-hidden="true" />{dwg === "" ? "Menyiapkan DWG" : "Lembar ini, DWG"}</button>
         {dwg && <p className="s2-note is-error" role="alert">{dwg}</p>}
+        <ListDownload data={data} sheet={sheet.id} />
         <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF dan DWG berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
       </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
@@ -109,7 +114,15 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label="Panjang batang" unit="m" digits={1} min={0.5} max={60} value={earth.rodM ?? NaN} onCommit={(v) => setEarth({ rodM: v })} onClear={() => setEarth({ rodM: null })} />
         <NumberField label="Diameter batang" unit="mm" digits={1} min={5} max={100} value={earth.rodMm ?? NaN} onCommit={(v) => setEarth({ rodMm: v })} onClear={() => setEarth({ rodMm: null })} />
       </Section>}
-      <GapList gaps={sheet.missing} go={go} />
+      <div ref={panel} style={{ display: "contents" }}>
+      {/^(site|cable|earth|signs)/.test(sheet.id) && <Places data={data} set={set} />}
+      {sheet.id.startsWith("notes") && <Notes data={data} />}
+      {sheet.id.startsWith("signs") && <SignEditor data={data} />}
+      {sheet.id.startsWith("equipment") && <EquipmentOrigin data={data} />}
+      {sheet.id === "docs" && <Attachments data={data} />}
+      </div>
+      <GapList gaps={sheet.missing} go={go} onHere={() => toPanel()} />
+      {sheet.id === "cover" && <GapList title="Semua yang belum ada" gaps={everyGap.map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />}
     </>
   );
   return (

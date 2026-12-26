@@ -266,6 +266,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
   if (gaps.size) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, 24).map(([a, b]) => [a, b.join(", ")]) });
+  if (gaps.size > 24) cover.text(x2, y + 3.5, `${gaps.size - 24} data lain disebut di lembar masing-masing.`);
   cover.lines(TITLE.x, 232, 176, s ? "Standar acuan dan dasar desain ada di GN-002." : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
   drafts.unshift({ id: "cover", no: "GN-001", title: "Daftar gambar dan data sistem", type: "Daftar", scale: null, missing: [], pen: cover });
 

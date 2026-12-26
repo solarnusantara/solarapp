@@ -15,7 +15,7 @@ import type { SheetTable } from "../sheets";
 import { SIGN_NOTE, shutdownSteps, signList } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
-import { Pen, chain, wrapText, type View } from "./pen";
+import { Pen, dimension, wrapText, type View } from "./pen";
 
 export interface MoreSheet { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen }
 export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; project: Project | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[]; turn: number; energy: boolean }
@@ -96,25 +96,24 @@ export function setOut(plan: Plan, i: number): Setout | null {
 function setoutSheets({ plan }: MoreInput): MoreSheet[] {
   const all = plan.blocks.map((_, i) => setOut(plan, i)).filter((s): s is Setout => !!s), out: MoreSheet[] = [], per = 2;
   for (let at = 0; at < all.length; at += per) {
-    const part = all.slice(at, at + per), p = new Pen(), w = (STRIP_X - FRAME.x0 - 8) / part.length;
+    const part = all.slice(at, at + per), p = new Pen(), h = 180 / part.length;
     let scale = 0;
     part.forEach((s, k) => {
-      const view = fit([...s.outline, s.roof, { x: s.roof.x + s.roof.w, y: s.roof.y + s.roof.h }, ...s.modules.flatMap((m) => [m, { x: m.x + m.w, y: m.y + m.h }])], { x: FRAME.x0 + 4 + k * w + 18, y: FRAME.y0 + 16, w: w - 26, h: 156 });
+      const view = fit([...s.outline, s.roof, { x: s.roof.x + s.roof.w, y: s.roof.y + s.roof.h }, ...s.modules.flatMap((m) => [m, { x: m.x + m.w, y: m.y + m.h }])], { x: FRAME.x0 + 30, y: FRAME.y0 + 10 + k * h, w: STRIP_X - FRAME.x0 - 56, h: h - 26 });
       const q = new Pen(view);
       scale = Math.max(scale, view.scale);
       if (s.outline.length > 2) q.mLine("SEGMEN", s.outline, true);
       for (const m of s.modules) q.mBox("PV_MODUL", m, "#fff");
       const b = s.array, r = s.roof, bottom = q.Y(r.y + r.h), left = q.X(r.x);
-      // Roof edge, array edges, roof edge; the module and its gap on the second line.
-      const line = (dir: "x" | "y", edges: number[], at_: number, from: number) => { if (!chain(q, dir, edges, at_, from)) { const e = [...edges].sort((a, c) => a - c); chain(q, dir, [e[0], e[1], e[e.length - 1]], at_, from); } };
-      line("x", [r.x, b.x, b.x + b.w, r.x + r.w], bottom + 7, bottom);
-      line("y", [r.y, b.y, b.y + b.h, r.y + r.h], left - 7, left);
-      const f = s.modules.reduce((a, m) => (m.y + m.h > a.y + a.h + 1 || (Math.abs(m.y + m.h - a.y - a.h) <= 1 && m.x < a.x) ? m : a), s.modules[0]);
-      chain(q, "x", [b.x, f.x + f.w, f.x + f.w + (s.gapX ?? 0), b.x + b.w], bottom + 13, bottom);
-      q.text(q.X(r.x), FRAME.y0 + 8, `Blok ${s.block}${s.rot ? `, diluruskan dari putaran ${num(s.rot, 1)}°` : ""}`, { h: 3, b: true, w: w - 24 });
+      // Distance from the roof edge first, then the size of the array; always written, however small.
+      dimension(q, "x", q.X(b.x), q.X(b.x + b.w), bottom + 7, bottom, b.w);
+      if (b.x - r.x > 0.5) dimension(q, "x", left, q.X(b.x), bottom + 12, bottom, b.x - r.x);
+      dimension(q, "y", q.Y(b.y), q.Y(b.y + b.h), left - 7, left, b.h);
+      if (r.y + r.h - b.y - b.h > 0.5) dimension(q, "y", q.Y(b.y + b.h), bottom, left - 14, left, r.y + r.h - b.y - b.h);
+      q.text(FRAME.x0 + 4, FRAME.y0 + 7 + k * h, `Blok ${s.block}${s.rot ? `, diluruskan dari putaran ${num(s.rot, 1)}°` : ""}`, { h: 3, b: true });
       p.ents.push(...q.ents);
     });
-    const end = table(p, FRAME.x0 + 4, 200, 278, { title: "Ukuran pasang", widths: [0.07, 0.09, 0.19, 0.11, 0.11, 0.13, 0.15, 0.15], head: ["Blok", "Modul", "Ukuran modul (mm)", "Celah kolom", "Celah baris", "Jarak baris", "Dari tepi kiri", "Dari tepi bawah"],
+    const end = table(p, FRAME.x0 + 4, 200, 272, { title: "Ukuran pasang", widths: [0.07, 0.09, 0.19, 0.11, 0.11, 0.13, 0.15, 0.15], head: ["Blok", "Modul", "Ukuran modul (mm)", "Celah kolom", "Celah baris", "Jarak baris", "Dari tepi kiri", "Dari tepi bawah"],
       rows: part.map((s) => [s.block, num(s.modules.length), `${num(s.moduleW)} × ${num(s.moduleH)}`, s.gapX === null ? "-" : num(s.gapX), s.gapY === null ? "-" : num(s.gapY), s.pitchY === null ? "-" : num(s.pitchY), num(s.fromLeft), num(s.fromBottom)]) });
     p.text(FRAME.x0 + 4, end + 4, "Tepi kiri dan bawah menurut gambar ini. Ukuran pada bidang miring tampak datar, ukur sepanjang atap sesuai datasheet.", { h: 1.8 });
     p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
@@ -192,7 +191,7 @@ function signSheets(c: MoreInput): MoreSheet[] {
   signs.forEach((s, i) => { for (const q of s.at) if (q) { const x = p.X(q.x), y = p.Y(q.y), here = spots.find((o) => Math.hypot(o.x - x, o.y - y) < 4); if (!here) spots.push({ x, y, nos: [i + 1] }); else if (!here.nos.includes(i + 1)) here.nos.push(i + 1); } });
   for (const o of spots) o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y, 2.2, "#fff"); p.text(x, o.y + 0.8, String(n), { h: 2.2, a: "m", b: true }); });
   panes(p, TITLE.y);
-  const end = table(p, FRAME.x0 + 4, 146, 278, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
+  const end = table(p, FRAME.x0 + 4, 146, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);
   let y = notes(p, 14, "Urutan pemutusan darurat (usulan)", shutdownSteps(c.rows, d.solution!.acPanels.length));
   const unplaced = signs.filter((x) => x.at.some((q) => !q)).map((x) => x.where);

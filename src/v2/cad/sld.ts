@@ -1,4 +1,5 @@
 // Single line diagram. Solid lines come from the design; dashed ones need survey, utility or datasheet values.
+import { cablePath } from "../../pv/cableRoute";
 import type { ElectricalSolution } from "../../electricalEngine";
 import { peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
@@ -38,7 +39,8 @@ const X0 = 24, X1 = 296, BUS = 150, PE_BAR = 179;
 export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service }: SldInput) {
   const tray = site.trayWmm && site.trayHmm ? `tray ${num(site.trayWmm)}×${num(site.trayHmm)}` : "tray belum diukur", out = site.outsideTray ? `${site.outsideTray.toLowerCase().replace("pvc", "PVC").replace("dalam ", "")}${site.conduit ? ` ${site.conduit}` : ""}` : "sisanya belum dipilih";
   // What each cable is and what it lies in.
-  const laid = (type: string) => `${type}, ${tray}; ${out}`;
+  const laid = (type: string, inTray: boolean | undefined) => `${type}, ${inTray ? tray : out}`;
+  const acTray = (r: InverterRow) => { const a = s.inverterPins[r.index], b = s.acPanels[r.panel]; return a && b ? cablePath(a, b, s.trays).tray : false; };
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
   const inc = prot[rows[0].index], dcPeak = `${num(s.stringVocColdV, 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
@@ -48,7 +50,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`);
     p.line("KABEL_DC", [x, 28], [x, 49]);
     cores(p, x, 33, `2 × ${r.strings}`);
-    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`, laid("H1Z2Z2-K"));
+    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`, laid(s.stringCable.label.split(" ")[0], r.dcTray));
     if (fused) { SYMBOL.fuse(p, x, 45); p.text(x - 2.4, 45.5, fused, { a: "e", h: 1.6 }); }
     SYMBOL.isolator(p, x, 54, known(site.dcIsolator));
     say(53, `QD${n} isolator DC${where(site.dcIsolator)}`, `Ue ≥ ${dcPeak}`);
@@ -61,7 +63,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     // The frame of the inverter goes to the PE bar with its feeder.
     p.line("PE", [x - 7, 90], [x - 10, 90], [x - 10, PE_BAR]);
     cores(p, x, 99, r.threePhase ? "3 + N" : "1 + N");
-    say(106, `WA${n}`, `${mm2(s.acCable.sizeMm2)} mm² ${s.acCable.material} + PE ${mm2(peSizeMm2(s.acCable.sizeMm2))}`, `L ${r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 0)} m`}, ΔV ${r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`}`, laid(s.acCable.material === "Cu" ? "NYY" : "NA2XY"));
+    say(106, `WA${n}`, `${mm2(s.acCable.sizeMm2)} mm² ${s.acCable.material} + PE ${mm2(peSizeMm2(s.acCable.sizeMm2))}`, `L ${r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 0)} m`}, ΔV ${r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`}`, laid(s.acCable.material === "Cu" ? "NYY" : "NA2XY", acTray(r)));
     SYMBOL.breaker(p, x, 136);
     say(134.5, `QA${n} MCCB ${num(pr.mccbA)} A`, icu);
     p.line("KABEL_AC", [x, 141], [x, BUS]);
