@@ -1,29 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { AUTHENTIC_PV_MODULES } from "../../pvDatabase";
 import { deriveDesign } from "../design";
 import { zonesRequest } from "../roofZones.data";
 import { strength, strengthFails, verdict } from "./strength";
+import { roof } from "./strength.fixture";
 import { roofWind } from "./wind";
 import { zoneLines } from "./zoneCheck";
 
 const G = 9.80665;
-export function roof(over: Record<string, unknown> = {}, cols = 8, rows = 5) {
-  const panels = Array.from({ length: cols * rows }, (_, i) => ({ id: i + 1, x: 3000 + (i % cols) * 1154, y: 3000 + Math.floor(i / cols) * 2400, w: 1134, h: 2382 }));
-  const poly = [{ x: 0, y: 0 }, { x: 6000 + cols * 1154, y: 0 }, { x: 6000 + cols * 1154, y: 6000 + rows * 2400 }, { x: 0, y: 6000 + rows * 2400 }];
-  const c = { uplift: 1.5, down: 0.5, shear: 0.2 };
-  return {
-    site: { coordinates: { lat: -6.2, lng: 106.8 }, rotationDeg: 0 },
-    segments: [{ id: "a", name: "Atap A", visible: true, polygon: poly, panels, azimuth: 0, tilt: 10, moduleId: AUTHENTIC_PV_MODULES.find((m) => m.weightKg)!.id, moduleWatts: 650, moduleWidth: 1134, moduleHeight: 2382 }],
-    obstacles: [],
-    settings: {
-      system: "Rooftop", survey: { capacityKnM2: 0.25 },
-      mounting: { railKgPerM: 1.2, supportSpacingM: 1.2, windMs: 40, heightM: 10, exposure: "C" },
-      roofZones: { edgeM: 1.5, coef: { interior: c, edge: { ...c, uplift: 2.2 }, corner: { ...c, uplift: 3 } }, coefSource: "uji", windSource: "uji", capacitySource: "uji", clampUpliftN: 2500, clampShearN: 800, clampSource: "uji" },
-      ...over,
-    },
-  } as any;
-}
-// 0.613 x Kz x 0.85 x 40Â², Kz = 2.01 (10 / 274.32)^(2 / 9.5).
+// 0.613 x Kz x 0.85 x 40², Kz = 2.01 (10 / 274.32)^(2 / 9.5).
 const Q = 0.613 * 2.01 * (10 / 274.32) ** (2 / 9.5) * 0.85 * 40 * 40;
 const press = { interior: 1.5 * Q, edge: 2.2 * Q, corner: 3 * Q };
 
