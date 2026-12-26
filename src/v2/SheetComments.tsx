@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Camera, MessageSquarePlus } from "lucide-react";
 import { getCurrentUser } from "../api";
+import { useProjectRole } from "./account";
 import { A3 } from "./cad/frame";
 import { fileUrl } from "./files";
 import { storePicture } from "./photos";
@@ -14,7 +15,7 @@ export const today = () => new Date().toLocaleDateString("sv-SE");
 /** Comments of the project and the ways to change them. Nothing is thrown away: every step is kept. */
 export function useRedlines({ layout, session, project }: StudioData) {
   const [pen, setPen] = useState(false);
-  const every = numbered(redlinesOf((layout as any)?.redlines)), me = getCurrentUser(), viewer = me.role === "viewer";
+  const every = numbered(redlinesOf((layout as any)?.redlines)), me = getCurrentUser(), role = useProjectRole(), viewer = role === "viewer";
   const change = (id: string, next: (r: Redline | undefined) => Redline | undefined) => session?.patch((doc: any) => {
     const r = next(doc.redlines?.[id]);
     return r ? { ...doc, redlines: { ...doc.redlines, [id]: r } } : doc;
@@ -29,7 +30,7 @@ export function useRedlines({ layout, session, project }: StudioData) {
     attach: (id: string, photo: string) => change(id, (r) => r && logged({ ...r, photos: [...(r.photos ?? []), photo].slice(0, MAX_PHOTOS) }, "Foto ditambahkan")),
     all: every.filter((r) => !r.deleted), removed: every.filter((r) => r.deleted), canWrite: !!session,
     /** A viewer may comment and reply; closing is for those who draw. */
-    canClose: !!session && !viewer, canDelete: (r: Redline) => !!session && (r.by === me.name || me.role === "owner" || me.role === "admin"),
+    canClose: !!session && !viewer, canDelete: (r: Redline) => !!session && (r.by === me.name || role === "owner" || role === "admin"),
     add: (sheet: string, drawn: Area, text: string, bound?: { issue: string; rev: string } | null, photos: string[] = []) => {
       const w = who(), [x0, y0, x1, y1, ...ink] = drawn as number[], area = (ink.length ? [x0, y0, x1, y1] : drawn) as Area;
       return change(crypto.randomUUID(), () => ({ sheet, area, text, by: w.by, at: w.at, ...bound, ...(ink.length && { ink }), ...(photos.length && { photos }) }));

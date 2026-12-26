@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { getCurrentUser } from "../../api";
+import { useProjectRole } from "../account";
 import { download } from "../download";
 import { today, useRedlines, when } from "../SheetComments";
 import { isOpen, type Numbered } from "../redline";
@@ -45,7 +46,7 @@ export function CommentRegister({ data, sheets, openSheet, switcher }: { data: S
 }
 
 export function RfiRegister({ data, sheets, ask, switcher }: { data: StudioData; sheets: Sheets; ask: Ask | null; switcher: ReactNode }) {
-  const list = rfisOf(data.layout), me = getCurrentUser(), name = data.project?.name ?? "Proyek", canClose = me.role !== "viewer";
+  const list = rfisOf(data.layout), me = getCurrentUser(), name = data.project?.name ?? "Proyek", canClose = useProjectRole() !== "viewer";
   const [form, setForm] = useState({ subject: ask?.subject ?? "", question: ask?.question ?? "", sheet: ask?.sheet ?? "", to: "", due: "", impact: "" });
   const [answers, setAnswers] = useState<Record<string, string>>({}), [note, setNote] = useState<string | null>(null);
   const no = (id: string) => sheets.get(id) ?? "Lembar lama";

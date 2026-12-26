@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandOf, type Account } from "./account";
+import { brandOf, projectRole, type Account } from "./account";
 import { deckSlides, type DeckContext } from "./DeckPages";
 import { elementsOf } from "./DeckElements";
 import { deckMeta } from "./deck";
@@ -32,5 +32,16 @@ describe("the sender of a client document", () => {
     const keys = slides(null).map((s) => s.key);
     expect(keys).toEqual(expect.arrayContaining(["profile", "sonushub", "partners", "portfolio-1", "standard", "warranty"]));
     expect(keys).toHaveLength(21);
+  });
+});
+
+describe("who may close comments and issue", () => {
+  it("is decided by the own company for people from outside, and by the staff role for staff", () => {
+    expect(projectRole(person(), "viewer", true)).toBe("owner");
+    expect(projectRole({ ...person({}, acme), role: "member" }, "viewer", true)).toBe("member");
+    expect(projectRole({ ...person({}, acme), role: "viewer", canWrite: false }, "viewer", true)).toBe("viewer");
+    expect(projectRole(null, "viewer", true)).toBe("viewer");
+    expect(projectRole(person({ external: false }), "engineer", false)).toBe("engineer");
+    expect(projectRole(null, "viewer", false)).toBe("viewer");
   });
 });

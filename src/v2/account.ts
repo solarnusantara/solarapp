@@ -42,6 +42,15 @@ export async function call(method: string, path: string, body?: unknown): Promis
 export const runsFullEngine = (a: Account | null, external: boolean) => !(a?.user.external ?? external) || !!a?.fullEngine;
 export const useFullEngine = () => runsFullEngine(useAccount(), getCurrentUser().accountType === "external");
 
+/** The role that counts for closing comments and issuing drawings. The page only knows the staff role, which makes everybody from outside a
+ *  viewer; they get the role they have in their own company, and somebody without a company owns what they make. Nothing may be done while the account loads. */
+export function projectRole(a: Account | null, staff: string, external: boolean): string {
+  if (!(a?.user.external ?? external)) return staff;
+  if (!a?.canWrite) return "viewer";
+  return a.role ?? "owner";
+}
+export const useProjectRole = () => projectRole(useAccount(), getCurrentUser().role, getCurrentUser().accountType === "external");
+
 /** What a client document carries as the sender. */
 export interface Brand { name: string; phone: string; email: string; website: string; address: string; about: string; logo: string | null }
 /** `null` for Solar Nusantara staff, whose documents keep the house style. An outside user never gets that style, also not while the account is still loading. */
