@@ -175,7 +175,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       {eng.error && <div style={{ color: "#f87171", fontSize: 12, marginTop: 6 }}>{eng.error}</div>}
       {eng.errors.length > 0 && <ul style={{ color: "#f87171", fontSize: 12 }}>{eng.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
       {eng.circuit && (
-        <div style={{ fontSize: 12, marginTop: 6 }}>Sirkuit dibuat: {eng.circuit.stringing.reduce((n, r) => n + r.string_count, 0)} string
+        <div style={{ fontSize: 12, marginTop: 6 }}>{micro ? "Sirkuit mikroinverter dibuat" : `Sirkuit dibuat: ${eng.circuit.stringing.reduce((n, r) => n + r.string_count, 0)} string`}
           {eng.circuit.issues.map((i, k) => <div key={k} style={{ color: "#fbbf24" }}>[{i.code}] {i.message}</div>)}</div>
       )}
       {eng.warnings.length > 0 && (
