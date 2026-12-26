@@ -14,7 +14,7 @@ function snake(modules: TurnedBox[], at: number[]): number[] {
   return rows.flatMap((r, k) => { r.sort((a, b) => a.x - b.x); return (k % 2 ? r.reverse() : r).map((m) => m.i); });
 }
 
-export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number }>, planeOf: (block: number) => string, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = []): StringPlan {
+export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number; side: number }>, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = []): StringPlan {
   const strings: PvString[] = [], spare: number[] = [];
   if (manual) {
     const at = new Map(ids.map((id, i) => [id, i])), used = new Set<number>(), count = new Map<number, number>();
@@ -22,31 +22,23 @@ export function stringPlan(modules: Array<TurnedBox & { inverter: number; block:
       const own = x.modules.map((id) => at.get(id)).filter((i): i is number => i !== undefined), k = (count.get(x.inverter) ?? 0) + 1, blocks = [...new Set(own.map((i) => modules[i].block))];
       count.set(x.inverter, k);
       own.forEach((i) => used.add(i));
-      strings.push({ name: `${x.inverter + 1}.${String(k).padStart(2, "0")}`, inverter: x.inverter, mppt: x.mppt, at: blocks.flatMap((b) => snake(modules, own.filter((i) => modules[i].block === b))), mixed: new Set(blocks.map(planeOf)).size > 1, short: own.length < perString });
+      strings.push({ name: `${x.inverter + 1}.${String(k).padStart(2, "0")}`, inverter: x.inverter, mppt: x.mppt, at: blocks.flatMap((b) => snake(modules, own.filter((i) => modules[i].block === b))), mixed: new Set(own.map((i) => modules[i].side)).size > 1, short: own.length < perString });
     }
     return { strings, spare: modules.map((_, i) => i).filter((i) => !used.has(i)) };
   }
   for (const r of rows) {
-    const planes = new Map<string, Map<number, number[]>>();
-    modules.forEach((m, i) => {
-      if (m.inverter !== r.index) return;
-      const blocks = planes.get(planeOf(m.block)) ?? new Map<number, number[]>();
-      planes.set(planeOf(m.block), blocks);
-      blocks.set(m.block, [...(blocks.get(m.block) ?? []), i]);
-    });
-    // Whole strings stay on one roof plane; only what is left over on each may have to share a string.
-    const whole: number[][] = [], rest: number[] = [];
-    for (const blocks of planes.values()) {
-      const order = [...blocks.values()].flatMap((at) => snake(modules, at)), n = Math.floor(order.length / perString) * perString;
-      for (let i = 0; i < n; i += perString) whole.push(order.slice(i, i + perString));
-      rest.push(...order.slice(n));
+    // Per roof plane the modules in the order the cable runs, one block after another.
+    const planes = new Map<number, number[]>(), mine = modules.map((_, i) => i).filter((i) => modules[i].inverter === r.index);
+    for (const b of [...new Set(mine.map((i) => modules[i].block))]) {
+      const at = mine.filter((i) => modules[i].block === b), side = modules[at[0]].side;
+      planes.set(side, [...(planes.get(side) ?? []), ...snake(modules, at)]);
     }
-    for (let i = 0; i < rest.length; i += perString) whole.push(rest.slice(i, i + perString));
-    const mppts = r.mppt.flatMap((m) => Array.from({ length: m.strings }, () => m.mppt));
-    whole.forEach((at, k) => {
-      if (k >= r.strings) { spare.push(...at); return; }
-      strings.push({ name: `${r.index + 1}.${String(k + 1).padStart(2, "0")}`, inverter: r.index, mppt: mppts[k] ?? 1, at, mixed: new Set(at.map((i) => planeOf(modules[i].block))).size > 1, short: at.length < perString });
+    r.slots.forEach((slot, k) => {
+      const at = slot.side === null ? [...planes.values()].flat().slice(0, slot.modules) : (planes.get(slot.side) ?? []).splice(0, slot.modules);
+      if (slot.side === null) planes.forEach((left, side) => planes.set(side, left.filter((i) => !at.includes(i))));
+      strings.push({ name: `${r.index + 1}.${String(k + 1).padStart(2, "0")}`, inverter: r.index, mppt: slot.mppt, at, mixed: new Set(at.map((i) => modules[i].side)).size > 1, short: at.length < perString });
     });
+    spare.push(...[...planes.values()].flat());
   }
   return { strings, spare };
 }

@@ -36,7 +36,7 @@ export interface StudioDesign {
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
   /** As drawn on the map, seen from above. */
-  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number }>;
+  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number; side?: string }>;
   /** The same modules at their real size on the roof, for areas, rails and clamps. */
   roofPanels: StudioDesign["panels"];
   /** false: the inverter is the automatic recommendation, nobody picked it. */
@@ -50,6 +50,15 @@ const fin = (v: unknown): number | null => (v === null || v === undefined || v =
 const watts = (v: unknown): number => { const w = fin(v) ?? 0; return w > 1000 ? w / 10 : w; };
 
 /** Segments drawn on one roof differ by a fraction of a degree; that is still one direction. */
+/** For each segment the name of its roof plane; segments facing the same way share one. */
+export function roofSides(segs: Array<{ tilt?: unknown; azimuth?: unknown }>): string[] {
+  const seen: Array<Pick<Plane, "tilt" | "azimuth">> = [];
+  return segs.map((x) => {
+    const a = { tilt: fin(x.tilt), azimuth: fin(x.azimuth) }, k = seen.findIndex((b) => samePlane(a, b));
+    return String(k >= 0 ? k : seen.push(a) - 1);
+  });
+}
+
 function samePlane(a: Pick<Plane, "tilt" | "azimuth">, b: Pick<Plane, "tilt" | "azimuth">): boolean {
   if (a.tilt === null || b.tilt === null || a.azimuth === null || b.azimuth === null) return a.tilt === b.tilt && a.azimuth === b.azimuth;
   const turn = Math.abs(a.azimuth - b.azimuth) % 360;
@@ -100,10 +109,10 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const moduleWidthMm = fin(first?.moduleWidth) || fin(s.moduleWidth) || fin(s.panelWidth) || 2278;
   const moduleHeightMm = fin(first?.moduleHeight) || fin(s.moduleHeight) || fin(s.panelHeight) || 1134;
 
-  const segPanels = segs.flatMap((x) => (Array.isArray(x.panels) ? x.panels : []));
+  const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i] })) : []));
   const raw: any[] = segPanels.length ? segPanels : layout?.panels ?? [];
   const clean = (list: any[]) => list.map((p, i) => ({
-    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined,
+    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined,
   }));
   const panels = clean(raw), roofPanels = segs.some((x) => (x as any).slopeNorth !== undefined) ? segs.flatMap((x) => onRoof(clean(x.panels ?? []), x as any)) : panels;
 

@@ -7,7 +7,7 @@ import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
-import { keepoutsOf, suggestedElectrical, siteCoords } from "./v2/design";
+import { keepoutsOf, roofSides, suggestedElectrical, siteCoords } from "./v2/design";
 import { pictureAt } from "./v2/roofMap";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
@@ -977,6 +977,11 @@ export default function PVLayout({
   const allPanels = useMemo<Panel[]>(() => {
     return segments.filter(s => s.visible).flatMap(s => s.panels);
   }, [segments]);
+  /** The same modules with their roof plane, for the strings. */
+  const sidedPanels = useMemo(() => {
+    const shown = segments.filter((s) => s.visible), sides = roofSides(shown);
+    return shown.flatMap((s, i) => s.panels.map((p) => ({ ...p, side: sides[i] })));
+  }, [segments]);
 
   // Aggregate Key Metrics
   const totalModul = allPanels.length;
@@ -1931,16 +1936,16 @@ export default function PVLayout({
     if (readUi() !== "v2" || !layoutKwp || inverterChosen.current) return;
     const seg = segments[0];
     suggestedConfig.current = suggestedElectrical({
-      panels: allPanels, watts: seg.moduleWatts || 580, widthMm: seg.moduleWidth || 2278, heightMm: seg.moduleHeight || 1134,
+      panels: sidedPanels, watts: seg.moduleWatts || 580, widthMm: seg.moduleWidth || 2278, heightMm: seg.moduleHeight || 1134,
       areaW: settings.areaWidth || 220000, areaH: settings.areaHeight || 120000, moduleId: seg.moduleId ?? null, dcKwp: layoutKwp, perString: electricalConfig.manualModulesPerString, keepouts,
     }).config;
     setElectricalConfig((prev) => ({ ...suggestedConfig.current, ...madeSettings(prev, ownElectrical.current) }));
-  }, [layoutKwp, allPanels, keepouts, !electricalConfig.inverterId, electricalConfig.manualModulesPerString]);
+  }, [layoutKwp, sidedPanels, keepouts, !electricalConfig.inverterId, electricalConfig.manualModulesPerString]);
 
   const electricalSolution = useMemo(() => {
     const seg = activeSegment || segments[0];
     return solveElectricalDesign(
-      allPanels,
+      sidedPanels,
       seg?.moduleWatts || 580,
       seg?.moduleWidth || 2278,
       seg?.moduleHeight || 1134,
@@ -1950,7 +1955,7 @@ export default function PVLayout({
       keepouts,
       trayPaths({ roofLines } as any)
     );
-  }, [allPanels, keepouts, roofLines, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
+  }, [sidedPanels, keepouts, roofLines, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
 
   /** Largest label scale, in mm, at which no two pieces of equipment overlap. A label is about 46 by 21. */
   const pinRoom = useMemo(() => {

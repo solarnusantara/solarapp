@@ -2,7 +2,7 @@
 import { KIT_LAYER, fitScale, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
-import { chain, dimension, Pen, textW, type View } from "./pen";
+import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
 import { STRIP_X, heading } from "./frame";
 import type { StringPlan } from "./strings";
 
@@ -29,8 +29,8 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   for (const k of plan.keepouts) {
     p.mBox(k.path ? "JALUR_JALAN" : "PENGHALANG", k);
     if (!k.path) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
-    if (kind === "layout") p.text(p.X(k.x + k.w / 2), p.Y(k.y) - 1, `${k.label} ${Math.round(k.w)} × ${Math.round(k.h)}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, { a: "m", clear: true, w: 44 });
   }
+  if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
   if (kind === "mounting" || kind === "earth") for (const l of plan.rails) p.mLine("REL", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
@@ -73,6 +73,22 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
 
 interface Room { x: number; y: number; w: number; h: number }
 const free = (r: Room, taken: Room[]) => !taken.some((t) => r.x < t.x + t.w + 0.3 && r.x + r.w + 0.3 > t.x && r.y < t.y + t.h + 0.3 && r.y + r.h + 0.3 > t.y);
+
+/** Obstacle names, clear of the block letters with their arrows and of each other. */
+function keepoutNames(p: Pen, plan: Plan, north: number) {
+  const taken: Room[] = plan.blocks.map((b) => {
+    const x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2), a = (((b.azimuth ?? 0) + north) * Math.PI) / 180, slope = b.tilt && b.azimuth !== null ? 20 : 0, ex = x + Math.sin(a) * slope, ey = y - Math.cos(a) * slope;
+    return { x: Math.min(x, ex) - 4, y: Math.min(y, ey) - 4, w: Math.abs(ex - x) + 8, h: Math.abs(ey - y) + 8 };
+  });
+  for (const k of plan.keepouts) {
+    const f = fitText(`${k.label} ${Math.round(k.w)} × ${Math.round(k.h)}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
+    const x0 = p.X(k.x), x1 = p.X(k.x + k.w), y0 = p.Y(k.y), y1 = p.Y(k.y + k.h), mid = (x0 + x1 - w) / 2;
+    const spots = [[mid, y0 - 1 - h], [mid, y1 + 1], [x1 + 1, (y0 + y1 - h) / 2], [x0 - 1 - w, (y0 + y1 - h) / 2], [x0, y0 - 1 - h], [x1 - w, y0 - 1 - h], [x0, y1 + 1], [x1 - w, y1 + 1]].map(([x, y]) => ({ x, y, w, h }));
+    const r = spots.find((s) => free(s, taken)) ?? spots[0];
+    taken.push(r);
+    p.text(r.x + w / 2, r.y + f.h, f.t, { h: f.h, a: "m", clear: true });
+  }
+}
 
 /** A mark at the true place; the name stands on it when there is room, or beside it on a leader. */
 function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>, taken: Room[], th = 2.5) {

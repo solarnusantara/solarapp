@@ -11,7 +11,7 @@ export function currentStrings(d: StudioDesign, layout: SavedLayout | null): Man
   const s = d.solution, plan = planOf(d, layout);
   if (!s || !plan) return [];
   if (s.manualStrings) return s.manualStrings;
-  return stringPlan(plan.modules, (b) => `${plan.blocks[b]?.tilt}/${plan.blocks[b]?.azimuth}`, inverterRows(d), s.chosenModulesPerString).strings.map((x) => ({ inverter: x.inverter, mppt: x.mppt, modules: x.at.map((i) => d.panels[i].id) }));
+  return stringPlan(plan.modules, inverterRows(d), s.chosenModulesPerString).strings.map((x) => ({ inverter: x.inverter, mppt: x.mppt, modules: x.at.map((i) => d.panels[i].id) }));
 }
 /** Puts modules into string `at`, taking them out of any other one. */
 export const give = (list: ManualString[], at: number, ids: number[]): ManualString[] => {

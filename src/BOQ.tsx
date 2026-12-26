@@ -1,4 +1,4 @@
-import { keepoutsOf } from "./v2/design";
+import { keepoutsOf, roofSides } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2, FileDown, FileUp, Printer, RotateCcw } from "lucide-react";
 import * as api from "./api";
@@ -220,9 +220,10 @@ export default function BOQ({
         return;
       }
       const segs: any[] = Array.isArray(ld.segments) ? ld.segments : [];
+      const shown = segs.filter((s) => s.visible !== false), sides = roofSides(shown);
       const panels: any[] =
         segs.length > 0
-          ? segs.filter((s) => s.visible !== false).flatMap((s) => s.panels || [])
+          ? shown.flatMap((s, i) => (s.panels || []).map((p: any) => ({ ...p, side: sides[i] })))
           : Array.isArray(ld.panels)
           ? ld.panels
           : [];
