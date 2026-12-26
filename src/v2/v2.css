@@ -708,3 +708,13 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 /* Three tools to a row, so both the drawing and the changing ones stay in view above what is picked. */
 .sv2 .s2-draw-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}.sv2 .s2-draw-grid .s2-btn{position:relative;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:9px 1px 3px;text-align:center;font-size:11px;line-height:1.1}.sv2 .s2-draw-grid span{flex:none}.sv2 .s2-draw-grid kbd{position:absolute;top:1px;right:3px;font-size:9px}
 .sv2 .s2-draw-symbol{grid-column:span 2;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;color:var(--muted);font-size:10px;line-height:1.1}.sv2 .s2-draw-symbol .s2-select{width:100%;min-width:0;height:30px;font-size:12px}
+/* site data: closed groups under four headings */
+.s2-site-pick{width:fit-content;margin-bottom:16px}
+.s2-site-part{display:flex;flex-direction:column}.s2-site-part>h3{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.sv2 .s2-site-group{border-top:1px solid var(--border);padding:0}.s2-site-part>.s2-site-group:last-child{border-bottom:1px solid var(--border)}
+.sv2 .s2-site-group>summary{min-height:44px;gap:16px}.sv2 .s2-site-group>summary:hover h2{color:var(--green)}
+.sv2 .s2-site-group>summary h2{color:var(--text);font-size:14px;font-weight:500}
+.sv2 .s2-site-group>summary span{min-width:84px;text-align:right}.sv2 .s2-site-group>summary .s2-site-wait{color:var(--warn)}
+.sv2 .s2-site-group>summary .is-done{display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--green)}
+.s2-site-group[open]{padding-bottom:20px!important}.s2-site-group[open]>*+*{margin-top:4px}.s2-site-group[open]>.s2-form-3{margin-top:14px}
+.sv2 .s2-site-group{display:block;margin:0;min-height:0}.s2-site-pick button{padding-inline:10px}
