@@ -8,10 +8,11 @@ import { designLines, type BoqRow } from "../boq";
 import { evaluate, type Evaluation } from "../evaluate";
 import { num } from "../format";
 import { Menu, Table } from "../ui";
-import { addVariant, chooseVariant, doVariant, layoutOf, removeVariant, renameVariant, restoreVariant, switchVariant, undoVariant, variantsOf } from "./variants";
+import { addVariant, chooseVariant, layoutOf, removeVariant, renameVariant, restoreVariant, switchVariant, variantsOf } from "./variants";
 import "./roof.css";
 
-export default function VariantTabs({ session, doc, project }: { session: LayoutSession | null; doc: Record<string, any> | null; project: Project | null }) {
+type Step = (doc: any) => any;
+export default function VariantTabs({ session, doc, project, onStep, onUndo }: { session: LayoutSession | null; doc: Record<string, any> | null; project: Project | null; onStep: (change: Step, back: Step) => void; onUndo: () => void }) {
   const all = variantsOf(doc), active = all.find((v) => v.active);
   const [note, setNote] = useState<string | null>(null), [compare, setCompare] = useState(false);
   useEffect(() => { if (!note) return; const t = window.setTimeout(() => setNote(null), 6000); return () => window.clearTimeout(t); }, [note]);
@@ -19,17 +20,17 @@ export default function VariantTabs({ session, doc, project }: { session: Layout
   const go = (id: string) => {
     const from = active?.id;
     if (!from || from === id) return;
-    void doVariant(session, (d) => switchVariant(d, id), (d) => switchVariant(d, from));
+    onStep((d) => switchVariant(d, id), (d) => switchVariant(d, from));
     setNote(`Pindah ke ${all.find((v) => v.id === id)?.name}. Semua layar dan gambar mengikuti.`);
   };
   const add = () => {
     const from = active?.id ?? "v0", id = Date.now();
-    void doVariant(session, (d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`));
+    onStep((d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`));
     setNote("Varian baru dibuat dari yang tadi terbuka. Ubah sesukanya, yang lama tetap tersimpan.");
   };
   const remove = (id: string, name: string) => {
     const entry = session.doc?.variants?.[id];
-    void doVariant(session, (d) => removeVariant(d, id), (d) => restoreVariant(d, id, entry));
+    onStep((d) => removeVariant(d, id), (d) => restoreVariant(d, id, entry));
     setNote(`${name} dihapus.`);
   };
   return (
@@ -52,7 +53,7 @@ export default function VariantTabs({ session, doc, project }: { session: Layout
           </Menu>
         )}
       </div>
-      {note && !compare && <p className="rv-note" role="status">{note}<button type="button" className="s2-link" onClick={() => { undoVariant(session); setNote(null); }}>Urungkan</button></p>}
+      {note && !compare && <p className="rv-note" role="status">{note}<button type="button" className="s2-link" onClick={() => { onUndo(); setNote(null); }}>Urungkan</button></p>}
       {compare && project && <VariantCompare doc={doc} project={project} close={() => setCompare(false)} />}
     </div>
   );

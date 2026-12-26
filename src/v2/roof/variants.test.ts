@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, diff } from "../../collab/ops";
-import { addVariant, chooseVariant, doVariant, layoutOf, otherChosen, removeVariant, switchVariant, undoVariant, variantsOf } from "./variants";
+import { redoAt, undoAt } from "./variantHistory";
+import { addVariant, chooseVariant, layoutOf, otherChosen, removeVariant, switchVariant, variantsOf } from "./variants";
 
 const seg = (id: string, n: number) => ({ id, name: id, tilt: 10, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: i * 2300, y: 0, w: 2278, h: 1134 })) });
 const old = { settings: { roofZones: { blocks: { "seg-a": 12 } } }, segments: [seg("seg-a", 4)], walkways: [{ id: "w-1", x: 0, y: 0, w: 1000, h: 500 }], obstacles: [{ id: 1 }], electricalConfig: { inverterId: "x" } };
@@ -43,13 +44,29 @@ describe("variants", () => {
     expect(removeVariant(two, "v1000")).toBe(two);
     expect(variantsOf(removeVariant(two, "v0"))).toHaveLength(1);
   });
-  it("takes a switch back", async () => {
-    let doc: any = addVariant(old, 1000);
-    const session = { patch: async (fn: (d: any) => any) => { doc = fn(doc); return true; } };
-    await doVariant(session, (d) => switchVariant(d, "v0"), (d) => switchVariant(d, "v1000"));
-    expect(doc.variantId).toBe("v0");
-    expect(undoVariant(session)).toBe(true);
+  it("undoes across a switch and keeps everything that belongs to the whole project", () => {
+    // Free objects, underlay, own sheets and an issued revision are facts of the project, not of one layout.
+    const project = {
+      drawObjects: { o1: { kind: "line" } }, drawLayers: { l1: { name: "Catatan" } }, overlays: [{ id: "draft-1" }], ownSheets: { s1: { title: "Lembar saya" } },
+      ownItems: { i1: { t: "x" } }, sheetOrder: ["s1"], issues: { r1: { code: "A", files: ["a.pdf"] } }, revClouds: { c1: {} },
+    };
+    const two = addVariant({ ...old, ...project }, 1000) as any;
+    let doc = two, history: any[] = [{ variant: "v1000", segments: two.segments }], at = 0;
+    const step = (forth: (d: any) => any, back: (d: any) => any) => { doc = send(doc, forth(doc)); history = [...history.slice(0, at + 1), { variant: doc.variantId, segments: doc.segments, step: { forth, back } }]; at++; };
+    step((d) => switchVariant(d, "v0"), (d) => switchVariant(d, "v1000"));
+    history.push({ variant: "v0", segments: [] }); at++; doc = send(doc, { ...doc, segments: [] });
+    for (const k of Object.keys(project) as Array<keyof typeof project>) expect(doc[k]).toEqual(project[k]);
+    const back = () => { const to = undoAt(history, at)!; doc = send(doc, to.change ? to.change(doc) : { ...doc, segments: to.restore!.segments }); at = to.index; };
+    back();
+    expect(doc.segments).toEqual(old.segments);
+    back();
     expect(doc.variantId).toBe("v1000");
-    expect(undoVariant(session)).toBe(false);
+    expect(doc.segments).toEqual(two.segments);
+    expect(undoAt(history, at)).toBeNull();
+    const again = redoAt(history, at)!;
+    doc = send(doc, again.change!(doc));
+    expect(doc.variantId).toBe("v0");
+    expect(doc.segments).toEqual(old.segments);
+    for (const k of Object.keys(project) as Array<keyof typeof project>) expect(doc[k]).toEqual(project[k]);
   });
 });

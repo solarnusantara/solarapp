@@ -69,20 +69,3 @@ export function otherChosen(doc: Doc | null | undefined): { chosen: Variant; act
   const all = variantsOf(doc), chosen = all.find((v) => v.chosen), active = all.find((v) => v.active);
   return chosen && active && !chosen.active ? { chosen, active } : null;
 }
-
-// ---- one step of undo for switching and removing ----------------------------------------------
-type Step = (doc: Doc) => Doc;
-const steps = new WeakMap<object, Step[]>();
-interface Patcher { patch: (fn: Step) => Promise<boolean> }
-/** Applies a change to the variants and remembers how to take it back. */
-export function doVariant(session: Patcher, change: Step, back: Step): Promise<boolean> {
-  steps.set(session, [...(steps.get(session) ?? []).slice(-19), back]);
-  return session.patch(change);
-}
-/** false when there is nothing to take back. */
-export function undoVariant(session: Patcher | null): boolean {
-  const all = session && steps.get(session), back = all?.pop();
-  if (!back) return false;
-  void session!.patch(back);
-  return true;
-}
