@@ -791,3 +791,27 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .sv2 .ld-results th[scope=row]{position:sticky;left:0;z-index:1;width:30%;min-width:120px;background:var(--main);color:var(--text);font-size:13px;white-space:normal;text-align:left;border-bottom:1px solid var(--border);padding:7px 12px}
 .sv2 .ld-results td{min-width:150px;vertical-align:top}.ld-results td>span,.ld-results td>small{display:block}.ld-results td>small{color:var(--muted);font-size:12px}
 @media(max-width:700px){.s2-title:has(>.s2-not-signed){flex-wrap:wrap}}
+/* Shell: warning levels */
+.s2-warnings svg.s2-level-icon.is-limit,.s2-level-icon.is-limit{color:var(--error)}.s2-level-icon.is-note,.s2-level-icon.is-missing{color:var(--warn)}
+.s2-warn-group.is-limit h2,.s2-level.is-limit{color:var(--error)}.s2-level.is-note,.s2-level.is-missing{color:var(--warn)}
+.s2-warnings small.s2-level{display:block;font-size:12px}
+.s2-warn-group+.s2-warn-group{margin-top:12px}
+/* The lists open from the left edge of the three buttons, so the last one does not run off the screen. */
+.s2-foot-warn{gap:4px;flex:none;position:relative}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+.s2-foot-warn .is-limit .s2-menu-btn{color:var(--error)}
+.s2-foot-cells{display:contents}
+@media(max-width:1500px){.s2-footer:has(.s2-foot-warn) .s2-foot-cell{gap:4px;padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-end{padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-warn{padding:0 4px;gap:0}}
+/* A phone shows the warnings first, on a line of their own, with their list above the whole bar. */
+@media(max-width:860px){.s2-footer{flex:none;flex-wrap:wrap;overflow:visible;position:relative}.s2-foot-cells{display:flex;flex:1 0 100%;min-height:36px;overflow-x:auto}.s2-foot-warn{order:-1;flex:1 0 100%;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--border)}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{min-height:40px;padding:0 4px}.s2-foot-warn .s2-menu-list{left:8px;right:8px;width:auto}.s2-foot-end{min-height:28px;margin-left:0}}
+/* Shell: tab badges and dividers */
+.s2-tab-sep{flex:none;align-self:center;width:1px;height:18px;margin:0 6px;background:var(--border-strong)}
+.s2-badge{display:inline-flex;align-items:center;gap:3px;min-width:16px;margin-left:5px;padding:0 4px;border-radius:8px;font-size:11px;line-height:16px;justify-content:center;vertical-align:1px}
+.s2-badge.is-limit{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent)}.s2-badge.is-missing{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.s2-badge.is-progress{padding:0;color:var(--muted)}
+.s2-badge+.s2-badge{margin-left:3px}
+@media(max-width:1400px){.s2-tabs>button{padding:0 9px}.s2-tab-sep{margin:0 3px}.s2-approval{gap:8px;padding-left:12px}}
+/* BoQ: category chips and the origin of a quantity under its name */
+.s2-chips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-chips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.sv2 .s2-chips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-chips i{font-style:normal;color:var(--muted);margin-left:2px}
+.sv2 .s2-boq small.is-need{color:var(--warn)}
+@media(max-width:700px){.sv2 .s2-bill{min-width:520px}}
+@media(pointer:coarse){.sv2 .s2-chips button{min-height:44px}}

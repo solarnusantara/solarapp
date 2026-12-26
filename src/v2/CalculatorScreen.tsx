@@ -78,6 +78,8 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
   const field = (k: "customerName" | "address" | "plnId" | "tariffGroup", label: string) => (
     <label className="s2-field">{label}<input key={k + doc[k]} defaultValue={doc[k]} onBlur={(e) => { const v = e.target.value.trim(); if (v !== doc[k]) change({ ...doc, [k]: v }); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>
   );
+  const [op, lwbp] = [same("opHoursPerDay"), same("lwbpHoursPerDay")];
+  const hours = Number.isNaN(op) || Number.isNaN(lwbp) ? "beda tiap bulan" : !op && !lwbp ? "belum diisi" : `operasi ${num(op, op % 1 ? 1 : 0)} jam, LWBP ${num(lwbp, lwbp % 1 ? 1 : 0)} jam`;
   const changed = ASSUMED.filter(([k]) => inputs[k] !== SIZING_DEFAULTS[k]).length + (inputs.daytimePct ? 1 : 0);
   const side = (
     <>
@@ -96,7 +98,7 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
         <button type="button" className="s2-btn is-wide" onClick={() => go("layout")}>Lanjut ke layout</button>
         <p className="s2-note">Mengisi kapasitas di info proyek. Kapasitas desain tetap dihitung dari modul di layout.</p>
       </Section>
-      <Fold title="Jam pakai, semua bulan">
+      <Fold title="Jam pakai, semua bulan" state={hours}>
         <div className="s2-form-2">
           <NumberField label="Operasi" unit="jam" digits={1} min={0} max={24} value={same("opHoursPerDay")} onCommit={(v) => everyMonth({ opHoursPerDay: v })} />
           <NumberField label="LWBP" unit="jam" digits={1} min={0} max={24} value={same("lwbpHoursPerDay")} onCommit={(v) => everyMonth({ lwbpHoursPerDay: v })} />
@@ -117,10 +119,14 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
     <Screen label="Kalkulator daya" side={side}>
       <Title sub="Perkiraan kapasitas dari tagihan listrik 12 bulan.">Kalkulator daya</Title>
       <Section title="Pelanggan">
-        <div className="s2-form-3">{field("customerName", "Nama")}{field("address", "Alamat")}{field("plnId", "ID pelanggan PLN")}{field("tariffGroup", "Golongan tarif")}
+        <div className="s2-form-3">{field("tariffGroup", "Golongan tarif")}
           <NumberField label="Daya sambung" unit="kVA" digits={1} min={0} value={doc.installedKva || NaN} onCommit={(v) => change({ ...doc, installedKva: v })} onClear={() => change({ ...doc, installedKva: 0 })} />
+        </div>
+        <Fold title="Data pelanggan" state={`${[doc.customerName, doc.address, doc.plnId].filter(Boolean).length} dari 3 diisi, tahun ${doc.dataYear}`}>
+        <div className="s2-form-3">{field("customerName", "Nama")}{field("address", "Alamat")}{field("plnId", "ID pelanggan PLN")}
           <label className="s2-field">Tahun data<input key={doc.dataYear} defaultValue={doc.dataYear} inputMode="numeric" onBlur={(e) => { const v = Number(e.target.value); if (v >= 2000 && v <= 2100 && v !== doc.dataYear) change({ ...doc, dataYear: v }); else e.target.value = String(doc.dataYear); }} /></label>
         </div>
+        </Fold>
       </Section>
       <Section title="Pemakaian per bulan" end={<span className="s2-actions">
         <button type="button" className="s2-link" aria-expanded={paste === "kwhTotal"} onClick={() => setPaste(paste === "kwhTotal" ? null : "kwhTotal")}>Tempel kWh total</button>

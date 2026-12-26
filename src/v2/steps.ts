@@ -6,7 +6,7 @@ export type ModuleId =
   | "location" | "string" | "battery" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone" | "site" | "kajian";
 
 export type StepId = "lokasi" | "layout" | "listrik" | "hasil";
-export interface Tab { id: ModuleId; label: string }
+export interface Tab { id: ModuleId; label: string; /** A divider before it: numbers, drawings, documents. */ sep?: true }
 export interface Step { id: StepId; label: string; tabs: Tab[] }
 
 export const STEPS: readonly Step[] = [
@@ -36,9 +36,9 @@ export const STEPS: readonly Step[] = [
     { id: "energy", label: "Energi" },
     { id: "economics", label: "Ekonomi" },
     { id: "boq", label: "BoQ" },
-    { id: "cad", label: "Gambar" },
+    { id: "cad", label: "Gambar", sep: true },
     { id: "asbuilt", label: "As-built" },
-    { id: "report", label: "Laporan" },
+    { id: "report", label: "Laporan", sep: true },
     { id: "proposal", label: "Proposal" },
     { id: "calc", label: "Perhitungan" },
   ] },

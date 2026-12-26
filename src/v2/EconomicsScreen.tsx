@@ -108,14 +108,14 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
   );
   const capex = a.capexIdr > 0, last = e?.years[e.years.length - 1];
   const missing = saving && saving.state !== "ok" ? saving.why : null;
+  // Capex is asked once, in its own box.
   const need: Warning[] = [
-    ...(capex ? [] : [{ id: "capex", title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
-    ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
-    ...(pr.mode === "manual" ? [{ id: "pr", title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
+    ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", level: "note" as const, title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
+    ...(pr.mode === "manual" ? [{ id: "pr", level: "note" as const, title: `Energi memakai PR manual ${num(pr.pct, 1)} %`, body: `Dasar: ${pr.basis}. Diatur di Laporan.`, action: { label: "Buka Laporan", to: "report" as ModuleId } }] : []),
     // With zero export the engine has already taken off what the load could not use.
-    ...(use || (energy.exportCutKwh && !data.load) ? [] : [data.load ? { id: "load", title: "Beban belum dicocokkan dengan energi", body: energy.source === "engine" ? "Hasil Hitung dijalankan sebelum data beban ini. Hitung ulang supaya hemat memakai porsi yang benar-benar terpakai." : "Hemat belum ditampilkan sampai data beban dicocokkan dengan energi." }
-      : { id: "load", title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.", action: { label: "Unggah data beban", to: "calculator" as ModuleId } }]),
-    ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
+    ...(use || (energy.exportCutKwh && !data.load) ? [] : [data.load ? { id: "load", level: "note" as const, title: "Beban belum dicocokkan dengan energi", body: energy.source === "engine" ? "Hasil Hitung dijalankan sebelum data beban ini. Hitung ulang supaya hemat memakai porsi yang benar-benar terpakai." : "Hemat belum ditampilkan sampai data beban dicocokkan dengan energi." }
+      : { id: "load", level: "missing" as const, title: "Profil beban belum ada", body: "Hemat dihitung seolah semua energi terpakai sendiri. Kalau ada yang diekspor, hemat sebenarnya lebih kecil.", action: { label: "Unggah data beban", to: "calculator" as ModuleId } }]),
+    ...(data.conditionSaved || energy.source === "engine" ? [] : [{ id: "loss", level: "note" as const, title: "Energi memakai rugi bawaan", body: "Angka hemat ikut berubah setelah kondisi rugi diisi.", action: { label: "Lihat rugi-rugi", to: "energy" as ModuleId } }]),
   ];
   const side = (
     <>
@@ -144,7 +144,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
           <Section title="Hemat kumulatif" end={<span className="s2-unit">Rp miliar</span>}>
             <Bars label="Hemat kumulatif per tahun dalam miliar rupiah" tickEvery={5} labels={e.years.map((y) => String(y.year))} values={e.years.map((y) => y.cumulativeSavings / 1e9)} format={(v) => num(v, v < 10 ? 2 : 1)} />
           </Section>
-          <p className="s2-note">{capex ? e.paybackYears !== null ? `Capex ${rupiah(a.capexIdr)} kembali di tahun ke-${num(Math.ceil(e.paybackYears))}. Arus kas bersih ${num(last!.year)} tahun ${rupiah(last!.cumulativeNet)}.` : `Capex ${rupiah(a.capexIdr)} belum kembali dalam ${num(last!.year)} tahun.` : "Titik kembali modal muncul setelah capex diisi."}</p>
+          {capex && <p className="s2-note">{e.paybackYears !== null ? `Capex ${rupiah(a.capexIdr)} kembali di tahun ke-${num(Math.ceil(e.paybackYears))}. Arus kas bersih ${num(last!.year)} tahun ${rupiah(last!.cumulativeNet)}.` : `Capex ${rupiah(a.capexIdr)} belum kembali dalam ${num(last!.year)} tahun.`}</p>}
           </>}
         </div>
         <div className="s2-stack">
@@ -158,7 +158,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
           </Section>
           <BatteryMoney data={data} go={go} pvCapex={a.capexIdr} />
           <div className={`s2-capex ${capex ? "is-set" : ""}`}>
-            <b>{capex ? `Capex ${rupiah(a.capexIdr)}` : "Isi capex untuk menghitung kelayakan"}</b>
+            <b>{capex ? `Capex ${rupiah(a.capexIdr)}` : "Isi capex: NPV, IRR, payback dan LCOE menunggu"}</b>
             <p>Isi biaya per kWp, dikalikan {num(kwp, 1)} kWp, atau ambil jumlah dari BoQ sebelum PPN.</p>
             <div>
               <NumberField label="Capex per kWp" unit="Rp/kWp" min={MIN_CAPEX_KWP} max={1e9} hint="Tulis rupiah penuh, misalnya 9.500.000 atau 9,5 jt." value={capex && kwp ? a.capexIdr / kwp : NaN} onCommit={(v) => kwp && save({ capexIdr: Math.round(v * kwp) })} onClear={() => save({ capexIdr: 0 })} />

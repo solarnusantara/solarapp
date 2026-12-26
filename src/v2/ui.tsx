@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, TriangleAlert } from "lucide-react";
+import { ChevronDown, Info, OctagonAlert, PencilLine } from "lucide-react";
 import { reveal } from "./reveal";
-import type { Warning } from "./warnings";
+import { LEVELS, ofLevel, type Level, type Warning } from "./warnings";
 import type { ModuleId } from "./steps";
 import RoofTypeAsk from "./RoofTypeAsk";
 
@@ -27,8 +27,8 @@ export const Card = ({ label, value, unit, note }: { label: string; value: React
   <div className="s2-card"><span>{label}</span><div><b>{value}</b>{unit && <i>{unit}</i>}</div>{note && <small>{note}</small>}</div>
 );
 
-export const Section = ({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) => (
-  <section className="s2-section"><header><h2>{title}</h2>{end}</header>{children}</section>
+export const Section = ({ title, end, className, children }: { title: string; end?: ReactNode; className?: string; children: ReactNode }) => (
+  <section className={className ? `s2-section ${className}` : "s2-section"}><header><h2>{title}</h2>{end}</header>{children}</section>
 );
 
 /** A section for things not every project needs: closed it still says what is set in it, and it opens by itself when something is wrong. */
@@ -65,20 +65,26 @@ export function Table<T>({ cols, rows, empty, label, foot, rowKey }: {
   );
 }
 
-export function WarningList({ items, go, title = "Perlu data" }: { items: Warning[]; go: (m: ModuleId) => void; title?: string }) {
-  if (!items.length) return null;
-  return (
-    <Section title={title}>
+/** Each level has its own icon and word, so colour is never the only sign. */
+const LEVEL_ICON = { limit: OctagonAlert, note: Info, missing: PencilLine } as const;
+export const LevelIcon = ({ level, size = 14 }: { level: Level; size?: number }) => { const I = LEVEL_ICON[level]; return <I size={size} className={`s2-level-icon is-${level}`} aria-hidden="true" />; };
+
+/** Grouped by level, out of limits first. With a `title` of the screen's own it is one group, each line naming its level. */
+export function WarningList({ items, go, title }: { items: Warning[]; go: (m: ModuleId) => void; title?: string }) {
+  const groups = LEVELS.map((l) => ({ ...l, list: ofLevel(items, l.id) })).filter((g) => g.list.length);
+  if (!groups.length) return null;
+  const lines = (list: Warning[]) => (
       <ul className="s2-warnings">
-        {items.map((w) => (
+        {list.map((w) => (
           <li key={w.id}>
-            <TriangleAlert size={14} aria-hidden="true" />
-            <div><b>{w.title}</b><p>{w.body}</p>{w.roofTypeOf && <RoofTypeAsk projectId={w.roofTypeOf} />}{w.action && <button type="button" className="s2-link" onClick={() => { go(w.action!.to); if (w.action!.at) void reveal(w.action!); }}>{w.action.label}</button>}</div>
+            <LevelIcon level={w.level} />
+            <div><b>{w.title}</b>{title && <small className={`s2-level is-${w.level}`}>{LEVELS.find((l) => l.id === w.level)!.head}</small>}<p>{w.body}</p>{w.roofTypeOf && <RoofTypeAsk projectId={w.roofTypeOf} />}{w.action && <button type="button" className="s2-link" onClick={() => { go(w.action!.to); if (w.action!.at) void reveal(w.action!); }}>{w.action.label}</button>}</div>
           </li>
         ))}
       </ul>
-    </Section>
   );
+  if (title) return <Section title={title}>{lines(groups.flatMap((g) => g.list))}</Section>;
+  return <>{groups.map((g) => <Section key={g.id} className={`s2-warn-group is-${g.id}`} title={g.head}>{lines(g.list)}</Section>)}</>;
 }
 
 export const Empty = ({ title, body, action }: { title: string; body: ReactNode; action?: ReactNode }) => (
