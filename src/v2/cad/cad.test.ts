@@ -82,7 +82,7 @@ describe("the set", () => {
   const set = setOf(two());
   it("draws every sheet without a single place chosen", () => {
     expect(set.blocked).toEqual([]);
-    expect(set.sheets.map((s) => s.no)).toEqual(["GN-001", "GN-002", "PV-001", "PV-002", "PV-003", "EL-001", "EL-002", "EL-003", "EL-004", "EL-005", "TS-001", "TS-002", "ST-001"]);
+    expect(set.sheets.map((s) => s.no)).toEqual(["GN-001", "GN-002", "PV-001", "PV-002", "PV-003", "PV-003-A", "PV-003-B", "PV-005", "PV-006", "CV-001", "EL-001", "EL-002", "EL-003", "EL-004", "EL-005", "TS-001", "TS-002", "ST-001"]);
     expect(set.sheets.find((s) => s.no === "EL-001")!.missing.map((m) => m.text).join()).toContain("Konfirmasi posisi");
   });
   it("keeps every line on the paper and every number real", () => {

@@ -17,6 +17,7 @@ import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
+import { mountingSheets } from "./mountingSheets";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
@@ -143,14 +144,16 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     table: mountTable(d, layout, plan, count),
     signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
     notes: [
-      `Dua ${rail} per baris pada seperempat sisi modul. Zona clamp yang diizinkan ada di manual modul.`,
+      inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
+      ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
+      ...takeoffOf(d.ground, d.roofPanels, inputs).issues.map((x) => x.text),
       ...(!d.ground && kinds.includes(true) ? ["Rel searah lereng memotong gording atap, jadi dudukan bisa jatuh di tiap gording."] : []),
       ...(!d.ground && kinds.includes(false) ? ["Rel melintang lereng sejajar gording atap. Beban satu rel jatuh ke satu gording, jadi letak gording harus dicek dulu."] : []),
       ...(d.ground ? (d.site.frame ? [`Profil rangka: ${d.site.frame}.`] : []) : gap.purlin.length ? [] : [`Gording atap ${d.site.purlinDir!.toLowerCase()}, tiap ${num(d.site.purlinPitchMm)} mm, yang pertama ${num(d.site.purlinFirstMm)} mm dari tepi.`]),
       "Jarak dudukan dan pengencang ditetapkan ahli struktur.",
     ],
     missing: d.ground ? [...(plan.posts.length ? [] : [{ text: "Jarak dan jumlah tiang, dari ahli struktur", to: "mounting" as const }]), ...gap.frame] : [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...gap.purlin],
-    strip: (p, y) => { const b = plan.blocks[0]; return b ? detail(p, y, b, { rails: d.ground ? "x" : b.moduleW <= b.moduleH ? "x" : "y", title: `Detail ${rail} blok ${b.name}` }) : y; },
+    strip: (p, y) => { const b = plan.blocks[0]; return b ? detail(p, y, b, { rails: d.ground ? "x" : b.moduleW <= b.moduleH ? "x" : "y", title: `Detail ${rail} blok ${b.name}`, offset: inputs.railOffsetMm }) : y; },
   });
 
   if (d.ground) {
@@ -168,6 +171,8 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       drafts.push({ id: "section", no: "PV-004", title: "Potongan meja", type: "Potongan", scale, missing, pen: p });
     }
   }
+
+  drafts.push(...mountingSheets(d, layout, plan));
 
   // EL-001, five inverters a sheet. More than one AC panel: an overview first, then every panel by itself.
   if (s && strings && rows.length) {
