@@ -39,3 +39,18 @@ export const rich = (): any => ({
 const small = (site: object) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp: 100, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };
 export const optimiser = () => small({ mlpe: "Optimiser", optPer: 2, optInVmax: 125, optInImax: 20, optInPmax: 1300, optOutImax: 18, optStringV: 750, optMin: 4, optMax: 30, optStringPmax: 20000, optModel: "Uji O2" });
 export const micro = () => small({ mlpe: "Mikroinverter", microPer: 2, microInVmax: 65, microInImax: 25, microInPmax: 700, microW: 1000, microA: 4.35, microVac: 230, microBranchMax: 5, microTrunkMm2: 4, microGrid: "3 fasa" });
+
+/** A client's frame on A3 as read from CAD: border, a title strip 90 mm wide on the right with cells, and a note band at the bottom. */
+export const clientFrame = () => {
+  const u = (mm: number) => Math.round((mm / 420) * 10000), v = (mm: number) => Math.round((mm / 297) * 10000);
+  const line = (x0: number, y0: number, x1: number, y1: number) => [u(x0), v(y0), u(x1), v(y1)];
+  const rows = Array.from({ length: 12 }, (_, i) => 30 + i * 20);
+  const cell = (i: number) => ({ x: 322 / 420, y: (rows[i] + 14) / 297, h: 2.5 });
+  return {
+    name: "bingkai-uji.dxf", mode: "sheet", aspect: 420 / 297,
+    lines: [[...line(10, 10, 410, 10), ...line(410, 10, 410, 287).slice(2), u(10), v(287), u(10), v(10)], line(320, 10, 320, 287), line(10, 265, 320, 265), ...rows.map((y) => line(320, y, 410, y))],
+    texts: [...["PROYEK", "ALAMAT", "KLIEN", "JUDUL", "NOMOR", "SKALA", "TANGGAL"].map((t, i) => ({ x: u(322), y: v(rows[i] + 5), h: v(2.5), t })), { x: u(14), y: v(278), h: v(3), t: "Dokumen ini milik pemberi tugas." }],
+    marks: { project: cell(0), address: cell(1), client: cell(2), title: cell(3), no: cell(4), scale: cell(5), date: cell(6) },
+  };
+};
+export const ownFrame = (): any => { const l = rich(); return { ...l, kop: { own: clientFrame() } }; };

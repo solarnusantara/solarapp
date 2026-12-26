@@ -21,6 +21,7 @@ import { deadLoad, loadWarnings } from "../roof/deadLoad";
 import { zoneLines } from "../roof/zoneCheck";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
+import { areaOf, placeOf } from "./clientKop";
 import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { planFit, split } from "./planFit";
@@ -46,7 +47,7 @@ import { arrange, groupOf, numbersFor, reword, sheetSetOf, type Group } from "./
 import { PAPERS, paperOf, resize, type PaperName } from "./paper";
 import { drawOwn, itemsOf, ownGroup, ownNo, ownSheetsOf, ownView } from "./own";
 
-export interface CadSheet { /** Left out means A3. */ paper?: PaperName; id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
+export interface CadSheet { /** Left out means A3. */ paper?: PaperName; id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[]; /** Before it was fitted into a client's frame: what the drafter writes on and moves. */ unfitted?: { ents: Ent[]; view: View } }
 /** One line of the set as the drafter arranges it, left out ones included. `def` is what the program would call it. */
 export interface IndexRow { id: string; group: Group; no: string; title: string; def: { no: string; title: string }; off: boolean; own: boolean }
 export interface DrawingSet { sheets: CadSheet[]; /** Left out by the drafter: drawn so they can be looked at, never printed or issued. */ off: CadSheet[]; index: IndexRow[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
@@ -65,7 +66,7 @@ export function drawingSet(given: Given): DrawingSet | null {
     const set = compose(given, paper);
     if (!set || paper === "A3") return set;
     // A4 is the finished A3 sheet made smaller, frame and all; the other sizes are already laid out.
-    const sized = (s: CadSheet): CadSheet => (paper === "A4" ? { ...s, ...resize(s.ents, s.view, PAPERS.A4.w / A3.w, { x: 0, y: 0 }), sig: s.sig && `${s.sig}-A4`, paper } : { ...s, paper });
+    const sized = (s: CadSheet): CadSheet => (paper === "A4" ? { ...s, ...resize(s.ents, s.view, PAPERS.A4.w / A3.w, { x: 0, y: 0 }, undefined, true), ...(s.unfitted && { unfitted: resize(s.unfitted.ents, s.unfitted.view, PAPERS.A4.w / A3.w, { x: 0, y: 0 }, undefined, true) }), scale: s.scale && s.scale * (A3.w / PAPERS.A4.w), sig: s.sig && `${s.sig}-A4`, paper } : { ...s, paper });
     return { ...set, sheets: set.sheets.map(sized), off: set.off.map(sized) };
   } finally { usePaper("A3"); }
 }
@@ -383,10 +384,22 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : d.micro?.acKw ? `, ${num(d.micro.acKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const kop = kopOf(layout);
   const framed = (q: Draft, i: number): CadSheet => {
-    const body = q.pen.ents.length, r = states?.get(q.id);
+    const r = states?.get(q.id);
     for (const c of r?.clouds ?? []) q.pen.ents.push(...cloudEnts(c.box, c.label));
-    frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scaleText ?? (q.scale ? `1:${num(q.scale)}` : "Tanpa"), capacity, meta: r ? { ...meta, rev: r.rev, status: r.status as typeof meta.status } : meta, date: r?.date ?? date, owner: given.owner, history: r?.history, kop });
-    return { id: q.id, no: q.no, title: q.title, body, sig: q.id === "cover" ? coverSig : sigs.get(q.id), ents: q.pen.ents, view: q.pen.view, scale: q.scale, fit: q.fit, missing: q.missing };
+    // A client's whole frame has its own room for the drawing: everything laid out inside our frame is fitted into it.
+    let pen = q.pen, k = 1, unfitted: CadSheet["unfitted"];
+    if (kop.own?.mode === "sheet") {
+      const size = PAPERS[paper === "A4" ? "A3" : paper], at = placeOf(kop.own, size, TITLE), a = areaOf(kop.own), room = { x: at.x + a.x * at.w, y: at.y + a.y * at.h, w: a.w * at.w, h: a.h * at.h };
+      const ours = { w: FRAME.x1 - FRAME.x0, h: FRAME.y1 - FRAME.y0 };
+      k = Math.min(room.w / ours.w, room.h / ours.h);
+      const fitted = resize(pen.ents, pen.view, k, { x: FRAME.x0, y: FRAME.y0 }, { x: room.x + (room.w - ours.w * k) / 2, y: room.y + (room.h - ours.h * k) / 2 }, true);
+      unfitted = { ents: pen.ents, view: pen.view };
+      pen = new Pen(fitted.view);
+      for (const e of fitted.ents) pen.ents.push(e);
+    }
+    const body = pen.ents.length, scale = q.scale === null ? null : q.scale / k;
+    frame(pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scaleText ?? (scale ? `1:${num(Math.round(scale))}` : "Tanpa"), capacity, meta: r ? { ...meta, rev: r.rev, status: r.status as typeof meta.status } : meta, date: r?.date ?? date, owner: given.owner, history: r?.history, kop });
+    return { id: q.id, no: q.no, title: q.title, body, sig: q.id === "cover" ? coverSig : sigs.get(q.id), ents: pen.ents, view: pen.view, unfitted, scale, fit: q.fit, missing: q.missing };
   };
   return { sheets: drafts.map(framed), off: left.map((q) => framed(q, -1)), index, blocked, plan, proposed, strings };
 }

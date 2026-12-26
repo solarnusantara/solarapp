@@ -54,7 +54,9 @@ function dragged(d: Drag): Item {
   if (d.handle && (i.t === "dim" || i.t === "arrow")) return { ...i, [d.handle]: d.to };
   return moved(i, dx, dy);
 }
-export default function OwnEditor({ colour, data, set, sheet, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
+export default function OwnEditor({ colour, data, set, sheet: shown, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
+  // Where a client's frame takes the sheet, writing is done on the layout before it was fitted into the frame.
+  const sheet = shown.unfitted ? { ...shown, ...shown.unfitted } : shown;
   const page = PAPERS[sheet.paper ?? "A3"], items = itemsOf(data.layout, sheet.id, page.w), chosen = items.find((i) => i.id === selected) ?? null;
   const [tool, setTool] = useState<Tool>("select"), [drag, setDrag] = useState<Drag | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const [pts, setPts] = useState<Pt[]>([]), [hover, setHover] = useState<Pt | null>(null), [ask, setAsk] = useState<{ tool: "text" | "arrow" | "table"; typed: string } | null>(null), [grid, setGrid] = useState<string[][] | null>(null);
