@@ -30,7 +30,7 @@ export function MicroResult({ data }: { data: StudioData }) {
     <>
       <Section title="Pemeriksaan mikroinverter">
         <ul className="s2-checks">{m.checks.map((c) => <li key={c.id}><b>{c.status === "pass" ? "Lolos: " : c.status === "fail" ? "Tidak lolos: " : "Perlu dicek: "}{c.label}</b><small>{c.detail}</small></li>)}</ul>
-        <p className="s2-note">{num(m.units.length)} unit, {num(m.branches.length)} cabang, AC {v(m.acKw, 1, "kW")}. Energi dan proposal belum bisa dihitung untuk mikroinverter.</p>
+        <p className="s2-note">{num(m.units.length)} unit, {num(m.branches.length)} cabang, AC {v(m.acKw, 1, "kW")}.{data.design.micro!.energyGaps.length > 0 ? ` Energi belum dihitung: isi ${data.design.micro!.energyGaps.map((g) => g.text).join(", ")}.` : ""}</p>
       </Section>
       <FewerUnits data={data} />
       <Section title="Cabang AC">

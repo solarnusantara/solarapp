@@ -3,6 +3,7 @@ import { ChevronDown, TriangleAlert } from "lucide-react";
 import { reveal } from "./reveal";
 import type { Warning } from "./warnings";
 import type { ModuleId } from "./steps";
+import RoofTypeAsk from "./RoofTypeAsk";
 
 /** Two columns of content plus an optional right sidebar; the frame every v2 screen sits in. */
 export function Screen({ children, side, label }: { children: ReactNode; side?: ReactNode; label: string }) {
@@ -69,7 +70,7 @@ export function WarningList({ items, go, title = "Perlu data" }: { items: Warnin
         {items.map((w) => (
           <li key={w.id}>
             <TriangleAlert size={14} aria-hidden="true" />
-            <div><b>{w.title}</b><p>{w.body}</p>{w.action && <button type="button" className="s2-link" onClick={() => { go(w.action!.to); if (w.action!.at) void reveal(w.action!); }}>{w.action.label}</button>}</div>
+            <div><b>{w.title}</b><p>{w.body}</p>{w.roofTypeOf && <RoofTypeAsk projectId={w.roofTypeOf} />}{w.action && <button type="button" className="s2-link" onClick={() => { go(w.action!.to); if (w.action!.at) void reveal(w.action!); }}>{w.action.label}</button>}</div>
           </li>
         ))}
       </ul>

@@ -7,7 +7,7 @@ import { fitScale, planOf } from "./drawings";
 import { BILL_LEAVES_OUT, billRate } from "./battery";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
 import { inverterRows, type InverterRow } from "./electrical";
-import MicroReport from "./MicroReport";
+import MicroReport, { microElectrical } from "./MicroReport";
 import { MONTHS, dateTime, isNum, num, rupiah, shortName, signedPct } from "./format";
 import { printDocument } from "./print";
 import { fileUrl } from "./files";
@@ -103,7 +103,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const rows = useMemo(() => inverterRows(d), [d]);
   const openComments = Object.values(redlinesOf((layout as any)?.redlines)).filter(isOpen).length;
   const m = reportMeta(layout), s = d.solution, showPr = m.pr.mode !== "hidden";
-  const shown = !!(e && s && plan && project);
+  const shown = !!(e && (s || d.micro) && plan && project);
   useEffect(() => {
     const el = sheets.current?.parentElement;
     if (!el) return;
@@ -112,8 +112,8 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     return () => o.disconnect();
   }, [shown]);
 
-  if (d.micro && plan && project) return <MicroReport data={data} plan={plan} />;
-  if (!e || !s || !plan || !project) return (
+  if (d.micro && !e && plan && project && data.energyStatus !== "loading") return <MicroReport data={data} plan={plan} />;
+  if (!e || !(s || d.micro) || !plan || !project) return (
     <Screen label="Laporan"><Title>Laporan</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan laporan" body="Menunggu energi dari simulasi." />
         : data.energyStatus === "error" ? <Empty title="Energi belum ada" body="Simulasi tidak selesai. Laporan tidak dibuat dengan angka kosong." action={<button type="button" className="s2-btn" onClick={data.retry}>Coba lagi</button>} />
@@ -126,7 +126,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
   const dayShort = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
-  const inv = pagesOf(rows, 12, 34);
+  const inv = pagesOf(rows, 12, 34), acKw = s ? s.acNameplateKw : d.micro!.acKw, units: [string, string] = s ? ["Inverter", `${num(rows.length)} unit`] : ["Mikroinverter", `${num(d.micro!.units)} unit`];
   const area = { x: 4, y: 6, w: 158, h: 150 }, scale = fitScale(plan.view, area);
   const segs = pagesOf(d.segments.filter((x) => x.modules), 0, 40).slice(1);
   const planes = d.planes.map((p) => `${num(p.tilt, 1)}° ke ${num(p.azimuth, 0)}°, ${num(p.modules)} modul`);
@@ -144,13 +144,13 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     {cover ? <img src={cover.src} alt={cover.label} /> : <div style={{ height: "60mm" }} />}
     <h1>{project.name}</h1><p className="sub">Desain PLTS {d.ground ? "di atas tanah" : "atap"} {num(d.dcKwp, 1)} kWp</p>
     <p className="note">{[project.client_name && `Untuk ${project.client_name}`, d.address].filter(Boolean).join(". ")}</p>
-    <dl className="nums">{([["Energi per tahun", `${num(e.p50Kwh / 1000, 0)} MWh`], ["Modul", num(d.modules)], ["Kapasitas AC", `${num(s.acNameplateKw, 0)} kW`], ["Tanggal", dayShort]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <dl className="nums">{([["Energi per tahun", `${num(e.p50Kwh / 1000, 0)} MWh`], ["Modul", num(d.modules)], ["Kapasitas AC", `${num(acKw, 0)} kW`], ["Tanggal", dayShort]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   </div> });
   pages.push({ title: "Ringkasan", body: <>
     <h1>{project.name}</h1><p className="sub">Laporan desain PLTS {d.ground ? "di atas tanah" : "atap"}</p>
     <p className="note">{[project.client_name, d.address, d.coords && `${num(d.coords.lat, 5)}; ${num(d.coords.lng, 5)}`].filter(Boolean).join(". ")}</p>
     <p className="key"><b>{num(e.p50Kwh / 1000, 1)}</b><span>MWh per tahun, P50</span></p>
-    <dl className="nums">{([["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", `${num(s.acNameplateKw, 1)} kW`], ["Hasil spesifik", `${num(e.specificYield, 0)} kWh/kWp`], ...(showPr ? [["Performance ratio", `${num(e.prPct, 1)} %`]] : []), ["Modul", num(d.modules)], ["Inverter", `${num(rows.length)} unit`], ["Energi P90", mwh(p90)], ["Payback", eco && isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "-"], ...(m.co2 !== null ? [["CO₂ yang dihindari", `${num(tons(e.p50Kwh), 0)} ton per tahun`]] : [])] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <dl className="nums">{([["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", `${num(acKw, 1)} kW`], ["Hasil spesifik", `${num(e.specificYield, 0)} kWh/kWp`], ...(showPr ? [["Performance ratio", `${num(e.prPct, 1)} %`]] : []), ["Modul", num(d.modules)], units, ["Energi P90", mwh(p90)], ["Payback", eco && isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "-"], ...(m.co2 !== null ? [["CO₂ yang dihindari", `${num(tons(e.p50Kwh), 0)} ton per tahun`]] : [])] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Energi per bulan, MWh</h2><MonthBars kwh={e.monthlyKwh} />
     <h2>Dokumen</h2>
     <T head={["Nomor", "Revisi", "Status", "Tanggal", "Disiapkan", "Diperiksa", "Disetujui"]} rows={[[m.no || "-", m.rev || "-", m.status, day, m.prepared || "-", m.checked || "-", m.approved || "-"]]} />
@@ -172,13 +172,13 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> });
   pages.push({ key: "energy", title: "Energi", body: <>
     <h1>Energi</h1><p className="sub">{e.engineLabel}, cuaca {e.weather}</p>
-    {s.optimiser && <p className="open">Rugi optimiser belum dihitung: angka energi di bawah seperti tanpa optimiser.</p>}
     <div className="two"><div><h2>Per bulan</h2><T head={["Bulan", "Energi, MWh", "Bagian"]} right={[1, 2]} rows={e.monthlyKwh.map((v, i) => [MONTHS[i], v === null ? "-" : num(v / 1000, 1), v === null ? "-" : `${num((v / e.p50Kwh) * 100, 1)} %`])} total={["Setahun", num(e.p50Kwh / 1000, 1), "100 %"]} /></div>
       <div><h2>Peluang tercapai</h2><T head={["Nilai", "Energi per tahun"]} right={[1]} rows={e.pValues.map((p) => [`P${p.p}`, mwh(p.kwh)])} />
         <p className="note">P90 berarti 9 dari 10 tahun menghasilkan paling sedikit angka ini.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>
         <h2>Radiasi</h2><Pairs rows={[["Bidang datar (GHI)", `${num(e.ghi, 0)} kWh/m²`], ["Bidang modul (POA)", `${num(e.poa, 0)} kWh/m²`]]} /></div></div>
     <h2>Rugi-rugi, dari tahap sebelumnya</h2>
     <T head={["Tahap", "Perubahan", "Asal angka"]} right={[1]} rows={e.losses.map((l) => [l.label, signedPct(l.deltaPct), l.source])} total={showPr ? ["Total terhadap POA", isNum(e.totalLossPct) ? signedPct(-e.totalLossPct) : "-", "100 % dikurangi performance ratio"] : undefined} />
+    {e.notes?.map((t) => <p key={t} className="note">{t}</p>)}
   </> });
   if (e.heatmap) pages.push({ key: "heat", title: "Produksi per jam", body: <>
     <h1>Produksi per jam</h1><p className="sub">Daya AC rata-rata tiap jam, dalam kW</p><div style={{ height: "6mm" }} /><HeatMap rows={e.heatmap} />
@@ -195,17 +195,18 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <T head={["Blok", "Nama di desain", "Modul", "Kapasitas, kWp", "Kemiringan", "Azimut"]} right={[2, 3, 4, 5]} rows={g.map((x) => [plan.blocks[d.segments.filter((y) => y.modules).indexOf(x)]?.name ?? "-", shortName(x.name), num(x.modules), num(x.dcKwp, 1), `${num(x.tilt, 1)}°`, `${num(x.azimuth, 1)}°`])} />
   </> }));
   const inverterTable = (list: InverterRow[]) => <T head={["Unit", "Modul", "String", "kWp", "DC/AC", "Drop DC, %", "Pemeriksaan"]} right={[1, 2, 3, 4, 5]} rows={list.map(inverterCells)} />;
-  pages.push({ key: "electrical", title: "Listrik", body: <>
+  if (!s) for (const p of microElectrical(d, m)) pages.push({ key: "electrical", ...p });
+  else pages.push({ key: "electrical", title: "Listrik", body: <>
     <h1>Listrik</h1><p className="sub">{s.inverterSummaryLabel}{d.inverterChosen ? "" : ", saran otomatis yang belum disetujui"}</p>
     <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ...((s.optimiser ? [["Tegangan string", "Diatur optimiser, cek di alat pembuatnya"]] : [["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]) as Array<[string, string]>)]} /></div>
       <div><h2>Inverter</h2><Pairs rows={[["Tipe", s.inverter.model], ["Daya AC", `${num(s.inverter.ratedPowerKw)} kW`], ["Batas tegangan DC", `${num(s.inverter.maxDcVoltageV)} V`], ["Rentang MPPT", `${num(s.inverter.mpptVoltageRangeV[0])} sampai ${num(s.inverter.mpptVoltageRangeV[1])} V`], ["MPPT, input DC", `${num(s.inverter.mpptCount)}, ${num(s.inverter.totalDcInputs)}`], ["Kabel DC, kabel AC", `${num(s.stringCable.sizeMm2)} mm², ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`]]} /></div></div>
     <h2>Pemeriksaan</h2><T head={["Hal", "Hasil", "Keterangan"]} rows={s.validations.map((v) => [v.label, v.status === "pass" ? "Lolos" : v.status === "fail" ? <span className="bad">Tidak lolos</span> : "Perlu dicek", v.detail])} />
     <h2>Per inverter</h2>{inverterTable(inv[0])}
   </> });
-  inv.slice(1).forEach((l, i) => pages.push({ key: "electrical", title: "Listrik", body: <><h1>Per inverter, lanjutan {i + 1}</h1><div style={{ height: "5mm" }} />{inverterTable(l)}</> }));
-  const limits = { modules: s.chosenModulesPerString, vocColdV: s.stringVocColdV, vmpHotV: s.stringVmpHotV, maxDcV: s.inverter.maxDcVoltageV, mpptMinV: s.inverter.mpptVoltageRangeV[0], mpptMaxV: s.inverter.mpptVoltageRangeV[1] };
+  if (s) inv.slice(1).forEach((l, i) => pages.push({ key: "electrical", title: "Listrik", body: <><h1>Per inverter, lanjutan {i + 1}</h1><div style={{ height: "5mm" }} />{inverterTable(l)}</> }));
+  const limits = s && { modules: s.chosenModulesPerString, vocColdV: s.stringVocColdV, vmpHotV: s.stringVmpHotV, maxDcV: s.inverter.maxDcVoltageV, mpptMinV: s.inverter.mpptVoltageRangeV[0], mpptMaxV: s.inverter.mpptVoltageRangeV[1] };
   // Module sums say nothing behind optimisers.
-  if (!s.optimiser && limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
+  if (s && limits && !s.optimiser && limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
     <h1>Tegangan string</h1><p className="sub">{num(limits.modules)} modul per string pada {s.inverter.model}</p><div style={{ height: "8mm" }} />
     <VoltageWindow {...limits} vmpNomV={s.stringVmpNomV} />
     <h2>Panjang string lain</h2>
@@ -248,7 +249,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
     {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 dan ekonomi mengikuti angka yang ditetapkan.</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
-    <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Atap dianggap datar, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
+    <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
   </> });
 
   const has = new Set(all.map((p) => p.key)), shownPages = all.filter((p) => !p.key || !m.hidden.includes(p.key));

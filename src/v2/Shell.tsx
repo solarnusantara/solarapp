@@ -1,3 +1,4 @@
+import { conversionOf } from "./mlpe";
 import { Fragment, useState } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
@@ -11,6 +12,7 @@ import { Finder } from "./Finder";
 import { KeyList } from "./KeyList";
 import { DualButton } from "./Dual";
 import type { StudioData } from "./useStudioData";
+import { RoofTypeUndo } from "./RoofTypeAsk";
 
 interface Props {
   active: ModuleId;
@@ -151,11 +153,12 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />
       {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={`${warnings.length} perlu data`} button={<><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</>}><WarningList items={warnings} go={go} /></Menu></div>}
+      <RoofTypeUndo projectId={data.project?.id ?? null} />
       <div className="s2-foot-end" role="status">
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>
           : energyStatus === "error" ? <><TriangleAlert size={14} aria-hidden="true" />Simulasi gagal<button type="button" className="s2-link" onClick={data.retry}>Coba lagi</button></>
           : e ? <><CircleCheck size={14} aria-hidden="true" />{e.engineLabel}{e.ranAt ? `, ${dateTime(e.ranAt)}` : `, ${e.weather}`}</>
-          : d.micro ? "Energi mikroinverter belum bisa dihitung" : "Belum dihitung"}
+          : conversionOf(d).kind === "unknown" ? "Isi datasheet untuk energi" : "Belum dihitung"}
       </div>
     </footer>
   );

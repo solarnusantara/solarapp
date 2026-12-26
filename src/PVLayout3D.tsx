@@ -1,5 +1,6 @@
 import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
+import { roofPlanes } from "./pv/roofPlanes";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
@@ -9,10 +10,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
 import { readUi } from "./v2/flag";
 import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
+import RoofTypeAsk from "./v2/RoofTypeAsk";
+import { NO_SLOPE } from "./v2/shading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
 import { renderOnDemand } from "./renderLoop";
+import { paintModel, spotKey, type Model3D } from "./v2/roof/model3d";
+import { useMap3D } from "./v2/roof/Map3D";
 import { addMountingParts, addParapets } from "./v2/roof/building3d";
 import { buildingOf, setHeight } from "./v2/roof/building";
 import { SHADE_TIMES, jpegOf, storePictures } from "./v2/pictures";
@@ -104,8 +109,10 @@ export default function PVLayout3D({
   userId = "anonymous",
   projectId = null,
   projectName = null,
-  place = null
+  place = null,
+  go
 }: {
+  go?: (m: "layout") => void;
   lang?: "en" | "id";
   userId?: string;
   projectId?: string | null;
@@ -172,6 +179,11 @@ export default function PVLayout3D({
   const viewRef = useRef<{ key: string; position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const [siteAt, setSiteAt] = useState<{ lat: number; lng: number } | null>(null);
   const [obstacleCount, setObstacleCount] = useState(0);
+
+  // A roof map on the modules; the model says when it has been rebuilt, so the paint goes on the new one.
+  const model = useRef<Model3D | null>(null), [built, setBuilt] = useState(0);
+  const map3d = useMap3D(shared, projectId ? ({ id: projectId, name: projectName ?? "Proyek", ...place } as any) : null, go);
+  useEffect(() => (model.current && map3d.paint ? paintModel(model.current, map3d.paint) : undefined), [built, map3d.paint]);
 
   const roofState = { surfaceMode, ridgeAxis, roofFitMode, customRoofW, customRoofH, wallHeight, roofPitchDeg };
   const roofKey = JSON.stringify(roofState);
@@ -479,6 +491,8 @@ export default function PVLayout3D({
     if (mode === "auto") {
       if (system === "Ground-mounted") {
         mode = "terrain";
+      } else if (roofPlanes(saved as any, false).length) {
+        mode = "roof-segments"; // The drawing says how every plane slopes: build exactly those.
       } else if (projectId?.includes("mas-silueta") || visibleSegments.length >= 6) {
         mode = "roof-multi-3"; // Automatic multi-bay warehouse detection
       } else if (visibleSegments.length >= 2) {
@@ -671,9 +685,10 @@ export default function PVLayout3D({
       return ((a * (1 - fv) + b * fv) - demMin) / demRange * Math.min(4, demRange);
     };
 
+    const planes = roofPlanes(saved as any, system === "Ground-mounted");
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
     const wingBoxes: Wing[] = mode === "roof-segments"
-      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg))
+      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg, planes.find((p) => p.id === String(s.id)), system !== "Ground-mounted" && !planes.some((p) => p.id === String(s.id))))
       : [];
     const findWingAt = (x: number, z: number, segmentId?: unknown) => wingFor(wingBoxes, segmentId, x, z);
 
@@ -965,7 +980,9 @@ export default function PVLayout3D({
       }
 
       const wing = mode === "roof-segments" ? findWingAt(x, z, (p as any).segmentId) : null;
-      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35);
+      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35) +
+        // Half the rise of a module on a frame, so its low edge stays above a level roof.
+        (wing?.lean ? (Math.sin(wing.lean) * h) / 2 : 0);
 
       euler.set(0, 0, 0);
       const inRoof = mode === "roof-segments" || mode === "terrain" || mode === "roof-single" || (mode !== "roof-flat" && (mode === "roof-gable" || isMultiBay));
@@ -1051,6 +1068,8 @@ export default function PVLayout3D({
       im.computeBoundingSphere();
       scene.add(im);
     }
+    model.current = { panels: panelIM, spots: panels.map(spotKey), scene, redraw: () => loop?.redraw() };
+    setBuilt((n) => n + 1);
 
     // Site boundary 3D line loop (Trapezoid / Polygon)
     if (site?.polygonCorners && Array.isArray(site.polygonCorners) && site.polygonCorners.length >= 3) {
@@ -1192,6 +1211,7 @@ export default function PVLayout3D({
 
     return () => {
       loop?.stop();
+      model.current = null;
       viewRef.current = { key: viewKey, position: camera.position.clone(), target: controls.target.clone() };
       drawSunRef.current = null;
       shootRef.current = null;
@@ -1297,10 +1317,10 @@ export default function PVLayout3D({
     return (
       <View3DFrame
         canvas={<div ref={hostRef} className="s2-3d-host" />}
-        notice={glFailed && <WebGLUnavailable lang="id" />}
+        notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
         modules={panelCount} kwp={capacity} obstacles={obstacleCount}
         sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
-        zone={zone} onKeep={projectId && !glFailed ? (k) => void keepPictures(k) : undefined} keep={keep}
+        zone={zone} onKeep={projectId && !glFailed && !map3d.on ? (k) => void keepPictures(k) : undefined} keep={keep} mapKey={map3d.section}
         surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
         surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
         size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg || segmentPitch }} pitchFollows={!roofPitchDeg} onPitchFollow={() => setRoofPitchDeg(0)}

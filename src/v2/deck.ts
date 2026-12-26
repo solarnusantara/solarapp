@@ -77,7 +77,9 @@ export interface DeckFacts {
 export function deckFacts({ project, design: d, energy: e, report, deck, tariffIdr, usedShare, tariffGroup, supply, starter }: DeckInput): DeckFacts {
   const s = d.solution, client = project.client_name?.trim() || project.name, kind = KIND[d.ground ? "Ground-mounted" : project.type === "Carport" ? "Carport" : "Rooftop"];
   const place = deck.place || project.city?.trim() || "", tariff = deck.tariff || tariffGroup.trim(), kwp = kw(d.dcKwp);
-  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0], ...(s.others ?? []).map((o) => [o.count, o.inverter.ratedPowerKw])].filter(([n, p]) => n > 0 && p > 0) : [];
+  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0], ...(s.others ?? []).map((o) => [o.count, o.inverter.ratedPowerKw])].filter(([n, p]) => n > 0 && p > 0)
+    : d.micro?.plant ? [[d.micro.plant.units, d.micro.plant.unitW / 1000]] : [];
+  const acKw = s ? s.acNameplateKw : d.micro?.acKw, dcAc = s ? s.dcAcRatio : acKw && d.dcKwp ? d.dcKwp / acKw : null;
   const split = inverters.reduce((n, [c]) => n + c, 0) > 1 ? ` (${inverters.map(([n, p]) => (n > 1 ? `${n} x ${kw(p)}` : kw(p))).join(" + ")} kW)` : "";
   const strings = s?.totalStrings ?? 0, per = s?.chosenModulesPerString ?? 0;
   const tilts = [...new Set(d.planes.map((p) => p.tilt).filter(isNum))];
@@ -91,16 +93,16 @@ export function deckFacts({ project, design: d, energy: e, report, deck, tariffI
   return {
     title: deck.title || `PLTS ${kind[0]} ${kwp} KWP - ${client.toUpperCase()}`, place, subtitle: [client, place].filter(Boolean).join(" - "), tariff, savingsIdr,
     system: `SOLAR POWER PLANT ${connection} - ${kind[0]}`, scheme: `DIRECT PURCHASE SCHEME - ${kind[2].toUpperCase()} ${kwp} KWP`,
-    electrical: [["Grid Connection", deck.grid || (supply ? `PLN ${supply.replace(/, (\d) fase/, ", $1 phase")}` : DASH)], ["PV Capacity", `${kwp} kWp / ${kw(s?.acNameplateKw)} kWac`], ["Tariff Basis", tariff || DASH]],
+    electrical: [["Grid Connection", deck.grid || (supply ? `PLN ${supply.replace(/, (\d) fase/, ", $1 phase")}` : DASH)], ["PV Capacity", `${kwp} kWp / ${kw(acKw)} kWac`], ["Tariff Basis", tariff || DASH]],
     specs: [
       [`PV Module${deck.brandClass ? " (Tier 1)" : ""}`, `${num(d.moduleWatts)} Wp`],
       ["Total PV Module", `${num(d.modules)} pcs${strings > 0 ? ` (${num(strings)} string${strings * per === d.modules ? ` x ${num(per)}` : ""})` : ""}`],
       ["Total Capacity PV", `${kwp} kWp`],
-      [`Inverter${deck.brandClass ? " (Big 10 Brand)" : ""}`, `${kw(s?.acNameplateKw)} kW${split}`],
+      [`${d.micro ? "Microinverter" : "Inverter"}${deck.brandClass ? " (Big 10 Brand)" : ""}`, `${kw(acKw)} kW${split}`],
       ["Mounting", `${deck.mounting || kind[2]}${tilt}`],
     ],
     analysis: [
-      `${starter ? `Based on the target capacity, the indicative ${kind[1]}` : `Based on the engineering analysis, the installable ${kind[1]}`} PV capacity is ${num(d.dcKwp, 2)} kWp (DC/AC ratio ${num(s?.dcAcRatio, 2)})${pr}.`,
+      `${starter ? `Based on the target capacity, the indicative ${kind[1]}` : `Based on the engineering analysis, the installable ${kind[1]}`} PV capacity is ${num(d.dcKwp, 2)} kWp (DC/AC ratio ${num(dcAc, 2)})${pr}.`,
       `The average specific yield is ${num(e.specificYield)} kWh/kWp/year${place ? ` for the ${place} area` : ""} (based on ${e.weather}${isNum(e.ghi) ? `, GHI ${num(e.ghi, 1)} kWh/m²/year` : ""}).`,
       `Estimated electricity produced by the PV system is ${num(e.p50Kwh / 1000, 1)} MWh/year (P50) or ~${num(Math.round(e.p50Kwh / 1200) * 100)} kWh/month${savingsIdr === null ? "" : `, equivalent to ${rp(savingsIdr)}/year (~${rp(savingsIdr / 12)}/month, ${tariff ? `tariff ${tariff}, ` : ""}${isNum(usedShare) ? `${num(usedShare * 100, 1)}% used on site, ` : ""}Rp ${num(tariffIdr, 2)}/kWh)`}.`,
       ...(top && low ? [`Peak production occurs in ${MONTHS_EN[top.i]} (${num(top.k / 1000, 1)} MWh) and lowest in ${MONTHS_EN[low.i]} (${num(low.k / 1000, 1)} MWh)${carbon ? `, with ${carbon}` : ""}.`] : carbon ? [`The system gives ${carbon}.`] : []),

@@ -1,10 +1,10 @@
 // Tilted rows on a flat roof stand on tables of so many rows each, as entered in Layout.
+import { roofSlope } from "../../pv/roofPlanes";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { groundParts, type GroundPart } from "../ground";
-import { surveyOf } from "../survey";
 
-export const tiltedOnFlat = (layout: SavedLayout | null, d: StudioDesign) => (d.ground ? [] : ((layout?.segments ?? []) as any[]).filter((s) => s.visible !== false && s.panels?.length && Number(s.tilt) > 3 && (surveyOf(layout).roofType === "Dak beton" || (s.rowSpacing ?? 0) > 0)));
+export const tiltedOnFlat = (layout: SavedLayout | null, d: StudioDesign) => (d.ground ? [] : ((layout?.segments ?? []) as any[]).filter((s) => s.visible !== false && s.panels?.length && Number(s.tilt) > 3 && roofSlope(layout, s) === 0));
 
 export interface RoofTable {
   part: GroundPart;

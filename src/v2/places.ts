@@ -1,4 +1,5 @@
 // Everything a person may look for by name, and where it lives. One line per capability a user decides on.
+import type { MapKind } from "./roof/mapState";
 import { STEPS, TOP_NAV, stepOf, type ModuleId } from "./steps";
 
 export interface Place {
@@ -6,6 +7,7 @@ export interface Place {
   /** Other words people use, CAD and English names included. */ words?: string;
   /** Buttons that open the panel, by the text on them. */ press?: string[];
   /** Text of the heading, button or field to show. */ at?: string;
+  /** A map of the roof to open. */ map?: MapKind;
 }
 const kit = ["Perlengkapan"], draw = ["Gambar"], under = ["Gambar acuan"];
 const PLACES: Place[] = [
@@ -22,7 +24,9 @@ const PLACES: Place[] = [
   { label: "Varian layout", to: "layout", at: "Varian", words: "alternatif opsi variant bandingkan" },
   { label: "Jarak tepi per sisi", to: "layout", at: "Jarak tepi per sisi", words: "setback" },
   { label: "Tinggi bangunan dan parapet", to: "layout", at: "Tinggi bangunan dan parapet", words: "eave ridge gutter talang nok" },
-  { label: "Peta bayangan", to: "layout", at: "Peta bayangan", words: "heatmap warna merah kuning hijau solar access shading irradiance matahari" },
+  { label: "Peta kekuatan atap", to: "layout", map: "strength", words: "heatmap angin klem pemberat beban mati kapasitas uplift strength wind" },
+  { label: "Peta risiko kebakaran", to: "layout", map: "fire", words: "heatmap api fire jalur pemadam damkar asuransi" },
+  { label: "Peta bayangan", to: "layout", map: "sun", words: "heatmap warna merah kuning hijau solar access shading irradiance matahari" },
   { label: "Bayangan per modul", to: "layout", at: "Bayangan per modul", words: "shading teduh matikan modul" },
   { label: "Periksa jalur dan jarak tepi", to: "layout", press: kit, at: "Periksa jalur dan tepi", words: "pemadam kebakaran k3 fire access walkway" },
   { label: "Pemberat atap datar", to: "layout", press: kit, at: "Pemberat (atap datar)", words: "ballast blok beton membran" },

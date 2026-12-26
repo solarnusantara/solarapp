@@ -2,6 +2,7 @@
 // losses: the one everybody sees in Energi, and the built-in one of the engine, which leaves most of them out.
 import type { ConditionSet } from "./types";
 import type { ConditionSetSettings } from "../gisSolarService";
+import { decidedByMlpe, type Conversion } from "../v2/mlpe";
 import { num } from "../v2/format";
 
 const months = (v: number) => Array(12).fill(v) as ConditionSet["soiling_pct"];
@@ -15,14 +16,14 @@ const CLOSE_ROOF: ConditionSet["temperature_model"] = { model: "sapm", a: -2.98,
 /** What the engine starts from. */
 const OPEN_RACK: ConditionSet["temperature_model"] = { model: "sapm", a: -3.56, b: -0.075, delta_t: 3 };
 
-type Field = "soiling_pct" | "mismatch" | "lid" | "dc_wiring" | "ac_loss" | "availability" | "temperature_model";
+type Field = "inverter_efficiency_pct" | "soiling_pct" | "mismatch" | "lid" | "dc_wiring" | "ac_loss" | "availability" | "temperature_model";
 export type AppliedConditions = Partial<Pick<ConditionSet, Field>>;
 const LABEL: Record<Field, string> = {
-  soiling_pct: "debu", mismatch: "beda antar modul", lid: "penurunan awal modul", dc_wiring: "kabel DC", ac_loss: "kabel AC", availability: "ketersediaan", temperature_model: "suhu modul",
+  inverter_efficiency_pct: "efisiensi konversi", soiling_pct: "debu", mismatch: "beda antar modul", lid: "penurunan awal modul", dc_wiring: "kabel DC", ac_loss: "kabel AC", availability: "ketersediaan", temperature_model: "suhu modul",
 };
 
 /** What the project says, in the engine's words. */
-export function wantedConditions(c: ConditionSetSettings, racking: string | undefined, base: ConditionSet): AppliedConditions {
+export function wantedConditions(c: ConditionSetSettings, racking: string | undefined, base: ConditionSet, conv?: Conversion, last?: AppliedConditions | null): AppliedConditions {
   const out: AppliedConditions = {};
   const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   if (ok(c.soilingFlatPct)) out.soiling_pct = months(c.soilingFlatPct);
@@ -32,6 +33,13 @@ export function wantedConditions(c: ConditionSetSettings, racking: string | unde
   if (ok(c.acWiringLossPct)) out.ac_loss = pct(c.acWiringLossPct);
   if (ok(c.availabilityPct)) out.availability = c.availabilityPct < 100 ? { mode: "annual", pct: Math.round((100 - c.availabilityPct) * 1e6) / 1e6 } : { mode: "not_applied" };
   if (racking) out.temperature_model = racking === "flush_mount" && c.rackingType !== "tilted" ? CLOSE_ROOF : base.temperature_model;
+  for (const k of conv ? decidedByMlpe(conv) : []) {
+    if (k === "mismatchLossPct") out.mismatch = { ...base.mismatch, pct: 0 };
+    else out.dc_wiring = pct(0);
+  }
+  // A microinverter is the conversion itself. Once a run put its figure there, a later string run has to take it out again.
+  if (conv?.kind === "micro") out.inverter_efficiency_pct = conv.plant.effPct;
+  else if (last?.inverter_efficiency_pct !== undefined) out.inverter_efficiency_pct = base.inverter_efficiency_pct;
   return out;
 }
 
@@ -46,12 +54,12 @@ const same = (a: unknown, b: unknown): boolean => {
  * A field follows the project while it holds the engine's built-in value or the value the last run put there. Anything
  * else was set by hand under "Asumsi simulasi" and stays; restoring the built-in preset there makes it automatic again.
  */
-export function mergeConditions(cur: ConditionSet, wanted: AppliedConditions, builtIn: ConditionSet, last: AppliedConditions | null | undefined): { params: ConditionSet; applied: AppliedConditions; changed: boolean; kept: string[] } {
+export function mergeConditions(cur: ConditionSet, wanted: AppliedConditions, builtIn: ConditionSet, last: AppliedConditions | null | undefined, /** Set whatever was there: figures that belong to the equipment. */ forced: readonly string[] = []): { params: ConditionSet; applied: AppliedConditions; changed: boolean; kept: string[] } {
   const params: any = { ...cur }, applied: any = {}, kept: string[] = [];
   let changed = false;
   for (const k of Object.keys(wanted) as Field[]) {
     if (!same(cur[k], wanted[k])) {
-      if (!same(cur[k], builtIn[k]) && !(last && k in last && same(cur[k], last[k]))) { kept.push(LABEL[k]); continue; }
+      if (!forced.includes(k) && !same(cur[k], builtIn[k]) && !(last && k in last && same(cur[k], last[k]))) { kept.push(LABEL[k]); continue; }
       params[k] = wanted[k];
       changed = true;
     }

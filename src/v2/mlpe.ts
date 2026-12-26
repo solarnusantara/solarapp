@@ -46,15 +46,21 @@ export interface MicroBranch {
   no: number; units: MicroUnit[]; currentA: number | null; breakerA: number | null; trunkM: number; trunkDropPct: number | null;
   /** From the first unit to the AC panel; null until the panel has a place. */ runM: number | null; route: Route | null; cable: IecCableOption | null; dropPct: number | null;
 }
+/** One module as the datasheet gives it, at STC. */
+export interface ModuleElectric { wp: number; voc: number; vmp: number; imp: number; isc: number; tempCoeffVoc: number; tempCoeffPmax: number }
+/** Everything the energy of a microinverter plant needs; it exists only when nothing of it is unknown. */
+export interface MicroPlant { model: string | null; per: number; units: number; unitW: number; effPct: number; vac: number; module: ModuleElectric }
+
 export interface Micro {
+  /** null while a figure is missing: then no energy, money or proposal is made. */ plant: MicroPlant | null; energyGaps: Gap[];
   model: string | null; per: number | null; units: MicroUnit[]; branches: MicroBranch[]; acKw: number | null; vac: number | null; threePhase: boolean | null;
-  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** Units on a branch as wired, and the most that keeps every branch within the drop when this does not. */ size: number; fit: number | null; /** AC panel to the main panel. */ service: ServiceCable | null; mainRoute: ReturnType<typeof cablePath> | null; /** One module, coldest Voc, as each input sees it. */ module: { vocColdV: number; isc: number; wp: number }; checks: Verdict[]; missing: Gap[];
+  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** Units on a branch as wired, and the most that keeps every branch within the drop when this does not. */ size: number; fit: number | null; /** AC panel to the main panel. */ service: ServiceCable | null; mainRoute: ReturnType<typeof cablePath> | null; /** One module, coldest Voc, as each input sees it. */ module: ModuleElectric & { vocColdV: number }; checks: Verdict[]; missing: Gap[];
 }
 export function microDesign(c: {
-  panels: Array<{ x: number; y: number; w: number; h: number }>; blocks: number[]; site: SiteData; config: ElectricalDesignConfig; vocColdV: number; isc: number; wp: number;
+  panels: Array<{ x: number; y: number; w: number; h: number }>; blocks: number[]; site: SiteData; config: ElectricalDesignConfig; vocColdV: number; module: ModuleElectric;
   /** Where the AC panel stands, when somebody marked it. */ panel: At | null; trays: At[][];
 }): Micro {
-  const s = c.site, from = "datasheet mikroinverter", per = s.microPer ?? null, max = s.microBranchMax ?? null;
+  const s = c.site, from = "datasheet mikroinverter", per = s.microPer ?? null, max = s.microBranchMax ?? null, { isc, wp } = c.module;
   const units: MicroUnit[] = [], ends: number[] = [];
   let at = 0;
   // Modules of one segment only share a unit and a branch: a trunk cable does not jump between roofs.
@@ -99,8 +105,8 @@ export function microDesign(c: {
   const busy = Math.max(...phase), incomerA = threePhase !== null && branches.length && branches.every((b) => b.currentA !== null) ? BREAKERS_A.find((x) => x >= 1.25 * busy - 1e-9) ?? null : null;
   const checks: Verdict[] = [
     judge("micro-input", "Modul cocok dengan mikroinverter", [[s.microInVmax, "tegangan masuk maks"], [s.microInImax, "arus masuk maks"], [s.microInPmax, "daya modul maks"]], from,
-      () => [...(c.vocColdV > s.microInVmax! ? [`Voc dingin ${num(c.vocColdV, 1)} V, batas ${num(s.microInVmax!, 1)} V`] : []), ...(c.isc > s.microInImax! ? [`Isc ${num(c.isc, 1)} A, batas ${num(s.microInImax!, 1)} A`] : []), ...(c.wp > s.microInPmax! ? [`Daya ${num(c.wp)} W, batas ${num(s.microInPmax!)} W`] : [])],
-      () => `${num(c.vocColdV, 1)} V, ${num(c.isc, 1)} A, ${num(c.wp)} W per input`),
+      () => [...(c.vocColdV > s.microInVmax! ? [`Voc dingin ${num(c.vocColdV, 1)} V, batas ${num(s.microInVmax!, 1)} V`] : []), ...(isc > s.microInImax! ? [`Isc ${num(isc, 1)} A, batas ${num(s.microInImax!, 1)} A`] : []), ...(wp > s.microInPmax! ? [`Daya ${num(wp)} W, batas ${num(s.microInPmax!)} W`] : [])],
+      () => `${num(c.vocColdV, 1)} V, ${num(isc, 1)} A, ${num(wp)} W per input`),
     judge("micro-branch", "Cabang AC mikroinverter", [[per, "modul per unit"], [max, "unit paling banyak per cabang"], [s.microA, "arus AC per unit"], [s.microVac, "tegangan AC"]], from,
       () => named(branches.filter((b) => !b.breakerA), "di luar deret pemutus"), () => `${num(branches.length)} cabang, paling banyak ${num(size)} unit`),
     !c.panel ? { id: "micro-drop", status: "warn", label: "Drop cabang AC belum bisa dihitung", detail: "Tandai letak panel AC (LVMDP) di Gambar." }
@@ -108,11 +114,35 @@ export function microDesign(c: {
         () => named(branches.filter((b) => !b.cable), "tidak punya kabel di daftar yang menahan drop 2 %"), () => `Paling besar ${num(Math.max(0, ...branches.map((b) => b.dropPct ?? 0)), 2)} %, batas 2 %`),
   ];
   const acKw = per && s.microW ? (units.length * s.microW) / 1000 : null;
-  return { model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, size, fit, service: null, mainRoute: null, panel: c.panel, incomerA, busyA: busy, module: { vocColdV: c.vocColdV, isc: c.isc, wp: c.wp }, checks,
+  const need: Array<[SiteKey, unknown, string]> = [["microPer", per, "modul per unit"], ["microW", s.microW, "daya AC per unit"], ["microEff", s.microEff, "efisiensi"], ["microVac", s.microVac, "tegangan AC"]];
+  const energyGaps = need.filter(([, v]) => !v).map(([key, , t]) => ({ key, text: `${t}, dari ${from}` }));
+  const plant: MicroPlant | null = !energyGaps.length && units.length ? { model: s.microModel?.trim() || null, per: per!, units: units.length, unitW: s.microW!, effPct: s.microEff!, vac: s.microVac!, module: c.module } : null;
+  return { plant, energyGaps, model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, size, fit, service: null, mainRoute: null, panel: c.panel, incomerA, busyA: busy, module: { ...c.module, vocColdV: c.vocColdV }, checks,
     missing: [...missingOf(s, MICRO_GROUP), ...(c.panel ? [] : [{ text: "Letak panel AC (LVMDP), tandai di Gambar", to: "cad" as const }])] };
 }
 export const isMicro = (s: SiteData) => s.mlpe === MICRO;
 export const isOptimiser = (s: SiteData) => s.mlpe === OPT;
+
+/**
+ * What stands between the DC of the modules and the AC, as far as the energy is concerned. `unknown` means a datasheet
+ * figure is missing: nothing that needs energy may be worked out from it.
+ */
+export type Conversion =
+  | { kind: "string" }
+  | { kind: "micro"; plant: MicroPlant }
+  | { kind: "optimiser"; effPct: number; /** Modules in series on one optimiser; above 1 they still lose to their own mismatch. */ per: number }
+  | { kind: "unknown"; missing: Gap[] };
+export function conversionOf(d: { site: SiteData; micro?: Micro }): Conversion {
+  if (d.micro) return d.micro.plant ? { kind: "micro", plant: d.micro.plant } : { kind: "unknown", missing: d.micro.energyGaps };
+  if (!isOptimiser(d.site)) return { kind: "string" };
+  const { optEff, optPer } = d.site;
+  if (optEff && optPer) return { kind: "optimiser", effPct: optEff, per: optPer };
+  const gap = (key: SiteKey, t: string) => ({ key, text: `${t}, dari datasheet optimiser` });
+  return { kind: "unknown", missing: [...(optPer ? [] : [gap("optPer", "modul per optimiser")]), ...(optEff ? [] : [gap("optEff", "efisiensi optimiser")])] };
+}
+/** The losses of the project that the electronics decide instead: a module on an input of its own has no series mismatch, and no string cable runs from it. */
+export const decidedByMlpe = (c: Conversion): Array<"mismatchLossPct" | "dcWiringLossPct"> =>
+  c.kind === "micro" ? ["mismatchLossPct", "dcWiringLossPct"] : c.kind === "optimiser" && c.per === 1 ? ["mismatchLossPct"] : [];
 
 /** The optimiser strings against what the inverter takes: their working voltage, and the current of those sharing an MPPT. */
 export function optLimits(rows: InverterRow[], inverters: ElectricalSolution["inverter"][], site: SiteData): Verdict[] {

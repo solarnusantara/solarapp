@@ -1,5 +1,6 @@
 // What only the site, the utility, a datasheet or an engineer can tell. Everything here is typed by a person and says
 // who it comes from; a value nobody gave stays empty, and the sheet that needs it points back to its field.
+import { purlinPitch } from "./roof/facts";
 import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
@@ -18,7 +19,10 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
 }
 export type SiteKey = keyof SiteData;
-export const siteOf = (layout: SavedLayout | null): SiteData => ((layout?.settings as any)?.siteData ?? {}) as SiteData;
+export const siteOf = (layout: SavedLayout | null): SiteData => {
+  const site = ((layout?.settings as any)?.siteData ?? {}) as SiteData, mm = purlinPitch(layout).mm ?? undefined;
+  return mm === site.purlinPitchMm ? site : { ...site, purlinPitchMm: mm };
+};
 
 /** Something a sheet still lacks. `key`: a person has to bring it from outside. `to`: it can be settled in the design now. */
 export interface Gap { text: string; key?: SiteKey; to?: ModuleId }

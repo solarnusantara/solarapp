@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Printer, RotateCw, Send, Tags, Trash2 } from "lucide-react";
+import BranchTest from "./BranchTest";
 import { CheckMark } from "./ElectricalScreens";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
@@ -16,7 +17,14 @@ const MARK = { todo: "need", ok: "ok", check: "warn", fail: "error" } as const;
 const Mark = ({ s }: { s: Result["state"] }) => (s === "todo" ? <span className="s2-dim">{stateWord(s)}</span> : <CheckMark v={MARK[s]} />);
 const pct = (v: number | null) => (v === null ? "-" : `${v > 0 ? "+" : ""}${num(v, 1)}%`);
 
-export default function StringTestScreen({ data, go, person }: { data: StudioData; go: (m: ModuleId) => void; person: string }) {
+type ScreenProps = { data: StudioData; go: (m: ModuleId) => void; person: string };
+
+/** Microinverters have AC branches to test instead of DC strings. */
+export default function StringTestScreen(p: ScreenProps) {
+  return p.data.design.micro ? <BranchTest data={p.data} person={p.person} /> : <Strings {...p} />;
+}
+
+function Strings({ data, go, person }: ScreenProps) {
   const { design, layout, session, project } = data;
   const strings = useMemo(() => projectStrings(design, layout), [design, layout]);
   // A module that only looks like the drawn one has another voltage; its datasheet decides nothing here.

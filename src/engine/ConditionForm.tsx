@@ -8,6 +8,7 @@ import {
 import {
   applyPvsystPreset, MAX_CUSTOM_LOSSES, PVSYST_PRESET_LABEL, serializeConditionSet, UNCERTAINTY_ROWS, type UnsupportedItem,
 } from "./conditionModel";
+import { p90Note } from "./conditionModel";
 import type { ConditionSet, CustomLoss, OptionalDerate } from "./types";
 import type { WiringBasis } from "./types/OptionalDerate";
 import type { EngineInputs } from "./types/local";
@@ -250,7 +251,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
           <Sel label="Penggabungan" value={unc.combination} options={["rss", "linear"]} labels={{ rss: "Akar jumlah kuadrat", linear: "Dijumlahkan" }} onChange={(v) => onEngineInputs({ uncertainty: { ...unc, combination: v } })} />
         </div>
         {p90Status && p90Status !== "ready" && (
-          <div role="alert" style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>Status P90 SolarApp: <b>{p90Status}</b>{p90Status === "needs_uncertainty_inputs" ? " - isi sigma dan sumber untuk ke-10 komponen di bawah." : ""}</div>
+          <div role="alert" style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>{p90Note(p90Status)}</div>
         )}
         <div style={{ fontSize: 11, opacity: 0.8, marginTop: 6 }}>Sepuluh komponen wajib diisi (nilai dan sumber). SolarApp Engine tidak menghitung P90 bila ada yang kosong; isi 0 beserta alasannya bila memang tidak dipakai.</div>
         <div style={{ display: "grid", gap: 6, marginTop: 6 }}>

@@ -463,7 +463,7 @@ export function batteryResult(s: Situation): BatteryResult {
   const why = [...misfits(d, s.site), ...missingBattery(d)];
   if (why.length) return { state: "incomplete", why };
   if (!s.loadId) return { state: "blocked", on: "load", title: "Data beban pelanggan belum ada" };
-  if (s.micro) return { state: "blocked", on: "micro", title: "Mesin hitung belum mengenal mikroinverter" };
+  if (s.micro) return { state: "blocked", on: "micro", title: "Baterai belum bisa dihitung untuk mikroinverter" };
   if (!s.run || s.staleRun) return { state: "blocked", on: s.full ? "calc" : "account", title: s.staleRun ?? "Hitung belum dijalankan" };
   if (s.bill === "failed") return { state: "failed", message: "Data tagihan (Kalkulator daya) tidak terbaca dari server." };
   if (!s.bill) return { state: "pending", step: "Membaca data tagihan" };
