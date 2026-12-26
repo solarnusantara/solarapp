@@ -2,7 +2,7 @@
 // The snapshot was recorded with the code from before those were added.
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment } from "../PVLayout";
-import * as fixtures from "../defaultProjectsData";
+import fixtures from "./fixtures/oldLayouts.json";
 import { sampleLayout } from "../v2/sample";
 
 /** Count and a hash of every module position, ids left out. */
