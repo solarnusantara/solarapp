@@ -1355,6 +1355,7 @@ export default function PVLayout({
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
     pickModules: (ids) => setSelectedIds(new Set(ids)), repeatTool: () => pickTool(lastTool.current), open: () => setActiveStep(7),
+    sheet: { paper: (sharedDoc as any)?.paper, scale: Number((sharedDoc as any)?.settings?.sheetScales?.layout) || undefined },
     quiet: () => { setToolMode("select"); setSelectedIds(new Set()); setSelectedKeepout(null); setPickedSegments(new Set()); setMenu(null); },
   });
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */

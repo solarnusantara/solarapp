@@ -2,6 +2,7 @@
 // PVLayout owns the roof and the undo steps; it takes each change through `commit`.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displacement, type Command } from "../commands";
+import { sheetScale, type SheetWish } from "./anno";
 import { endEdit, startEdit, stamp } from "./blocks";
 import { extentOf } from "./emit";
 import { shift } from "./geom";
@@ -30,6 +31,7 @@ export interface DrawArgs {
   /** Selects modules of the roof, taken by a lasso or a crossing line. */ pickModules?: (ids: number[]) => void;
   /** Starts the last tool of the layout screen again. */ repeatTool?: () => void;
   /** Shows the side panel of the drawing tools. */ open?: () => void;
+  /** Paper and chosen scale of the plan sheet, which set the size of writing. */ sheet?: SheetWish;
 }
 
 export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang", zoom: "Perbesar bagian", scale: "Skala", align: "Luruskan 2 titik", break: "Putus", chamfer: "Chamfer", lengthen: "Ubah panjang", wipeout: "Penutup", table: "Tabel", schedule: "Daftar simbol", lasso: "Laso", fence: "Lewat garis" };
@@ -63,9 +65,10 @@ export function useDraw(a: DrawArgs) {
 
   const latest = useRef(a);
   latest.current = a;
+  const anno = useMemo(() => sheetScale(a.world, a.sheet), [a.world.drawObjects, a.world.segments, a.world.obstacles, a.world.walkways, a.sheet?.paper, a.sheet?.scale]);
   const cache = useRef<{ world: World; index: Index } | null>(null);
   /** Built when the pointer first needs it, again only after the drawing or the roof changed. */
-  const index = () => { const w = latest.current.world; if (cache.current?.world !== w) cache.current = { world: w, index: new Index(w) }; cache.current.index.under = latest.current.under; return cache.current.index; };
+  const index = () => { const w = latest.current.world; if (cache.current?.world !== w) cache.current = { world: w, index: new Index(w) }; cache.current.index.under = latest.current.under; cache.current.index.anno = anno; return cache.current.index; };
 
   // What was selected and is gone, hidden or locked since is selected no longer.
   const chosen = useMemo(() => sel.filter((r) => { const s = stateOf(a.world, r); return s.shown && !s.locked; }), [sel, a.world]);
@@ -183,7 +186,7 @@ export function useDraw(a: DrawArgs) {
   };
 
   return {
-    state, sel: chosen, setSel, symbolEdit, run, paste, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
+    state, anno, sel: chosen, setSel, symbolEdit, run, paste, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
     repeat: () => { if (!last.current) return false; run(last.current); return true; },
     repeatTool: () => latest.current.repeatTool?.(), notify: (t: string) => latest.current.notify(t),
     measure: (r: Ref) => measureText(ctx(), r),

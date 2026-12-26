@@ -10,6 +10,7 @@ import { curvesOf } from "./items";
 import { cssOf, layerOf, refKey, type Anchor, type LineType, type Obj, type Pt, type Ref, type World } from "./model";
 import { transform } from "./ops";
 import { SNAPS, type Hit, type SnapKind } from "./snap";
+import { textHeight } from "./looks";
 import { hold, onGrid, track, type Held } from "./track";
 import { spaceJoins } from "./typing";
 import { preview, prompt, wants } from "./tools";
@@ -66,9 +67,15 @@ const Shapes = memo(function Shapes({ world, list, u, px }: { world: World; list
       {g.mm ? <path d={g.lines} stroke={g.color} strokeWidth={g.mm} strokeLinejoin="round" style={{ vectorEffect: "none" }} /> : <path d={g.lines} stroke={g.color} strokeWidth={g.px} strokeDasharray={DASH[g.line].join(" ") || undefined} vectorEffect="non-scaling-stroke" />}
     </g>)}
     {texts.map(({ p, color, key }) => {
-      const h = p.h * 4.8 * px;
-      return <text key={key} transform={`translate(${n(p.at.x)} ${n(p.at.y)}) rotate(${p.rot ?? 0})`} y={-(p.up ?? 0) * h} textAnchor={p.middle ? "middle" : undefined} fill={color} fontSize={n(h)}>
-        {p.text.split("\n").map((t, i) => <tspan key={i} x={0} dy={i ? n(h * 1.3) : 0}>{t}</tspan>)}
+      // Letter height is that of a capital, as on the sheet; the font size is larger by 1 in 0,7.
+      const cap = p.h * u, h = cap / 0.7, lines = p.text.split("\n");
+      // Too small to read: a thin stroke stands in its place, the quick text of CAD.
+      if (cap < 3 * px) {
+        const long = Math.max(...lines.map((l) => l.length)) * cap * 0.8, from = p.middle ? -long / 2 : 0;
+        return <path key={key} transform={`translate(${n(p.at.x)} ${n(p.at.y)}) rotate(${p.rot ?? 0})`} d={`M${n(from)} ${n(-(p.up ?? 0) * cap - cap / 2)}h${n(long)}`} stroke={color} strokeOpacity={0.6} strokeWidth={1} vectorEffect="non-scaling-stroke" />;
+      }
+      return <text key={key} transform={`translate(${n(p.at.x)} ${n(p.at.y)}) rotate(${p.rot ?? 0})`} y={-(p.up ?? 0) * cap} textAnchor={p.middle ? "middle" : undefined} fill={color} fontSize={n(h)}>
+        {lines.map((t, i) => <tspan key={i} x={0} dy={i ? n(cap * 1.65) : 0}>{t}</tspan>)}
       </text>;
     })}
   </g>;
@@ -100,11 +107,11 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
       // A whole array of copies is shown as far as it can be seen to be selected.
       if (++count > 3000) break;
       const o = r.k === "o" ? world.drawObjects[r.id] : null;
-      if (o?.t === "text") out += d([o.at, { x: o.at.x + o.text.length * o.h * 2.9 * mm, y: o.at.y }]);
+      if (o?.t === "text") out += d([o.at, { x: o.at.x + o.text.length * textHeight(o, world) * draw.anno * 0.8, y: o.at.y }]);
       else out += curvesOf(world, r).map(curveD).join("");
     }
     return out;
-  }, [selected, world, mm]);
+  }, [selected, world, draw.anno]);
   const grips = useMemo(() => {
     if (state || !idle) return [];
     const refs = sel.length ? sel : keepout ? [keepout] : [];
@@ -119,7 +126,7 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
       </g>}
       {stack.map((s, i) => <g key={i}>
         {s.fixed.length > 0 && <Shapes world={world} list={s.fixed} u={1} px={0} />}
-        {s.notes.length > 0 && <Shapes world={world} list={s.notes} u={4.8 * mm} px={mm} />}
+        {s.notes.length > 0 && <Shapes world={world} list={s.notes} u={draw.anno} px={mm} />}
       </g>)}
       {marked && <path d={marked} fill="none" stroke="var(--green)" strokeWidth={2.5} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" />}
       {grips.map((g) => <rect key={`${refKey(g.ref)}:${g.key}`} x={g.at.x - 3.5 * mm} y={g.at.y - 3.5 * mm} width={7 * mm} height={7 * mm} fill="var(--bg)" stroke="var(--green)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ cursor: "grab" }} />)}
@@ -327,7 +334,7 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
     <g pointerEvents="none" fill="none" stroke="var(--green)" strokeWidth={1.5}>
       {state && at && need === "point" && <path d={`M${at.x - 4000 * mm} ${at.y}H${at.x + 4000 * mm}M${at.x} ${at.y - 4000 * mm}V${at.y + 4000 * mm}`} stroke="var(--muted)" strokeOpacity={0.45} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />}
       {ghost && ghost.curves.length > 0 && <path d={ghost.curves.map(curveD).join("")} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" />}
-      {ghost?.objs.map((o) => prims(o, draw.world, 4.8 * mm).map((p, i) => (p.k === "text" ? null : <path key={i} d={p.k === "circle" ? ring(p.c, p.r) : d(p.pts, p.closed)} vectorEffect="non-scaling-stroke" />)))}
+      {ghost?.objs.map((o) => prims(o, draw.world, draw.anno).map((p, i) => (p.k === "text" ? null : <path key={i} d={p.k === "circle" ? ring(p.c, p.r) : d(p.pts, p.closed)} vectorEffect="non-scaling-stroke" />)))}
       {ghost?.box && <rect x={ghost.box.x} y={ghost.box.y} width={ghost.box.w} height={ghost.box.h} vectorEffect="non-scaling-stroke" />}
       {moving && ghost?.move && <path d={moving} transform={`translate(${ghost.move.x} ${ghost.move.y})`} strokeDasharray="6 3" vectorEffect="non-scaling-stroke" />}
       {corner && at && <rect x={Math.min(corner.x, at.x)} y={Math.min(corner.y, at.y)} width={Math.abs(at.x - corner.x)} height={Math.abs(at.y - corner.y)} fill="var(--green)" fillOpacity={0.08} strokeDasharray={at.x < corner.x ? "5 3" : undefined} vectorEffect="non-scaling-stroke" />}

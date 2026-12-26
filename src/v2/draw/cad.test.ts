@@ -5,6 +5,7 @@ import { toDxf } from "../cad/dxfOut";
 import { Pen } from "../cad/pen";
 import { endEdit, packBlocks, readBlocks, stamp, startEdit } from "./blocks";
 import { paintOf } from "../cad/pen";
+import { sheetScale } from "./anno";
 import { arcOf, bulgeThrough, midOf, tangentBulge } from "./arcs";
 import { emit } from "./emit";
 import { dist } from "./geom";
@@ -295,5 +296,15 @@ describe("A43 warna per objek", () => {
     expect(lines.map((l) => l.includes("|62|1|"))).toEqual([true, false]);
     expect(decode(encode(ents)).map((e) => e.aci)).toEqual([1, undefined]);
     expect([paintOf("GAMBAR", true, 1), paintOf("GAMBAR", false, 1), paintOf("GAMBAR", true, 7)]).toEqual(["#c00000", "#111111", "#111111"]);
+  });
+});
+
+describe("tulisan di kanvas sebesar di lembar", () => {
+  const roof = (side: number): World => ({ ...empty(), segments: [{ polygon: [{ x: 0, y: 0 }, { x: side, y: 0 }, { x: side, y: side * 0.6 }], panels: [] } as any] });
+  it("skalanya ikut ukuran proyek, kertas, dan pilihan orang", () => {
+    expect(sheetScale(empty())).toBe(100);
+    expect(sheetScale(roof(20_000))).toBeLessThan(sheetScale(roof(200_000)));
+    expect(sheetScale(roof(200_000), { paper: "A1" })).toBeLessThan(sheetScale(roof(200_000)));
+    expect(sheetScale(roof(20_000), { scale: 500 })).toBe(500);
   });
 });
