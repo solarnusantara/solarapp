@@ -3,10 +3,11 @@
 import { MINIMUM_HOURS, TARIFF_SOURCE, type CustomerBill, type PvTariff } from "../tariff";
 import { kNote, typedK, type BatteryResult } from "./battery";
 import { num, rupiah } from "./format";
+import type { Energy } from "./energy";
 import type { SelfUse } from "./load";
 
 export type PvSaving =
-  | { state: "ok"; idr: number; /** Rp per used kWh that makes year one equal `idr`; later years rise from it. */ rate: number; basis: string; basisEn: string; engine: boolean }
+  | { state: "ok"; idr: number; /** Rp per used kWh that makes year one equal `idr`; later years rise from it. */ rate: number; /** Part of the production `rate` is paid for; the yearly table must use the same. */ share: number; basis: string; basisEn: string; engine: boolean }
   | { state: "pending" | "missing"; why: string };
 
 const average = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
@@ -25,8 +26,16 @@ function againstBill(used: number, rate: number, customer: CustomerBill | undefi
     noteEn: `${held ? ", limited to the customer's own bill and the PLN minimum" : ""}${unknown ? ", before the PLN minimum bill (contracted power not known)" : ""}` };
 }
 
-/** What of the production is used on site, as pvSaving wants it. Production already cut to what the building takes is all used. */
-export const usedOf = (use: SelfUse | null | undefined, energy: { exportCutKwh?: number | null }) => ({ share: use?.share ?? (energy.exportCutKwh ? 1 : undefined), atLeast: use?.atLeast });
+/**
+ * What of the production is used on site, as pvSaving wants it. Production cut by zero export was cut to the load Hitung
+ * ran with: all of it is used only when no load file says otherwise, and never more than what was left after that cut.
+ */
+export function usedOf(use: SelfUse | null | undefined, energy: Pick<Energy, "p50Kwh" | "exportCutKwh" | "cutAtKwh">, load: { kwh: number } | null | undefined): { share?: number; atLeast?: boolean; loadKwh?: number } {
+  if (use) return { share: use.share, atLeast: use.atLeast, loadKwh: load?.kwh };
+  if (load || !energy.exportCutKwh) return { loadKwh: load?.kwh };
+  const f = energy.p50Kwh / (energy.cutAtKwh ?? energy.p50Kwh);
+  return { share: Math.min(1, 1 / f), atLeast: Math.abs(f - 1) > 1e-6 };
+}
 
 export function pvSaving({ annualKwh, share: matched, atLeast, typed, pln, battery, loadKwh }: { annualKwh: number; share?: number; /** The share is a lower limit, not a match by the hour. */ atLeast?: boolean; /** A year of measured load, used when the Kalkulator daya has no months. */ loadKwh?: number | null; /** A price a person typed on Ekonomi. */ typed: number | null; /** null while the class is not read. */ pln: PvTariff | null; battery: BatteryResult }): PvSaving {
   const share = matched ?? 1, used = annualKwh * share;
@@ -41,15 +50,15 @@ export function pvSaving({ annualKwh, share: matched, atLeast, typed, pln, batte
     // The engine's bill is of the load file; a saving above what the Kalkulator daya says is paid in a year is questioned.
     const months = pln?.customer?.monthlyKwh ?? [], price = typed ?? pln?.rate ?? null;
     const paid = months.length && price ? 12 * average(months) * price : null, over = paid !== null && idr > paid;
-    return { state: "ok", idr, rate: idr / used, engine: true, basis: `tagihan mesin hitung${of}${note ? `; ${note}${range}` : ""}${over ? `; lebih besar dari tagihan di Kalkulator daya (sekitar ${rupiah(paid)} setahun), periksa data beban dan Kalkulator daya` : ""}`,
+    return { state: "ok", idr, rate: idr / used, share, engine: true, basis: `tagihan mesin hitung${of}${note ? `; ${note}${range}` : ""}${over ? `; lebih besar dari tagihan di Kalkulator daya (sekitar ${rupiah(paid)} setahun), periksa data beban dan Kalkulator daya` : ""}`,
       basisEn: `from the simulated PLN bill${!note ? "" : k !== null ? `, K ${k} as entered` : ", K 1.5 assumed (PLN sets 1.4 to 2)"}${over ? `, above the customer's own bill of about ${rupiah(paid)} a year, to be checked` : ""}` };
   }
   // With a load file, "all of it is used on site" is no longer an assumption but a wrong number.
-  if (matched === undefined && loadKwh) return { state: "missing", why: "data beban belum dicocokkan dengan energi, jalankan Hitung lagi" };
+  if (matched === undefined && loadKwh) return { state: "missing", why: "data beban belum dicocokkan dengan energi (jalankan Hitung, atau tunggu data beban selesai dibaca)" };
   const rate = typed ?? pln?.rate ?? null;
   if (rate === null) return { state: "missing", why: pln && pln.rate === null ? pln.why : "data Kalkulator daya belum terbaca" };
   const held = againstBill(used, rate, pln?.customer, loadKwh);
-  return { state: "ok", idr: held.idr, rate: held.idr / used, engine: false,
+  return { state: "ok", idr: held.idr, rate: held.idr / used, share, engine: false,
     basis: `${typed !== null ? `tarif yang diisi sendiri Rp ${num(rate, 2)}/kWh` : `tarif Rp ${num(rate, 2)}/kWh (${pln!.rate !== null ? pln!.basis : ""}, ${TARIFF_SOURCE})`}${held.note}${atLeast ? "; energi terpakai sendiri dihitung dari batas bawahnya, karena PR berbeda dari hasil Hitung" : ""}`,
     basisEn: `${typed !== null ? `at Rp ${num(rate, 2)}/kWh as entered` : `at the PLN tariff of Rp ${num(rate, 2)}/kWh`}${held.noteEn}${atLeast ? ", on-site use taken at its lower limit" : ""}` };
 }

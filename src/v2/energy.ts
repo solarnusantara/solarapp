@@ -32,6 +32,8 @@ export interface Energy {
   sigmaSource: string | null;
   /** Cut away because the site may not export; already gone from `p50Kwh` and `prPct`. Engine runs only. */
   exportCutKwh?: number | null;
+  /** The production that was left after that cut, before a PR set by hand changed it. More than this was never shown to be used. */
+  cutAtKwh?: number;
   /** Where the weather of an engine run came from. */
   weatherSource?: string | null;
   /** From before the engine worked out the direct light of NASA data itself; about a tenth too low. */
@@ -138,7 +140,7 @@ function scaled(e: Energy, f: number): Energy {
     ...e, p50Kwh: e.p50Kwh * f, specificYield: x(e.specificYield), prPct, monthlyKwh: e.monthlyKwh.map(x),
     heatmap: e.heatmap?.map((r) => r.map((v) => v * f)) ?? null, totalLossPct: prPct === null ? null : 100 - prPct,
     pValues: e.pValues.map((p) => ({ ...p, kwh: x(p.kwh) })),
-    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f } : {}),
+    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f, cutAtKwh: e.cutAtKwh ?? e.p50Kwh } : {}),
   };
 }
 

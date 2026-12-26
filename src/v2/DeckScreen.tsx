@@ -106,8 +106,8 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const deck = deckMeta(layout), report = reportMeta(layout), survey = surveyOf(layout);
   const bills = read?.bills ? calculatorOf(read.bills, project) : null;
   const boq = read && boqCost(mergeBoq(lines, read.boq)), value = projectValue(deck, boq, read?.economics?.capexIdr ?? null);
-  const saving = read ? pvSaving({ annualKwh: e.p50Kwh, ...usedOf(data.selfUse, e), loadKwh: data.load?.kwh, typed: assumptionsFrom(read.economics).tariffIdr, pln: tariff.pln, battery: study }) : null;
-  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, saving, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
+  const saving = read ? pvSaving({ annualKwh: e.p50Kwh, ...usedOf(data.selfUse, e, data.load), typed: assumptionsFrom(read.economics).tariffIdr, pln: tariff.pln, battery: study }) : null;
+  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, saving, usedShare: data.selfUse?.share ?? (saving?.state === "ok" && saving.share < 1 ? saving.share : null), tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
 
   const view = picturesOf(layout).find((p) => p.kind === "view" && p.modules === d.modules), viewSrc = view ? fileUrl(project.id, view.id) : null;
   // Without a cropped map picture the coordinates are enough for a plain one.
