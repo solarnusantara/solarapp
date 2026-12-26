@@ -2897,7 +2897,7 @@ export default function PVLayout({
     const imagePane = (
       <>
         <Section title="Draft">
-          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF, DXF, atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf,.dxf" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
+          <label className="s2-btn is-wide"><ImagePlus size={14} aria-hidden="true" />{draft ? "Ganti draft" : "Buka PDF, DWG, DXF, atau gambar"}<input type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f); }} /></label>
           {draft && <>
             {draftFile.current && draftFile.current.pages > 1 && <NumberField label={`Halaman, dari ${draftFile.current.pages}`} min={1} max={draftFile.current.pages} value={draftFile.current.page} onCommit={(v) => void addDraft(draftFile.current!.file, Math.round(v))} />}
             <button type="button" className="s2-btn is-wide" onClick={() => pickTool("scale")}><Ruler size={14} aria-hidden="true" />Atur skala</button>
