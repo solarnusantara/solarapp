@@ -121,7 +121,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     <>
       <WarningList items={need} go={go} />
       <Section title="Cara menghitung">
-        <p className="s2-note">{engine ? "Hemat tahun pertama = tagihan mesin hitung tanpa PLTS dikurangi dengan PLTS. Tahun berikutnya mengikuti kenaikan tarif dan degradasi modul." : use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
+        <p className="s2-note">{engine || withBattery ? "Hemat tahun pertama = tagihan mesin hitung tanpa PLTS dikurangi dengan PLTS. Tahun berikutnya mengikuti kenaikan tarif dan degradasi modul." : use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
       </Section>
       <button type="button" className="s2-btn is-wide" onClick={() => download(`Ekonomi ${data.project?.name ?? ""}.csv`, `${economicsCsv(e!)}
 "Dasar hemat: ${ok!.basis.replace(/"/g, "'")}"`)} disabled={!e}><Download size={14} aria-hidden="true" />Unduh arus kas CSV</button>
@@ -131,7 +131,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     <Screen label="Ekonomi" side={side}>
       <div className="s2-cols">
         <div>
-          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""}${ok ? " " : ""}${ok ? (engine ? "hemat dari tagihan mesin hitung; tarif rata di Asumsi tidak dipakai" : `dan tarif Rp ${num(ok.rate, 2)}/kWh`) : ", dasar hemat belum ada"}.`}>Ekonomi</Title>
+          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri${ok ? "," : ""}` : ""}${ok ? " " : ""}${ok ? (engine ? "hemat dari tagihan mesin hitung; tarif rata di Asumsi tidak dipakai" : `dan tarif Rp ${num(ok.rate, 2)}/kWh`) : ", dasar hemat belum ada"}.`}>Ekonomi</Title>
           {a.replaced && price && !engine && a.tariffIdr === null && <p className="s2-note is-warn" role="status">Hemat dihitung ulang dengan {ok!.basis}. Angka lama Rp 1.114,74 adalah tarif kVArh, bukan tarif energi.</p>}
           {!e ? <>
             <div className="s2-big"><b>-</b><span>{saving?.state === "pending" ? "hemat tagihan sedang dihitung" : "hemat tagihan belum bisa dihitung"}: {missing}</span></div>
