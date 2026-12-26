@@ -276,28 +276,33 @@ export function recommendInverter(totalDcKwp: number, preferHybrid: boolean = fa
 
 /**
  * Longest-needed string: starts at the length near the inverter's nominal voltage and grows, within its voltage
- * limits, only when an inverter would otherwise get more strings than it has inputs.
+ * limits, only when an inverter would otherwise get more strings than it has inputs, or modules would stay unconnected.
  */
-export function fitStringLength(auto: number, longest: number, shortest: number, modules: number[], inputs: number[]): number {
+export function fitStringLength(auto: number, longest: number, shortest: number, modules: number[], inputs: number[], mppts?: number[]): number {
   let best = auto, bestOver = Infinity, bestLoose = Infinity;
   for (let n = auto; n <= Math.max(auto, longest); n++) {
     let over = 0, loose = 0;
     modules.forEach((m, i) => {
-      const s = stringsFor(m, n, shortest);
+      const s = stringsFor(m, n, shortest, inputs[i], mppts?.[i]);
       over += Math.max(0, s - inputs[i]);
       loose += Math.max(0, m - s * n);
     });
-    if (n === auto && over === 0) return auto;
+    if (over === 0 && loose === 0) return n;
     if (over < bestOver || (over === bestOver && loose < bestLoose)) { best = n; bestOver = over; bestLoose = loose; }
   }
   return best;
 }
 
-/** Full strings, plus a shorter last one when the leftover modules still reach the inverter's lowest voltage. */
-function stringsFor(modules: number, perString: number, shortest: number): number {
+/**
+ * Full strings, plus a shorter last one when the leftover modules still reach the inverter's lowest voltage and an
+ * MPPT is left for it alone: in parallel with longer strings it would hold them back.
+ */
+function stringsFor(modules: number, perString: number, shortest: number, inputs = Infinity, mppts = 0): number {
   if (modules === 0) return 0;
   const full = Math.floor(modules / perString), rest = modules % perString;
-  return full + (rest >= shortest ? 1 : full === 0 ? 1 : 0);
+  if (full === 0) return 1;
+  const alone = !mppts || full <= (mppts - 1) * Math.max(1, Math.round(inputs / mppts));
+  return full + (rest > 0 && rest >= shortest && alone ? 1 : 0);
 }
 
 export function calcDcVoltageDropPct(
@@ -555,7 +560,7 @@ export function solveElectricalDesign(
   const chosenModulesPerString =
     manual ? Math.max(...lengths) : config.manualModulesPerString && config.manualModulesPerString > 0
       ? Math.round(config.manualModulesPerString)
-      : fitStringLength(autoModulesPerString, Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), minModulesPerString, clusterCounts, clusterCounts.map((_, i) => inputsAt(i)));
+      : fitStringLength(autoModulesPerString, Math.min(maxModulesPerString, Math.floor(mpptMax / Math.max(1, moduleSpec.vmp))), minModulesPerString, clusterCounts, clusterCounts.map((_, i) => inputsAt(i)), clusterCounts.map((_, i) => unitOf(i).mpptCount));
 
   const stringVocColdV = Number((chosenModulesPerString * vocColdPerMod).toFixed(1));
   const stringVmpNomV = Number((chosenModulesPerString * moduleSpec.vmp).toFixed(1));
@@ -591,7 +596,7 @@ export function solveElectricalDesign(
     const mods = clusterCounts[idx] || 0;
     const own = manual?.filter((x) => x.inverter === idx);
     const rem = own ? mods - own.reduce((a, x) => a + x.modules.length, 0) : chosenModulesPerString > 0 ? mods % chosenModulesPerString : 0;
-    const stringCount = own ? own.length : stringsFor(mods, chosenModulesPerString, minModulesPerString);
+    const stringCount = own ? own.length : stringsFor(mods, chosenModulesPerString, minModulesPerString, inputsAt(idx), unitOf(idx).mpptCount);
     totalStrings += stringCount;
     const unitInverter = idx < inverterCount ? inverter : secondaryInverter ?? inverter;
     const useCombiner = stringCount >= 6 && unitInverter.mpptCount <= 2;

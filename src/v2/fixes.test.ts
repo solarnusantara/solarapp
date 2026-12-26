@@ -68,3 +68,13 @@ describe("report and names", () => {
     expect([0, 359, 90, 197, -90, undefined].map(compass)).toEqual(["U", "U", "T", "S", "B", "-"]);
   });
 });
+
+describe("string sisa pada susunan otomatis", () => {
+  // 7 MPPT with 3 inputs each.
+  it("memilih panjang string yang memberi string pendek MPPT sendiri, atau yang menyisakan paling sedikit", () => {
+    // 20 strings of 15 fill all 7 MPPTs, so the last 8 modules have none of their own; strings of 20 leave 2.
+    const n = fitStringLength(15, 20, 6, [308, 282], [21, 21], [7, 7]);
+    for (const m of [308, 282]) { const full = Math.floor(m / n), rest = m % n; expect(rest < 6 || full <= 18).toBe(true); }
+    expect(fitStringLength(15, 20, 6, [282], [21], [7])).toBe(15); // 18 strings on six MPPTs, 12 modules alone on the seventh
+  });
+});

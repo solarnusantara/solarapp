@@ -1,4 +1,6 @@
-import { trueSize } from "./draftImage";
+import { normalizeOverlay } from "../pv/overlayModel";
+import { draftCorners } from "./draft";
+import { lineCorners, trueSize } from "./draftImage";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dwgToDxf, dxfToDwg } from "./dwg";
@@ -25,4 +27,16 @@ it("gambar seukuran kertas tidak dianggap berskala", () => {
   expect(trueSize(420, 297, 1)).toEqual({ paper: true });
   expect(trueSize(60, 30, 1000)).toEqual({ mm: { w: 60000, h: 30000 }, paper: false });
   expect(trueSize(420, 297, null)).toEqual({ paper: false });
+});
+
+it("sudut garis draft jatuh tepat di kanvas, juga kalau drafnya diputar", () => {
+  const box = { pts: [[0, 0], [60, 0], [60, 30], [0, 30], [0, 0]] as Array<[number, number]> }, arc = { pts: Array.from({ length: 25 }, (_, i) => [10 + Math.cos(i / 8), 10 + Math.sin(i / 8)] as [number, number]) };
+  const corners = lineCorners([box, arc], (x, y) => [x / 60, 1 - y / 30]);
+  expect(corners).toHaveLength(6); // four corners, two ends of the arc
+  const o = { id: "draft-1", name: "a", mime: "image/jpeg" as const, dataUrl: "data:image/jpeg;base64,AA==", x: 1000, y: 2000, w: 60000, h: 30000, opacity: 1, visible: true, corners };
+  expect(draftCorners(o)).toContainEqual({ x: 61000, y: 2000 });
+  expect(draftCorners({ ...o, visible: false })).toEqual([]);
+  expect(normalizeOverlay(JSON.parse(JSON.stringify(o)))?.corners).toEqual(corners); // kept when the project is opened again
+  const turned = draftCorners({ ...o, rot: 90 }); // centre 31000, 17000
+  expect(turned.some((p) => Math.abs(p.x - 46000) < 1 && Math.abs(p.y + 13000) < 1)).toBe(true);
 });

@@ -12,12 +12,12 @@ const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway:
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
+export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, draftTargets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
   tool: DraftTool; px: number; X: (mm: number) => number; Y: (mm: number) => number;
   locate: (clientX: number, clientY: number) => Pt | null; mmPerPx: () => number;
   /** The element the canvas fills; size boxes and prompts are placed in it. */
   host: HTMLElement | null;
-  targets: Pt[]; panHeld: () => boolean;
+  targets: Pt[]; /** The corners of the CAD draft alone: what a known distance is measured between. */ draftTargets: Pt[]; panHeld: () => boolean;
   /** Outline that hangs on the pointer while pasting. */
   ghost: Pt[] | null; canTurn: boolean;
   onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway" | "skylight", p: Pt[]) => void; onLine: (kind: LineKind, p: Pt[]) => void;
@@ -39,7 +39,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, pan
     const off = e.ctrlKey || e.metaKey || tool === "place", tol = 9 * mmPerPx();
     // A box has no direction to follow; its corner only lines up with other corners.
     if (boxy) return snap(raw, { points: [], targets, tol, off });
-    return snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? [] : targets, tol, ortho: e.shiftKey && pts.length > 0, off });
+    return snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? draftTargets : targets, tol, ortho: e.shiftKey && pts.length > 0, off });
   };
   const finish = (list: Pt[]) => {
     const p = tidy(list), why = badArea(p);

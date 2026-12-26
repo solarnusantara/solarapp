@@ -19,7 +19,7 @@ import { turnBack, withoutService, type Service } from "./pv/service";
 import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPaths, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
-import { badArea, calibrate, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
+import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
 import { readDraft } from "./v2/draftImage";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
@@ -1133,6 +1133,7 @@ export default function PVLayout({
   const cornersOf = (except: string | null): Pt[] => [
     ...(starter ? [] : segments.filter((s) => s.visible && s.id !== except).flatMap((s) => s.polygon)),
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h })),
+    ...draftCorners(draft),
   ];
   /** Modules follow the segments that changed. */
   const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = { obstacles, walkways }): FieldSegment[] => {
@@ -1279,9 +1280,9 @@ export default function PVLayout({
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
       draftFile.current = { file, page: pic.page, pages: pic.pages };
-      if (pic.mm) { placeTrueSize({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: 0, y: 0, w: Math.round(pic.mm.w), h: Math.round(pic.mm.h), opacity: 0.75, visible: true }, pic.note); return; }
+      if (pic.mm) { placeTrueSize({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: 0, y: 0, w: Math.round(pic.mm.w), h: Math.round(pic.mm.h), opacity: 0.75, visible: true, corners: pic.corners }, pic.note); return; }
       const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
-      const next: Overlay = { id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h, opacity: 0.75, visible: true };
+      const next: Overlay = { id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h, opacity: 0.75, visible: true, corners: pic.corners };
       latest.current.applyOverlays([...latest.current.overlays.filter((o) => !o.id.startsWith("draft-")), next]);
       if (draft) dropDraftFile(draft);
       setZoom(1); setPan({ x: 0, y: 0 });
@@ -2776,7 +2777,7 @@ export default function PVLayout({
                 )}
                 {v2 && isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
-                    host={wrapRef.current} targets={cornersOf(null)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
+                    host={wrapRef.current} targets={cornersOf(null)} draftTargets={draftCorners(draft)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}

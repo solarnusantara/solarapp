@@ -343,12 +343,19 @@ export default function ProjectLocationPicker({ value, onChange, lang, frame = f
     });
   };
 
+  /** Enter takes the first place found; inside a form it must never send the form. */
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (hits[0] && !searching) selectHit(hits[0]);
+  };
+
   if (frame) return (
     <div className="s2-map-in">
       <div className="s2-map-canvas" ref={mapElRef} />
       <div className="s2-map-search">
         <Search size={14} aria-hidden="true" />
-        <input type="text" value={query} aria-label="Cari lokasi" placeholder="Cari alamat, gedung, atau koordinat" onChange={(e) => setQuery(e.target.value)} />
+        <input type="text" value={query} aria-label="Cari lokasi" placeholder="Cari alamat, gedung, atau koordinat" onChange={(e) => setQuery(e.target.value)} onKeyDown={onEnter} />
         {(hits.length > 0 || searching) && (
           <div>{searching && <p>Mencari lokasi...</p>}{hits.map((h, i) => <button key={`${h.lat}-${h.lon}-${i}`} type="button" onClick={() => selectHit(h)}><MapPin size={14} aria-hidden="true" /><span>{h.display_name}</span></button>)}</div>
         )}
@@ -379,6 +386,7 @@ export default function ProjectLocationPicker({ value, onChange, lang, frame = f
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onEnter}
           placeholder={lang === "id" ? "Cari nama kawasan, pabrik, gedung, atau alamat..." : "Search building, factory, or address..."}
           style={{
             width: "100%",

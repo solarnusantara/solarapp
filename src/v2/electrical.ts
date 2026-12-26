@@ -45,16 +45,17 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const own = s.manualStrings?.filter((x) => x.inverter === i);
     const wired = own ? own.reduce((a, x) => a + x.modules.length, 0) : Math.min(g.totalModules, g.stringCount * g.modulesPerString);
-    // One string is shorter when the modules do not divide evenly; it sits on the last MPPT in use.
-    const short = g.stringCount * g.modulesPerString - wired, last = Math.min(n, g.stringCount) - 1;
+    // One string is shorter when the modules do not divide evenly; it gets an MPPT of its own.
+    const short = g.stringCount * g.modulesPerString - wired, full = short ? g.stringCount - 1 : g.stringCount, shared = short && full ? Math.max(1, n - 1) : n, lone = short ? Math.min(full, n - 1) : -1;
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
       if (own) {
         const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length), longest = Math.max(0, ...lengths), shortest = lengths.length ? Math.min(...lengths) : 0;
         // Strings of different length in parallel hold each other back, and the full calculation refuses them.
         return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: lengths.length > inputs || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) || longest !== shortest ? "error" as const : "ok" as const };
       }
-      const strings = Math.floor(g.stringCount / n) + (k < g.stringCount % n ? 1 : 0);
-      return { mppt: k + 1, strings, modules: strings * g.modulesPerString - (k === last ? short : 0), longest: k === last && strings === 1 ? g.modulesPerString - short : g.modulesPerString, shortest: g.modulesPerString - (k === last ? short : 0), impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
+      if (k === lone) { const m = g.modulesPerString - short; return { mppt: k + 1, strings: 1, modules: m, longest: m, shortest: m, impA: s.moduleSpec.imp, check: "ok" as const }; }
+      const strings = k < shared ? Math.floor(full / shared) + (k < full % shared ? 1 : 0) : 0;
+      return { mppt: k + 1, strings, modules: strings * g.modulesPerString, longest: g.modulesPerString, shortest: g.modulesPerString, impA: strings * s.moduleSpec.imp, check: strings > inputs ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
     const dcLengthM = dist[i].n ? Math.max(5, dist[i].sum / dist[i].n + 4) : 0;
     const dcDropPct = calcDcVoltageDropPct(dcLengthM, s.moduleSpec.imp, s.stringVmpNomV, s.stringCable);
