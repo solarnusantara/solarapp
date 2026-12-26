@@ -54,6 +54,7 @@ export function frame(p: Pen, t: TitleData) {
 
 /** Lines that part the drawing from its strip and its tables. */
 export function panes(p: Pen, bottom: number) {
+  if (p.view.scale !== 1) p.view = { ...p.view, pane: { x0: FRAME.x0, y0: FRAME.y0, x1: STRIP_X - 4, y1: bottom } };
   p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
   if (bottom < TITLE.y) p.line("KOP", [FRAME.x0, bottom], [STRIP_X - 4, bottom]);
   p.line("KOP", [FRAME.x0, TITLE.y], [bottom < TITLE.y ? FRAME.x0 : TITLE.x, TITLE.y]);

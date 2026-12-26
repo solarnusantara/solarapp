@@ -106,6 +106,8 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .sv2 .s2-select,.sv2 .s2-input{height:32px;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--panel-hover);color:var(--text);font:inherit}
 .s2-field{display:flex;flex-direction:column;gap:6px;color:var(--text-2);font-size:12px}
 .s2-field .s2-input{width:100%;font-size:13px}
+.s2-files{display:grid;grid-template-columns:1fr auto auto auto auto;gap:4px;align-items:center;color:var(--text-2);font-size:12px}
+.s2-files .s2-btn{padding:0 8px;justify-content:center}
 .s2-actions{display:inline-flex;gap:4px}
 .s2-icon{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:6px;background:none;color:var(--text-2);cursor:pointer}
 .s2-icon:hover{background:var(--hover);color:var(--text)}

@@ -23,7 +23,7 @@ import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 
-export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
+export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
 export interface DrawingSet { sheets: CadSheet[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
 const kitSigns = (kit: Plan["kit"]): Sign[] => (Object.keys(KIT_LAYER) as Array<keyof typeof KIT_LAYER>).filter((k) => kit.some((l) => l.kind === k)).map((k) => ({ l: KIT_LAYER[k], t: LINE_KINDS[k].label }));
 const PLAN = "Gambar tata letak", SCHEME = "Diagram rangkaian";
@@ -60,7 +60,8 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const src = o.only ?? plan, tables = o.table ? split({ ...o.table, rows: o.table.rows.map((r) => r.map((c) => (c === "-" ? "belum ada" : c))) }) : [undefined];
     const bottom = Math.min(TITLE.y, FRAME.y1 - (tables[0] ? tableH(tables[0]) + 4 : 0));
     const chainRoom = o.kind === "layout" ? 20 : 8, area = { x: FRAME.x0 + chainRoom, y: FRAME.y0 + chainRoom, w: STRIP_X - 4 - FRAME.x0 - chainRoom - 15, h: bottom - FRAME.y0 - chainRoom - 20 };
-    const view = planView(src, o.kind, area), p = new Pen(view);
+    // A scale somebody chose holds as long as the drawing fits on the sheet.
+    const own = planView(src, o.kind, area), wish = Number((layout?.settings as any)?.sheetScales?.[o.id]), view = wish > own.scale ? planView(src, o.kind, area, wish) : own, p = new Pen(view);
     drawPlan(p, src, o.kind, { north: turn, strings });
     panes(p, bottom);
     scaleBar(p, FRAME.x0 + 6, bottom - 4, view.scale);
@@ -71,7 +72,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     if (o.strip) y = o.strip(p, y);
     y = notes(p, y, "Catatan", ["Ukuran dalam mm, kecuali disebut lain. Jangan mengukur dari kertas.", ...o.notes]);
     if (o.missing.length) notes(p, y, "Data yang belum ada", o.missing.map((m) => m.text));
-    drafts.push({ id: o.id, no: o.no, title: o.title, type: PLAN, scale: view.scale, missing: o.missing, pen: p });
+    drafts.push({ id: o.id, no: o.no, title: o.title, type: PLAN, scale: view.scale, fit: own.scale, missing: o.missing, pen: p });
     tables.slice(1).forEach((t, i) => { const q = new Pen(); table(q, FRAME.x0 + 4, FRAME.y0 + 4, 382, t!); drafts.push({ id: `${o.id}-${i + 2}`, no: `${o.no}-${i + 2}`, title: `${o.title}, tabel lanjutan`, type: "Tabel", scale: null, missing: [], pen: q }); });
   };
 
@@ -264,7 +265,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const sheets = drafts.map((q, i): CadSheet => {
     frame(q.pen, { project: project?.name ?? "Proyek", address: d.address && d.address !== project?.name ? d.address : "", client: project?.client_name || "", title: q.title, type: q.type, no: q.no, sheet: i + 1, sheets: drafts.length, scale: q.scale ? `1:${num(q.scale)}` : "Tanpa", capacity, meta, date, owner: given.owner });
-    return { id: q.id, no: q.no, title: q.title, ents: q.pen.ents, view: q.pen.view, scale: q.scale, missing: q.missing };
+    return { id: q.id, no: q.no, title: q.title, ents: q.pen.ents, view: q.pen.view, scale: q.scale, fit: q.fit, missing: q.missing };
   });
   return { sheets, blocked, plan, proposed, strings };
 }

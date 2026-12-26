@@ -1,16 +1,18 @@
 import SimPackage from "./SimPackage";
 import { useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { CircleCheck, Clock, Download, MapPin, Printer, TriangleAlert } from "lucide-react";
+import { CircleCheck, Clock, Download, Package, MapPin, Printer, TriangleAlert } from "lucide-react";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
-import type { Plan } from "./drawings";
+import { SCALES, type Plan } from "./drawings";
 import Ents from "./cad/Ents";
 import { A3 } from "./cad/frame";
-import { Pen, toDxf } from "./cad/pen";
+import { toDxf } from "./cad/dxfOut";
+import { Pen } from "./cad/pen";
 import { proposePins, withPins } from "./cad/place";
 import { drawPlan, planView } from "./cad/plan";
 import { drawingSet, type CadSheet } from "./cad/set";
+import { packSet } from "./cad/pack";
+import { sheetsPdf } from "./cad/pdf";
 import { RedlineLayer, RedlinePanel, useRedlines } from "./SheetComments";
 import type { Area } from "./redline";
 import { useBrand } from "./account";
@@ -67,10 +69,11 @@ export function CableSize({ data }: { data: StudioData }) {
 
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
-  const [pick, setPick] = useState("cover"), [every, setEvery] = useState(false);
+  const [pick, setPick] = useState("cover");
   const stage = useRef<HTMLDivElement>(null);
-  /** Empty while the server makes the file, otherwise what went wrong. */
-  const [dwg, setDwg] = useState<string | null>(null);
+  /** What is being made now, and what went wrong with the last file. */
+  const [busy, setBusy] = useState<string | null>(null), [wrong, setWrong] = useState<string | null>(null);
+  const make = async (what: string, job: () => Promise<string | void>) => { setBusy(what); setWrong(null); try { setWrong((await job()) ?? null); } catch (e) { setWrong(e instanceof Error ? e.message : "Berkasnya gagal dibuat. Coba lagi."); } finally { setBusy(null); } };
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
   if (!set) return (
@@ -78,21 +81,23 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   );
   const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
-  const print = (all: boolean) => {
-    // Only the sheet on screen is drawn; a large plant has more than a hundred.
-    if (all) flushSync(() => setEvery(true));
-    printSheets(all ? `Gambar ${name}` : `${sheet.no} ${name}`, [...(stage.current?.querySelectorAll<HTMLElement>(all ? "[data-sheet]" : `[data-sheet="${sheet.id}"]`) ?? [])].map((s) => s.innerHTML));
-    if (all) setEvery(false);
-  };
+  // Every sheet keeps its own scale; zero gives it back to the program.
+  const setScale = (n: number) => void session?.patch((doc: any) => { const { [sheet.id]: _, ...rest } = doc.settings?.sheetScales ?? {}; return { ...doc, settings: { ...doc.settings, sheetScales: n ? { ...rest, [sheet.id]: n } : rest } }; });
+  const print = () => printSheets(`${sheet.no} ${name}`, [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
   const side = (
     <>
       <Section title="Unduh">
-        <button type="button" className="s2-btn is-wide is-primary" onClick={() => print(true)}><Printer size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
-        <button type="button" className="s2-btn is-wide" onClick={() => print(false)}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
-        <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
-        <button type="button" className="s2-btn is-wide" disabled={dwg === ""} onClick={() => { setDwg(""); void saveDwg(sheet, name).then(() => setDwg(null), (e: Error) => setDwg(e.message)); }}><Download size={14} aria-hidden="true" />{dwg === "" ? "Menyiapkan DWG" : "Lembar ini, DWG"}</button>
-        {dwg && <p className="s2-note is-error" role="alert">{dwg}</p>}
-        <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF dan DWG berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
+        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(set.sheets, name, setBusy); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
+        <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(set.sheets, `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
+        <div className="s2-files" role="group" aria-label={`Unduh lembar ${sheet.no}`}><span>Lembar ini</span>
+          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf([sheet], `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
+          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat DWG", () => saveDwg(sheet, name))}>DWG</button>
+          <button type="button" className="s2-btn" onClick={() => saveDxf(sheet, name)}>DXF</button>
+          <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={print}><Printer size={14} aria-hidden="true" /></button>
+        </div>
+        {busy && <p className="s2-note" role="status">{busy}...</p>}
+        {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
+        <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
       </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
       <SimPackage data={data} go={go} />
@@ -101,7 +106,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <Section title="Isi lembar">
         <Row label="Modul" value={num(data.design.modules)} />
         <Row label="Ukuran array" value={`${num(set.plan.box.w / 1000, 2)} × ${num(set.plan.box.h / 1000, 2)} m`} />
-        <Row label="Skala di A3" value={sheet.scale ? `1:${num(sheet.scale)}` : "Tanpa skala"} />
+        {sheet.fit && session ? <label className="s2-field"><span>Skala di A3</span><select className="s2-select" value={sheet.scale === sheet.fit ? "" : String(sheet.scale)} onChange={(e) => setScale(Number(e.target.value))}>
+          <option value="">{`Otomatis, 1:${num(sheet.fit)}`}</option>{SCALES.filter((n) => n > sheet.fit! && n <= sheet.fit! * 10).map((n) => <option key={n} value={n}>{`1:${num(n)}`}</option>)}</select></label>
+          : <Row label="Skala di A3" value={sheet.scale ? `1:${num(sheet.scale)}` : "Tanpa skala"} />}
         <button type="button" className="s2-btn is-wide" onClick={() => go("report")}>Isi nama, revisi dan status</button>
       </Section>
       {sheet.id === "earth" && <Section title="Elektroda bumi">
@@ -130,7 +137,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <Screen label="Gambar" side={side}>
         <Title sub="Digambar dari desain. Ubah layout, semua lembar ikut berubah.">{sheet.no}, {sheet.title}</Title>
         <style>{PAPER_CSS}</style>
-        <div ref={stage} className="rl-stage">{set.sheets.filter((s) => every || s === sheet).map((s) => <div key={s.id} data-sheet={s.id} className="s2-paper" hidden={s !== sheet}><SheetSvg sheet={s} /></div>)}
+        <div ref={stage} className="rl-stage"><div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} /></div>
           <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} /></div>
       </Screen>
     </div>

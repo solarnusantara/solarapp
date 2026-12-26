@@ -5,7 +5,8 @@ import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { onRoof } from "../pv/slope";
-import { toDxf, Pen, PAPER_VIEW, type Layer } from "./cad/pen";
+import { toDxf } from "./cad/dxfOut";
+import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
 import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "./roofKit";
 
 export type Rect = TurnedBox;
@@ -43,7 +44,8 @@ export interface Plan {
   only?: number;
 }
 
-const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 7500, 10000];
+/** Paper scales a drawing may have. */
+export const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 7500, 10000];
 
 /** Block letters as on a roof plan: A to Z, then AA. */
 export const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
@@ -121,7 +123,7 @@ export function layoutDxf(p: LayoutParts): string {
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
   for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }
   const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...(p.lines ?? []).flatMap((l) => l.points), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
-  // R12 has no unit setting, so the drawing says it itself.
+  // Not every program reads the unit setting, so the drawing says it itself.
   if (all.length) { const b = around(all); o.text(b.x, b.y + b.h + 1500, "Satuan: 1 unit = 1 mm. Skala 1:1.", { h: 600 }); }
   return toDxf(o.ents, PAPER_VIEW, 100);
 }

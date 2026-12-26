@@ -3,7 +3,8 @@ import { generatePanelsForSegment, type FieldSegment } from "../../PVLayout";
 import { deriveDesign } from "../design";
 import { inverterRows, protection } from "../electrical";
 import { overlap } from "../../pv/turned";
-import { LAYERS, Pen, toDxf } from "./pen";
+import { toDxf } from "./dxfOut";
+import { LAYERS, Pen } from "./pen";
 import { proposePins, unplaced, withPins } from "./place";
 import { drawingSet } from "./set";
 import { capacityClass, stringTests, utilityDocuments } from "./documents";
@@ -123,8 +124,8 @@ describe("DXF", () => {
     p.mBox("PV_MODUL", { x: 0, y: 0, w: 1134, h: 2382 }); p.mLine("REL", [{ x: 0, y: 595.5 }, { x: 1134, y: 595.5 }]); p.text(50, 60, "15° × Ø", { h: 2.5 });
     const pairs = toDxf(p.ents, p.view).trimEnd().split("\r\n"), text = pairs.join("|");
     expect(pairs.length % 2).toBe(0);
-    expect(text).toContain("VERTEX|8|PV_MODUL|10|1134|20|-2382|"); expect(text).toContain("LINE|8|REL|10|0|20|-595.5|30|0|11|1134|21|-595.5|");
-    expect(text).toContain("40|500|1|15%%d x %%c|");
+    expect(text).toContain("|10|1134|20|0|10|1134|20|-2382|10|0|20|-2382|"); expect(text).toContain("|8|REL|100|AcDbLine|10|0|20|-595.5|30|0|11|1134|21|-595.5|");
+    expect(text).toContain("40|500|1|15\\U+00B0 \\U+00D7 \\U+00D8|");
   });
   it("gives every dashed layer its line type", () => {
     const p = new Pen(); for (const l of Object.keys(LAYERS) as Array<keyof typeof LAYERS>) p.line(l, [0, 0], [1, 1]);
