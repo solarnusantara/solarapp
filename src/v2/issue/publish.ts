@@ -3,6 +3,7 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { Frozen } from "../asBuilt";
 import { frame } from "../cad/frame";
+import { kopOf } from "../cad/kop";
 import { Pen, wrapText } from "../cad/pen";
 import type { CadSheet, DrawingSet } from "../cad/set";
 import { reportMeta } from "../report";
@@ -86,7 +87,7 @@ export function appendixSheets(a: NonNullable<Publish["appendix"]>, layout: Save
   const meta = reportMeta(layout), history = [...historyOf(issuesOf(layout), "asbuilt"), [issue.code, dayOf(issue.at), issue.reason, issue.by] as [string, string, string, string]];
   return pages.map((q, i) => {
     const body = q.ents.length, no = pages.length > 1 ? `AB-001-${i + 1}` : "AB-001", sig = `ab.${issue.code}.${i}`;
-    frame(q, { project: a.project, address: "", client: a.client, title: a.title, type: ISSUE_STATUS[issue.status], no, sheet: count + i + 1, sheets: count + pages.length, scale: "Tanpa", capacity: a.capacity, meta: { ...meta, rev: issue.code, status: ISSUE_STATUS[issue.status] as typeof meta.status }, date: dayOf(issue.at), owner: a.owner, history });
+    frame(q, { project: a.project, address: "", client: a.client, title: a.title, type: ISSUE_STATUS[issue.status], no, sheet: count + i + 1, sheets: count + pages.length, scale: "Tanpa", capacity: a.capacity, meta: { ...meta, rev: issue.code, status: ISSUE_STATUS[issue.status] as typeof meta.status }, date: dayOf(issue.at), owner: a.owner, history, kop: kopOf(layout) });
     return { id: i ? `asbuilt-${i + 1}` : "asbuilt", no, title: a.title, ents: q.ents, view: q.view, scale: null, body, sig, missing: [] };
   });
 }

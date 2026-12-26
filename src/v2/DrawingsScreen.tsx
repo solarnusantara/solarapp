@@ -6,7 +6,12 @@ import { lastOf, issuesOf } from "./issue/model";
 import { withComments } from "./issue/sheets";
 import { sheetSig } from "./issue/store";
 import "./issue/issue.css";
-import { CircleCheck, Clock, Download, Package, MapPin, Printer, TriangleAlert } from "lucide-react";
+import "./gambar.css";
+import { Download, Package, MapPin, Printer } from "lucide-react";
+import KopForm from "./KopForm";
+import OwnEditor, { OwnPanel } from "./OwnEditor";
+import { SheetList } from "./SheetList";
+import { useSetEdits } from "./setEdits";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
 import { SCALES, type Plan } from "./drawings";
@@ -76,27 +81,31 @@ export function CableSize({ data }: { data: StudioData }) {
 }
 
 const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi: "Pertanyaan" } as const;
+/** More than this of what is missing would push the rest of the panel out of sight. */
+const FEW = 4;
 
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
-  const [pick, setPick] = useState("cover");
+  const [pick, setPick] = useState("cover"), [item, setItem] = useState<string | null>(null), [kop, setKop] = useState(false);
   const stage = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
   /** What is being made now, and what went wrong with the last file. */
   const [busy, setBusy] = useState<string | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const make = async (what: string, job: () => Promise<string | void>) => { setBusy(what); setWrong(null); try { setWrong((await job()) ?? null); } catch (e) { setWrong(e instanceof Error ? e.message : "Berkasnya gagal dibuat. Coba lagi."); } finally { setBusy(null); } };
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
-  const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
+  const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); setItem(null); setKop(false); };
   const [view, setView] = useState<keyof typeof VIEWS>("sheets"), [ask, setAsk] = useState<Ask | null>(null), [marks, setMarks] = useState(false);
   const show = (id: string, c: string | null = null) => { setView("sheets"); open(id); setComment(c); };
+  const edits = useSetEdits(data), [done, setDone] = useState<string | null>(null), [every, setEvery] = useState(false), [inside, setInside] = useState<string | null>(null);
   if (!set) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
-  const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
+  const sheet = [...set.sheets, ...set.off].find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
+  const row = set.index.find((r) => r.id === sheet.id), own = !!row?.own;
   // The same thing missing on several sheets is listed once, at the first of them.
   const everyGap = [...new Map(set.sheets.flatMap((s) => s.missing.map((gap) => [gap.text, { sheet: s.id, gap }] as const)).reverse()).values()].reverse();
   const toPanel = () => { const at = panel.current?.querySelector<HTMLElement>("select, input, textarea, summary, button"); at?.scrollIntoView({ block: "nearest" }); at?.focus(); };
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
-  const switcher = <div className="s2-chips iv-switch" role="group" aria-label="Tampilan">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((v) => <button type="button" key={v} className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => { setView(v); setAsk(null); }}>{VIEWS[v]}</button>)}</div>;
+  const switcher = <div className="gb-tabs" role="group" aria-label="Tampilan">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((v) => <button type="button" key={v} className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => { setView(v); setAsk(null); }}>{VIEWS[v]}</button>)}</div>;
   const numbers = new Map(set.sheets.map((s) => [s.id, s.no]));
   if (view === "revisions") return <Revisions data={data} go={go} set={set} openSheet={show} switcher={switcher} />;
   if (view === "comments") return <CommentRegister data={data} sheets={numbers} openSheet={show} switcher={switcher} />;
@@ -107,12 +116,21 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const setScale = (n: number) => void session?.patch((doc: any) => { const { [sheet.id]: _, ...rest } = doc.settings?.sheetScales ?? {}; return { ...doc, settings: { ...doc.settings, sheetScales: n ? { ...rest, [sheet.id]: n } : rest } }; });
   /** What goes out: the sheets, with the comments drawn on them when asked. */
   const out = (list: CadSheet[]) => (marks ? (withComments(list, redlines.all) as CadSheet[]) : list);
-  const print = async () => printSheets(`${sheet.no} ${name}`, marks ? await import("react-dom/server").then(({ renderToStaticMarkup }) => out([sheet]).map((s) => renderToStaticMarkup(<SheetSvg sheet={s} />))) : [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
+  const print = async () => printSheets(`${sheet.no} ${name}`, marks || own ? await import("react-dom/server").then(({ renderToStaticMarkup }) => out([sheet]).map((s) => renderToStaticMarkup(<SheetSvg sheet={s} />))) : [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
+  const counts = new Map<string, number>();
+  for (const r of redlines.all) if (!r.outcome) counts.set(r.sheet, (counts.get(r.sheet) ?? 0) + 1);
   const side = (
     <>
       <Section title="Unduh">
         {redlines.all.length > 0 && <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar di berkas</label>}
-        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(out(set.sheets), name, setBusy, { extra: await extraFiles(data.design, layout, (f) => fetchAttachment(project!.id, f)) }); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
+        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => {
+          setDone(null);
+          const list = out(set.sheets), extra = await extraFiles(data.design, layout, (f) => fetchAttachment(project!.id, f)), { zip, failed } = await packSet(list, name, setBusy, { extra });
+          download(`Gambar ${name}.zip`, zip, "application/zip");
+          const others = Object.keys(extra).length;
+          setDone(`Paket selesai: ${list.length} lembar, PDF, DWG, DXF${others ? `, dan ${others} berkas pendukung` : ""}.`);
+          if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`;
+        })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
         <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(out(set.sheets), `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
         <div className="s2-files" role="group" aria-label={`Unduh lembar ${sheet.no}`}><span>Lembar ini</span>
           <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf(out([sheet]), `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
@@ -122,20 +140,25 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         </div>
         <ListDownload data={data} sheet={sheet.id} />
         {busy && <p className="s2-note" role="status">{busy}...</p>}
+        {done && !busy && <p className="s2-note gb-done" role="status">{done}</p>}
         {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
         <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
       </Section>
+      {own && <OwnPanel data={data} set={set} id={sheet.id} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} />}
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
       <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
-      <Section title="Isi lembar">
+      {!own && <Section title="Isi lembar">
         <Row label="Modul" value={num(data.design.modules)} />
         <Row label="Ukuran array" value={`${num(set.plan.box.w / 1000, 2)} × ${num(set.plan.box.h / 1000, 2)} m`} />
         {sheet.fit && session ? <label className="s2-field"><span>Skala di A3</span><select className="s2-select" value={sheet.scale === sheet.fit ? "" : String(sheet.scale)} onChange={(e) => setScale(Number(e.target.value))}>
           <option value="">{`Otomatis, 1:${num(sheet.fit)}`}</option>{SCALES.filter((n) => n > sheet.fit! && n <= sheet.fit! * 10).map((n) => <option key={n} value={n}>{`1:${num(n)}`}</option>)}</select></label>
           : <Row label="Skala di A3" value={sheet.scale ? `1:${num(sheet.scale)}` : "Tanpa skala"} />}
-        <button type="button" className="s2-btn is-wide" onClick={() => go("report")}>Isi nama, revisi dan status</button>
+      </Section>}
+      <Section title="Kop gambar">
+        <button type="button" className="s2-btn is-wide" aria-pressed={kop} onClick={() => setKop(!kop)}>{kop ? "Kembali ke lembar" : "Logo, perusahaan, pemeriksa"}</button>
+        <button type="button" className="s2-link" onClick={() => go("report")}>Nama pembuat, revisi dan status</button>
       </Section>
       {sheet.id === "earth" && <Section title="Elektroda bumi">
         <NumberField label="Resistivitas tanah, hasil ukur" unit="Ω·m" digits={0} min={1} max={10000} value={earth.soilOhmM ?? NaN} onCommit={(v) => setEarth({ soilOhmM: v })} onClear={() => setEarth({ soilOhmM: null })} />
@@ -150,30 +173,23 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       {sheet.id === "docs" && <Attachments data={data} />}
       </div>
       <GapList gaps={sheet.missing} go={go} onHere={() => toPanel()} />
-      {sheet.id === "cover" && <GapList title="Semua yang belum ada" gaps={everyGap.map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />}
+      {sheet.id === "cover" && <><GapList title="Semua yang belum ada" gaps={(every ? everyGap : everyGap.slice(0, FEW)).map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />
+        {everyGap.length > FEW && <button type="button" className="s2-link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? "Lihat sedikit" : `Lihat semua, ${everyGap.length}`}</button>}</>}
     </>
   );
   return (
     <div className="s2-with-left">
       <aside className="s2-left" aria-label="Lembar">
         {switcher}
-        <h2>Lembar</h2>
-        <p className="s2-note s2-marks"><span><TriangleAlert size={12} className="is-warn" aria-hidden="true" />bisa dilengkapi sekarang</span><span><Clock size={12} className="s2-dim" aria-hidden="true" />menunggu data lapangan</span></p>
-        <div className="s2-list">
-          {set.sheets.map((s) => (
-            <button type="button" key={s.id} className={s === sheet ? "is-on" : undefined} aria-current={s === sheet || undefined} onClick={() => open(s.id)}>
-              <span><b>{s.no}</b>{s.missing.some((m) => m.to) ? <TriangleAlert size={14} className="is-warn" aria-label="Bisa dilengkapi sekarang" /> : s.missing.length ? <Clock size={14} className="s2-dim" aria-label="Menunggu data lapangan" /> : <CircleCheck size={14} className="is-ok" aria-label="Lengkap" />}</span>
-              <small>{s.title}{((n) => (n ? `, ${n} komentar` : ""))(redlines.all.filter((r) => r.sheet === s.id && !r.outcome).length)}</small>
-            </button>
-          ))}
-          {set.blocked.map((s) => <button type="button" key={s.no} disabled><span><b>{s.no}</b></span><small>{s.title}. {s.why}</small></button>)}
-        </div>
+        <SheetList data={data} set={set} edits={edits} pick={sheet.id} open={open} comments={counts} />
       </aside>
       <Screen label="Gambar" side={side}>
-        <Title sub="Digambar dari desain. Ubah layout, semua lembar ikut berubah.">{sheet.no}, {sheet.title}</Title>
-        <style>{PAPER_CSS}</style>
-        <div ref={stage} className="rl-stage"><div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} /></div>
-          <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} /></div>
+        {kop ? <><Title sub="Dipakai di semua lembar proyek ini.">Kop gambar</Title><style>{PAPER_CSS}</style><KopForm data={data} /></> : <>
+          <Title sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
+          <style>{PAPER_CSS}</style>
+          <div ref={stage} className="rl-stage">{own && !drawing && !comment && !row?.off ? <OwnEditor key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} /></div>}
+            {!(own && !drawing && !comment && !row?.off) && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} />}</div>
+        </>}
       </Screen>
     </div>
   );

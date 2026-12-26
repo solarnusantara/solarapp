@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Download, GitCompare, Plus, Printer } from "lucide-react";
+import { Download, GitCompare, Plus } from "lucide-react";
 import { getCurrentUser } from "../../api";
 import { changesOf, freeze, type Change } from "../asBuilt";
 import Ents from "../cad/Ents";
 import { A3 } from "../cad/frame";
 import type { DrawingSet } from "../cad/set";
+import { GROUPS, groupOf } from "../cad/manage";
 import { download } from "../download";
 import { PAPER_CSS, saveDwg, saveDxf } from "../DrawingsScreen";
 import { sheetsPdf } from "../cad/pdf";
@@ -65,12 +66,13 @@ export default function Revisions({ data, go, set, openSheet, switcher }: { data
           <IssueForm data={data} go={go} set={set} openSheet={openSheet} done={setPicked} />
         </Screen>
       ) : compare ? <Compare key={issue.id} data={data} set={set} read={read} all={all} from={issue} back={() => setCompare(false)} />
-        : <IssueView key={issue.id} data={data} read={read} all={all} issue={issue} compare={() => setCompare(true)} />}
+        : <IssueView key={issue.id} data={data} read={read} all={all} issue={issue} index={set.index} compare={() => setCompare(true)} />}
     </div>
   );
 }
 
-function IssueView({ data, read, all, issue, compare }: { data: StudioData; read: Reader; all: Issue[]; issue: Issue; compare: () => void }) {
+function IssueView({ data, read, all, issue, compare, index }: { data: StudioData; read: Reader; all: Issue[]; issue: Issue; compare: () => void; index: DrawingSet["index"] }) {
+  const known = new Map(index.map((r) => [r.id, r.group])), groupFor = (s: Issue["sheets"][number]) => known.get(s.id) ?? groupOf(s.no);
   const name = data.project?.name ?? "Proyek", comments = useRedlines(data);
   const [sheet, setSheet] = useState(issue.sheets[0].id), [marks, setMarks] = useState(false), [note, setNote] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
@@ -85,8 +87,8 @@ function IssueView({ data, read, all, issue, compare }: { data: StudioData; read
     <>
       <Section title="Unduh">
         <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar dan daftarnya</label>
-        <button type="button" className="s2-btn is-wide is-primary" disabled={busy} onClick={() => void work(async () => pdf(`Gambar ${name} revisi ${issue.code}`, out(await everySheet())))}><Printer size={14} aria-hidden="true" />{busy ? "Menyiapkan" : "Semua lembar, PDF A3"}</button>
-        <button type="button" className="s2-btn is-wide" disabled={busy || !shown} onClick={() => void work(() => pdf(`${at.no} ${name} revisi ${at.rev}`, out([shown!])))}><Printer size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
+        <button type="button" className="s2-btn is-wide is-primary" disabled={busy} onClick={() => void work(async () => pdf(`Gambar ${name} revisi ${issue.code}`, out(await everySheet())))}><Download size={14} aria-hidden="true" />{busy ? "Menyiapkan" : "Semua lembar, PDF A3"}</button>
+        <button type="button" className="s2-btn is-wide" disabled={busy || !shown} onClick={() => void work(() => pdf(`${at.no} ${name} revisi ${at.rev}`, out([shown!])))}><Download size={14} aria-hidden="true" />Lembar ini, PDF A3</button>
         <button type="button" className="s2-btn is-wide" disabled={!shown} onClick={() => saveDxf(cad(shown && out([shown])[0] as typeof shown), `${name} rev ${at.rev}`)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
         <button type="button" className="s2-btn is-wide" disabled={busy || !shown} onClick={() => void work(() => saveDwg(cad(shown && out([shown])[0] as typeof shown), `${name} rev ${at.rev}`))}><Download size={14} aria-hidden="true" />Lembar ini, DWG</button>
         <button type="button" className="s2-btn is-wide" onClick={compare}><GitCompare size={14} aria-hidden="true" />Bandingkan</button>
@@ -100,7 +102,13 @@ function IssueView({ data, read, all, issue, compare }: { data: StudioData; read
     <Screen label={`Revisi ${issue.code}`} side={side}>
       <Title sub={`${ISSUE_STATUS[issue.status]}. ${when(issue.at)} oleh ${issue.by}. ${issue.reason}`}>Revisi {issue.code}</Title>
       {issue.override && <p className="s2-note is-warn">Diterbitkan walau masih ada {num(issue.override.blockers.length)} hal terbuka, atas keputusan {issue.override.by}: {issue.override.reason}</p>}
-      <div className="s2-chips iv-sheets">{issue.sheets.map((s) => <button type="button" key={s.id} className={s.id === at.id ? "is-on" : undefined} aria-pressed={s.id === at.id} onClick={() => { setSheet(s.id); setMark(null); setComment(null); }}>{s.no}<small>rev {s.rev}</small></button>)}</div>
+      {GROUPS.map(([g, label]) => {
+        const mine = issue.sheets.filter((s) => groupFor(s) === g);
+        return mine.length > 0 && <details key={g} className="iv-group" open={mine.some((s) => s.id === at.id) || issue.sheets.length <= 12}>
+          <summary>{label}, {mine.length}</summary>
+          <div className="s2-chips iv-sheets">{mine.map((s) => <button type="button" key={s.id} className={s.id === at.id ? "is-on" : undefined} aria-pressed={s.id === at.id} onClick={() => { setSheet(s.id); setMark(null); setComment(null); }}>{s.no}<small>rev {s.rev}</small></button>)}</div>
+        </details>;
+      })}
       <style>{PAPER_CSS}</style>
       {shown ? <div className="rl-stage"><div className="s2-paper">{svg(shown.ents)}</div>
         <RedlineLayer items={mine.filter((c) => c.sheet === at.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} /></div>
@@ -148,7 +156,7 @@ function Compare({ data, set, read, all, from, back }: { data: StudioData; set: 
       <Section title="Bandingkan">
         <label className="s2-field">Lama<select className="s2-select" value={a} onChange={(e) => setA(e.target.value)}>{all.map((i) => <option key={i.id} value={i.id}>{name(i)}</option>)}</select></label>
         <label className="s2-field">Baru<select className="s2-select" value={b} onChange={(e) => setB(e.target.value)}><option value={NOW}>Desain sekarang</option>{all.map((i) => <option key={i.id} value={i.id}>{name(i)}</option>)}</select></label>
-        <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => void pdf(`Banding ${at.no}`, [{ id: at.id, no: at.no, title: at.no, ents: [...ents, ...boxes.flatMap((x) => cloudEnts(x, now?.code ?? "?"))], view: (pair!.cur ?? pair!.old)!.view, body: 0 }])}><Printer size={14} aria-hidden="true" />Cetak tumpukan ini, PDF</button>
+        <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => void pdf(`Banding ${at.no}`, [{ id: at.id, no: at.no, title: at.no, ents: [...ents, ...boxes.flatMap((x) => cloudEnts(x, now?.code ?? "?"))], view: (pair!.cur ?? pair!.old)!.view, body: 0 }])}><Download size={14} aria-hidden="true" />Cetak tumpukan ini, PDF</button>
         <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => saveDxf({ ...(pair!.cur ?? pair!.old)!, ents, missing: [] }, "banding")}><Download size={14} aria-hidden="true" />Tumpukan ini, DXF</button>
         <button type="button" className="s2-btn is-wide" onClick={back}>Kembali ke revisi</button>
       </Section>

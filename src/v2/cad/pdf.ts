@@ -32,6 +32,10 @@ export function drawEnts(d: jsPDF, ents: Ent[]) {
       const p = at(-back, 0);
       d.text(e.t, p.x, p.y, e.rot ? { angle: -e.rot } : undefined);
       now = "";
+    } else if (e.k === "image") {
+      // The name lets a logo on every sheet be stored in the file once.
+      d.addImage(e.data, e.data.startsWith("data:image/jpeg") ? "JPEG" : "PNG", e.x, e.y, e.w, e.h, `${e.data.length}-${e.data.slice(-24)}`, "FAST");
+      now = "";
     } else if (e.k === "area") { pen(0, undefined, e.fill); for (const ring of e.rings) trace(ring, true); d.fillEvenOdd(); }
     else {
       const l = LAYERS[e.l], fill = e.fill === "solid" ? INK : e.fill ?? null;

@@ -11,6 +11,7 @@ function keyOf(e: Ent): string {
   const head = `${e.l}|${e.k}|`;
   if (e.k === "text") return `${head}${r1(e.x)},${r1(e.y)},${e.rot ?? 0},${e.t}`;
   if (e.k === "circle") return `${head}${r1(e.x)},${r1(e.y)},${r1(e.r)}`;
+  if (e.k === "image") return `${head}${r1(e.x)},${r1(e.y)},${r1(e.w)},${r1(e.h)},${e.data.length},${e.data.slice(-32)}`;
   let s = head + (e.k === "line" && e.close ? "z" : "");
   for (const p of e.k === "line" ? e.pts : e.rings.flat()) s += `${r1(p.x)},${r1(p.y)};`;
   return s;
@@ -19,7 +20,7 @@ function keyOf(e: Ent): string {
 /** Layers that draw things on the roof, as opposed to lettering, dimensions and tables. */
 const ROOF: ReadonlySet<Layer> = new Set(["BATAS_AREA", "SEGMEN", "PENGHALANG", "JALUR_JALAN", "PV_MODUL", "PV_BLOK", "STRING", "SISA_MODUL", "REL", "TIANG", "DUDUKAN", "INVERTER", "KABEL_AC", "KABEL_DC", "PE", "BONDING", "TALI_PENGAMAN", "PIPA_AIR", "TRAY_KABEL"]);
 /** On the roof and in the drawing pane; the legend beside it uses the same layers. */
-const onRoof = (e: Ent) => e.k !== "text" && ROOF.has(e.l) && (e.k === "circle" ? [e] : e.k === "line" ? e.pts : e.rings.flat()).every((p) => p.x < STRIP_X - 4 && p.y < TITLE.y);
+const onRoof = (e: Ent) => e.k !== "text" && e.k !== "image" && ROOF.has(e.l) && (e.k === "circle" ? [e] : e.k === "line" ? e.pts : e.rings.flat()).every((p) => p.x < STRIP_X - 4 && p.y < TITLE.y);
 
 export interface Placed { ents: Ent[]; body: number; view: View }
 /**
@@ -62,6 +63,7 @@ export function changedBoxes(ents: Ent[]): Box[] {
   for (const e of ents) {
     if (e.k === "text") { const w = textW(e.t, e.h), x = e.x - (e.a === "m" ? w / 2 : e.a === "e" ? w : 0); if (e.rot) area(e.x - e.h, e.y - w / 2, e.x, e.y + w / 2); else area(x, e.y - e.h, x + w, e.y); }
     else if (e.k === "circle") area(e.x - e.r, e.y - e.r, e.x + e.r, e.y + e.r);
+    else if (e.k === "image") area(e.x, e.y, e.x + e.w, e.y + e.h);
     else if (e.k === "line") path(e.pts, !!e.close);
     else for (const ring of e.rings) path(ring, true);
   }
