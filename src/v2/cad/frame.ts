@@ -5,6 +5,7 @@ import { LOGO, LOGO_H } from "./logo";
 import { fitText, textW, wrapText, type Layer, type Pen } from "./pen";
 import type { HistoryRow } from "../issue/model";
 import { dateText, type Kop } from "./kop";
+import { drawClientKop, placeOf, type ClientKop } from "./clientKop";
 
 import { PAPERS, type PaperName } from "./paper";
 
@@ -23,7 +24,15 @@ const OWNER = "PT Tripower Solar Nusantara";
 
 export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string; /** Issued revisions of this sheet; the latest three are listed under the signatures. */ history?: HistoryRow[]; /** What the drafter set in the title block. */ kop?: Kop }
 
+/** The values of this sheet on a client's title block. */
+function onClient(p: Pen, k: ClientKop, t: TitleData) {
+  const { meta: m, kop } = t, signer = (s: { name: string } | undefined, fallback: string) => s?.name || fallback;
+  drawClientKop(p, k, placeOf(k, PAPERS[paper], TITLE), { project: t.project, client: t.client, address: t.address, title: t.title, no: t.no, sheet: t.sheet ? `${t.sheet} / ${t.sheets}` : "-", scale: t.scale, rev: m.rev || "0", date: t.date, status: m.status, made: m.prepared, checked: signer(kop?.checked, m.checked), approved: signer(kop?.approved, m.approved), capacity: t.capacity }, t.history?.slice(-3));
+}
+
 export function frame(p: Pen, t: TitleData) {
+  // A whole frame of the client takes the place of ours.
+  if (t.kop?.own?.mode === "sheet") return onClient(p, t.kop.own, t);
   const { x0, y0, x1, y1 } = FRAME;
   p.box("BINGKAI", x0, y0, x1 - x0, y1 - y0);
   // Grid reference: fields of 50 mm counted from the axes of the sheet, letters without I and O.
@@ -40,6 +49,7 @@ export function frame(p: Pen, t: TitleData) {
 }
 
 export function titleBlock(p: Pen, t: TitleData) {
+  if (t.kop?.own) return onClient(p, t.kop.own, t);
   const { x, y, w, h } = TITLE, v = (dx: number, a: number, b: number) => p.line("KOP", [x + dx, y + a], [x + dx, y + b]), hz = (dy: number, a = 0, b: number = w) => p.line("KOP", [x + a, y + dy], [x + b, y + dy]);
   p.box("KOP", x, y, w, h);
   const cell = (dx: number, dy: number, cw: number, label: string, value: string, vh = 2.5, bold = false) => {

@@ -1,12 +1,13 @@
 // What the drafter puts in the title block: company, logo, address, own fields, who checked and approved.
 import type { SavedLayout } from "../../engine/layoutStore";
+import { clientKopOf, type ClientKop } from "./clientKop";
 
 /** `data` is a PNG the browser drew from the upload, so nothing of an SVG file is ever put in the page. */
 export interface Logo { data: string; w: number; h: number; rings?: number[][] }
 export interface Signer { name: string; date: string }
-export interface Kop { company: string; address: string; logo: Logo | null; fields: Array<{ label: string; value: string }>; checked: Signer; approved: Signer }
+export interface Kop { company: string; address: string; logo: Logo | null; fields: Array<{ label: string; value: string }>; checked: Signer; approved: Signer; /** Their title block in place of ours. */ own: ClientKop | null }
 export const MAX_FIELDS = 4, LOGO_MAX = 90_000;
-export const NO_KOP: Kop = { company: "", address: "", logo: null, fields: [], checked: { name: "", date: "" }, approved: { name: "", date: "" } };
+export const NO_KOP: Kop = { company: "", address: "", logo: null, fields: [], checked: { name: "", date: "" }, approved: { name: "", date: "" }, own: null };
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 export const isPicture = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v);
@@ -18,7 +19,7 @@ export function kopOf(layout: SavedLayout | null | undefined): Kop {
     company: str(k.company, 80).trim(), address: str(k.address, 160).trim(),
     logo: l && isPicture(l.data, LOGO_MAX) && l.w > 0 && l.h > 0 ? { data: l.data, w: l.w, h: l.h, ...(Array.isArray(l.rings) && { rings: l.rings.filter((r: unknown) => Array.isArray(r) && r.length >= 6 && r.every((n) => Number.isFinite(n))) }) } : null,
     fields: (Array.isArray(k.fields) ? k.fields : []).map((f: any) => ({ label: str(f?.label, 30).trim(), value: str(f?.value, 60).trim() })).filter((f: { label: string; value: string }) => f.label || f.value).slice(0, MAX_FIELDS),
-    checked: signer(k.checked), approved: signer(k.approved),
+    checked: signer(k.checked), approved: signer(k.approved), own: clientKopOf(k.own),
   };
 }
 

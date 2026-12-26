@@ -8,6 +8,7 @@ import { TITLE, titleBlock } from "./cad/frame";
 import { LOGO_MAX, MAX_FIELDS, NO_KOP, kopOf, traceOutlines, type Kop, type Logo } from "./cad/kop";
 import { Pen } from "./cad/pen";
 import { reportMeta } from "./report";
+import { ClientKopForm } from "./ClientKopForm";
 import type { StudioData } from "./useStudioData";
 
 /** A picture loaded through an image element runs no script, also when it is SVG; only its pixels are kept. */
@@ -71,7 +72,7 @@ export default function KopForm({ data }: { data: StudioData }) {
     const k = kopOf(await fetchProjectLayout(id));
     if (JSON.stringify(k) === JSON.stringify(NO_KOP)) return setNote("Proyek itu belum punya kop sendiri.");
     // Dates belong to the sign-off of one project; names carry over.
-    await save({ company: k.company, address: k.address, logo: k.logo, fields: k.fields, checked: { name: k.checked.name, date: "" }, approved: { name: k.approved.name, date: "" } });
+    await save({ company: k.company, address: k.address, logo: k.logo, own: k.own, fields: k.fields, checked: { name: k.checked.name, date: "" }, approved: { name: k.approved.name, date: "" } });
     setNote("Kop disalin. Tanggal periksa dan setuju dikosongkan.");
   };
   const signer = (key: "checked" | "approved", label: string, fallback: string) => (
@@ -82,7 +83,8 @@ export default function KopForm({ data }: { data: StudioData }) {
   );
   return (
     <div className="gb-kop">
-      <Preview data={data} kop={shown} />
+      <Preview data={data} kop={{ ...shown, own: null }} />
+      <fieldset disabled={!session}><legend className="s2-note">Klien punya kop sendiri?</legend><ClientKopForm kop={saved.own} save={(own) => void save({ own })} /></fieldset>
       <fieldset disabled={!session}>
         <label className="s2-field">Nama perusahaan<input className="s2-input" maxLength={80} placeholder={owner ?? "PT Tripower Solar Nusantara"} value={kop.company} onChange={(e) => type({ company: e.target.value })} onBlur={() => void save({ company: kop.company.trim() })} /></label>
         <label className="s2-field">Alamat perusahaan<input className="s2-input" maxLength={160} value={kop.address} onChange={(e) => type({ address: e.target.value })} onBlur={() => void save({ address: kop.address.trim() })} /></label>
