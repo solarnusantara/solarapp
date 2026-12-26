@@ -4,10 +4,9 @@ import { outline, type TurnedBox } from "../../pv/turned";
 import type { FireFinding } from "./fire";
 import { STRENGTH_CLASSES, strengthClass } from "./mapClass";
 import type { Clear } from "./rules";
-import { percent, type Strength } from "./strength";
+import { moduleKey, percent, type Strength } from "./strength";
 
 interface View { /** Drawing units in one pixel of the screen. */ px: number; scale: number; originX: number; originY: number }
-type Panel = TurnedBox & { id: number };
 
 const Hatches = ({ step }: { step: number }) => (
   <defs>
@@ -17,14 +16,13 @@ const Hatches = ({ step }: { step: number }) => (
   </defs>
 );
 
-export const StrengthLayer = memo(function StrengthLayer({ data, panels, px, scale, originX, originY }: { data: Strength; panels: Panel[] } & View) {
-  const at = useMemo(() => new Map(panels.map((p) => [p.id, p])), [panels]);
+export const StrengthLayer = memo(function StrengthLayer({ data, px, scale, originX, originY }: { data: Strength } & View) {
   const paths = useMemo(() => {
     const d = STRENGTH_CLASSES.map(() => "");
-    for (const m of data.modules) { const p = at.get(m.id); if (p) d[strengthClass(m)] += outline(p); }
+    for (const m of data.modules) d[strengthClass(m)] += outline(m.box);
     return d;
-  }, [data, at]);
-  const small = panels[0] ? (Math.min(panels[0].w, panels[0].h) * scale) / px : 0;
+  }, [data]);
+  const first = data.modules[0]?.box, small = first ? (Math.min(first.w, first.h) * scale) / px : 0;
   return (
     <g pointerEvents="none" transform={`translate(${originX} ${originY}) scale(${scale})`}>
       <Hatches step={(7 * px) / scale} />
@@ -32,7 +30,7 @@ export const StrengthLayer = memo(function StrengthLayer({ data, panels, px, sca
         <path d={d} fill={STRENGTH_CLASSES[i].color} fillOpacity={0.88} stroke="#0c100f" strokeWidth={1} vectorEffect="non-scaling-stroke" />
         {STRENGTH_CLASSES[i].hatch && <path d={d} fill={`url(#s2-${STRENGTH_CLASSES[i].hatch})`} opacity={0.45} />}
       </g>)}
-      {small >= 26 && data.modules.map((m) => { const p = at.get(m.id); return p && <text key={m.id} x={p.x + p.w / 2} y={p.y + p.h / 2} fontSize={(12 * px) / scale} textAnchor="middle" dominantBaseline="central" fill="#0c100f" stroke="#fff" strokeWidth={(3 * px) / scale} paintOrder="stroke" fontWeight={700}>{m.state === "missing" || m.ratio === null ? "?" : percent(m.ratio)}</text>; })}
+      {small >= 26 && data.modules.map((m) => { const p = m.box; return <text key={moduleKey(m.seg, m.id)} x={p.x + p.w / 2} y={p.y + p.h / 2} fontSize={(12 * px) / scale} textAnchor="middle" dominantBaseline="central" fill="#0c100f" stroke="#fff" strokeWidth={(3 * px) / scale} paintOrder="stroke" fontWeight={700}>{m.state === "missing" || m.ratio === null ? "?" : percent(m.ratio)}</text>; })}
     </g>
   );
 });

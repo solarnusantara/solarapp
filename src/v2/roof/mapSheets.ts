@@ -1,5 +1,6 @@
 // The strength map and the fire access plan as sheets. Each appears once the project has data for it. They are
 // read in black and white too: every class has its percentage or a mark, not only a fill.
+import { spotKey } from "./model3d";
 import type { SavedLayout } from "../../engine/layoutStore";
 type Draft = { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen };
 import { FRAME, type Sign } from "../cad/frame";
@@ -39,19 +40,20 @@ function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
   planSheet({
     id: "strength", no: "ST-003", title: "Peta kekuatan atap", kind: "load", signs: base,
     table: { title: "Pemakaian kapasitas terberat per zona", widths: [0.06, 0.09, 0.07, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.18], head: ["Blok", "Zona", "Modul", "Hisap klem", "Geser klem", "Pemberat", "Beban mati", "Angin tekan", "Gording", "Hasil"], notes: [],
-      rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), cell(r, "down"), cell(r, "purlin"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : "di bawah kapasitas"]) },
+      rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), cell(r, "down"), cell(r, "purlin"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : s.rail.some((x) => x.startsWith(`Blok ${r.label}:`)) ? "rel gagal" : "di bawah kapasitas"]) },
     notes: [
       "Angka pada modul: pemakaian cek terberatnya (kebutuhan dibagi kapasitas). Di atas 100% diarsir silang. Tanda ? berarti data kurang, bukan lolos.",
       `Kecepatan angin rancangan ${s.design === null ? "belum diisi" : `${num(s.design, 1)} m/s`}. Tekanan menurut SNI 1727:2020, koefisien dari: ${z.coefSource.trim() || "belum dicatat"}.`,
       z.clampBasis ? `Kapasitas klem ${z.clampBasis === "izin" ? "izin" : "tereduksi"}, dibandingkan dengan kombinasi ${COMBO[z.clampBasis].name}.` : "Jenis kapasitas klem belum dinyatakan.",
       ...s.notes,
+      ...s.rail.map((x) => `GAGAL, susunan rel: ${x}`),
       signed?.valid ? `Disetujui ahli struktur ${signed.signed.name} (${signed.signed.reg}), ${signed.signed.date}.` : "Belum disetujui ahli struktur.",
     ],
     missing: s.gaps.map((g) => ({ text: g.text, to: g.to })),
   });
-  const p = penOf(drafts, "strength"), at = new Map(d.panels.map((m, i) => [m.id, plan.modules[i]]));
+  const p = penOf(drafts, "strength"), at = new Map(d.panels.map((m, i) => [spotKey(m), plan.modules[i]]));
   s.modules.forEach((m) => {
-    const b = at.get(m.id);
+    const b = at.get(spotKey(m.box));
     if (!b) return;
     const c = strengthClass(m);
     p.mBox("PV_MODUL", b, FILL[c]);

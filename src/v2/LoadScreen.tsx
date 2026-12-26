@@ -7,6 +7,7 @@ import { mountingInputs, velocityPressure, type MountingInputs } from "./mountin
 import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
+import { purlinPitch, setPitch } from "./roof/facts";
 import RoofZones from "./RoofZones";
 import { zoneInputs } from "./roofZones.data";
 import { strength } from "./roof/strength";
@@ -40,7 +41,8 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
   const ballastKg = load.parts.some((p) => p.ballast?.kg === null) ? null : load.parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);
   const hardwareKg = load.parts.reduce((n, p) => n + p.clampKg + p.supportKg, 0);
-  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member, purlinDead: heaviest });
+  const pitch = purlinPitch(layout), putPitch = (mm: number | undefined) => void session?.patch((doc: any) => setPitch(doc, mm));
+  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member: d.ground ? member : { ...member, purlinSpacingM: pitch.mm === null ? null : pitch.mm / 1000 }, purlinDead: heaviest });
   const save = (key: "mounting" | "member") => (p: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } }));
   const setMount = save("mounting") as (p: Partial<MountingInputs>) => void, setMember = save("member") as (p: Partial<MemberInputs>) => void;
   const optional = <T extends object>(set: (p: T) => void, key: keyof T, label: string, unit: string, digits: number, min: number, max: number, value: unknown) =>
@@ -74,7 +76,9 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
         <p className="s2-note">Koefisien dari ahli struktur, SNI 1727:2020. Data angin ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p>
       </Section>
       {!d.ground && <Section title="Gording di bawah rel">
-        {optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)}
+        {d.ground ? optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)
+          : <NumberField label="Jarak antar gording" unit="m" digits={3} min={0.2} max={12} value={pitch.mm === null ? NaN : pitch.mm / 1000} onCommit={(v) => putPitch(Math.round(v * 1000))} onClear={() => putPitch(undefined)} />}
+        {!d.ground && pitch.conflict && <p className="s2-note is-warn">Tersimpan dua kali dan berbeda. {pitch.conflict.map((mm, i) => <button key={mm} type="button" className="s2-link" onClick={() => putPitch(mm)}>Pakai {num(mm / 1000, 3)} m ({i ? "isian lama" : "Data lapangan"}) </button>)}</p>}
         {optional(setMember, "purlinSpanM", "Bentang gording", "m", 2, 0.5, 20, member.purlinSpanM)}
         <div className="s2-form-2">
           {optional(setMember, "wCm3", "Modulus W", "cm³", 1, 0.1, 5000, member.wCm3)}

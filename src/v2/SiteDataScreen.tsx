@@ -5,6 +5,7 @@ import { useDrawings } from "./DrawingsScreen";
 import { inverterRows, protection, serviceCable, serviceText } from "./electrical";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
+import { setPitch } from "./roof/facts";
 import { filled, groupsFor, shortCircuit, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
@@ -51,7 +52,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   }, []);
   const save = async (key: SiteKey, v: string | number | undefined) => {
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
-    const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key]; return { ...doc, settings: { ...doc.settings, siteData: next } }; });
+    const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key]; if (key === "purlinPitchMm" && doc.settings?.system !== "Ground-mounted") return setPitch(doc, v); return { ...doc, settings: { ...doc.settings, siteData: next } }; });
     setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
   };
   const input = (f: Field) => {

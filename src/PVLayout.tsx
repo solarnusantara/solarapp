@@ -2986,7 +2986,7 @@ export default function PVLayout({
                 ))}
 
                 {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
-                {shown && <StrengthLayer data={shown} panels={segments.filter((s) => s.visible !== false).flatMap((s) => s.panels) as any} px={px} scale={scale} originX={originX} originY={originY} />}
+                {shown && <StrengthLayer data={shown} px={px} scale={scale} originX={originX} originY={originY} />}
                 {fire && <FireLayer findings={fire.findings} clear={fire.clear} px={px} scale={scale} originX={originX} originY={originY} />}
                 {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
@@ -3447,7 +3447,7 @@ export default function PVLayout({
           showFields={mapFields}
           onShowFields={setMapFields}
           mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : undefined} onOpen={() => setMapFields(false)} />
-            : shown ? <MapLine title={mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
+            : shown ? <MapLine title={`${mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"}${shown.rail.length ? ", susunan rel gagal" : ""}`} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
               : fire ? <MapLine title="Risiko kebakaran" note={`${fire.findings.filter((f) => f.level === "fail").length} dilanggar, ${fire.findings.filter((f) => f.level === "missing").length} belum ada data`} onOpen={() => setMapFields(false)} /> : null}
           mapPanel={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />
             : held && mapDoc ? <StrengthPanel data={held} view={shown!} check={mapCheck} onCheck={setMapCheck} design={mapDesign!} layout={mapDoc} project={mapProject} picked={selectedIds.size === 1 ? [...selectedIds][0] : null} speed={trySpeed} onSpeed={setTrySpeed} onApply={(fix) => { variantStep(fix.forth, fix.back); setNotice(`${fix.label}. Ctrl+Z untuk membatalkan.`); }} onGo={jump} onClose={() => setMap(null)} />

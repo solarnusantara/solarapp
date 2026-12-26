@@ -4,14 +4,15 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import { takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, railRuns, toPlan, velocityPressure, zoneAt, type Zone } from "../mounting";
+import { mountingFor, mountingInputs, pointOn, railLayout, railRuns, toPlan, zoneAt, type Zone } from "../mounting";
 import { zoneInputs } from "../roofZones.data";
 import { moduleKg } from "../sheets";
 import { DEFAULT_MEMBER, G, roofLoads, type MemberInputs } from "../structure";
 import { surveyOf } from "../survey";
+import { purlinPitch, roofSlope } from "./facts";
 import type { ModuleId } from "../steps";
 import { onRoof } from "../../pv/slope";
+import type { TurnedBox } from "../../pv/turned";
 import { ballastOf, ballastPlan } from "./ballast";
 import { roofKind } from "../mountingSite";
 import { roofBlocks } from "./blocks";
@@ -22,8 +23,33 @@ import { coefGaps, roofWind } from "./wind";
 export type CheckKind = "uplift" | "shear" | "ballast" | "dead" | "down" | "purlin";
 export const CHECK_LABEL: Record<CheckKind, string> = { uplift: "Hisap angin per klem", shear: "Geser per klem", ballast: "Pemberat", dead: "Beban mati atap", down: "Beban mati + angin tekan", purlin: "Gording" };
 export const ZONE_NAME: Record<Zone, string> = { interior: "tengah", edge: "tepi", corner: "sudut" };
-/** The load combinations a clamp capacity can be given against: factor on wind, on the dead load that holds, on the dead load that pushes downhill. */
-export const COMBO = { izin: { wind: 0.6, hold: 0.6, slide: 1, name: "0,6D + 0,6W" }, reduksi: { wind: 1, hold: 0.9, slide: 1.2, name: "0,9D + 1,0W" } };
+/**
+ * The load combinations a clamp capacity can be given against: factor on wind, on the dead load that holds, on the dead
+ * load that pushes downhill, and on the sideways earthquake load (no wind acts with it).
+ */
+export const COMBO = { izin: { wind: 0.6, hold: 0.6, slide: 1, quake: 0.7, name: "0,6D + 0,6W", quakeName: "D + 0,7E" }, reduksi: { wind: 1, hold: 0.9, slide: 1.2, quake: 1, name: "0,9D + 1,0W", quakeName: "1,2D + 1,0E" } };
+/**
+ * What each support of a continuous rail carries under an even load, as a length of rail: the three-moment equation,
+ * overhangs included. Supports are often unevenly spaced, where the textbook factors alone fall short.
+ */
+function reactions(at: number[], s0: number, s1: number): number[] {
+  const n = at.length;
+  if (n < 2) return at.map(() => s1 - s0);
+  const L = at.slice(1).map((v, i) => v - at[i]), a = at[0] - s0, b = s1 - at[n - 1], M = new Array<number>(n).fill(0);
+  M[0] = (-a * a) / 2; M[n - 1] = (-b * b) / 2;
+  // Tridiagonal in the moments over the inner supports, solved in one sweep down and one back.
+  const c: number[] = [], e: number[] = [];
+  for (let i = 1; i < n - 1; i++) {
+    const l = L[i - 1], r = L[i], rhs = -(l ** 3 + r ** 3) / 4 - (i === 1 ? l * M[0] : 0) - (i === n - 2 ? r * M[n - 1] : 0);
+    const low = i === 1 ? 0 : l, m = 2 * (l + r) - low * (c[i - 1] ?? 0);
+    c[i] = i === n - 2 ? 0 : r / m; e[i] = (rhs - low * (e[i - 1] ?? 0)) / m;
+  }
+  for (let i = n - 2; i >= 1; i--) M[i] = e[i] - c[i] * M[i + 1];
+  return at.map((_, i) => (i ? L[i - 1] / 2 + (M[i - 1] - M[i]) / L[i - 1] : a) + (i < n - 1 ? L[i] / 2 + (M[i + 1] - M[i]) / L[i] : b));
+}
+/** Times its own share of rail that a support is taken to carry: never under the beam's answer or the handbook factor. */
+const continuity = (i: number, supports: number, beam: number) => Math.max(beam, supports === 3 && i === 1 ? 1.25 : supports > 3 && (i === 1 || i === supports - 2) ? 1.13 : 1);
+export const moduleKey = (seg: string, id: number) => `${seg} ${id}`;
 
 /** A value nobody gave, and the field that takes it. */
 export interface Gap { key: string; text: string; to: ModuleId; at?: string; press?: string[] }
@@ -32,6 +58,8 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   wind: { text: "Kecepatan angin dasar", to: "mounting", at: "Kecepatan angin dasar" },
   height: { text: "Tinggi atap", to: "mounting", at: "Tinggi atap" },
   exposure: { text: "Kategori eksposur", to: "mounting", at: "Kategori eksposur" },
+  slope: { text: "Kemiringan atap (belum diketahui atapnya datar atau miring)", to: "structure", press: ["Isi data"], at: "Kemiringan atap" },
+  purlinPitch: { text: "Jarak antar gording tersimpan dua kali dan berbeda, pilih satu", to: "structure", at: "Jarak antar gording" },
   coef: { text: "Koefisien angin per zona, lebar tepi dan sumbernya", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
   windSource: { text: "Sumber kecepatan angin", to: "structure", press: ["Isi data"], at: "Sumber kecepatan angin" },
   clamp: { text: "Kapasitas klem dan sumbernya", to: "structure", press: ["Isi data"], at: "Kapasitas hisap klem" },
@@ -43,7 +71,7 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   blockKg: { text: "Berat per blok pemberat", to: "structure", press: ["Isi data"], at: "Berat per blok" },
   blocks: { text: "Jumlah blok pemberat", to: "layout", press: ["Perlengkapan"], at: "Pemberat (atap datar)" },
   kzt: { text: "Faktor topografi Kzt (1,0 untuk tanah datar, pastikan dulu)", to: "structure", press: ["Isi data"], at: "Faktor topografi" },
-  coefOrder: { text: "Koefisien hisap harus lebih dari nol, dengan sudut >= tepi >= tengah", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
+  coefOrder: { text: "Semua koefisien harus lebih dari nol, hisap sudut >= tepi >= tengah", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
   edgeSmall: { text: "Lebar zona tepi paling kecil 0,9 m (ASCE 7-16)", to: "structure", press: ["Isi data"], at: "Lebar zona tepi" },
   clampBasis: { text: "Jenis kapasitas klem: izin atau kekuatan tereduksi", to: "structure", press: ["Isi data"], at: "Jenis kapasitas klem" },
   capScope: { text: "Kapasitas atap itu untuk beban mati saja atau termasuk angin", to: "structure", press: ["Isi data"], at: "Isi kapasitas atap" },
@@ -53,8 +81,8 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   purlin: { text: "Data gording (jarak, bentang, W, I, batas lentur)", to: "structure", at: "Jarak antar gording" },
 };
 
-/** A support under a rail: where it is on the plan and how much roof it holds down. */
-export interface Foot { seg: string; x: number; y: number; zone: Zone; area: number; uplift: number | null; shear: number | null; blocks: number | null; need: number | null }
+/** A support under a rail: where it is on the plan, how much roof lies between it and its neighbours, and the share it carries. */
+export interface Foot { seg: string; x: number; y: number; zone: Zone; area: number; share: number; uplift: number | null; shear: number | null; blocks: number | null; need: number | null }
 export interface Item { check: CheckKind; ratio: number; demand: number; limit: number; unit: string; formula: string; zone?: Zone }
 /** One check of one module: not for this kind of roof, or a number and what is still unknown about it. */
 export type Check = "na" | { item: Item | null; need: string[] };
@@ -89,7 +117,8 @@ export function onlyCheck(s: Strength, check: CheckKind | null): Strength {
 }
 /** The checks a map can be narrowed to: only those that apply to this design. */
 export const checksOf = (s: Strength): CheckKind[] => (Object.keys(CHECK_LABEL) as CheckKind[]).filter((k) => s.modules.some((m) => m.checks[k] !== "na"));
-export type ModuleStrength = Verdict & { id: number; seg: string; zone: Zone; checks: Checks; items: Item[] };
+/** `id` repeats between roofs; `seg` with it, or the drawn `box`, names one module. */
+export type ModuleStrength = Verdict & { id: number; seg: string; box: TurnedBox; zone: Zone; checks: Checks; items: Item[] };
 export interface ZoneRow { seg: string; label: string; zone: Zone; modules: number; over: number; missing: number; worst: Partial<Record<CheckKind, Item>> }
 export interface Strength {
   modules: ModuleStrength[]; feet: Foot[]; rows: ZoneRow[]; gaps: Gap[];
@@ -102,6 +131,8 @@ export interface Strength {
   purlin: PurlinResult | null;
   /** What the numbers assume, to be said wherever they are shown. */
   notes: string[];
+  /** Rules of the rail layout that are broken: nothing is called passed while this is not empty. */
+  rail: string[];
 }
 export interface PurlinResult { line: number; stress: number; limit: number; sag: number; sagLimit: number }
 
@@ -121,7 +152,8 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
   const segs = d.ground ? [] : (view?.segments ?? []).filter((s) => s.panels?.length);
   const member: MemberInputs = { ...DEFAULT_MEMBER, ...((view?.settings as any)?.member ?? {}) };
   const spanM = member.purlinSpanM, purlinsApply = roofKind(surveyOf(view).roofType) !== "concrete";
-  const purlinGiven = !!(member.purlinSpacingM && spanM && member.wCm3 && member.iCm4 && member.limitMpa && member.eMpa && member.deflection);
+  const memberGiven = !!(spanM && member.wCm3 && member.iCm4 && member.limitMpa && member.eMpa && member.deflection);
+  const pitch = purlinPitch(view), ownPitch = ((view?.settings as any)?.purlins ?? {}) as Record<string, { pitchMm?: number }>;
   const combo = z.clampBasis ? COMBO[z.clampBasis] : null;
   const plan = ballastOf(view)?.per, fromPlan = !!plan && Object.keys(plan).length > 0, blocks = load.ballasted ? roofBlocks(view, d) : null;
   const friction = z.ballastSource.trim() ? z.friction : null, safety = z.ballastSource.trim() ? z.safety : null;
@@ -139,13 +171,18 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
     capacity: load.capacityKnM2 === null ? ["capacity"] : capacity === null ? ["capSource"] : [],
   };
 
-  const byId = new Map<number, ModuleStrength>(), feet: Foot[] = [], critical: number[] = [], rows = new Map<string, ZoneRow>(), gaps = new Set<string>(d.coords ? [] : ["place"]);
+  const byId = new Map<string, ModuleStrength>(), feet: Foot[] = [], critical: number[] = [], rows = new Map<string, ZoneRow>(), gaps = new Set<string>(d.coords ? [] : ["place"]), rail: string[] = [];
   let purlin: PurlinResult | null = null, purlinRatio = -1;
   for (const s of segs) {
     const part = load.parts.find((p) => p.id === s.id);
-    const panels = onRoof(s.panels, s), runs = railRuns(panels), { rails } = railLayout(runs, m);
-    // A pitched roof: part of the weight pushes down the slope, and less of it presses on the roof.
-    const theta = (s as any).slopeNorth != null ? (Math.max(0, Number(s.tilt) || 0) * Math.PI) / 180 : 0, cos = Math.cos(theta), sin = Math.sin(theta);
+    // Purlins and zones of this roof alone: module ids repeat from roof to roof.
+    const ms = mountingFor(view!, s), panels = onRoof(s.panels, s), runs = railRuns(panels), { rails, issues } = railLayout(runs, ms);
+    for (const x of issues) if (x.level === "fail") rail.push(`Blok ${part?.label ?? s.name}: ${x.text}`);
+    // A pitched roof: part of the weight pushes down the slope, and less of it presses on the roof. An unknown slope is
+    // worked as flat, so that only what is over either way is called over, and the module is data kurang.
+    const slope = roofSlope(view, s), theta = ((slope ?? 0) * Math.PI) / 180, cos = Math.cos(theta), sin = Math.sin(theta);
+    const own = ownPitch[s.id]?.pitchMm, pitchMm = own && own > 0 ? own : pitch.mm, purlinGiven = memberGiven && pitchMm !== null;
+    const unsure = [...(slope === null ? ["slope"] : []), ...(!(own && own > 0) && pitch.conflict ? ["purlinPitch"] : [])];
     // Weight of the array itself per m² of module, without ballast, N/m². A part never given counts as nothing, and is said.
     const arrayPa = part && part.areaM2 ? ((part.knownKg - (part.ballast?.kg ?? 0)) * G) / part.areaM2 : 0;
     const blocksShort = part?.ballast && part.ballast.kg === null ? [part.ballast.blocks === null ? "blocks" : "blockKg"] : [];
@@ -154,16 +191,17 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
     const mine = new Map<number, Record<CheckKind, { item: Item | null; need: Set<string> }>>();
     const zoneOfModule = new Map<number, Zone>();
     for (const p of panels) {
-      const roof = m.roofs?.get(p.id);
+      const roof = ms.roofs?.get(p.id);
       zoneOfModule.set(p.id, roof ? zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 }) : "interior");
       // A turned block was levelled to lay its rails; its centre is the same point either way.
       mine.set(p.id, Object.fromEntries(Object.keys(CHECK_LABEL).map((k) => [k, { item: null, need: new Set<string>() }])) as never);
     }
+    const drawn = new Map(s.panels.map((p) => [p.id, p]));
     const local: Array<{ foot: Foot; holds: number[]; /** Width of roof along the rail this support carries, and across it, mm. */ along: number; across: number; crosses: boolean | null }> = [];
     for (const r of rails) {
       const run = runs[r.run], x = run.along === "x";
       const spots = r.supports ?? [];
-      const purlins = r.roof?.purlins;
+      const purlins = r.roof?.purlins, carried = reactions(spots, r.s0, r.s1);
       spots.forEach((v, i) => {
         const from = i ? (spots[i - 1] + v) / 2 : r.s0, to = i < spots.length - 1 ? (v + spots[i + 1]) / 2 : r.s1;
         const holds = (run.panels as unknown as Array<{ id: number; x: number; y: number; w: number; h: number }>).filter((p) => (x ? p.x < to && p.x + p.w > from : p.y < to && p.y + p.h > from)).map((p) => p.id);
@@ -171,41 +209,45 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         // Conservative: a support takes the worst zone of itself and of the modules it holds.
         for (const id of holds) if (RANK[zoneOfModule.get(id)!] > RANK[zone]) zone = zoneOfModule.get(id)!;
         const q = toPlan(r.roof, pointOn(r, v), r.rot ?? 0), area = ((to - from) * (run.depth / 2)) / 1e6;
-        local.push({ foot: { seg: s.id, x: q.x, y: q.y, zone, area, uplift: null, shear: null, blocks: null, need: null }, holds, along: to - from, across: run.depth / 2, crosses: purlins ? purlins.axis === run.along : null });
+        local.push({ foot: { seg: s.id, x: q.x, y: q.y, zone, area, share: area * continuity(i, spots.length, to > from ? carried[i] / (to - from) : 1), uplift: null, shear: null, blocks: null, need: null }, holds, along: to - from, across: run.depth / 2, crosses: purlins ? purlins.axis === run.along : null });
       });
     }
     const bases = load.ballasted && fromPlan ? ballastPlan(view, local.map((l) => l.foot))?.bases : undefined;
     // Without a number per base the blocks of the roof share its whole area, as the engine does.
     const count = blocks?.perSeg[s.id] ?? null, area = panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
-    // Mass that keeps a base of `a` m² from lifting and from sliding: SF × A × (U + S/µ) / g, more on a slope.
+    // Mass that keeps a base of `a` m² from lifting and from sliding, as the engine: SF × A × (S + µU) / (g (µ − Cs)),
+    // with the weight's pull down a slope taken from the friction.
     const mass = (pu: number, ps: number, a: number): number | null => {
       if (friction === null || safety === null) return null;
-      const mu = friction - (wind.cs ?? 0), hold = mu * cos - safety * sin;
-      return mu > 0 && hold > 0 ? (safety * a * (pu * mu + ps)) / (G * hold) : Infinity;
+      const hold = friction * cos - (wind.cs ?? 0) - safety * sin;
+      return hold > 0 ? (safety * a * (ps + friction * pu)) / (G * hold) : Infinity;
     };
     const ballastItem = (pu: number, ps: number, a: number, has: number, zone?: Zone): Item | null => {
       const total = mass(pu, ps, a);
       if (total === null) return null;
-      const own = (arrayPa * a) / G, need = Math.max(0, total - own);
-      return item("ballast", need, has, "kg", () => `SF ${n2(safety!)} × ${n2(a)} m² × (${n0(pu)} + ${n0(ps)}/µ) Pa / g${theta ? " (dengan kemiringan atap)" : ""} = ${n1(total)} kg, dikurangi berat array ${n1(own)} kg: pemberat perlu ${n1(need)} kg, ada ${n1(has)} kg${zone ? ` (zona ${ZONE_NAME[zone]})` : ""}`, zone);
+      const weighs = (arrayPa * a) / G, need = Math.max(0, total - weighs);
+      return item("ballast", need, has, "kg", () => `SF ${n2(safety!)} × ${n2(a)} m² × (${n0(ps)} + µ × ${n0(pu)}) Pa / (g × (µ − Cs${theta ? " − SF sin θ, µ cos θ" : ""})) = ${n1(total)} kg, dikurangi berat array ${n1(weighs)} kg: pemberat perlu ${n1(need)} kg, ada ${n1(has)} kg${zone ? ` (zona ${ZONE_NAME[zone]})` : ""}`, zone);
     };
     local.forEach(({ foot, holds, along, across, crosses }, i) => {
       const p = wind.zones?.[foot.zone], { uplift: capUp, shear: capSh } = wind.cap;
       const found: Partial<Record<CheckKind, Item>> = {};
       const tail = `(zona ${ZONE_NAME[foot.zone]}${at !== design ? `, ${n1(at!)} m/s` : ""})`;
       const b = fromPlan ? bases?.[i]?.blocks ?? null : null;
-      // Weight on this support's own share of roof, ballast blocks of a plan per base included.
-      const own = arrayPa * foot.area, held = load.ballasted && b !== null && z.ballastKg ? b * z.ballastKg * G : 0;
+      // Weight on this support's share of roof, ballast blocks of a plan per base included. What bends the rail (wind
+      // off the module, weight) goes by the share; what acts in the plane of the roof, by the area.
+      const hung = arrayPa * foot.share, flat = arrayPa * foot.area, held = load.ballasted && b !== null && z.ballastKg ? b * z.ballastKg * G : 0;
       const localPa = load.ballasted && !fromPlan ? (part ? part.knownKnM2 * 1000 : 0) : arrayPa + held / foot.area;
       if (p && combo) {
-        const lift = p.uplift * foot.area, side = p.shear * foot.area;
-        foot.uplift = Math.max(0, combo.wind * lift - combo.hold * own * cos);
-        foot.shear = combo.wind * side + combo.slide * own * sin;
-        if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", () => `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.area)} m² − ${num(combo.hold, 1)} × berat array ${n0(own * cos)} N = ${n0(foot.uplift!)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
-        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + ${num(combo.slide, 1)} × gaya lereng ${n0(own * sin)} N` : ""} = ${n0(foot.shear!)} N ${tail}`, foot.zone);
+        const lift = p.uplift * foot.share, side = p.shear * foot.area, slide = combo.slide * flat * sin;
+        const blown = combo.wind * side + slide, shaken = wind.cs === null ? null : combo.quake * wind.cs * flat + slide;
+        foot.uplift = Math.max(0, combo.wind * lift - combo.hold * hung * cos);
+        foot.shear = Math.max(blown, shaken ?? 0);
+        const more = foot.share > foot.area ? ` (rel menerus, ${n2(foot.share / foot.area)} × bagiannya)` : "";
+        if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", () => `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.share)} m²${more} − ${num(combo.hold, 1)} × berat array ${n0(hung * cos)} N = ${n0(foot.uplift!)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
+        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${shaken !== null && shaken > blown ? `gempa: ${num(combo.quake, 1)} × Cs ${n2(wind.cs!)} × berat array ${n0(flat)} N${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(shaken)} N, kombinasi ${combo.quakeName}` : `angin: ${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(blown)} N`} ${tail}`, foot.zone);
         // Speed at which this support reaches its clamp: pressure grows with the square of the speed, weight stays.
         if (at && capUp !== null && capSh !== null) {
-          const factor = Math.min((capUp + combo.hold * own * cos) / (combo.wind * lift), Math.max(0, capSh - combo.slide * own * sin) / (combo.wind * side));
+          const factor = Math.min((capUp + combo.hold * hung * cos) / (combo.wind * lift), Math.max(0, capSh - slide) / (combo.wind * side));
           if (Number.isFinite(factor)) critical.push(at * Math.sqrt(factor));
         }
       }
@@ -213,7 +255,7 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         if (fromPlan) {
           foot.blocks = b;
           if (p && z.ballastKg && b !== null) {
-            const it = ballastItem(p.uplift, p.shear, foot.area, b * z.ballastKg, foot.zone);
+            const it = ballastItem(p.uplift, p.shear, foot.share, b * z.ballastKg, foot.zone);
             if (it) { found.ballast = it; foot.need = it.demand; }
           }
         } else if (count && wind.zones && z.ballastKg) {
@@ -237,7 +279,7 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
       if (purlinsApply && purlinGiven && downPa !== null) {
         // Width of roof whose load one purlin takes: never less than the purlin spacing, more where the supports skip purlins.
         const loaded = crosses === null ? Math.max(along, across) : crosses ? along : across;
-        const w = (downPa / 1000) * Math.max(member.purlinSpacingM!, loaded / 1000);
+        const w = (downPa / 1000) * Math.max(pitchMm!, loaded) / 1000;
         const stress = ((w * spanM! * spanM!) / 8) * 1000 / member.wCm3!, sag = (5 * w * (spanM! * 1000) ** 4) / (384 * member.eMpa * member.iCm4! * 1e4), sagLimit = (spanM! * 1000) / member.deflection;
         line = { line: w, stress, limit: member.limitMpa!, sag, sagLimit };
         const bend = item("purlin", stress, member.limitMpa!, "MPa", () => `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa (beban ${num(w, 2)} kN/m)`, foot.zone);
@@ -254,8 +296,9 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
     for (const p of panels) {
       const t = mine.get(p.id)!, zone = zoneOfModule.get(p.id)!;
       const rest = (kind: CheckKind, ...why: string[]) => why.forEach((w) => t[kind].need.add(w));
+      for (const kind of Object.keys(CHECK_LABEL) as CheckKind[]) rest(kind, ...unsure);
       rest("uplift", ...no.wind, ...no.clamp, ...no.weight);
-      rest("shear", ...no.wind, ...no.clamp, ...no.weight);
+      rest("shear", ...no.wind, ...no.clamp, ...no.weight, ...(wind.cs === null ? ["seismic"] : []));
       rest("ballast", ...no.wind, ...no.weight, ...no.blocks, ...(friction === null || safety === null ? ["friction"] : []), ...(wind.cs === null ? ["seismic"] : []), ...((fromPlan ? bases?.some((b) => b.blocks === null) : count === null) ? ["blocks"] : []));
       rest("dead", ...no.capacity, ...deadShort);
       rest("down", ...no.wind, ...no.capacity, ...deadShort, ...(z.capacityScope === "" ? ["capScope"] : z.capacityScope === "mati" && !t.down.item ? ["windDown"] : []));
@@ -266,7 +309,7 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
       const checks = Object.fromEntries((Object.keys(CHECK_LABEL) as CheckKind[]).map((k) => [k, applies[k] ? { item: t[k].item, need: [...t[k].need] } : "na"])) as Checks;
       const v = verdict(checks), items = Object.values(checks).flatMap((c) => (c !== "na" && c.item ? [c.item] : []));
       v.missing.forEach((g) => gaps.add(g));
-      byId.set(p.id, { ...v, id: p.id, seg: s.id, zone, checks, items: items.sort((a, b) => b.ratio - a.ratio) });
+      byId.set(moduleKey(s.id, p.id), { ...v, id: p.id, seg: s.id, box: drawn.get(p.id)!, zone, checks, items: items.sort((a, b) => b.ratio - a.ratio) });
       const key = `${s.id} ${zone}`;
       const row = rows.get(key) ?? rows.set(key, { seg: s.id, label: part?.label ?? s.name, zone, modules: 0, over: 0, missing: 0, worst: {} }).get(key)!;
       row.modules++; if (v.state === "over") row.over++; if (v.state === "missing") row.missing++;
@@ -275,13 +318,13 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
   }
   const notes = segs.length ? [
     `Koefisien angin yang diisi harus sudah mencakup bentuk atap, tinggi ${m.heightM ? `${n1(m.heightM)} m` : "bangunan"}${(m.heightM ?? 0) > 18 ? " (di atas 18 m: kurva tinggi ASCE 7-16 berbeda)" : ""}, ada atau tidaknya parapet, dan modul tepi yang terbuka (ASCE 7-16 29.4.3 dan 29.4.4).`,
-    ...(wind.cs === null ? ["Data gempa belum diisi: beban gempa tidak diperiksa."] : []),
+    ...(wind.cs === null ? ["Data gempa belum diisi: beban gempa tidak bisa diperiksa."] : []),
   ] : [];
   const modules = [...byId.values()], worst: Strength["worst"] = {};
   for (const r of rows.values()) for (const it of Object.values(r.worst)) worst[it!.check] = worse(worst[it!.check], it!);
   return {
     modules, feet, rows: [...rows.values()].sort((a, b) => a.label.localeCompare(b.label) || RANK[a.zone] - RANK[b.zone]),
-    gaps: [...gaps].map((key) => ({ key, ...GAP[key] })), design, speed: at, critical: critical.sort((a, b) => a - b), worst, purlin, notes,
+    gaps: [...gaps].map((key) => ({ key, ...GAP[key] })), design, speed: at, critical: critical.sort((a, b) => a - b), worst, purlin, notes, rail,
     over: modules.filter((x) => x.state === "over").length, missing: modules.filter((x) => x.state === "missing").length,
   };
 }
@@ -308,5 +351,5 @@ export function strengthFails(s: Strength): string[] {
       : w.check === "dead" ? `${at}: beban mati di bawah satu dudukan ${num(w.demand, 3)} kN/m² melebihi kapasitas atap ${num(w.limit, 3)} kN/m².`
       : `${at}: ${w.check === "uplift" ? "hisap angin" : "gaya geser"} per klem ${n0(w.demand)} N melebihi kapasitas ${n0(w.limit)} N (zona ${ZONE_NAME[w.zone!]}).`);
   }
-  return out;
+  return [...out, ...s.rail];
 }

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../design";
 import { deadLoad } from "./deadLoad";
+import { siteOf } from "../siteData";
+import { setPitch } from "./facts";
 import { CHECK_LABEL, percent, strength, strengthFails, verdict, type Checks } from "./strength";
 import { roof } from "./strength.fixture";
 import { roofWind } from "./wind";
 import { signKey, zoneLines } from "./zoneCheck";
 
-const G = 9.80665;
+const G = 9.80665, COS = Math.cos(Math.PI / 18), SIN = Math.sin(Math.PI / 18);
 /** Worked by hand from ASCE 7-16 table 26.10-1 and the fixture's coefficients, independently of this code: Pa. */
 const HAND = { q: 834.4578, up: { interior: 1251.6867, edge: 1835.8072, corner: 2503.3735 }, down: 417.2289, shear: 166.8916 };
 /** The same at 36 m/s, 8 m, exposure B: total mass per module of 1,134 × 2,382 m, SF 1, µ 0,5, dead weight 126,0566 Pa added back. */
@@ -33,14 +35,14 @@ describe("strength", () => {
     const own = arrayPa(layout), w = roofWind(layout, deriveDesign(layout, null));
     expect(w.q).toBeCloseTo(HAND.q, 3);
     for (const [basis, fw, fd] of [["izin", 0.6, 0.6], ["reduksi", 1, 0.9]] as const) for (const f of of(roof(zones({ clampBasis: basis }))).feet) {
-      expect(f.uplift! / f.area + fd * own).toBeCloseTo(fw * HAND.up[f.zone], 3);
-      expect(f.shear! / f.area).toBeCloseTo(fw * HAND.shear, 3);
+      expect(f.uplift! / f.share + fd * own * COS).toBeCloseTo(fw * HAND.up[f.zone], 3);
+      expect(f.shear! / f.area).toBeCloseTo(fw * HAND.shear + (basis === "izin" ? 1 : 1.2) * own * SIN, 3);
     }
   });
 
   it("adds the downward wind to the dead load against the roof capacity", () => {
     const m = s.modules[0].checks.down as { item: { demand: number } };
-    expect(m.item.demand).toBeCloseTo((arrayPa(layout) + 0.6 * HAND.down) / 1000, 6);
+    expect(m.item.demand).toBeCloseTo((arrayPa(layout) * COS + 0.6 * HAND.down) / 1000, 6);
     // A figure given for dead load alone proves a pass only while both together stay under it, and is never called over.
     const small = roof({ ...zones({ capacityScope: "mati" }), survey: { capacityKnM2: 0.3, roofType: "Metal, bentang lebar" } });
     expect(of(small).over).toBe(0);
@@ -48,14 +50,103 @@ describe("strength", () => {
     expect(of(roof({ ...zones({ capacityScope: "mati" }) })).modules[0].state).toBe("ok");
   });
 
-  it("adds the needs of uplift and sliding: SF × A × (U + S/µ) / g, the array's own weight credited", () => {
-    const l = roof({ mounting: { ...base.mounting, windMs: 36, heightM: 8, exposure: "B" }, survey: { capacityKnM2: 30, roofType: "Dak beton" }, ...zones({ ballastKg: 500, friction: 0.5, safety: 1, ballastSource: "uji", blocks: { a: 40 }, sds: 0.001, rp: 12, ip: 1, seismicSource: "uji" }) });
-    l.segments[0].tilt = 0;
-    const got = of(l), it = got.modules[0].items.find((x) => x.check === "ballast")!, own = (arrayPa(l) * HAND_FLAT.area) / G;
-    const cs = roofWind(l, deriveDesign(l, null)).cs!;
-    // The hand figure is without an earthquake; the smallest one that can be entered only takes a little friction away.
-    expect(it.demand + own).toBeGreaterThanOrEqual(HAND_FLAT.corner - 0.01);
-    expect(it.demand + own).toBeCloseTo(HAND_FLAT.corner * (1 + (0.4 / 3.4) * (cs / (0.5 - cs))), 1);
+  it("adds the needs of uplift and sliding as the engine does: SF × A × (S + µU) / (g (µ − Cs))", () => {
+    // The corner base of a concrete roof, µ 0,4, SDS 0,6, Rp 2,5, SF 1,5, coefficients 0,5 and 0,1, 14 blocks of 20 kg.
+    const c = { uplift: 0.5, down: 0.3, shear: 0.1 };
+    const l = roof({ survey: { capacityKnM2: 30, roofType: "Dak beton" }, ballast: { per: { interior: 14, edge: 14, corner: 14 } }, ...zones({ coef: { interior: c, edge: c, corner: c }, ballastKg: 20, friction: 0.4, safety: 1.5, ballastSource: "uji", sds: 0.6, rp: 2.5 }) });
+    const got = of(l), foot = got.feet.find((f) => Math.abs(f.share - f.area) < 1e-9 && Math.abs(f.area - 1.4292) < 1e-3)!;
+    const own = (arrayPa(l) * 1.4292) / G;
+    expect(foot.need! + own).toBeCloseTo(488.6, 0);
+    expect(foot.need!).toBeCloseTo(469.4, 0);
+    expect(got.over).toBeGreaterThan(0);
+  });
+
+  it("needs as many kilograms as the engine for the same typed blocks, less the array's own weight", () => {
+    // The engine answered 221.0 kg per block on 1.0804752 m2: it does not credit the array's weight.
+    const c = (uplift: number) => ({ uplift, down: 0.3, shear: 0.2 });
+    const l = roof({ survey: { capacityKnM2: 3, roofType: "Dak beton" }, ...zones({ coef: { interior: c(0.35), edge: c(0.4), corner: c(0.5) }, ballastKg: 100, blocks: { a: 100 }, friction: 0.6, safety: 1.5, ballastSource: "uji", sds: 0.6, rp: 2.5 }) });
+    const it = of(l).worst.ballast!;
+    expect(it.demand + (arrayPa(l) * 1.0804752) / G).toBeCloseTo(221.0066, 2);
+  });
+
+  it("works rails along the purlins with the one purlin spacing", () => {
+    for (const [pitch, share] of [[2400, "125%"], [2500, "130%"], [5000, "260%"]] as const) {
+      const l = roof({ member: { ...base.member, purlinSpacingM: undefined }, siteData: { purlinDir: "Melintang lereng", purlinPitchMm: pitch, purlinFirstMm: 575 } });
+      l.segments[0].tilt = 0;
+      expect(percent(of(l).worst.purlin!.ratio)).toBe(share);
+    }
+  });
+
+  it("holds the module as data kurang while the two stored purlin spacings differ, and takes the old one alone", () => {
+    const l = roof({ siteData: { purlinDir: "Melintang lereng", purlinPitchMm: 2400, purlinFirstMm: 575 } }), got = of(l);
+    expect(got.gaps.map((g) => g.key)).toContain("purlinPitch");
+    expect(got.modules.filter((m) => m.state === "ok")).toHaveLength(0);
+    expect(siteOf(l).purlinPitchMm).toBeUndefined();
+    const picked = setPitch(l, 2400);
+    expect(picked.settings.member.purlinSpacingM).toBeUndefined();
+    expect(of(picked).worst.purlin!.ratio).toBeGreaterThan(1);
+    expect(siteOf(roof()).purlinPitchMm).toBe(1200);
+  });
+
+  it("takes the slope from the roof, not from the tilt of racks on a slab", () => {
+    const tile = roof({ survey: { capacityKnM2: 1, roofType: "Genteng" }, ...zones({ clampUpliftN: 4000, clampShearN: 200 }) });
+    Object.assign(tile.segments[0], { tilt: 35, slopeNorth: 0 });
+    expect(percent(of(tile).worst.shear!.ratio)).toBe("141%");
+    // An older drawing without the foreshortening has smaller modules on the roof, and still fails.
+    delete tile.segments[0].slopeNorth;
+    expect(of(tile).worst.shear!.ratio).toBeGreaterThan(1);
+    const slab = (slopeNorth?: number) => { const l = roof({ survey: { capacityKnM2: 1, roofType: "Dak beton" } }); Object.assign(l.segments[0], { slopeNorth }); return l; };
+    const lean = of(slab(0));
+    for (const f of lean.feet) expect(f.shear! / f.area).toBeCloseTo(0.6 * HAND.shear, 3);
+    const unknown = roof({ survey: { capacityKnM2: 1 } });
+    expect(of(unknown).gaps.map((g) => g.key)).toContain("slope");
+    expect(of(unknown).modules.some((m) => m.state === "ok")).toBe(false);
+    expect(of(roof({ survey: { capacityKnM2: 1 }, roofZones: { ...base.roofZones, slopeDeg: { a: 10 } } })).modules.every((m) => m.state === "ok")).toBe(true);
+  });
+
+  it("gives the second support of a continuous rail its larger share", () => {
+    const l = roof(zones({ clampUpliftN: 1450 }));
+    l.segments[0].panels = l.segments[0].panels.filter((p: any) => (p.id - 1) % 8 < 2);
+    const w = of(l).worst.uplift!;
+    // 1,25 by the handbook; 1,252 for these two slightly unequal spans.
+    expect(Math.abs(w.demand - 1741)).toBeLessThan(10);
+    expect(percent(w.ratio)).toBe("120%");
+  });
+
+  it("checks the clamps under earthquake with 0,7E, and never passes them without its data", () => {
+    const l = roof({ survey: { capacityKnM2: 1, roofType: "Dak beton" }, ...zones({ sds: 1.2, rp: 1.5, ip: 1.5, clampShearN: 160 }) });
+    const w = of(l).worst.shear!;
+    expect(w.demand).toBeCloseTo(189.7, 0);
+    expect(w.ratio).toBeGreaterThan(1);
+    const none = of(roof(zones({ sds: null })));
+    expect(none.modules.some((m) => m.state === "ok")).toBe(false);
+    expect(none.gaps.map((g) => g.key)).toContain("seismic");
+  });
+
+  it("keeps two roofs apart when their module ids are the same", () => {
+    const two = (ids: number) => {
+      const l = roof({ survey: { capacityKnM2: 3, roofType: "Metal, bentang lebar" }, ...zones({ clampUpliftN: 1900 }) }), b = structuredClone(l.segments[0]);
+      b.id = "b";
+      b.polygon = b.polygon.map((p: any) => ({ x: p.x + 40000, y: p.y }));
+      b.panels = b.panels.map((p: any) => ({ ...p, id: p.id + ids, x: p.x + 43000, y: p.y + 3000 }));
+      l.segments[0].panels = l.segments[0].panels.map((p: any) => ({ ...p, x: p.x - 400, y: p.y - 400 }));
+      l.segments.push(b);
+      return l;
+    };
+    const same = of(two(0)), apart = of(two(100));
+    expect(same.modules).toHaveLength(80);
+    expect(same.modules.map((m) => [m.seg, m.state, m.ratio])).toEqual(apart.modules.map((m) => [m.seg, m.state, m.ratio]));
+    expect(same.feet).toEqual(apart.feet);
+    expect(deadLoad(deriveDesign(two(0), null), two(0)).parts).toEqual(deadLoad(deriveDesign(two(100), null), two(100)).parts);
+  });
+
+  it("refuses a shear or downward coefficient of zero", () => {
+    const c = base.roofZones.coef;
+    for (const key of ["shear", "down"]) {
+      const got = of(roof(zones({ coef: { ...c, edge: { ...c.edge, [key]: 0 } } })));
+      expect(got.gaps.map((g) => g.key)).toContain("coefOrder");
+      expect(got.modules.some((m) => m.state === "ok")).toBe(false);
+    }
   });
 
   it("judges the dead load under the heaviest support, not only the average", () => {
@@ -133,11 +224,12 @@ const COMMON = [
   "mounting.windMs", "mounting.heightM", "mounting.exposure", "mounting.supportSpacingM", "mounting.railKgPerM", "survey.capacityKnM2",
   "roofZones.windSource", "roofZones.kzt", "roofZones.edgeM", "roofZones.coefSource", "roofZones.capacitySource", "roofZones.clampUpliftN", "roofZones.clampShearN",
   "roofZones.clampSource", "roofZones.clampBasis", "roofZones.capacityScope",
+  "roofZones.sds", "roofZones.rp", "roofZones.ip", "roofZones.seismicSource",
   ...["interior", "edge", "corner"].flatMap((z) => ["uplift", "down", "shear"].map((f) => `roofZones.coef.${z}.${f}`)),
 ];
 const ONLY = {
   clamped: ["member.purlinSpacingM", "member.purlinSpanM", "member.wCm3", "member.iCm4", "member.limitMpa"],
-  ballasted: ["roofZones.friction", "roofZones.safety", "roofZones.ballastSource", "roofZones.ballastKg", "roofZones.blocks.a", "roofZones.sds", "roofZones.rp", "roofZones.ip", "roofZones.seismicSource"],
+  ballasted: ["roofZones.friction", "roofZones.safety", "roofZones.ballastSource", "roofZones.ballastKg", "roofZones.blocks.a"],
 };
 
 describe("no input can be left out of a pass", () => {

@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
 import { renderOnDemand } from "./renderLoop";
-import { paintModel, type Model3D } from "./v2/roof/model3d";
+import { paintModel, spotKey, type Model3D } from "./v2/roof/model3d";
 import { useMap3D } from "./v2/roof/Map3D";
 import { addMountingParts, addParapets } from "./v2/roof/building3d";
 import { buildingOf, setHeight } from "./v2/roof/building";
@@ -1060,7 +1060,7 @@ export default function PVLayout3D({
       im.computeBoundingSphere();
       scene.add(im);
     }
-    model.current = { panels: panelIM, ids: panels.map((p) => Number(p.id)), scene, redraw: () => loop?.redraw() };
+    model.current = { panels: panelIM, spots: panels.map(spotKey), scene, redraw: () => loop?.redraw() };
     setBuilt((n) => n + 1);
 
     // Site boundary 3D line loop (Trapezoid / Polygon)

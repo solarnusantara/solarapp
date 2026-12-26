@@ -66,7 +66,7 @@ describe("wind check on the sheets", () => {
   });
   it("says it cannot be checked rather than nothing while a value is missing", () => {
     const open = doc({ roofZones: blocks, mounting: { railKgPerM: 1, supportSpacingM: 1.2 } });
-    expect(zoneLines(deriveDesign(open, null), open).join(" ")).toContain("belum lengkap: kecepatan angin dasar");
+    expect(zoneLines(deriveDesign(open, null), open).join(" ")).toMatch(/belum lengkap: .*kecepatan angin dasar/);
   });
   it("keeps the engineer's sign-off only while the inputs are the ones signed", () => {
     const d = deriveDesign(l, null), signed = { key: signKey(d, l), name: "A", reg: "1", date: "1/1/2026" };

@@ -2,15 +2,17 @@
 // proportion to the zone's pressure. No flow is simulated.
 import * as THREE from "three";
 
-export interface Paint { colors: Map<number, string>; /** 0 to 1 of the highest pressure, edge and corner modules only. */ arrows: Map<number, number> | null }
-export interface Model3D { panels: THREE.InstancedMesh; ids: number[]; scene: THREE.Scene; redraw: () => void }
+/** Modules are named by where they are drawn: their ids repeat from roof to roof. */
+export const spotKey = (p: { x: number; y: number }) => `${Math.round(Number(p.x))},${Math.round(Number(p.y))}`;
+export interface Paint { colors: Map<string, string>; /** 0 to 1 of the highest pressure, edge and corner modules only. */ arrows: Map<string, number> | null }
+export interface Model3D { panels: THREE.InstancedMesh; spots: string[]; scene: THREE.Scene; redraw: () => void }
 
 /** Longest arrow, metres. */
 const LONGEST = 1.4;
 
 /** Paints the model and returns what takes it off again. */
 export function paintModel(model: Model3D, paint: Paint): () => void {
-  const { panels, ids, scene, redraw } = model, mat = panels.material as THREE.MeshStandardMaterial;
+  const { panels, spots: ids, scene, redraw } = model, mat = panels.material as THREE.MeshStandardMaterial;
   const was = { color: mat.color.getHex(), metalness: mat.metalness }, color = new THREE.Color();
   mat.color.set(0xffffff); mat.metalness = 0;
   ids.forEach((id, i) => panels.setColorAt(i, color.set(paint.colors.get(id) ?? "#64748b")));

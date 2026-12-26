@@ -23,11 +23,11 @@ export interface Wind {
   cs: number | null;
 }
 
-/** A coefficient table that cannot be right is not used: all zones lift, and a corner no less than an edge, an edge no less than the middle. */
+/** A coefficient table that cannot be right is not used: nothing is zero or less, and suction at a corner is no less than at an edge, at an edge no less than in the middle. */
 export function coefGaps(z: ZoneInputs): string[] {
-  const up = ZONE_IDS.map((n) => z.coef[n]?.uplift), all = ZONE_IDS.every((n) => [z.coef[n]?.uplift, z.coef[n]?.down, z.coef[n]?.shear].every((c) => typeof c === "number"));
+  const up = ZONE_IDS.map((n) => z.coef[n]?.uplift), every = ZONE_IDS.flatMap((n) => [z.coef[n]?.uplift, z.coef[n]?.down, z.coef[n]?.shear]), all = every.every((c) => typeof c === "number");
   if (!all || !z.edgeM || !z.coefSource.trim()) return ["coef"];
-  return [...(up.some((c) => !(c! > 0)) || up[2]! < up[1]! || up[1]! < up[0]! ? ["coefOrder"] : []), ...(z.edgeM < 0.9 ? ["edgeSmall"] : [])];
+  return [...(every.some((c) => !(c! > 0)) || up[2]! < up[1]! || up[1]! < up[0]! ? ["coefOrder"] : []), ...(z.edgeM < 0.9 ? ["edgeSmall"] : [])];
 }
 
 export function roofWind(layout: SavedLayout | null, d: StudioDesign, speed?: number): Wind {

@@ -11,27 +11,32 @@ import { roofBlocks } from "./blocks";
 import { deadLoad } from "./deadLoad";
 import { omitModules, restoreModules } from "./omit";
 import { edgeDistance, roofEdges } from "./rules";
-import { ZONE_NAME, strength, type CheckKind, type Strength } from "./strength";
+import { CHECK_LABEL, ZONE_NAME, moduleKey, percent, strength, type CheckKind, type Strength } from "./strength";
 
 export interface Fix {
   id: string; label: string; modules: number; kwp: number; removed: number;
   over: number; missing: number; worst: Strength["worst"]; /** What the engineer must look at before taking this one. */ note?: string;
+  /** Broken rules of the rail layout afterwards: such an option does not pass. */ rail: string[];
+  /** Checks this option leaves harder worked than they are now. */ worse: string[];
   forth: (doc: any) => any; back: (doc: any) => any;
 }
 export interface FixSearch { options: Fix[]; /** Why nothing passes, or why there is nothing to search. */ why: string | null }
 
 type Keys = "mounting" | "roofZones" | "ballast";
-interface Change { settings?: Partial<Record<Keys, Record<string, unknown>>>; omit?: ReadonlySet<number> }
+interface Change { settings?: Partial<Record<Keys, Record<string, unknown>>>; /** By `moduleKey`. */ omit?: ReadonlySet<string> }
+/** Module ids repeat between roofs, so switching off goes roof by roof. */
+const perRoof = (segments: any[], keys: ReadonlySet<string>, run: typeof omitModules) =>
+  segments.map((s) => run([s], new Set<number>([...s.panels, ...(s.omitted ?? [])].filter((p: any) => keys.has(moduleKey(s.id, p.id))).map((p: any) => p.id)))[0]);
 
 const applied = (doc: any, c: Change) => ({
   ...doc,
-  ...(c.omit?.size && { segments: omitModules(doc.segments, c.omit) }),
+  ...(c.omit?.size && { segments: perRoof(doc.segments, c.omit, omitModules) }),
   settings: { ...doc.settings, ...Object.fromEntries(Object.entries(c.settings ?? {}).map(([k, v]) => [k, { ...doc.settings?.[k], ...v }])) },
 });
 /** Puts back what each changed value was, and leaves everything else as it has become since. */
 const undone = (doc: any, was: any, c: Change) => ({
   ...doc,
-  ...(c.omit?.size && { segments: restoreModules(doc.segments, c.omit) }),
+  ...(c.omit?.size && { segments: perRoof(doc.segments, c.omit, restoreModules as typeof omitModules) }),
   settings: { ...doc.settings, ...Object.fromEntries(Object.entries(c.settings ?? {}).map(([k, v]) => [k, { ...doc.settings?.[k], ...Object.fromEntries(Object.keys(v!).map((n) => [n, was.settings?.[k]?.[n] ?? null])) }])) },
 });
 
@@ -52,7 +57,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   let note = "";
   const offer = (id: string, label: string, c: Change) => {
     const { design, result } = run(c);
-    options.push({ id, label, modules: design.modules, kwp: (design.modules * design.moduleWatts) / 1000, removed: d.modules - design.modules, over: result.over, missing: result.missing, worst: result.worst, ...(c.omit?.size && { note: EXPOSED }),
+    options.push({ id, label, modules: design.modules, kwp: (design.modules * design.moduleWatts) / 1000, removed: d.modules - design.modules, rail: result.rail, worse: (Object.keys(result.worst) as CheckKind[]).filter((k) => now.worst[k] && result.worst[k]!.ratio > now.worst[k]!.ratio + 0.005).map((k) => `${CHECK_LABEL[k]} naik dari ${percent(now.worst[k]!.ratio)} menjadi ${percent(result.worst[k]!.ratio)}`), over: result.over, missing: result.missing, worst: result.worst, ...(c.omit?.size && { note: EXPOSED }),
       forth: (doc) => applied(doc, c), back: (doc) => undone(doc, layout, c) });
   };
   const m = mountingInputs(layout), z = zoneInputs(layout);
@@ -102,11 +107,11 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
 
   // Take away what is over; the rails then end elsewhere, so look again until it holds.
   {
-    const omit = new Set<number>();
+    const omit = new Set<string>();
     let result = now;
     for (let n = 0; n < 4 && result.over; n++) {
       const before = omit.size;
-      for (const x of result.modules) if (x.state === "over" && x.items.some((i) => i.ratio > 1 && (i.check === "uplift" || i.check === "shear" || i.check === "ballast"))) omit.add(x.id);
+      for (const x of result.modules) if (x.state === "over" && x.items.some((i) => i.ratio > 1 && (i.check === "uplift" || i.check === "shear" || i.check === "ballast"))) omit.add(moduleKey(x.seg, x.id));
       if (omit.size === before || omit.size >= d.modules) break;
       result = run({ omit }).result;
     }
@@ -116,7 +121,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   // A wider strip along the roof edge.
   const edges = roofEdges(layout);
   for (let far = 0.5; far <= 4 && edges.length; far += 0.5) {
-    const omit = new Set<number>((layout.segments ?? []).flatMap((s: any) => (s.visible === false ? [] : s.panels.filter((p: any) => edgeDistance({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, edges) < far * 1000 + Math.min(p.w, p.h) / 2).map((p: any) => p.id))));
+    const omit = new Set<string>((layout.segments ?? []).flatMap((s: any) => (s.visible === false ? [] : s.panels.filter((p: any) => edgeDistance({ x: p.x + p.w / 2, y: p.y + p.h / 2 }, edges) < far * 1000 + Math.min(p.w, p.h) / 2).map((p: any) => moduleKey(s.id, p.id)))));
     if (!omit.size) continue;
     if (omit.size >= d.modules) break;
     const result = run({ omit }).result;
@@ -124,6 +129,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   }
 
   let why: string | null = null;
+  if (options.some((o) => !o.over) && !options.some((o) => !o.over && !o.rail.length)) why = "Tidak ada yang lolos: kapasitas bisa cukup, tetapi susunan rel masih melanggar aturannya. Perbaiki rel atau gording dulu.";
   if (!options.some((o) => !o.over)) {
     const dead = now.worst.dead;
     // Said first: no clamp or spacing takes weight off a roof.

@@ -43,14 +43,16 @@ export function StrengthPanel({ data, view, check, onCheck, design, layout, proj
   const [found, setFound] = useState<{ for: SavedLayout; search: FixSearch } | null>(null), search = found?.for === layout ? found.search : null;
   const [busy, setBusy] = useState(false);
   const look = () => { setBusy(true); setTimeout(() => { setFound({ for: layout, search: searchFixes(layout, project) }); setBusy(false); }, 20); };
-  const module = picked === null ? null : data.modules.find((m) => m.id === picked), signed = signOff(design, layout);
+  // The same id may be on two roofs: the harder worked one is shown.
+  const module = picked === null ? null : data.modules.filter((m) => m.id === picked).sort((a, b) => (b.ratio ?? 0) - (a.ratio ?? 0))[0], signed = signOff(design, layout);
   const at = data.critical, ground = design.ground;
   return (
-    <Frame title="Kekuatan atap" onClose={onClose} note={view.modules.length ? `${view.over ? `${num(view.over)} modul lewat` : view.missing ? "" : "semua di bawah kapasitas"}${view.over && view.missing ? ", " : ""}${view.missing ? `${num(view.missing)} data kurang` : ""}${check ? ` (${CHECK_LABEL[check].toLowerCase()} saja)` : ""}${speed !== null ? ` pada ${num(speed, 1)} m/s (coba)` : ""}` : null}>
+    <Frame title="Kekuatan atap" onClose={onClose} note={view.modules.length ? `${view.over ? `${num(view.over)} modul lewat` : view.missing ? "" : data.rail.length ? "susunan rel gagal" : "semua di bawah kapasitas"}${view.over && view.missing ? ", " : ""}${view.missing ? `${num(view.missing)} data kurang` : ""}${check ? ` (${CHECK_LABEL[check].toLowerCase()} saja)` : ""}${speed !== null ? ` pada ${num(speed, 1)} m/s (coba)` : ""}` : null}>
       {ground ? <p>Peta ini untuk modul di atap. Untuk tiang tanah, lihat Struktur dan mounting.</p> : !data.modules.length ? <p>Taruh modul dulu.</p> : <>
         <label className="s2-map-check">Cek yang ditampilkan<select className="s2-select" value={check ?? ""} onChange={(e) => onCheck((e.target.value || null) as CheckKind | null)}><option value="">Yang menentukan (terberat)</option>{checksOf(data).map((k) => <option key={k} value={k}>{CHECK_LABEL[k]}</option>)}</select></label>
         <ul className="s2-map-key">{STRENGTH_CLASSES.map((c, i) => <li key={c.label}><i className={c.hatch ? `is-${c.hatch}` : ""} style={{ backgroundColor: c.color }} /><span>{c.label}<small>{num(counts[i])} modul</small></span></li>)}</ul>
         {data.gaps.length > 0 && <p className="s2-map-gaps">Belum diisi: {data.gaps.map((g: Gap, i) => <span key={g.key}>{i > 0 && "; "}<Link go={onGo} to={g}>{g.text}</Link></span>)}</p>}
+        {data.rail.length > 0 && <ul className="rz-notes" aria-label="Susunan rel gagal">{data.rail.map((x) => <li key={x} className="is-warn">{x}</li>)}</ul>}
         {module ? <div className="s2-map-one" aria-live="polite">
           <b>Modul terpilih: {module.state === "over" ? "lewat kapasitas" : module.state === "missing" ? "data kurang" : `${percent(module.ratio)} terpakai`}</b>
           <ol>{module.items.map((x, i) => <li key={x.check}><span>{CHECK_LABEL[x.check]} <b>{percent(x.ratio)}</b>{i === 0 && " (menentukan)"}</span><small>{x.formula}; {num(x.demand, x.unit === "kN/m²" ? 3 : 1)} / {num(x.limit, x.unit === "kN/m²" ? 3 : 1)} {x.unit}</small></li>)}</ol>
@@ -65,7 +67,7 @@ export function StrengthPanel({ data, view, check, onCheck, design, layout, proj
         {data.over > 0 && <button type="button" className="s2-btn" disabled={busy || speed !== null} onClick={look}>{busy ? "Mencari" : "Cari perbaikan"}</button>}
         {search && <div className="s2-map-fixes">
           {search.why && <p role="status">{search.why}</p>}
-          {search.options.map((o) => { const pass = !o.over && !o.missing; return <div key={o.id}><span><b>{o.label}</b><small>{pass ? "Semua lolos" : `Belum cukup: ${o.over ? `masih ${num(o.over)} modul lewat` : "masih ada data kurang"}`}. {num(o.modules)} modul, {num(o.kwp, 1)} kWp{o.removed ? ` (${num(o.removed)} dimatikan)` : ""}: {fixLine(o.worst)}{o.note ? `. ${o.note}` : ""}</small></span>{pass && <button type="button" className="s2-btn" onClick={() => onApply(o)}>Terapkan</button>}</div>; })}
+          {search.options.map((o) => { const pass = !o.over && !o.missing && !o.rail.length; return <div key={o.id}><span><b>{o.label}</b><small>{pass ? "Semua lolos" : `Belum cukup: ${o.over ? `masih ${num(o.over)} modul lewat` : o.missing ? "masih ada data kurang" : `susunan rel gagal, ${o.rail[0]}`}`}. {num(o.modules)} modul, {num(o.kwp, 1)} kWp{o.removed ? ` (${num(o.removed)} dimatikan)` : ""}: {fixLine(o.worst)}{o.worse.length ? `. Perhatikan: ${o.worse.join("; ")}` : ""}{o.note ? `. ${o.note}` : ""}</small></span>{pass && <button type="button" className="s2-btn" onClick={() => onApply(o)}>Terapkan</button>}</div>; })}
         </div>}
         <p>{signed?.valid ? `Disetujui ${signed.signed.name} pada ${signed.signed.date}.` : "Harus disetujui ahli struktur sebelum dipasang."} <Link go={onGo} to={{ to: "structure", at: "Angin per zona" }}>Beban struktur</Link> · <Link go={onGo} to={{ to: "mounting", at: "Angin" }}>Struktur dan mounting</Link> · <Link go={onGo} to={{ to: "cad" }}>Gambar</Link></p>
       </>}

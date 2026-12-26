@@ -1,4 +1,6 @@
 import { levelled, spin, type TurnedBox } from "../pv/turned";
+import { purlinPitch } from "./roof/facts";
+
 import { letter } from "./drawings";
 import { buildingOf } from "./roof/building";
 import { onRoof, planScale } from "../pv/slope";
@@ -64,6 +66,9 @@ export function mountingInputs(layout: SavedLayout | null): MountingInputs {
   return m;
 }
 
+/** The same inputs with the purlins and zones of one roof only: module ids repeat from roof to roof. */
+export const mountingFor = (layout: SavedLayout, seg: unknown): MountingInputs => mountingInputs({ ...layout, segments: [seg] } as SavedLayout);
+
 /** Real (level frame) to the drawing as seen from above. */
 export const toPlan = (r: RoofFrame | undefined, q: P, rot = r?.rot ?? 0): P => spin(r ? { x: r.o.x + r.f.x * (q.x - r.o.x), y: r.o.y + r.f.y * (q.y - r.o.y) } : q, rot);
 export const toReal = (r: RoofFrame, q: P): P => ({ x: r.o.x + (q.x - r.o.x) / r.f.x, y: r.o.y + (q.y - r.o.y) / r.f.y });
@@ -93,7 +98,7 @@ export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
     if (s.visible === false || !s.panels?.length) continue;
     // Purlins may differ from roof to roof; what a roof does not say for itself comes from the site data.
     const own = (set.purlins?.[s.id] ?? {}) as { dir?: string; pitchMm?: number; firstMm?: number };
-    const dir = (own.dir || site.purlinDir) as string | undefined, pitch = pos(own.pitchMm) ?? pos(site.purlinPitchMm), first = nonNeg(own.firstMm) ?? nonNeg(site.purlinFirstMm);
+    const dir = (own.dir || site.purlinDir) as string | undefined, pitch = pos(own.pitchMm) ?? purlinPitch(layout).mm, first = nonNeg(own.firstMm) ?? nonNeg(site.purlinFirstMm);
     const head = s.panels[0], rot = Number(head.rot) || 0, f = planScale(s), o = spin({ x: head.x, y: head.y }, -rot);
     const up = sideOf(Number(s.tilt) > 0.5 && Number.isFinite(Number(s.azimuth)) ? uphill(Number(s.azimuth), north) : -90, Number(s.tilt) > 0.5 ? rot : 0);
     const plan = (s.polygon?.length ?? 0) > 2 ? s.polygon.map((q) => spin(q, -rot)) : [];

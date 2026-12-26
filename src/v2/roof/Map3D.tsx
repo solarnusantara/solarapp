@@ -1,4 +1,5 @@
 // Which map the 3D modules show, and its key.
+import { spotKey } from "./model3d";
 import { useEffect, useMemo, useState } from "react";
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
@@ -29,23 +30,23 @@ export function useMap3D(doc: any, project: Project | null, go?: (m: "layout") =
       const { missing, obstacles } = shadeSources(here, ground);
       if (missing.length || !doc.site?.coordinates) return { paint: null, items: [] as Item[], note: missing.length ? `Tinggi belum diisi: ${missing.slice(0, 4).join(", ")}.` : "Isi lokasi dulu." };
       const lost = moduleLoss(here, ground, panels, obstacles, doc.site.coordinates.lat, Number(doc.site.rotationDeg) || 0), count = SHADE_CLASSES.map(() => 0);
-      const colors = new Map<number, string>(panels.map((p: any, i: number) => { const c = shadeClass(lost[i]); count[c]++; return [p.id, SHADE_CLASSES[c].color]; }));
+      const colors = new Map<string, string>(panels.map((p: any, i: number) => { const c = shadeClass(lost[i]); count[c]++; return [spotKey(p), SHADE_CLASSES[c].color]; }));
       return { paint: { colors, arrows: null }, items: SHADE_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: "Sinar langsung yang hilang setahun." };
     }
     const design = deriveDesign(layout, project);
     if (kind === "strength") {
-      const all = strength(design, layout), s = onlyCheck(all, check), count = STRENGTH_CLASSES.map(() => 0), air = roofWind(layout, design).zones, arrows = new Map<number, number>();
-      const colors = new Map<number, string>(s.modules.map((m) => {
+      const all = strength(design, layout), s = onlyCheck(all, check), count = STRENGTH_CLASSES.map(() => 0), air = roofWind(layout, design).zones, arrows = new Map<string, number>();
+      const colors = new Map<string, string>(s.modules.map((m) => {
         const c = strengthClass(m); count[c]++;
-        if (air && m.zone !== "interior") arrows.set(m.id, air[m.zone].uplift / Math.max(air.edge.uplift, air.corner.uplift));
-        return [m.id, STRENGTH_CLASSES[c].color];
+        if (air && m.zone !== "interior") arrows.set(spotKey(m.box), air[m.zone].uplift / Math.max(air.edge.uplift, air.corner.uplift));
+        return [spotKey(m.box), STRENGTH_CLASSES[c].color];
       }));
-      return { paint: { colors, arrows }, checks: checksOf(all), items: STRENGTH_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: air ? "Panah: arah hisap angin di modul tepi dan sudut; panjangnya sebanding tekanan zona." : "Panah muncul setelah data angin lengkap." };
+      return { paint: { colors, arrows }, checks: checksOf(all), items: STRENGTH_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: all.rail.length ? `Susunan rel gagal, lihat rincian di Layout. ${all.rail[0]}` : air ? "Panah: arah hisap angin di modul tepi dan sudut; panjangnya sebanding tekanan zona." : "Panah muncul setelah data angin lengkap." };
     }
     const findings = fireReport(layout, design).filter((f) => f.level === "fail");
-    const hit = new Set(findings.flatMap((f) => f.boxes.map((b) => (b as { id?: number }).id)));
-    const colors = new Map<number, string>(panels.map((p: any) => [p.id, hit.has(p.id) ? "#d9363e" : "#94a3b8"]));
-    return { paint: { colors, arrows: null }, items: [{ color: "#d9363e", label: "ada temuan", count: panels.filter((p: any) => hit.has(p.id)).length }, { color: "#94a3b8", label: "tanpa temuan dari data yang ada", count: panels.filter((p: any) => !hit.has(p.id)).length }], note: NOT_APPROVAL };
+    const hit = new Set(findings.flatMap((f) => f.boxes.map(spotKey)));
+    const colors = new Map<string, string>(panels.map((p: any) => [spotKey(p), hit.has(spotKey(p)) ? "#d9363e" : "#94a3b8"]));
+    return { paint: { colors, arrows: null }, items: [{ color: "#d9363e", label: "ada temuan", count: panels.filter((p: any) => hit.has(spotKey(p))).length }, { color: "#94a3b8", label: "tanpa temuan dari data yang ada", count: panels.filter((p: any) => !hit.has(spotKey(p))).length }], note: NOT_APPROVAL };
   }, [kind, doc, project?.id, check]);
   const section = (
     <Section title="Peta di modul">

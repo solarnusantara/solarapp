@@ -13,7 +13,7 @@ export function roof(over: Record<string, unknown> = {}, cols = 8, rows = 5) {
       system: "Rooftop", survey: { capacityKnM2: 1, roofType: "Metal, bentang lebar" },
       member: { purlinSpacingM: 1.2, purlinSpanM: 6, wCm3: 33, iCm4: 248, eMpa: 200000, limitMpa: 160, deflection: 240 },
       mounting: { railKgPerM: 1.2, supportSpacingM: 1.2, windMs: 40, heightM: 10, exposure: "C" },
-      roofZones: { edgeM: 1.5, coef: { interior: c, edge: { ...c, uplift: 2.2 }, corner: { ...c, uplift: 3 } }, coefSource: "uji", windSource: "uji", capacitySource: "uji", clampUpliftN: 2500, clampShearN: 800, clampSource: "uji", clampBasis: "izin", capacityScope: "angin", kzt: 1 },
+      roofZones: { edgeM: 1.5, coef: { interior: c, edge: { ...c, uplift: 2.2 }, corner: { ...c, uplift: 3 } }, coefSource: "uji", windSource: "uji", capacitySource: "uji", clampUpliftN: 2500, clampShearN: 800, clampSource: "uji", clampBasis: "izin", capacityScope: "angin", kzt: 1, sds: 0.3, rp: 2.5, ip: 1, seismicSource: "uji" },
       ...over,
     },
   } as any;

@@ -27,4 +27,16 @@ describe("cari perbaikan", () => {
     const weak = roof({ survey: { capacityKnM2: 0.01 } }), got = searchFixes(weak, null);
     expect(got.why).toMatch(/^Klem atau jarak dudukan apa pun tidak bisa mengatasi ini.*melebihi kapasitas atap.*hanya sanggup \d+ kg/);
   });
+  it("never calls an option passed while the rails break a rule, and names what it works harder", () => {
+    const off = roof({ roofZones: { ...base.settings.roofZones, clampUpliftN: 1200 }, member: { ...base.settings.member, purlinSpacingM: undefined }, siteData: { purlinDir: "Melintang lereng", purlinPitchMm: 2000, purlinFirstMm: 0 } });
+    const now = strength(deriveDesign(off, null), off), got = searchFixes(off, null);
+    expect(now.rail.length).toBeGreaterThan(0);
+    expect(got.options.length).toBeGreaterThan(0);
+    for (const o of got.options) {
+      const next = o.forth(off), after = strength(deriveDesign(next, null), next);
+      expect(o.rail).toEqual(after.rail);
+      expect(o.worse).toHaveLength(Object.entries(after.worst).filter(([k, i]) => (now.worst as any)[k] && i!.ratio > (now.worst as any)[k].ratio + 0.005).length);
+    }
+    expect(got.options.some((o) => !o.over && !o.missing && !o.rail.length)).toBe(false);
+  });
 });
