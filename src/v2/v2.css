@@ -692,3 +692,14 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-keys section{padding-bottom:16px}.s2-keys h3{margin:0 0 4px;font:600 13px/20px "DM Sans",sans-serif;break-after:avoid}
 .s2-keys dl{margin:0}.s2-keys dl>div{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:3px 0;break-inside:avoid;font-size:13px;line-height:18px}
 .s2-keys dt,.s2-keys dd{margin:0}.s2-keys dd{color:var(--text-2)}.s2-keys kbd{font:500 12px/18px "DM Sans",sans-serif;color:var(--text)}
+
+/* favourites in the component list, warnings from the footer */
+.s2-pick-row{position:relative}.s2-pick-row>button[role=option]{width:100%;padding-right:40px}
+.s2-pick-row>.s2-icon{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:28px;min-height:28px;padding:0}
+.s2-pick-row>.s2-icon[aria-pressed=true]{color:var(--green)}.s2-pick-row>.s2-icon[aria-pressed=true] svg{fill:currentColor}
+.s2-foot-warn{display:flex;align-items:center;padding:0 8px;border-right:1px solid var(--border)}
+.s2-foot-warn .s2-menu-btn{color:var(--warn)}
+.s2-foot-warn .s2-menu-list{top:auto;bottom:calc(100% + 10px);width:360px;max-height:60vh;overflow:auto;white-space:normal}
+@media(min-width:861px){.s2-footer{overflow-x:clip;overflow-y:visible}}
+.s2-foot-warn .s2-menu-btn svg{transform:none!important}
+.sv2 .s2-boq td.r{white-space:nowrap}
