@@ -27,7 +27,19 @@ export class EngineError extends Error {
   }
 }
 
-function engineMessage(status: number, code: string, detail: unknown): string {
+const watt = (w: number) => w.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+export const wattMismatch = (layoutW: number, nameplateW: number): string =>
+  `Daya modul di layout (${watt(layoutW)} W) berbeda dari datasheet modul yang dipilih (${watt(nameplateW)} W). Samakan watt modul di Layout, atau pilih tipe modul yang sesuai.`;
+
+/** The engine's refusal of a part it cannot model, naming the inverter and what its datasheet lacks. */
+function unparsed(text: string, inverter?: string): string {
+  const missing = /field kurang: (.+?)\.?$/.exec(text)?.[1], name = inverter ? `Inverter ${inverter}` : "Inverter yang dipilih";
+  if (missing) return `${name} belum bisa dihitung: datasheetnya belum mengisi ${missing}. Lengkapi di perpustakaan komponen, atau pilih inverter lain.`;
+  if (text.includes("Inverter:")) return `${name} belum punya data yang bisa dihitung. Pilih inverter lain yang datasheetnya lengkap.`;
+  return "Modul atau inverter yang dipilih belum punya data yang bisa dihitung. Pilih tipe lain yang datasheetnya lengkap.";
+}
+
+function engineMessage(status: number, code: string, detail: unknown, inverter?: string): string {
   switch (code) {
     case "engine_unavailable":
     case "engine_not_configured":
@@ -49,11 +61,15 @@ function engineMessage(status: number, code: string, detail: unknown): string {
   }
   const d = detail as { error?: string; message?: string } | string | null;
   const text = typeof d === "string" ? d : d?.message ?? d?.error;
+  if (code === "characterization_not_parsed") return unparsed(String(text ?? ""), inverter);
+  const watts = code === "module_power_mismatch" ? /\(([\d.]+)\)[^(]*\(([\d.]+) W/.exec(String(text)) : null;
+  if (watts) return wattMismatch(Number(watts[1]), Number(watts[2]));
   return text ? String(text) : `SolarApp Engine mengembalikan HTTP ${status}${code ? ` (${code})` : ""}`;
 }
 
-export function engineErrorMessage(e: unknown): string {
+export function engineErrorMessage(e: unknown, inverter?: string): string {
   if (e instanceof EngineError) {
+    if (e.code === "characterization_not_parsed") return engineMessage(e.status, e.code, e.detail, inverter);
     // helio answers 422 stringing_failed / circuit_validation_failed with the real reasons in
     // `issues` / `errors`; show them verbatim (deduplicated) instead of only the headline.
     const d = e.detail as { issues?: Array<{ message?: string; severity?: string }>; errors?: Array<{ message?: string } | string> } | undefined;

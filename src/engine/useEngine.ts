@@ -110,8 +110,11 @@ export function useEngine(args: {
   const [circuit, setCircuit] = useState<CircuitAutoResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // Named in the engine's refusals, which only say "Inverter".
+  const inverterName = useRef<string | undefined>(undefined);
+
   const fail = useCallback((e: unknown) => {
-    setError(C.engineErrorMessage(e));
+    setError(C.engineErrorMessage(e, inverterName.current));
     setStep("");
     setStatus(C.isUnavailable(e) ? "unavailable" : "error");
   }, []);
@@ -152,7 +155,11 @@ export function useEngine(args: {
     let inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
     // The microinverters are the inverter: a string inverter picked earlier must not lend them its curve.
     if (conv.kind === "micro") inputs = { ...inputs, inverter_ac_kw: (conv.plant.units * conv.plant.unitW) / 1000, inverter_sku_id: undefined, inverter_characterization_id: undefined };
-    const built = buildSimulationInput({ projectName, adapter, inputs, regionId });
+    // An unreadable library entry leaves the check to the engine.
+    const part = (id?: string) => (id ? C.getSku(id, signal).catch(() => null) : Promise.resolve(null));
+    const [mod, invSku] = await Promise.all([part(inputs.module_characterization_id ? inputs.module_sku_id : undefined), part(inputs.inverter_sku_id)]);
+    inverterName.current = invSku ? `${invSku.manufacturer} ${invSku.model}` : undefined;
+    const built = buildSimulationInput({ projectName, adapter, inputs, regionId, nameplateW: mod?.nameplate_w });
     if (!built.input) { setErrors(built.errors); setStatus("error"); setStep(""); setError(null); return null; }
     setErrors([]);
 
