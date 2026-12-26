@@ -5,10 +5,22 @@ import { surveyOf } from "../survey";
 export interface Building { eaveM?: number; ridgeM?: number; gutterM?: number }
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
 
-/** `eaveM` falls back to the roof height of the survey, which is the same measurement. */
+/** The building height is one measurement. Older projects may hold it in the layout, the survey or the wind data. */
 export function buildingOf(layout: SavedLayout | null | undefined): Building {
-  const b = (layout?.settings as any)?.building ?? {};
-  return { eaveM: num(b.eaveM) ?? num(surveyOf(layout ?? null).heightM), ridgeM: num(b.ridgeM), gutterM: num(b.gutterM) };
+  const s = (layout?.settings ?? {}) as any, b = s.building ?? {};
+  return { eaveM: num(b.eaveM) ?? num(surveyOf(layout ?? null).heightM) ?? (s.system === "Ground-mounted" ? undefined : num(s.mounting?.heightM)), ridgeM: num(b.ridgeM), gutterM: num(b.gutterM) };
+}
+/** Every screen that asks for the height writes here: one value in the survey, and the older copies removed. */
+export function setHeight<T extends Record<string, any>>(doc: T, v: number | undefined): T {
+  const { eaveM: _e, ...building } = doc.settings?.building ?? {}, { heightM: _m, ...mounting } = doc.settings?.mounting ?? {};
+  return { ...doc, settings: { ...doc.settings, building, mounting, survey: { ...doc.settings?.survey, heightM: v } } };
+}
+/** The heights an older project holds when they do not agree. */
+export function heightConflict(layout: SavedLayout | null | undefined): string | null {
+  const s = (layout?.settings ?? {}) as any;
+  if (s.system === "Ground-mounted") return null;
+  const found = ([["Layout", num(s.building?.eaveM)], ["Survey", num(s.survey?.heightM)], ["Struktur", num(s.mounting?.heightM)]] as const).filter(([, v]) => v !== undefined);
+  return new Set(found.map(([, v]) => v)).size > 1 ? `Tinggi bangunan tersimpan berbeda: ${found.map(([k, v]) => `${k} ${String(v).replace(".", ",")} m`).join(", ")}. Isi sekali supaya sama.` : null;
 }
 type Edged = { polygon?: unknown[]; parapets?: Array<number | null> };
 /** The list is by edge. Once corners are added or removed it no longer says which edge is which. */

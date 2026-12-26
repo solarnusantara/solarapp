@@ -13,7 +13,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
 import { renderOnDemand } from "./renderLoop";
-import { addParapets } from "./v2/roof/building3d";
+import { addMountingParts, addParapets } from "./v2/roof/building3d";
+import { buildingOf, setHeight } from "./v2/roof/building";
 import { SHADE_TIMES, jpegOf, storePictures } from "./v2/pictures";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
 import {
@@ -209,7 +210,7 @@ export default function PVLayout3D({
   }, [projectId, sharedRoof]);
 
   // The eave height entered on the roof screen is the height of the walls here.
-  const eaveM = Number(shared?.settings?.building?.eaveM) || 0;
+  const eaveM = buildingOf(shared as any).eaveM ?? 0;
   useEffect(() => { if (eaveM) setWallHeight(eaveM); }, [eaveM, sharedRoof]);
 
   // Save handler: writes to localStorage and syncs with cloud server
@@ -1125,6 +1126,7 @@ export default function PVLayout3D({
     });
 
     if (mode.startsWith("roof-")) addParapets(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
+    if (mode.startsWith("roof-")) addMountingParts(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
     addRoofKit(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY);
 
     if (!panels.length) {
@@ -1309,7 +1311,7 @@ export default function PVLayout3D({
         onFit={(f) => { setRoofFitMode(f); setCustomRoofW(0); setCustomRoofH(0); }}
         onSize={({ w, h, wall, pitch }) => {
           if (w || h) { setCustomRoofW(w ?? activeBuildingDim.w); setCustomRoofH(h ?? activeBuildingDim.h); setRoofFitMode("custom"); }
-          if (wall) { setWallHeight(wall); if (eaveM) void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, building: { ...doc.settings?.building, eaveM: wall } } })); }
+          if (wall) { setWallHeight(wall); if (eaveM) void session?.patch((doc: any) => setHeight(doc, wall)); }
           if (pitch) setRoofPitchDeg(pitch);
         }}
         onDxf={(f) => void readDxf(f)} dxfNote={dxfImportMsg} onDem={() => void fetchDem()}

@@ -8,6 +8,7 @@ import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
 import RoofZones from "./RoofZones";
+import { deadLoad, loadWarnings, worstPart } from "./roof/deadLoad";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -28,7 +29,12 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   );
   const areaM2 = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
   const { kg, oneType } = moduleKg(layout, d), wind = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
-  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member });
+  const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
+  // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
+  const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
+  const ballastKg = load.parts.some((p) => p.ballast?.kg === null) ? null : load.parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);
+  const hardwareKg = load.parts.reduce((n, p) => n + p.clampKg + p.supportKg, 0);
+  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member, purlinDead: heaviest });
   const save = (key: "mounting" | "member") => (p: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } }));
   const setMount = save("mounting") as (p: Partial<MountingInputs>) => void, setMember = save("member") as (p: Partial<MemberInputs>) => void;
   const optional = <T extends object>(set: (p: T) => void, key: keyof T, label: string, unit: string, digits: number, min: number, max: number, value: unknown) =>
@@ -40,13 +46,15 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
     { item: "Luas modul", value: num(areaM2, 1), unit: "m²", from: `${num(d.modules)} modul di layout` },
     { item: "Berat modul", value: v(r.moduleDead, 3), unit: "kN/m²", from: kg === null ? (oneType ? "Berat modul tidak ada di katalog" : "Lebih dari satu tipe modul") : `${num(kg, 1)} kg per modul${d.moduleChosen ? ", katalog" : ", tipe modul belum dipilih"}` },
     { item: `Berat ${rail}`, value: v(r.railDead, 3), unit: "kN/m²", from: r.railDead === null ? `Isi berat ${rail}` : `${num(t.railM)} m × ${num(mounting.railKgPerM, 2)} kg/m, tanpa clamp` },
-    { item: "Tambahan beban mati", value: v(r.dead, 3), unit: "kN/m²", from: `Modul ditambah ${rail}` },
+    ...(hardwareKg ? [{ item: "Berat clamp dan dudukan", value: num(hardwareKg), unit: "kg", from: "Berat per buah dari Data lapangan × jumlah" }] : []),
+    ...(load.ballasted ? [{ item: "Berat pemberat", value: ballastKg === null ? null : num(ballastKg), unit: "kg", from: ballastKg === null ? "Belum lengkap: jumlah blok atau berat per blok" : "Jumlah blok × berat per blok" }] : []),
+    { item: "Tambahan beban mati, atap terberat", value: v(heaviest, 3), unit: "kN/m²", from: heaviest === null ? `Belum lengkap${worst && worst.knownKg ? `, sekurangnya ${num(worst.knownKnM2, 3)} kN/m²` : ""}` : load.parts.length > 1 ? `Blok ${worst!.label}, semua berat di atas` : "Semua berat di atas" },
     { item: `Beban mati per ${on}`, value: v(r.perSupportKn, 3), unit: "kN", from: t.supports === null ? unknown : `Rata-rata ${num(t.supports)} ${on}` },
     { item: "Tekanan kecepatan angin", value: v(wind?.q ?? null, 3), unit: "kN/m²", from: wind ? "SNI 1727:2020" : "Isi data angin di Struktur dan mounting" },
     { item: `Tarikan angin per ${on}`, value: v(r.upliftKn === null ? null : Math.max(0, r.upliftKn), 3), unit: "kN", from: r.upliftKn === null ? `Perlu data angin, koefisien angin, berat ${rail} dan jumlah ${on}` : `0,9 D + 1,0 W, rata-rata semua ${on}` },
   ];
   const checks: Check[] = [
-    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: v(r.dead, 3), limit: capacity ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(r.dead, capacity), need: capacity ? "Isi berat rel" : "Isi kapasitas atap di Survey" }]),
+    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: capacity ? "Beban belum lengkap" : "Isi kapasitas atap di Survey" }]),
     { item: "Tegangan lentur gording", value: r.stressMpa === null ? null : `${num(r.stressMpa, 1)} MPa`, limit: member.limitMpa ? `${num(member.limitMpa)} MPa` : null, share: shareOf(r.stressMpa, member.limitMpa), need: "Isi data gording" },
     { item: "Lendutan gording", value: r.deflectionMm === null ? null : `${num(r.deflectionMm, 1)} mm`, limit: r.deflectionLimitMm === null ? null : `${num(r.deflectionLimitMm, 1)} mm`, share: shareOf(r.deflectionMm, r.deflectionLimitMm), need: "Isi data gording" },
   ];
@@ -74,9 +82,10 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   return (
     <Screen label="Beban struktur" side={side}>
       <Title sub={`Dihitung dari ${num(d.modules)} modul di layout`}>Beban struktur</Title>
+      {warnings.map((w) => <p key={w} className="s2-note is-error" role="alert">{w}</p>)}
       <div className="s2-cards">
-        <Card label="Tambahan beban mati" value={v(r.dead ?? r.moduleDead, 3) ?? "-"} unit="kN/m²" note={r.dead !== null ? `Modul dan ${rail}` : r.moduleDead !== null ? `Baru modul, berat ${rail} belum diisi` : "Berat modul belum diketahui"} />
-        <Card label="Berat total" value={v(r.totalKn === null ? null : (r.totalKn * 1000) / 9.80665, 0) ?? "-"} unit="kg" note={r.totalKn === null ? `Isi berat ${rail}` : `Modul dan ${rail}`} />
+        <Card label="Tambahan beban mati" value={v(heaviest ?? (worst && worst.knownKg ? worst.knownKnM2 : null), 3) ?? "-"} unit="kN/m²" note={heaviest !== null ? (load.parts.length > 1 ? `Atap terberat, blok ${worst!.label}` : `Modul, ${rail}${load.ballasted ? " dan pemberat" : ""}`) : "Belum lengkap, baru yang diketahui"} />
+        <Card label="Berat total" value={v(complete ? known : null, 0) ?? "-"} unit="kg" note={complete ? `Modul, ${rail}${hardwareKg ? ", clamp, dudukan" : ""}${load.ballasted ? ", pemberat" : ""}` : "Ada berat yang belum diisi"} />
         <Card label={`Per ${on}`} value={v(r.perSupportKn, 3) ?? "-"} unit="kN" note={r.perSupportKn === null ? `Perlu jumlah ${on} dan berat ${rail}` : "Rata-rata, arah bawah"} />
       </div>
       <Section title="Beban"><Table label="Beban" rows={loads} rowKey={(x) => x.item} empty="" cols={[

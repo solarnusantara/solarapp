@@ -173,3 +173,23 @@ describe("ballast plan of a large roof", () => {
     expect(text(l, "PV-008")).toContain("PV-008-2");
   });
 });
+
+describe("vendor files say what they change", () => {
+  it("keeps the estimate lines the user ticks beside a partial bill", () => {
+    const l = doc({ mounting: { supportSpacingM: 1.5 } }), g = vendorGeometry(deriveDesign(l, null), l);
+    const vendorBom = { vendor: "V", geometryId: g.geometryId, rows: [{ code: "R", description: "Rel vendor", unit: "batang", quantity: 10 }] };
+    const all = lines(doc({ mounting: { supportSpacingM: 1.5 }, vendorBom })).filter((x) => x.replaced);
+    expect(all.length).toBeGreaterThan(2);
+    const kept = lines(doc({ mounting: { supportSpacingM: 1.5 }, vendorBom: { ...vendorBom, keep: [all[0].id] } }));
+    expect(kept.find((x) => x.id === all[0].id)!.replaced).toBeUndefined();
+    expect(kept.filter((x) => x.replaced)).toHaveLength(all.length - 1);
+  });
+  it("names the columns it read and uses the edge and corner spans", () => {
+    const got = parseSpanCsv("Kecepatan angin (m/s);Zona atap;Jarak antar dudukan (m);Catatan\r\n40;tengah;1,4;a\r\n40;tepi;1;b\r\n40;sudut;0,7;c\r\n", "Tabel V") as { table: any };
+    const { doc: after, note } = applySpanTable({ settings: { mounting: { windMs: 40 }, roofZones: { edgeM: 1.5 } } }, got.table);
+    expect(after.settings.roofZones).toMatchObject({ edgeSpacingM: 1, cornerSpacingM: 0.7 });
+    expect(note).toContain("tepi 1 m, sudut 0,7 m");
+    expect(note).toContain("Tidak dibaca: Catatan");
+    expect(applySpanTable({ settings: { mounting: { windMs: 40 } } }, got.table).note).toContain("lebar zona tepi");
+  });
+});

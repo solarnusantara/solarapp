@@ -3,7 +3,7 @@ import type { SavedLayout } from "../../engine/layoutStore";
 import { ZONE_LABEL, type Zone } from "./ballast";
 
 export interface SpanRow { windMs: number; zone: Zone; spanM: number }
-export interface SpanTable { name: string; rows: SpanRow[] }
+export interface SpanTable { name: string; rows: SpanRow[]; /** Headers of the file as read, and those left aside. */ used?: string[]; ignored?: string[] }
 export const spanTableOf = (l: SavedLayout | null | undefined): SpanTable | null => {
   const t = (l?.settings as any)?.spanTable;
   return t && typeof t.name === "string" && Array.isArray(t.rows) && t.rows.every((r: any) => r && r.windMs > 0 && r.spanM > 0 && r.zone in ZONE_LABEL) ? t : null;
@@ -23,7 +23,8 @@ export function parseSpanCsv(text: string, name: string): { table: SpanTable } |
     if (!(n(wind) > 0) || !(n(span) > 0) || !z) return { error: `Baris ${i + 1} tidak terbaca: isi angka angin, zona (sudut, tepi atau tengah) dan angka bentang.` };
     rows.push({ windMs: n(wind), zone: z, spanM: n(span) });
   }
-  return rows.length ? { table: { name, rows } } : { error: "Tabelnya kosong." };
+  const titles = cells(lines[0], sep), read = [wind, zone, span];
+  return rows.length ? { table: { name, rows, used: read.map((k) => titles[k]), ignored: titles.filter((t, k) => t && !read.includes(k)) } } : { error: "Tabelnya kosong." };
 }
 
 /** An example to fill in. The rows show the shape only: the maker's numbers replace every one. */
@@ -45,9 +46,15 @@ export function applySpanTable<T extends Record<string, any>>(doc: T, t: SpanTab
   const got = spansFor(t, wind);
   if (!got || got.spans.interior === undefined) return { doc: keep, note: got ? "Tabel tidak punya baris zona tengah untuk angin ini." : `Tabel tidak sampai ${wind} m/s. Jarak dudukan tidak diubah.` };
   const { interior, edge, corner } = got.spans;
+  const m = (v: number | undefined) => (v === undefined ? "tidak ada di tabel" : `${String(v).replace(".", ",")} m`);
+  const said = [
+    `Dari ${t.name}, baris angin ${got.windMs} m/s: tengah ${m(interior)}, tepi ${m(edge)}, sudut ${m(corner)}.`,
+    t.used ? `Kolom yang dibaca: ${t.used.join(", ")}.${t.ignored?.length ? ` Tidak dibaca: ${t.ignored.join(", ")}.` : ""}` : "",
+    (edge !== undefined || corner !== undefined) && !(set.roofZones?.edgeM > 0) ? "Jarak tepi dan sudut baru berlaku setelah lebar zona tepi diisi." : "",
+  ].filter(Boolean).join(" ");
   return {
     doc: { ...keep, settings: { ...keep.settings, mounting: { ...set.mounting, supportSpacingM: interior }, roofZones: { ...set.roofZones, edgeSpacingM: edge ?? null, cornerSpacingM: corner ?? null, spacingSource: `${t.name}, angin ${got.windMs} m/s` } } },
-    note: `Jarak dudukan diisi dari ${t.name}, baris angin ${got.windMs} m/s.`,
+    note: said,
   };
 }
 /** The line the mounting sheet prints, only while the spacings still come from the table. */

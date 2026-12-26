@@ -1,13 +1,16 @@
 // The mounting drawings beyond the rail plan: setting out, wind zones, roof and frame sections, then the details.
 import { buildingOf, parapetMm } from "../roof/building";
 import { extraSheets } from "../roof/sheets";
+import { elevationSheet } from "../roof/elevation";
+import { banner } from "../roof/banner";
+import { roofTables, tableWarnings, tiltedOnFlat, type RoofTable } from "../roof/tables";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
 import { fitScale, type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines } from "../mounting";
+import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
 import { needs } from "../mountingSite";
 import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
@@ -20,9 +23,6 @@ import { Pen, textW, type Pt, type View } from "./pen";
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
 const MAX_BLOCK_SHEETS = 12;
 
-/** Turns the level frame by quarter turns until the eave is at the bottom. */
-const upright = (up: Pt) => (p: Pt): Pt => (up.y < 0 ? p : up.y > 0 ? { x: -p.x, y: -p.y } : up.x > 0 ? { x: p.y, y: -p.x } : { x: -p.y, y: p.x });
-
 function blockPanels(d: StudioDesign, plan: Plan, block: number) {
   let from = 0;
   for (let i = 0; i < block; i++) from += plan.blocks[i].modules;
@@ -30,9 +30,9 @@ function blockPanels(d: StudioDesign, plan: Plan, block: number) {
 }
 
 /** Where to put a screw on the roof: every rail from the roof edge, every support from the start of its rail. */
-function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft | null {
+function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft[] {
   const panels = blockPanels(d, plan, block), { rails } = railLayout(runsOf(d.ground, panels), inputs);
-  if (!rails.length) return null;
+  if (!rails.length) return [];
   const b = plan.blocks[block], frame: RoofFrame | undefined = rails[0].roof, turn = upright(frame?.up ?? { x: 0, y: -1 });
   const mods = panels.map((q) => { const l = levelled(q), u = turn({ x: l.x, y: l.y }), v = turn({ x: l.x + l.w, y: l.y + l.h }); return { x: Math.min(u.x, v.x), y: Math.min(u.y, v.y), w: Math.abs(v.x - u.x), h: Math.abs(v.y - u.y) }; });
   const roof = frame?.plan.length ? frame.plan.map((q) => turn(toReal(frame, q))) : null;
@@ -57,9 +57,8 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     for (const v of l.r.supports ?? []) { const q = p.at(turn(pointOn(l.r, v))); p.circle("DUDUKAN", q.x, q.y, 0.6, "#fff"); }
     // A name on every rail while they stand far enough apart to be read.
     const prev = n ? Math.abs(across(l) - across(ordered[n - 1])) / scale : 9;
-    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), `R${n + 1}`, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
+    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), l.r.name!, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
   });
-  const names = ordered.map((l, n) => `R${n + 1} ${Math.round(across(l))}`);
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
   const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at, rest = new Set(some.slice(2).map((v, i) => v - some[i + 1]));
   const P = (v: number) => (flat ? p.Y(y1 - v) : p.X(x0 + v)), left = p.X(all.x), bottom = p.Y(all.y + all.h);
@@ -101,11 +100,23 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain tidak muat di tabel, dudukannya belum tercetak.`] : []),
     ...(purlins.length ? ["Garis putus-putus adalah gording atap."] : []),
     ...takeoffOf(d.ground, panels, inputs).issues.map((x) => x.text),
-    ...(names.length <= 60 ? [`Jarak tiap rel: ${names.join(", ")}.`] : [`${names.length} rel. Jarak tiap rel dibaca dari DXF lembar ini.`]),
+    `Jarak tiap rel ada di tabel lembar PV-003-${b.name}-2.`,
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
   p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
-  return { ...sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak") };
+  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"),
+    ...railTables(b.name, ordered.map((l) => [l.r.name!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]), flat, !!roof)];
+}
+
+/** Every rail with its distances, four lists beside each other. */
+function railTables(block: string, rows: string[][], flat: boolean, roof: boolean): Draft[] {
+  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
+  for (let from = 0, page = 2; from < rows.length; from += per * lists, page++) {
+    const p = new Pen();
+    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.16, 0.34, 0.26, 0.24], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
+    out.push(sheet(`setout-${block}-${page}`, `PV-003-${block}-${page}`, `Jarak rel blok ${block}`, p, [], "Tabel"));
+  }
+  return out;
 }
 
 /** Edge and corner strips hatched on the roofs, with what each zone holds. */
@@ -134,7 +145,8 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   }
   for (const s of plan.supports) p.circle("DUDUKAN", p.X(s.x), p.Y(s.y), 0.45, "#fff");
   const z = frames[0].zones!, sp = (k: Zone) => z.spacingM[k] ?? inputs.supportSpacingM;
-  table(p, 24, TITLE.y - 45, 200, { title: "Isi tiap zona", widths: [0.2, 0.16, 0.2, 0.2, 0.24], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak dudukan paling jauh"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada"]) });
+  const drawn = (k: Zone) => { const s = t.spans[k]; return s.drawn ? `${num(s.drawn / 1000, 2)} m${sp(k) && s.drawn > sp(k)! * 1000 + 1 ? ", TIDAK TERPENUHI" : ""}` : "belum ada"; };
+  table(p, 24, TITLE.y - 45, 232, { title: "Isi tiap zona", widths: [0.13, 0.11, 0.13, 0.11, 0.2, 0.32], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak diminta", "Jarak terpanjang tergambar"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada", drawn(k)]) });
   // Samples hatched like the plan, so edge and corner can be told apart.
   p.text(STRIP_X, 156, "KETERANGAN", { h: 2.2, b: true });
   ([["KOP_TIPIS", `Zona tepi, lebar ${num(z.edgeMm / 1000, 2)} m`, [1]], ["PENGHALANG", "Zona sudut, dua tepi bertemu", [1, -1]]] as const).forEach(([layer, label, dirs], i) => {
@@ -147,7 +159,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   p.circle("DUDUKAN", STRIP_X + 6, 183, 0.8, "#fff"); p.text(STRIP_X + 15, 183.8, "Dudukan");
   scaleBar(p, 26, TITLE.y - 50, scale);
   const missing: Gap[] = [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...(z.spacingM.edge && z.spacingM.corner ? [] : [{ text: "Jarak dudukan zona tepi dan sudut, dari ahli struktur", to: "mounting" as const }])];
-  strip(p, [source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
+  strip(p, [...t.issues.filter((x) => x.code === "spacing").map((x) => x.text), source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
   return sheet("wind-zones", "ST-002", "Zona angin atap dan dudukan", p, missing, "Gambar tata letak");
 }
 function holds(poly: Pt[], p: Pt): boolean {
@@ -155,8 +167,6 @@ function holds(poly: Pt[], p: Pt): boolean {
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on; }
   return on;
 }
-
-const tiltedOnFlat = (layout: SavedLayout | null, d: StudioDesign) => (d.ground ? [] : (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length && Number(s.tilt) > 3 && (surveyOf(layout).roofType === "Dak beton" || (s.rowSpacing ?? 0) > 0)));
 
 /** A cut down the slope of the largest roof: ground, wall, roof, parapet and the module rows where they are drawn. */
 function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
@@ -225,11 +235,10 @@ export function parapetEnds(seg: { polygon: Pt[]; parapets?: Array<number | null
 
 /** Flat roof with tilted rows: the frame seen from the side, with its heights, row pitch and free gap. */
 function tiltFrame(d: StudioDesign, layout: SavedLayout | null): Draft | null {
-  const segs = tiltedOnFlat(layout, d);
-  if (!segs.length) return null;
-  const part = groundParts(layout, d).filter((x) => segs.some((s) => s.id === x.id)).reduce<ReturnType<typeof groundParts>[number] | null>((a, x) => (!a || x.slopeM > a.slopeM ? x : a), null);
-  if (!part) return null;
-  const t = (part.tilt * Math.PI) / 180, L = part.slopeM * 1000, depth = L * Math.cos(t), rise = L * Math.sin(t), c = d.site.frameClearMm ?? 300, gap = part.gapM === null ? null : part.gapM * 1000, pitch = gap === null ? 0 : depth + gap, rows = Math.max(...part.tables.map((x) => x.runs.length));
+  // The longest table is the one that decides the frame.
+  const table = roofTables(layout, d).reduce<RoofTable | null>((a, x) => (!a || x.slopeM > a.slopeM ? x : a), null);
+  if (!table) return null;
+  const { part, rows } = table, t = (part.tilt * Math.PI) / 180, L = table.slopeM * 1000, depth = L * Math.cos(t), rise = L * Math.sin(t), c = d.site.frameClearMm ?? 300, gap = table.gapM === null ? null : table.gapM * 1000, pitch = gap === null ? 0 : depth + gap;
   const W = pitch + depth, p = new Pen();
   const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, "Potongan rangka miring di atap datar", { x: -250, y: -250, w: W + 500, h: c + rise + 550 },
     ["Modul surya", "Rel di bawah modul", "Kaki depan dan belakang, profil dari ahli struktur", "Alas atau pemberat, ukuran dari ahli struktur", "Atap dak"], { dimsBelow: 3 });
@@ -248,16 +257,18 @@ function tiltFrame(d: StudioDesign, layout: SavedLayout | null): Draft | null {
   if (gap !== null) { det.dimX(depth, pitch, -200, `celah antar meja ${num(gap)}`); det.dimX(0, pitch, -200, `jarak antar meja ${num(pitch)}`, 1); }
   det.note(depth / 2, c + rise + 220, `Kemiringan ${num(part.tilt, 1)}°, panjang miring ${num(L)}, naik ${num(rise)}`, "m");
   det.end();
-  const missing: Gap[] = needs(d.site, "Jarak tepi bawah modul ke dak, dari desain rangka", ["frameClearMm"], "frameSource");
-  strip(p, [`Diambil dari segmen ${part.name}. Profil, sambungan dan pemberat dihitung ahli struktur; gambar ini hanya geometri.`, source("Sumber data rangka", d.site.frameSource), APPROVAL], missing);
+  const warnings = tableWarnings(layout, d);
+  const missing: Gap[] = [...needs(d.site, "Jarak tepi bawah modul ke dak, dari desain rangka", ["frameClearMm"], "frameSource"), ...(warnings.length ? [{ text: "Baris per meja dan jarak antar baris", to: "layout" as const }] : [])];
+  strip(p, [`Diambil dari segmen ${part.name}, meja ${num(rows)} baris. Profil, sambungan dan pemberat dihitung ahli struktur; gambar ini hanya geometri.`, source("Sumber data rangka", d.site.frameSource), APPROVAL], missing, banner(p, 14, warnings));
   return sheet("tilt-frame", "PV-004", "Potongan rangka miring", p, missing, "Potongan");
 }
 
 export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan: Plan): Draft[] {
   const inputs = mountingInputs(layout), n = Math.min(plan.blocks.length, MAX_BLOCK_SHEETS);
-  const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
-  if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
+  const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).flat();
+  const last = setouts.filter((x) => x.type !== "Tabel").at(-1);
+  if (plan.blocks.length > n && last) last.pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
   return out.filter((x): x is Draft => !!x);
 }

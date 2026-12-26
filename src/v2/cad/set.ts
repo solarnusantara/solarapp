@@ -11,11 +11,14 @@ import { variantsOf } from "../roof/variants";
 import { findings } from "../roof/rules";
 import { spanNote } from "../roof/span";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
-import { mountingInputs } from "../mounting";
+import { longestSpan, mountingInputs } from "../mounting";
 import { reportMeta } from "../report";
 import { loadOf } from "../load";
 import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
+import { banner } from "../roof/banner";
+import { deadLoad, loadWarnings } from "../roof/deadLoad";
+import { zoneLines } from "../roof/zoneCheck";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
 import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
@@ -89,6 +92,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : []),
     ...spacingCheck(d, plan.inverters)];
   checks.push(...findings(layout, plan.supports).map((f) => ({ id: `rule-${f.code}`, label: "Jalur dan jarak tepi", status: "warn", detail: f.text })));
+  checks.push(...[...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)].map((detail, i) => ({ id: `roof-load-${i}`, label: "Beban dan angin di atap", status: "fail", detail })));
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void; group?: Group; own?: boolean; renamed?: boolean; scaleText?: string };
@@ -183,7 +187,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   planSheet({
     id: "mounting", no: "PV-003", title: d.ground ? "Rencana gording dan tiang" : "Rencana rel", kind: "mounting",
     table: mountTable(d, layout, plan, count),
-    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
+    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak terpanjang ${num(longestSpan(takeoffOf(d.ground, d.roofPanels, inputs)) / 1000, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
     notes: [
       inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
       ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
@@ -289,8 +293,8 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     q.lines(24, end + 5, 200, "Nilai batas, tegangan uji dan urutan uji menurut IEC 62446-1. Voc dan Isc ukur dikoreksi ke STC sebelum dibandingkan dengan nilai di TS-001.");
     drafts.push({ id: "system-test", no: "TS-002", title: "Formulir uji sistem", type: "Formulir uji", scale: null, missing: [], pen: q });
   }
-  const load = loadTable(d, layout);
-  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
+  const load = loadTable(d, layout), alarms = [...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)];
+  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes.filter((n) => !n.startsWith("PERINGATAN")), missing: gap.approval, strip: (p, y) => banner(p, y, alarms) });
 
   const list = cableList(d, rows);
   drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy, drawn: drafts.map((q) => q.no) }));

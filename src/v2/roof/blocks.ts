@@ -13,9 +13,10 @@ export function roofBlocks(layout: SavedLayout | null, d: StudioDesign): RoofBlo
   if (!layout || d.ground) return null;
   const segs = ((layout.segments ?? []) as any[]).filter((s) => s.visible !== false && s.panels?.length);
   if (!Object.keys(ballastOf(layout)?.per ?? {}).length) {
-    const own = zoneInputs(layout).blocks, perSeg = Object.fromEntries(segs.flatMap((s) => ((own[s.id] ?? 0) > 0 ? [[s.id, own[s.id]!]] : [])));
-    const values = Object.values(perSeg) as number[];
-    return values.length ? { perSeg, total: values.reduce((a, b) => a + b, 0), fromPlan: false } : null;
+    // A roof with no number typed is unknown, not empty; a roof without ballast says 0.
+    const own = zoneInputs(layout).blocks, perSeg: Record<string, number | null> = Object.fromEntries(segs.map((s) => [s.id, own[s.id] ?? null]));
+    const values = Object.values(perSeg);
+    return values.some((v) => v !== null) ? { perSeg, total: values.includes(null) ? null : values.reduce<number>((a, b) => a + b!, 0), fromPlan: false } : null;
   }
   const plan = ballastPlan(layout, planOf(d, layout)?.supports ?? [])!;
   const perSeg: Record<string, number | null> = Object.fromEntries(segs.map((s) => [s.id, plan.bases.length ? 0 : null]));

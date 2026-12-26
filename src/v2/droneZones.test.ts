@@ -33,7 +33,7 @@ describe("drone", () => {
     const none = applyReading(full, reading(), { roofs: [], heights: false, objects: [] }).doc;
     expect(none.segments![0].tilt).toBe(l.segments[0].tilt); expect(none.obstacles).toEqual(full.obstacles); expect(none.segments![0].panels).toHaveLength(full.segments[0].panels.length);
     const p = full.segments[0].panels[40], { doc } = applyReading(full, reading(), { roofs: ["seg-contoh"], heights: true, objects: [{ roof: "seg-contoh", x: p.x, y: p.y, w: 3000, h: 3000, heightM: 1, areaM2: 9 }] });
-    expect(doc.segments![0]).toMatchObject({ tilt: 6, azimuth: 180 }); expect(doc.obstacles!.map((o: any) => [o.id, o.heightM])).toEqual([[1, 2.46], [2, 1]]);
+    expect(doc.segments![0]).toMatchObject({ tilt: 6, azimuth: 180 }); expect(doc.obstacles!.map((o: any) => [o.id, o.heightM])).toEqual([[1, 2.46], [2, 1]]); expect((doc.obstacles![1] as any).label).toBe("Dari drone 1");
     expect(doc.segments![0].panels.length).toBeLessThan(full.segments[0].panels.length);
   });
 });
@@ -41,7 +41,7 @@ describe("angin per zona", () => {
   const of = (settings: object) => { const l = layout(); const doc = { ...l, segments: [{ ...l.segments[0], panels: generatePanelsForSegment(l.segments[0], l.obstacles, []) }], settings: { ...l.settings, ...settings } }; return zonesRequest(doc, deriveDesign(doc, null)); };
   it("mengirim kosong untuk yang belum diisi, bukan angka karangan", () => {
     const s = of({})!.scene.structural;
-    expect(s).toMatchObject({ basic_wind_speed: null, seismic: null, engineer: null }); expect(s.segments[0]).toMatchObject({ wind_pressure: null, attachments: null, ballast: null, racking_mass_kg: null, exposure: null, building_height_m: null });
+    expect(s).toMatchObject({ basic_wind_speed: null, seismic: null, engineer: null }); expect(s.segments[0]).toMatchObject({ wind_pressure: null, attachments: null, ballast: null, racking_mass_kg: null, exposure: null, building_height_m: 9 }); // the height entered in the survey is the building height everywhere
   });
   it("mengirim isian bersama sumbernya", () => {
     const c = { uplift: 1, down: 0.5, shear: 0.2 };

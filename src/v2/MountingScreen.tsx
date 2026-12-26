@@ -6,7 +6,10 @@ import { PAPER_CSS } from "./DrawingsScreen";
 import { fitScale } from "./drawings";
 import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
 import StructureExtras from "./roof/StructureExtras";
-import { mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
+import { tableWarnings } from "./roof/tables";
+import { heightConflict, setHeight } from "./roof/building";
+import MountingRulesPanel from "./roof/MountingRulesPanel";
+import { longestSpan, mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import type { ModuleId } from "./steps";
@@ -96,14 +99,12 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         {!ground && <label className="s2-check"><input type="checkbox" className="s2-check" checked={!!inputs.stagger} onChange={(e) => set({ stagger: e.target.checked })} />Dudukan dua rel dibuat selang-seling</label>}
         <NumberField label={ground ? "Berat gording" : "Berat rel"} unit="kg/m" digits={2} min={0.1} max={20} value={inputs.railKgPerM ?? NaN} onCommit={(v) => set({ railKgPerM: v })} onClear={() => set({ railKgPerM: null })} />
       </Section>
-      <Section title="Aturan pabrik dan lapangan">
-        <p className="s2-note">Ujung rel, kantilever, sambungan muai, zona clamp{ground ? "" : " dan letak gording"} diisi di Data lapangan.</p>
-        <button type="button" className="s2-btn is-wide" onClick={() => go("site")}>Buka Data lapangan</button>
-      </Section>
+      <MountingRulesPanel data={data} />
       <Section title="Angin">
         <NumberField label="Kecepatan angin dasar" unit="m/s" digits={1} min={10} max={100} value={inputs.windMs ?? NaN} onCommit={(v) => set({ windMs: v })} onClear={() => set({ windMs: null })} />
         <p className="s2-note">Dari peta angin SNI 1727:2020.</p>
-        <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => set({ heightM: v })} onClear={() => set({ heightM: null })} />
+        <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => (ground ? set({ heightM: v }) : void session?.patch((doc) => setHeight(doc, v)))} onClear={() => (ground ? set({ heightM: null }) : void session?.patch((doc) => setHeight(doc, undefined)))} />
+        {heightConflict(layout) && <p className="s2-note is-warn" role="alert">{heightConflict(layout)}</p>}
         <label className="s2-field">Kategori eksposur
           <select className="s2-select" value={inputs.exposure ?? ""} onChange={(e) => set({ exposure: (e.target.value || null) as MountingInputs["exposure"] })}>
             <option value="">Belum dipilih</option><option value="B">B, perkotaan atau hutan</option><option value="C">C, terbuka</option><option value="D">D, tepi air</option>
@@ -121,14 +122,17 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         <Card label={ground ? "Gording" : "Rel"} value={num(t.railM)} unit="m" note={`${num(t.bars)} batang ${num(inputs.railStockM, 2)} m`} />
         <Card label="Clamp" value={num(t.midClamps + t.endClamps)} unit="pcs" note={`${num(t.midClamps)} mid, ${num(t.endClamps)} end`} />
 {g ? <><Card label="Meja" value={num(g.tables)} unit="meja" note={`Paling banyak ${num(g.mostRows)} baris modul`} /><Card label="Tiang" value={g.posts === null ? "-" : num(g.posts)} unit="pcs" note={g.posts === null ? "Isi jarak dan jumlah tiang" : `${num(g.frames)} rangka`} /></>
-          : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Paling jauh ${num(inputs.supportSpacingM, 2)} m`} />}
+          : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Terpanjang tergambar ${num(longestSpan(t) / 1000, 2)} m${t.issues.some((x) => x.code === "spacing") ? ", melebihi yang diminta" : ""}`} />}
       </div>
+      {tableWarnings(layout, design).map((w) => <p key={w} className="s2-note is-warn">{w} <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>)}
       <Section title="Tampak atas" end={parts.length > 1 && <select className="s2-select" aria-label="Segmen" value={shown.id} onChange={(e) => setPick(e.target.value)}>{parts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}>
         <Plan panels={shown.panels} real={shown.real} inputs={inputs} ground={ground} name={shown.name} rail={ground ? "Gording" : "Rel"} posts={ground ? postPoints(groundTables(shown.runs), inputs) : NO_POSTS} />
         {g && g.mostRows > 4 && <p className="s2-note is-warn">Ada meja dengan {num(g.mostRows)} baris modul. Atur baris per meja dan jarak antar meja di Layout. <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>}
       </Section>
-      {t.issues.length > 0 && <Section title="Perlu dicek">
-        {t.issues.map((x) => <p key={x.code} className={`s2-note ${x.level === "fail" ? "is-error" : "is-warn"}`}>{x.text}</p>)}
+      {(t.issues.length > 0 || !!inputs.reachMm) && <Section title="Perlu dicek">
+        {t.issues.map((x) => <p key={x.code} className={`s2-note ${x.level === "fail" ? "is-error" : "is-warn"}`}>{x.text}
+          {x.fix && <> <button type="button" className="s2-link" title="Dudukan lalu jatuh tepat di ujung rel: cocokkan dengan jarak ujung di manual rel. Bisa diurungkan dengan mengosongkan isian ini." onClick={() => set({ reachMm: x.fix!.reachMm })}>Panjangkan {num(x.fix.rails)} ujung rel paling banyak {num(x.fix.reachMm)} mm sampai ke gording</button></>}</p>)}
+        {!!inputs.reachMm && <p className="s2-note">Ujung rel boleh dipanjangkan sampai {num(inputs.reachMm)} mm untuk mencapai gording. <button type="button" className="s2-link" onClick={() => set({ reachMm: null })}>Batalkan</button></p>}
       </Section>}
       {part && <Section title="Tampak samping">
         {section ? <div className="s2-paper"><style>{PAPER_CSS}</style><svg className="dw" viewBox="0 0 250 100" role="img" aria-label={`Potongan meja ${shown.name}`}><rect width={250} height={100} style={{ fill: "#fff" }} /><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 240, h: 92 })} area={{ x: 5, y: 4, w: 240, h: 92 }} /></svg></div>
