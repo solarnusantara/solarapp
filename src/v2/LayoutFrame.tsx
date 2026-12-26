@@ -221,7 +221,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
       </div>}
       {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
       {extra}
-      <Fold title="Baris dan meja" warn={rowsAway || shortfall} state={rowState}>
+      <Fold keep="lf-rows" title="Baris dan meja" warn={rowsAway || shortfall} state={rowState}>
         <div className="s2-form-2">
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
@@ -243,7 +243,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {!starter && <RowPitch seg={seg as any} lat={lat} onApply={(mm) => onPatch({ rowSpacing: mm })} />}
         <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
       </Fold>
-      {!starter && <Fold title="Bayangan per modul" warn={hidden.length > 0 || shaded} state={shadeState}>
+      {!starter && <Fold keep="lf-shade" title="Bayangan per modul" warn={hidden.length > 0 || shaded} state={shadeState}>
         {!n ? <p className="s2-note">Isi modul dulu.</p> : !shade ? <p className="s2-note">{lat === null ? "Isi lokasi proyek dulu." : "Belum ada benda yang membayangi segmen ini."}</p> : shade.missing.length ? <p className="s2-note">Belum bisa dihitung. Tinggi yang kurang disebut di atas.</p> : <>
           <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
           <Row label="Paling teduh" value={worst} />
@@ -251,7 +251,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           {!over && <button type="button" className="s2-btn is-wide" disabled>Matikan 0 modul</button>}
           <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Simulasi energi per jam memakai bayangan yang sama, kecuali rugi bayangan diisi sendiri di kondisi rugi.</p></>}
       </Fold>}
-      {!starter && <Fold title="Area segmen" state={boxy ? `${num(m.w, 1)} × ${num(m.h, 1)} m` : `posisi ${num(m.x, 1)}; ${num(m.y, 1)} m`}>
+      {!starter && <Fold keep="lf-area" title="Area segmen" state={boxy ? `${num(m.w, 1)} × ${num(m.h, 1)} m` : `posisi ${num(m.x, 1)}; ${num(m.y, 1)} m`}>
         <div className="s2-form-2">
           {boxy && <>
           <NumberField label="Panjang" unit="m" digits={2} min={0} value={m.w} onCommit={(v) => onSize(m.x, m.y, v, m.h)} />

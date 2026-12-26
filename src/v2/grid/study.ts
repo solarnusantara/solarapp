@@ -331,7 +331,15 @@ function unknown(s: Study): boolean {
 }
 
 /** The study of a stored project, the one call the screen, the sheets and the document list share. */
-export const studyOf = (design: StudioDesign, layout: SavedLayout | null): Study | null => study({ design, load: loadOf(layout) });
+const seen = new WeakMap<StudioDesign, { layout: SavedLayout | null; study: Study | null }>();
+/** The same design is asked by the screen, the sheets and the list of limits; it is worked out once. */
+export function studyOf(design: StudioDesign, layout: SavedLayout | null): Study | null {
+  const had = seen.get(design);
+  if (had && had.layout === layout) return had.study;
+  const made = study({ design, load: loadOf(layout) });
+  seen.set(design, { layout, study: made });
+  return made;
+}
 
 /** Twenty-four hours of one day. The flow shown is at the highest source voltage with the capacitor bank on; `range`
  * covers every reading of the supply, both source voltages and the capacitor, as the cases do. */

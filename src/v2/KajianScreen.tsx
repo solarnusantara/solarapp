@@ -78,7 +78,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
   // What was missing, and whether there was a result, when this project's study opened: the page keeps that shape.
   const seen = useRef<{ project?: string; held: Held; solved: boolean } | null>(null);
 
-  if (!study) return <Screen label="Kajian PLN"><Title>Kajian PLN</Title><Empty title="Belum ada inverter di desain" body="Gambar modul di layout lebih dulu. Kajian dihitung dari desain itu, tanpa diketik ulang." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka layout</button>} /></Screen>;
+  if (!study) return <Screen label="Kajian PLN"><Title>Kajian PLN</Title><Empty title={design.micro ? "Belum dihitung untuk mikroinverter" : "Belum ada inverter di desain"} body={design.micro ? "Kajian di sini memakai data inverter string. Untuk mikroinverter, minta kajian ke ahli dan lampirkan di Data lapangan." : "Gambar modul di layout lebih dulu. Kajian dihitung dari desain itu, tanpa diketik ulang."} action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka layout</button>} /></Screen>;
 
   const reqs = requirements(study, site, design.dcKwp ?? 0, !!data.load), asked = reqs.filter((r) => r.asked), shown = asked.length ? asked : reqs.filter((r) => r.id !== "stab");
   const missing = missingOf(shown, study, site, !!data.load);

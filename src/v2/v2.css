@@ -776,7 +776,7 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .lf-sum{display:flex;flex-direction:column;gap:4px;font-size:12px}.lf-sum p{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin:0;color:var(--text-2)}.lf-sum b{color:var(--text)}
 .lf-seg>.s2-group>summary{height:auto;min-height:28px;padding:0;color:var(--text-2);font-size:12px}.lf-seg>.s2-group i:empty::after{content:"belum diisi"}
 .lf-seg>.s2-fold>summary{min-height:28px}.lf-seg>.s2-group>*+*,.gb-side .s2-fold>.s2-section{margin-top:10px}
-.lf-seg>.s2-fold>summary span,.gb-side>.s2-fold>summary span{flex:0 1 62%;text-align:right}
+.lf-seg>.s2-fold>summary h2,.gb-side>.s2-fold>summary h2{flex:none;white-space:nowrap}.lf-seg>.s2-fold>summary span,.gb-side>.s2-fold>summary span{flex:1;min-width:0;text-align:right}
 .gb-waits{display:flex;flex-direction:column;gap:8px}.gb-waits>h2{margin:0;font:600 13px/18px "DM Sans",sans-serif}.gb-waits>h2.is-warn{color:var(--warn)}
 .gb-end{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
 .gb-side .gb-pick{display:grid;gap:8px}

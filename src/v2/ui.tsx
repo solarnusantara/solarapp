@@ -32,8 +32,9 @@ export const Section = ({ title, end, className, children }: { title: string; en
 );
 
 /** A section for things not every project needs: closed it still says what is set in it, and it opens by itself when something is wrong. */
-export const Fold = ({ title, state, alert, warn = alert, children }: { title: string; state?: string; alert?: boolean; /** Coloured, but left closed. */ warn?: boolean; children: ReactNode }) => (
-  <details className="s2-section s2-fold" open={alert || undefined}><summary><h2>{title}</h2>{state && <span className={warn ? "is-warn" : undefined}>{state}</span>}<ChevronDown size={14} aria-hidden="true" /></summary>{children}</details>
+const leftOpen = new Set<string>();
+export const Fold = ({ title, state, alert, warn = alert, keep, children }: { title: string; /** Remembers under this name that it was opened, for a panel that is drawn anew per object. */ keep?: string; state?: string; alert?: boolean; /** Coloured, but left closed. */ warn?: boolean; children: ReactNode }) => (
+  <details className="s2-section s2-fold" open={alert || (keep && leftOpen.has(keep)) || undefined} onToggle={keep ? (e) => { if (e.currentTarget.open) leftOpen.add(keep); else leftOpen.delete(keep); } : undefined}><summary><h2>{title}</h2>{state && <span className={warn ? "is-warn" : undefined}>{state}</span>}<ChevronDown size={14} aria-hidden="true" /></summary>{children}</details>
 );
 
 export const Row = ({ label, value, tone }: { label: ReactNode; value: ReactNode; tone?: Tone }) => (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import type { Project } from "../api";
 import type { ElectricalDesignConfig } from "../electricalEngine";
@@ -14,6 +14,7 @@ import { reportMeta } from "./report";
 import { loadUsedComponents } from "../catalogSearch";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import type { ConditionSetSettings } from "../gisSolarService";
+import { overLimits } from "./overLimits";
 import { collectWarnings, type Warning } from "./warnings";
 import { ruleWarnings } from "./roof/warn";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
@@ -70,6 +71,7 @@ export function selfUseFor(e: Energy, engine: EngineResultSummary | null, sim: a
   return selfUse(sim.hourlyAcKwh.map((v) => v * f), sim.utcOffsetH, file);
 }
 
+const NONE: Warning[] = [];
 export function useStudioData(project: Project | null, active: string): StudioData {
   const id = project?.id ?? null;
   const catalogVersion = useCatalogVersion();
@@ -180,9 +182,12 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   }, [forReport, load?.id, loadFile, engineEnergy, engineResult, sim, key]);
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
+  // The full look at every limit takes a tenth of a second on a large roof, so typing and drawing go first.
+  const looked = useDeferredValue(useMemo(() => ({ id, settled, design, layout: layout.data }), [id, settled, design, layout.data]));
+  const over = useMemo(() => (looked.id && looked.settled ? overLimits(looked.design, looked.layout) : []), [looked]), overHere = looked.id === id ? over : NONE;
   const warnings = useMemo(
-    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design)] : []),
-    [id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
+    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design), ...overHere] : []),
+    [overHere, id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
   );
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {
