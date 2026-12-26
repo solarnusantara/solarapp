@@ -1,5 +1,5 @@
 // Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
-import { around, spin, type TurnedBox } from "../pv/turned";
+import { around, corners, spin, type TurnedBox } from "../pv/turned";
 import { cablePath } from "../pv/cableRoute";
 import { firstPin, type NamedPin } from "./pins";
 import { grow, outlineOf, radiusOf, setbackOf, type Shaped } from "../pv/shape";
@@ -9,6 +9,7 @@ import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
 import { mountingInputs, pointOn, railLayout, purlinLines, toPlan } from "./mounting";
 import { onRoof } from "../pv/slope";
+import { offModules } from "./roof/omit";
 import { toDxf } from "./cad/dxfOut";
 import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
 import { emit, extentOf, worldOf } from "./draw/emit";
@@ -55,6 +56,8 @@ export interface Plan {
   box: Rect;
   /** `box` plus obstacles, roof edges and equipment standing beside the array: what a sheet with equipment has to show. */
   view: Rect;
+  /** Switched-off modules: drawn hatched, counted nowhere. */
+  off?: Rect[];
   /** Draw the modules of this block only. */
   only?: number;
   /** Free drawing of the drafter: lines, notes, dimensions. */
@@ -112,7 +115,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
   const purlins = d.ground ? [] : [...new Set(inputs.roofs?.values() ?? [])].flatMap((f) => purlinLines(f).map(([a, b]) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
-  return { draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {
@@ -126,11 +129,19 @@ export interface LayoutParts {
   site: Array<{ x: number; y: number }> | null;
   obstacles: Array<Rect & Pick<Shaped, "shape" | "pts" | "clearMm"> & { label?: string; heightM?: number; visible?: boolean }>;
   walkways: Array<Rect & { label?: string; visible?: boolean }>;
+  off?: Rect[];
   lines?: RoofLine[];
   draw?: World;
 }
 /** Drawing layer of each kind of line. */
 export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL" } as const satisfies Record<LineKind, Layer>;
+/** A switched-off module: its outline and hatching, on a layer of its own. */
+export function hatched(p: Pen, b: Rect) {
+  const c = corners(b), at = (i: number, f: number) => ({ x: c[i].x + (c[(i + 1) % 4].x - c[i].x) * f, y: c[i].y + (c[(i + 1) % 4].y - c[i].y) * f });
+  p.mLine("MODUL_MATI", c, true);
+  for (const f of [0.25, 0.5, 0.75]) { p.mLine("MODUL_MATI", [at(0, f), at(3, 1 - f)]); p.mLine("MODUL_MATI", [at(1, f), at(2, 1 - f)]); }
+  p.mLine("MODUL_MATI", [c[1], c[3]]);
+}
 /** An obstacle in its real shape, with its free strip as a dashed line around it. */
 export function obstacleShape(p: Pen, l: Layer, k: Shaped) {
   if (k.shape === "circle") {
@@ -148,6 +159,7 @@ export function layoutDxf(p: LayoutParts): string {
   if (p.site && p.site.length > 2) o.shape("BATAS_AREA", p.site);
   for (const a of p.areas) { o.shape("SEGMEN", a.pts); o.text(Math.min(...a.pts.map((q) => q.x)), Math.min(...a.pts.map((q) => q.y)) - 300, `${a.name}, ${a.modules} modul`, { h: 600, l: "SEGMEN" }); }
   for (const m of p.modules) o.mBox("PV_MODUL", m);
+  for (const m of p.off ?? []) hatched(o, m);
   for (const k of p.obstacles.filter(shown)) { obstacleShape(o, "PENGHALANG", k); o.text(k.x, k.y - 150, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, { h: 300, l: "PENGHALANG" }); }
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
   for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }

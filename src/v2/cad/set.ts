@@ -104,10 +104,11 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     id: "layout", no: "PV-001", title: "Tata letak modul", kind: "layout",
     table: { title: "Blok modul", widths: [0.07, 0.09, 0.12, 0.12, 0.13, 0.23, 0.11, 0.13], head: ["Blok", "Modul", "kWp", "Kemiringan", "Azimut", "Ukuran modul (mm)", "Celah (mm)", "Tepi bebas (mm)"], notes: [],
       rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), b.setbackRange ? `${num(b.setbackRange[0])} sampai ${num(b.setbackRange[1])}` : num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
-    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
+    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...(plan.off?.length ? [{ l: "MODUL_MATI", as: "cross", t: "Modul dimatikan, tidak dihitung" } as Sign] : []), ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
     notes: [
       ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
       d.ground ? "Meja digambar sebesar ukuran datasheet. Lebar meja di tanah dan jarak bebasnya ada di tabel potongan." : flat ? "Blok lama digambar sebesar ukuran datasheet, belum dipendekkan oleh kemiringan." : "Denah adalah proyeksi datar. Modul di bidang miring tampak lebih pendek dari ukuran datasheetnya.",
+      ...(plan.off?.length ? [`${num(plan.off.length)} modul diarsir dimatikan: tidak masuk jumlah, string, maupun daftar material.`] : []),
       ...(d.coords ? [`Titik proyek ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : []),
       `Modul ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}.`,
       ...(plan.away ? [`${plan.away} penghalang atau jalur jalan lebih dari 5 m di luar array tidak digambar.`] : []),

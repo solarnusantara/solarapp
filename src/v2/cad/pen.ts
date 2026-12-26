@@ -9,7 +9,7 @@ export interface Pt { x: number; y: number }
 export const LAYERS = {
   BINGKAI: { pen: 0.7, aci: 7 }, KOP: { pen: 0.35, aci: 7 }, KOP_TIPIS: { pen: 0.18, aci: 8 }, TEKS: { pen: 0.25, aci: 7 },
   UKURAN: { pen: 0.18, aci: 2 }, BATAS_AREA: { pen: 0.35, aci: 6, dash: [8, 1.5, 1.5, 1.5, 1.5, 1.5] }, SEGMEN: { pen: 0.5, aci: 7 }, PENGHALANG: { pen: 0.35, aci: 1 }, JALUR_JALAN: { pen: 0.18, aci: 1, dash: [2.5, 1.2] },
-  PV_MODUL: { pen: 0.18, aci: 5 }, PV_BLOK: { pen: 0.35, aci: 7 }, STRING: { pen: 0.35, aci: 4 }, SISA_MODUL: { pen: 0.35, aci: 1 },
+  PV_MODUL: { pen: 0.18, aci: 5 }, MODUL_MATI: { pen: 0.13, aci: 8 }, PV_BLOK: { pen: 0.35, aci: 7 }, STRING: { pen: 0.35, aci: 4 }, SISA_MODUL: { pen: 0.35, aci: 1 },
   REL: { pen: 0.35, aci: 4 }, TIANG: { pen: 0.35, aci: 30 }, DUDUKAN: { pen: 0.25, aci: 30 },
   INVERTER: { pen: 0.5, aci: 7 }, KABEL_AC: { pen: 0.5, aci: 1 }, KABEL_DC: { pen: 0.35, aci: 4 }, PE: { pen: 0.35, aci: 3, dash: [5, 1.2, 1, 1.2] }, BONDING: { pen: 0.35, aci: 3 },
   TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },

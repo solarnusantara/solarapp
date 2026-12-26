@@ -1,5 +1,5 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, obstacleShape, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, hatched, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { emit, extentOf } from "../draw/emit";
@@ -31,6 +31,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   const units = kind === "string" || kind === "cable" || kind === "earth";
   if (kind === "layout" && plan.site) p.mLine("BATAS_AREA", plan.site, true);
   for (const m of plan.modules) if (plan.only === undefined || m.block === plan.only) p.mBox("PV_MODUL", m, kind === "string" ? TINTS[m.inverter % TINTS.length] : "#fff");
+  for (const m of plan.only === undefined ? plan.off ?? [] : []) hatched(p, m);
   // After the modules: an outline under them would seem to stop where two areas meet.
   for (const b of plan.blocks) if (b.outline.length > 2) p.mLine("SEGMEN", b.outline, true);
   for (const k of plan.keepouts) {
