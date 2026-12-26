@@ -6,7 +6,8 @@ export interface HistoryState<T> {
   index: number;
 }
 
-export const HISTORY_LIMIT = 30;
+/** 200 steps of a 2,000 module plant hold about 47 MB when every step moves every module. */
+export const HISTORY_LIMIT = 200;
 
 /** Pushes a snapshot after the current index and drops the oldest entries beyond the limit. */
 export function pushSnapshot<T>(history: readonly T[], index: number, entry: T, limit = HISTORY_LIMIT): HistoryState<T> {

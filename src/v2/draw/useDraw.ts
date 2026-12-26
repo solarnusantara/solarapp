@@ -2,6 +2,7 @@
 // PVLayout owns the roof and the undo steps; it takes each change through `commit`.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displacement, type Command } from "../commands";
+import { endEdit, startEdit, stamp } from "./blocks";
 import { extentOf } from "./emit";
 import { shift } from "./geom";
 import { outlineOf, ringOf, stateOf } from "./items";
@@ -77,7 +78,7 @@ export function useDraw(a: DrawArgs) {
     if (out.error) latest.current.notify(out.error);
     if (out.change) {
       const { select, modules, note, objects, blocks, layers, styles, segments, obstacles, walkways } = out.change;
-      if (objects || blocks || layers || styles || segments || obstacles || walkways) { if (!latest.current.commit(out.change, committed.current)) { setState(null); return; } committed.current = true; }
+      if (objects || blocks || layers || styles || segments || obstacles || walkways) { if (!latest.current.commit(stamp(latest.current.world, out.change), committed.current)) { setState(null); return; } committed.current = true; }
       if (select) setSel(select);
       if (modules?.length) latest.current.pickModules?.(modules);
       if (note) latest.current.notify(note);
@@ -109,6 +110,17 @@ export function useDraw(a: DrawArgs) {
   /** Takes back the last point of the command in progress. False when ordinary undo should do it. */
   const undoPoint = (): boolean => { const before = state && back(state); if (before) setState(before); return !!before; };
   const commitChange = (c: Change) => { committed.current = false; apply({ state, change: c }); };
+
+  /** Opens the symbol of one insert for drawing in it; `keep` null means open it. */
+  const symbolEdit = (keep: boolean | null) => {
+    const w = latest.current.world, one = chosen.length === 1 && chosen[0].k === "o" ? w.drawObjects[chosen[0].id] : undefined;
+    const done = keep === null ? (one?.t === "insert" ? startEdit(w, one) : null) : endEdit(w, keep);
+    if (!done) return latest.current.notify("Pilih satu simbol buatan sendiri lebih dulu.");
+    if ("why" in done) return latest.current.notify(done.why);
+    setState(null); committed.current = false;
+    // Ending writes the symbol itself, so its pieces are not marked again.
+    if (latest.current.commit(done, false) && done.select) setSel(done.select);
+  };
 
   // A tool of the layout screen takes over.
   useEffect(() => { if (a.otherTool) { setState(null); last.current = null; } }, [a.otherTool]);
@@ -158,6 +170,8 @@ export function useDraw(a: DrawArgs) {
       cmd("join", "j", "join", "gabung"), cmd("explode", "x", "explode", "pecah"), cmd("match", "ma", "matchprop", "samakan"), cmd("stretch", "s", "stretch", "tarik"),
       cmd("area", "aa", "luas"), cmd("zoom", "zw", "perbesar"), cmd("hatch", "arsir", "bh"),
       cmd("break", "br", "break", "putus"), cmd("chamfer", "cha", "chamfer"), cmd("lengthen", "len", "lengthen", "panjang"), cmd("wipeout", "wipeout", "penutup", "mask"),
+      { label: "Ubah isi simbol", names: ["refedit", "ubahisi"], run: () => symbolEdit(null) },
+      { label: "Simpan isi simbol", names: ["refclose", "simpanisi"], run: () => symbolEdit(true) },
       cmd("table", "tb", "table", "tabel"), cmd("schedule", "eattext", "attext", "daftar"), cmd("lasso", "lasso", "laso", "wp"), cmd("fence", "fence", "pagar", "cp"),
       // With drawn objects chosen these letters mean the CAD command, else what the layout screen uses them for.
       { label: "Skala objek gambar, atau skala draft", names: ["sc", "scale", "skala"], run: (text) => (!chosen.length && sc ? sc.run(text) : run("scale")) },
@@ -169,7 +183,7 @@ export function useDraw(a: DrawArgs) {
   };
 
   return {
-    state, sel: chosen, setSel, run, paste, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
+    state, sel: chosen, setSel, symbolEdit, run, paste, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
     repeat: () => { if (!last.current) return false; run(last.current); return true; },
     repeatTool: () => latest.current.repeatTool?.(), notify: (t: string) => latest.current.notify(t),
     measure: (r: Ref) => measureText(ctx(), r),

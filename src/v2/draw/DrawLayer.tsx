@@ -45,10 +45,10 @@ const Shapes = memo(function Shapes({ world, list, u, px }: { world: World; list
   const groups = new Map<string, { color: string; line: LineType; px: number; mm?: number; lines: string; fills: string; soft: string }>(), texts: Array<{ p: Extract<Prim, { k: "text" }>; color: string; key: string }> = [];
   let masks = "";
   for (const o of list) {
-    const l = layerOf(world, o.layer), line = o.t === "dim" ? "solid" : o.line ?? l.line, weight = o.weight ?? l.weight, wide = o.t === "line" ? o.width : undefined, key = `${l.color}|${line}|${weight}|${wide}`;
+    const l = layerOf(world, o.layer), line = o.t === "dim" ? "solid" : o.line ?? l.line, weight = o.weight ?? l.weight, wide = o.t === "line" ? o.width : undefined, color = o.color ?? l.color, key = `${color}|${line}|${weight}|${wide}`;
     let g = groups.get(key);
     // A quarter of a millimetre on paper is the ordinary line here.
-    if (!g) groups.set(key, (g = { color: cssOf(l.color), line, px: weight ? Math.max(0.8, weight * 5.6) : 1.4, mm: wide || undefined, lines: "", fills: "", soft: "" }));
+    if (!g) groups.set(key, (g = { color: cssOf(color), line, px: weight ? Math.max(0.8, weight * 5.6) : 1.4, mm: wide || undefined, lines: "", fills: "", soft: "" }));
     prims(o, world, u).forEach((p, i) => {
       if (p.k === "text") texts.push({ p, color: g!.color, key: `${o.id}:${i}` });
       else if (p.k === "circle") { if (p.fill) g!.fills += ring(p.c, p.r); else g!.lines += ring(p.c, p.r); }
@@ -342,7 +342,7 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
     </g>
     {host && createPortal(
       <div className="s2-draft" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-        {now && (kind || typed || ghost?.text) && <div className="s2-dyn" style={{ left: now.x + 18, top: now.y + 18 }}>
+        {now && (kind || typed || ghost?.text) && <div className="s2-dyn" style={{ left: now.x + 18, top: host && now.y > host.clientHeight - 150 ? now.y - 44 : now.y + 18, zIndex: 3 }}>
           {kind && <span>{SNAPS.find((s) => s[0] === kind)![1]}</span>}
           {typed ? <b className="is-typed">{typed}<i /></b> : ghost && "text" in ghost && ghost.text && <b>{ghost.text}</b>}
         </div>}
@@ -354,7 +354,7 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
             <textarea className="s2-input s2-draw-text" name="text" rows={state.cmd === "block" ? 1 : 3} autoFocus onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") draw.cancel(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} />
           </label>
           <div><button type="submit" className="s2-btn is-primary">Pakai</button><button type="button" className="s2-btn" onClick={draw.cancel}>Batal</button></div>
-        </form> : state && <p className="s2-prompt" role="status"><b>{NAMES[state.cmd]}.</b> {once ? `Sekali menempel: ${SNAPS.find((k) => k[0] === once)![1]}. ` : ""}{prompt(state)}{typed && <> <kbd>{typed}</kbd></>}</p>}
+        </form> : state && <p className="s2-prompt" style={host && host.clientWidth < 600 ? { bottom: 108 } : undefined} role="status"><b>{NAMES[state.cmd]}.</b> {once ? `Sekali menempel: ${SNAPS.find((k) => k[0] === once)![1]}. ` : ""}{prompt(state)}{typed && <> <kbd>{typed}</kbd></>}</p>}
       </div>, host)}
   </>;
 }

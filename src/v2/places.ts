@@ -14,6 +14,7 @@ const PLACES: Place[] = [
   { label: "Lapisan gambar", to: "layout", press: draw, at: "Lapisan", words: "layer warna jenis garis linetype lineweight" },
   { label: "Gaya teks dan ukuran", to: "layout", press: draw, at: "Gaya teks dan ukuran", words: "text style dimension dimstyle" },
   { label: "Menempel ke titik dan kisi", to: "layout", press: draw, at: "Menempel ke titik", words: "snap osnap grid ortho tracking" },
+  { label: "Simbol dan blok", to: "layout", press: draw, at: "Simbol untuk disisipkan", words: "block library blok simbol refedit" },
   { label: "Pilih banyak objek", to: "layout", press: draw, at: "Pilih banyak", words: "laso lasso fence filter select similar" },
   { label: "Gambar acuan DXF, DWG atau PDF", to: "layout", press: under, at: "Gambar acuan", words: "xref underlay denah arsitek impor" },
   { label: "Masukkan DXF yang sudah diedit", to: "layout", press: under, at: "Ubahan dari CAD", words: "autocad kembali beda diff" },

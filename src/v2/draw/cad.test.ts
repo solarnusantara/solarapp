@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment as gen } from "../../PVLayout";
 import { toDxf } from "../cad/dxfOut";
 import { Pen } from "../cad/pen";
+import { endEdit, packBlocks, readBlocks, stamp, startEdit } from "./blocks";
+import { paintOf } from "../cad/pen";
 import { arcOf, bulgeThrough, midOf, tangentBulge } from "./arcs";
 import { emit } from "./emit";
 import { dist } from "./geom";
@@ -244,5 +246,54 @@ describe("revisi terbit", () => {
     const w = withObjs({ id: "p", layer: "0", t: "line", pts: [{ x: 0, y: 0 }, { x: 1000, y: 0 }], bulge: [1], width: 50 }, { id: "w", layer: "0", t: "wipe", pts: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }, { id: "d", layer: "0", t: "dim", mode: "aligned", a: { x: 0, y: 0 }, b: { x: 1000, y: 0 }, at: { x: 0, y: -500 }, unit: "m", dp: 2 });
     const ents = dxfOf(w).ents, back = decode(JSON.parse(JSON.stringify(encode(ents))));
     expect(back.map((e) => [e.w, e.wide, (e as any).wipe, (e as any).raw?.bulge, (e as any).dim?.dp])).toEqual(ents.map((e) => [e.w, e.wide, (e as any).wipe, (e as any).raw?.bulge, (e as any).dim?.dp]));
+  });
+});
+
+describe("A55 isi simbol sendiri", () => {
+  const block = { id: "blk", name: "Kotak", objects: [{ id: "a", layer: "0", t: "line" as const, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }, { id: "c", layer: "0", t: "circle" as const, c: { x: 0, y: 0 }, r: 50 }] };
+  const ins = (id: string, x: number, rot = 0, scale = 1) => ({ id, layer: "0", t: "insert" as const, block: "blk", at: { x, y: 0 }, rot, scale });
+  const apply = (w: World, c: any): World => ({ ...w, ...patchDrawing(w, c) });
+  const start = (): World => ({ ...withObjs(ins("i", 1000, 90, 2), ins("j", 5000)), drawBlocks: { blk: block } });
+  it("diubah di tempat, semua salinan ikut, yang dibuka kembali ke tempatnya", () => {
+    let w = start();
+    w = apply(w, startEdit(w, w.drawObjects.i as any));
+    const parts = Object.values(w.drawObjects).filter((o) => o.part);
+    expect(parts).toHaveLength(2);
+    expect((parts.find((o) => o.t === "circle") as any).r).toBe(100);
+    // A new line drawn while it is open belongs to the symbol.
+    w = apply(w, stamp(w, { objects: { n: { id: "n", layer: "0", t: "line", pts: [{ x: 1000, y: 0 }, { x: 1000, y: 400 }] } } }));
+    w = apply(w, endEdit(w, true));
+    expect(Object.keys(w.drawObjects).sort()).toEqual(["i", "j"]);
+    expect(w.drawObjects.i).toEqual(ins("i", 1000, 90, 2));
+    expect(w.drawBlocks.blk.objects).toHaveLength(3);
+    expect((w.drawBlocks.blk.objects.find((o) => o.t === "circle") as any).r).toBe(50);
+    expect((w.drawBlocks.blk.objects.at(-1) as any).pts).toEqual([{ x: 0, y: 0 }, { x: 200, y: 0 }]);
+  });
+  it("batal tidak mengubah apa pun, dan bentuk tersimpan tetap sah", () => {
+    let w = start();
+    w = apply(w, startEdit(w, w.drawObjects.i as any));
+    expect(readDrawing(JSON.parse(JSON.stringify(w))).drawObjects).toEqual(JSON.parse(JSON.stringify(w.drawObjects)));
+    w = apply(w, endEdit(w, false));
+    expect(w.drawBlocks.blk).toBe(block);
+    expect(w.drawObjects).toEqual(start().drawObjects);
+  });
+  it("dibawa ke proyek lain lewat berkas", () => {
+    const file = packBlocks({ blk: block });
+    expect(readBlocks(file, {})).toMatchObject({ added: 1, replaced: 0 });
+    const got = readBlocks(file, { lain: { id: "lain", name: "kotak", objects: [] } }) as any;
+    expect(Object.keys(got.blocks)).toEqual(["lain"]);
+    expect(readBlocks("bukan", {})).toHaveProperty("why");
+  });
+});
+
+describe("A43 warna per objek", () => {
+  it("sampai ke lembar, DXF (kode 62) dan revisi; tanpa warna tetap ikut lapisan", () => {
+    const w = withObjs({ id: "a", layer: "0", t: "line", color: 1, pts: [{ x: 0, y: 0 }, { x: 1000, y: 0 }] }, { id: "b", layer: "0", t: "line", pts: [{ x: 0, y: 500 }, { x: 1000, y: 500 }] });
+    const { ents, dxf } = dxfOf(w);
+    expect(ents.map((e) => e.aci)).toEqual([1, undefined]);
+    const lines = dxf.slice(dxf.indexOf("ENTITIES")).split(/\r\n0\r\n(?=[A-Z])/).filter((part) => part.startsWith("LINE\r\n")).map((part) => part.replace(/\r\n/g, "|"));
+    expect(lines.map((l) => l.includes("|62|1|"))).toEqual([true, false]);
+    expect(decode(encode(ents)).map((e) => e.aci)).toEqual([1, undefined]);
+    expect([paintOf("GAMBAR", true, 1), paintOf("GAMBAR", false, 1), paintOf("GAMBAR", true, 7)]).toEqual(["#c00000", "#111111", "#111111"]);
   });
 });

@@ -27,9 +27,9 @@ export const inkOf = (name: Layer): string => { const l = LAYERS[name]; return "
 
 /** The same layers in colour: the CAD colour of each, dark enough for white paper. */
 const ON_PAPER: Record<number, string> = { 1: "#c00000", 2: "#8a5a00", 3: "#1b7f2a", 4: "#00707c", 5: "#1f4fbf", 6: "#8e24aa", 7: "#111111", 8: "#6b6b6b", 30: "#b45309" };
-export const paintOf = (name: Layer, colour?: boolean): string => (colour && !("ink" in LAYERS[name]) ? ON_PAPER[LAYERS[name].aci] : inkOf(name));
+export const paintOf = (name: Layer, colour?: boolean, aci?: number): string => (colour && !("ink" in LAYERS[name]) ? ON_PAPER[aci ?? LAYERS[name].aci] ?? ON_PAPER[7] : inkOf(name));
 
-export type Ent = { /** What it stands for in the design, so a click on the sheet finds it on the roof. Never exported. */ ref?: string; /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number; /** Line width in mm of paper instead of the layer's (the width of the box for an image); `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
+export type Ent = { /** What it stands for in the design, so a click on the sheet finds it on the roof. Never exported. */ ref?: string; /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** A colour of its own, an AutoCAD number. */ aci?: number; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number; /** Line width in mm of paper instead of the layer's (the width of the box for an image); `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
   /** A raster picture. `rings` are its outlines, 0 to 1 within the box, for the CAD file, which holds no picture. */
   | { k: "image"; l: Layer; x: number; y: number; w: number; h: number; data: string; name?: string; rings?: number[][] }
   | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
