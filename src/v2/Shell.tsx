@@ -4,10 +4,12 @@ import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircl
 import type { Project, SonusUser } from "../api";
 import { PeerAvatars } from "../collab/Peers";
 import { PROJECT_TYPE, dateTime, num } from "./format";
-import { stepInfo, withApproval, type Approval, type StepState, missingLabel } from "./approval";
+import { stepInfo, withApproval, type Approval, type StepState, openLabel } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { useAccount } from "./account";
-import { Avatar, Menu, WarningList } from "./ui";
+import { Avatar, LevelIcon, Menu, WarningList } from "./ui";
+import { LEVELS, countLabel, ofLevel } from "./warnings";
+import { useTabBadges, type Badge } from "./badges";
 import { Finder } from "./Finder";
 import { KeyList } from "./KeyList";
 import { DualButton } from "./Dual";
@@ -68,7 +70,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
               return (
                 <Fragment key={s.id}>
                   {i > 0 && <span className="s2-steps-line" aria-hidden="true" />}
-                  <button type="button" className={`${on ? "is-on" : ""} is-${info[s.id].state}`} title={`${s.label}: ${STATE[info[s.id].state]}`} aria-current={on ? "step" : undefined} onClick={() => go(s.tabs[0].id)}>
+                  <button type="button" className={`${on ? "is-on" : ""} is-${info[s.id].state}`} title={`${s.label}: ${[STATE[info[s.id].state], openLabel(info[s.id].open)].filter(Boolean).join(", ")}`} aria-current={on ? "step" : undefined} onClick={() => go(s.tabs[0].id)}>
                     <i>{info[s.id].state === "approved" && !on ? <BadgeCheck size={14} aria-hidden="true" /> : i + 1}</i><span>{s.label}</span><span className="s2-sr">, {STATE[info[s.id].state]}</span>
                   </button>
                 </Fragment>
@@ -109,7 +111,8 @@ function StepApproval({ step, data, user }: { step: StepId; data: StudioData; us
   if (data.layoutStatus !== "ok" || !data.session) return null;
   const save = async (a: Approval | null) => setFailed(!(await data.session!.patch((doc) => withApproval(doc as any, step, a) as any)));
   const approve = () => void save({ by: user.name, at: new Date().toISOString(), key });
-  const missing = open > 0 ? `, ${missingLabel(data.warnings.length, open)}` : "";
+  // Out of limits stands apart and last, next to the button that would approve it.
+  const over = openLabel(ofLevel(open, "limit")), rest = openLabel(open.filter((w) => w.level !== "limit")), missing = rest ? `, ${rest}` : "";
   return (
     <div className="s2-approval" role="status">
       {failed ? <span className="is-error">Belum tersimpan. Coba lagi.</span>
@@ -117,6 +120,7 @@ function StepApproval({ step, data, user }: { step: StepId; data: StudioData; us
         : state === "filled" ? <span>Terisi, belum disetujui{missing}</span>
         : state === "changed" ? <span className="is-warn">Berubah sejak disetujui {approval!.by}, {day(approval!.at)}</span>
         : <span><BadgeCheck size={14} aria-hidden="true" />Disetujui {approval!.by}, {day(approval!.at)}{missing}</span>}
+      {over && <span className="s2-level is-limit"><LevelIcon level="limit" />{over}</span>}
       {/* Without a known person there is nobody to put on the approval. */}
       {user.id !== "guest" && (state === "filled" || state === "changed") && <button type="button" className="s2-link" onClick={approve}>{state === "changed" ? "Setujui lagi" : "Setujui"}</button>}
       {user.id !== "guest" && approval && <button type="button" className="s2-link" onClick={() => void save(null)}>Batalkan</button>}
@@ -124,12 +128,30 @@ function StepApproval({ step, data, user }: { step: StepId; data: StudioData; us
   );
 }
 
+/** The number is drawn; its meaning is read out and shown on hover. */
+function TabBadge({ b }: { b: Badge }) {
+  const mark = (kind: "limit" | "missing" | "progress", shown: string, said: string) => (
+    <span className={`s2-badge is-${kind}`} title={said}>{kind === "limit" && <LevelIcon level="limit" size={10} />}<span aria-hidden="true">{shown}</span><span className="s2-sr">, {said}</span></span>
+  );
+  return <>
+    {!!b.limit && mark("limit", String(b.limit), `${b.limit} di luar batas`)}
+    {!!b.missing && mark("missing", String(b.missing), `${b.missing} ${b.missingText ?? "isian kurang"}`)}
+    {b.progress && mark("progress", `${b.progress.done}/${b.progress.total}`, `${b.progress.done} dari ${b.progress.total} isian`)}
+  </>;
+}
+
 export function Tabs({ active, go, data, user }: { active: ModuleId; go: (m: ModuleId) => void; data: StudioData; user: SonusUser }) {
   const step = stepOf(active);
+  const badges = useTabBadges(data, step?.id ?? null, active);
   if (!step) return null;
   return (
     <nav className="s2-tabs" aria-label={`Bagian ${step.label}`}>
-      {step.tabs.map((t) => <button type="button" key={t.id} aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}</button>)}
+      {step.tabs.map((t) => (
+        <Fragment key={t.id}>
+          {t.sep && <span className="s2-tab-sep" aria-hidden="true" />}
+          <button type="button" aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}{badges[t.id] && <TabBadge b={badges[t.id]!} />}</button>
+        </Fragment>
+      ))}
       <StepApproval key={step.id} step={step.id} data={data} user={user} />
       <DualButton active={active} />
     </nav>
@@ -146,13 +168,18 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
   const old = busy && e ? "≈ " : "";
   return (
     <footer className="s2-footer" aria-label="Ringkasan desain">
+      <div className="s2-foot-cells">
       <Cell label="Modul" value={d.modules ? num(d.modules) : "-"} />
       <Cell label="DC" value={num(d.dcKwp, 1)} unit="kWp" />
       <Cell label="AC" value={num(d.solution?.acNameplateKw ?? d.micro?.acKw, 1)} unit="kW" />
       <Cell label="Energi P50" value={old + num(e ? e.p50Kwh / 1000 : null, 1)} unit="MWh/thn" />
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />
-      {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={missingLabel(warnings.length)} button={<><TriangleAlert size={14} aria-hidden="true" />{missingLabel(warnings.length)}</>}><WarningList items={warnings} go={go} /></Menu></div>}
+      </div>
+      {warnings.length > 0 && <div className="s2-foot-warn">{LEVELS.map(({ id }) => {
+        const list = ofLevel(warnings, id);
+        return list.length ? <div key={id} className={`is-${id}`}><Menu label={countLabel(list)} button={<><LevelIcon level={id} /><span className="s2-foot-long">{countLabel(list)}</span><span className="s2-foot-short" aria-hidden="true">{countLabel(list).split(" ").slice(0, 2).join(" ")}</span></>}><WarningList items={list} go={go} /></Menu></div> : null;
+      })}</div>}
       <RoofTypeUndo projectId={data.project?.id ?? null} />
       <div className="s2-foot-end" role="status">
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>

@@ -179,7 +179,7 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
       ...(z.kzt === null || !(z.kzt >= 1) ? ["kzt"] : []), ...coefGaps(z),
     ],
     clamp: [...(z.clampUpliftN === null || z.clampShearN === null || !z.clampSource.trim() ? ["clamp"] : []), ...(combo ? [] : ["clampBasis"])],
-    weight: [...(!m.supportSpacingM ? ["spacing"] : []), ...(m.railKgPerM === null ? ["rail"] : []), ...(kg === null ? ["module"] : [])],
+    weight: [...(!m.supportSpacingM ? ["spacing"] : []), ...(m.railKgPerM == null ? ["rail"] : []), ...(kg === null ? ["module"] : [])],
     blocks: [...(z.ballastKg ? [] : ["blockKg"])],
     capacity: load.capacityKnM2 === null ? ["capacity"] : capacity === null ? ["capSource"] : [],
   };

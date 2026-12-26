@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronDown, Clock, TriangleAlert } from "lucide-react";
-import { capacityClass } from "./cad/documents";
+import { OPTIONAL_SITE, siteProgress } from "./badges";
 import { useDrawings } from "./DrawingsScreen";
 import { inverterRows, protection, serviceCable, serviceText } from "./electrical";
 import { num } from "./format";
@@ -10,7 +10,7 @@ import { PlnAsk } from "./SiteFields";
 import { DOC, type DocKey } from "./grid/require";
 import { studyOf } from "./grid/study";
 import { setPitch } from "./roof/facts";
-import { filled, groupsFor, lapse, migrateSite, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { filled, lapse, migrateSite, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
 import { TextField } from "./SurveyScreen";
@@ -43,14 +43,11 @@ export function GapList({ gaps, go, onHere, title = "Data yang belum ada" }: { g
   );
 }
 
-/** Fields a project can do without, so they do not count as waiting. */
-const OPTIONAL: SiteKey[] = ["iscMaxKa", "iscMinKa", "iscOne", "iscKaAt", "skMaxMva", "skMinMva", "skOne"];
-
 export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const rows = useMemo(() => inverterRows(d), [d]), p = useMemo(() => protection(d, rows, 0), [d, rows]), many = (d.solution?.acPanels.length ?? 1) > 1;
-  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe }), fields = groups.flatMap((g) => g.fields).filter((f) => !OPTIONAL.includes(f.key)), done = fields.filter((f) => filled(site, f.key)).length;
+  const { groups, total, done } = siteProgress(d, layout);
   useEffect(() => {
     if (!wanted) return;
     const at = page.current?.querySelector<HTMLElement>(`[data-key="${wanted}"]`); wanted = null;
@@ -72,7 +69,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   };
   /** Sheets that still wait for a field of this group. */
   const waiting = (keys: SiteKey[]) => [...new Set((set?.sheets ?? []).filter((s) => s.missing.some((m) => m.key && keys.includes(m.key))).map((s) => s.no))];
-  const listed = groups.map((g) => { const f = g.fields.filter((x) => !OPTIONAL.includes(x.key)); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
+  const listed = groups.map((g) => { const f = g.fields.filter((x) => !OPTIONAL_SITE.includes(x.key)); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
   // Opens where the work is, once: filling the last field must not close the group under somebody's hands.
   const [only, setOnly] = useState(false), [first] = useState(() => listed.find((x) => x.have < x.need)?.g.id);
   const isc = rows[0] ? dutyOf(d) : null, service = many ? null : serviceCable(d, rows, p?.incomerA ?? null), bus = p?.ac.find((r) => r.item === "Busbar LVMDP"), open = set?.sheets.filter((s) => s.missing.length).length ?? 0;
@@ -90,7 +87,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   );
   return (
     <Screen label="Data lapangan" side={side}>
-      <Title sub="Data yang hanya bisa datang dari lokasi, PLN, datasheet atau ahli struktur. Yang kosong tidak ditebak." end={<Status tone={done === fields.length ? "ok" : "warn"}>{done} dari {fields.length} isian</Status>}>Data lapangan</Title>
+      <Title sub="Data yang hanya bisa datang dari lokasi, PLN, datasheet atau ahli struktur. Yang kosong tidak ditebak." end={<Status tone={done === total ? "ok" : "warn"}>{done} dari {total} isian</Status>}>Data lapangan</Title>
       <PlnAsk data={data} />
       <div className="gb-tabs s2-site-pick" role="group" aria-label="Isian yang ditampilkan">
         <button type="button" className={only ? undefined : "is-on"} aria-pressed={!only} onClick={() => setOnly(false)}>Semua</button>

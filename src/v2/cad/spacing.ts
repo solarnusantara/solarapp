@@ -26,6 +26,8 @@ export function spacingProblems(d: StudioDesign, pins: Placed[] = d.solution?.in
   }
   return out;
 }
+/** Only the pairs known to be too close; the other lines ask for a size. */
+export const tooClose = (d: StudioDesign): string[] => spacingProblems(d).filter((l) => !l.includes(": isi "));
 export const spacingText = (list: string[]): string => `Ruang bebas: ${list.slice(0, 4).join("; ")}${list.length > 4 ? `; dan ${list.length - 4} lagi` : ""}`;
 /** A row for the automatic checks on the cover, only when something is in the way. */
 export const spacingCheck = (d: StudioDesign, pins: Placed[]) => {

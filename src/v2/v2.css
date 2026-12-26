@@ -473,14 +473,11 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-kit-line>span{flex:1;min-width:0}
 .s2-kit-line small{margin-left:6px;color:var(--warn)}
 .s2-kit-line b{font-weight:500;font-variant-numeric:tabular-nums}
-.s2-string-list{max-height:calc(100vh - 210px);overflow:auto}
-.s2-string-list i.is-ok{color:var(--green)}.s2-string-list i.is-check{color:var(--warn)}.s2-string-list i.is-fail{color:var(--error)}
 .s2-test-ins{display:flex;align-items:flex-end;gap:6px}.s2-test-ins>.s2-field{flex:1;min-width:0}.s2-test-ins>.s2-btn[aria-pressed=true]{border-color:var(--green);color:var(--green)}
 .s2-test-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
 .s2-earth{display:grid;grid-template-columns:minmax(0,1fr) 150px 120px 32px;align-items:end;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}
 .s2-earth>.s2-cell,.s2-earth>.s2-check,.s2-earth>.s2-dim,.s2-earth>.s2-icon{margin-bottom:6px}
 .s2-erp-doc{display:grid;gap:6px;margin-top:10px}
-@media(max-width:1180px){.s2-string-list{max-height:none}}
 @media(max-width:700px){.s2-earth{grid-template-columns:minmax(0,1fr) 32px}.s2-earth>.s2-field{grid-row:2;grid-column:1/-1}.s2-earth>.s2-check,.s2-earth>.s2-dim{grid-row:3;grid-column:1/-1}}
 
 /* account, company and team */
@@ -762,3 +759,64 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-side>[hidden],.s2-side>.s2-swap[hidden]{display:none}.s2-side>.s2-toggle{flex:none}.s2-side .s2-roofmap ul.s2-map-key{flex-direction:column}.s2-map-check{display:block;margin-top:8px;font-size:12px;color:var(--muted)}.s2-side .s2-map-fixes>div{flex-direction:column;align-items:stretch;gap:6px}
 .is-two .s2-rule-chip{top:60px}
 .s2-side .s2-roofmap li.is-fail span,.s2-side .s2-roofmap .s2-map-list span{white-space:normal;overflow-wrap:anywhere}.s2-side .s2-roofmap header{flex-wrap:wrap;gap:4px 12px}
+.s2-not-signed{white-space:nowrap;align-self:flex-start}
+/* Uji string: the table is the only list; its filters and the chosen string */
+.s2-test-form{outline:0;scroll-margin-top:8px}
+.s2-test-chips{display:flex;flex-wrap:wrap;gap:6px}
+.s2-test-chips button{min-height:32px;padding:0 12px;border:1px solid var(--border);border-radius:16px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.s2-test-chips button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--green);color:var(--text)}
+.s2-test-chips button b{font-weight:600}
+.s2-test-chips .is-check.has b{color:var(--warn)}.s2-test-chips .is-fail.has b{color:var(--error)}
+.sv2 .s2-table tr:has([aria-current=true]) td{background:var(--accent-soft)}.sv2 .s2-table tr:has([aria-current=true]) td:first-child{box-shadow:inset 3px 0 var(--green)}
+@media(pointer:coarse){.s2-test-chips button{min-height:40px}}
+/* Atap dan modul and Gambar: a calmer right panel */
+.lf-seg,.gb-side{display:flex;flex-direction:column;gap:14px;min-width:0}.lf-seg{gap:6px}.lf-seg>.s2-section{gap:4px}.s2-swap:has(>.lf-seg){gap:8px}.s2-cad>.s2-side:has(.lf-seg){gap:8px;padding:12px}
+.lf-warn{display:flex;flex-direction:column;gap:6px}.lf-warn p{margin:0}
+.lf-links{display:flex;flex-wrap:wrap;gap:4px 12px}
+.lf-sum{display:flex;flex-direction:column;gap:4px;font-size:12px}.lf-sum p{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin:0;color:var(--text-2)}.lf-sum b{color:var(--text)}
+.lf-seg>.s2-group>summary{height:auto;min-height:28px;padding:0;color:var(--text-2);font-size:12px}.lf-seg>.s2-group i:empty::after{content:"belum diisi"}
+.lf-seg>.s2-fold>summary{min-height:28px}.lf-seg>.s2-group>*+*,.gb-side .s2-fold>.s2-section{margin-top:10px}
+.lf-seg>.s2-fold>summary h2,.gb-side>.s2-fold>summary h2{flex:none;white-space:nowrap}.lf-seg>.s2-fold>summary span,.gb-side>.s2-fold>summary span{flex:1;min-width:0;text-align:right}
+.gb-waits{display:flex;flex-direction:column;gap:8px}.gb-waits>h2{margin:0;font:600 13px/18px "DM Sans",sans-serif}.gb-waits>h2.is-warn{color:var(--warn)}
+.gb-end{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+.gb-side .gb-pick{display:grid;gap:8px}
+/* beban struktur: verdict, what is missing, results per roof */
+.ld-verdict{margin:0;padding:10px 14px;border:1px solid currentColor;border-radius:8px;font-size:14px;font-weight:600;line-height:20px}
+.sv2 .ld-verdict.is-ok,.sv2 .ld-line.is-ok{color:var(--green)}.sv2 .ld-line.is-error{color:var(--error)}.sv2 .ld-verdict.is-error{color:var(--error)}
+.ld-line{margin:0;font-size:13px;line-height:20px}.ld-line button{margin-left:8px}
+.ld-gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px 24px;align-items:start}
+.ld-gaps ul{margin:0;padding:0;list-style:none}
+.ld-gaps li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;padding:6px 0;border-top:1px solid var(--border);font-size:13px}
+.ld-gaps li>span{flex:1;min-width:0}.ld-gaps li>div{flex-basis:100%}
+.sv2 .ld-results th[scope=row]{position:sticky;left:0;z-index:1;width:30%;min-width:120px;background:var(--main);color:var(--text);font-size:13px;white-space:normal;text-align:left;border-bottom:1px solid var(--border);padding:7px 12px}
+.sv2 .ld-results td{min-width:150px;vertical-align:top}.ld-results td>span,.ld-results td>small{display:block}.ld-results td>small{color:var(--muted);font-size:12px}
+@media(max-width:700px){.s2-title:has(>.s2-not-signed){flex-wrap:wrap}}
+/* Shell: warning levels */
+.s2-warnings svg.s2-level-icon.is-limit,.s2-level-icon.is-limit{color:var(--error)}.s2-level-icon.is-note,.s2-level-icon.is-missing{color:var(--warn)}
+.s2-warn-group.is-limit h2,.s2-level.is-limit{color:var(--error)}.s2-level.is-note,.s2-level.is-missing{color:var(--warn)}
+.s2-warnings small.s2-level{display:block;font-size:12px}
+.s2-warn-group+.s2-warn-group{margin-top:12px}
+/* The lists open from the left edge of the three buttons, so the last one does not run off the screen. */
+.s2-foot-warn{gap:4px;flex:none;position:relative}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+.s2-foot-warn .is-limit .s2-menu-btn{color:var(--error)}
+.s2-foot-cells{display:contents}
+@media(max-width:1500px){.s2-footer:has(.s2-foot-warn) .s2-foot-cell{gap:4px;padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-end{padding:0 8px}.s2-footer:has(.s2-foot-warn) .s2-foot-warn{padding:0 4px;gap:0}}
+/* A phone shows the warnings first, on a line of their own, with their list above the whole bar. */
+@media(max-width:860px){.s2-footer{flex:none;flex-wrap:wrap;overflow:visible;position:relative}.s2-foot-cells{display:flex;flex:1 0 100%;min-height:36px;overflow-x:auto}.s2-foot-warn{order:-1;flex:1 0 100%;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--border)}.s2-foot-warn .s2-menu{position:static}.s2-foot-warn .s2-menu-btn{min-height:40px;padding:0 4px}.s2-foot-warn .s2-menu-list{left:8px;right:8px;width:auto}.s2-foot-end{min-height:28px;margin-left:0}}
+/* Shell: tab badges and dividers */
+.s2-tab-sep{flex:none;align-self:center;width:1px;height:18px;margin:0 6px;background:var(--border-strong)}
+.s2-badge{display:inline-flex;align-items:center;gap:3px;min-width:16px;margin-left:5px;padding:0 4px;border-radius:8px;font-size:11px;line-height:16px;justify-content:center;vertical-align:1px}
+.s2-badge.is-limit{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent)}.s2-badge.is-missing{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}.s2-badge.is-progress{padding:0;color:var(--muted)}
+.s2-badge+.s2-badge{margin-left:3px}
+@media(max-width:1400px){.s2-tabs>button{padding:0 9px}.s2-tab-sep{margin:0 3px}.s2-approval{gap:8px;padding-left:12px}}
+/* BoQ: category chips and the origin of a quantity under its name */
+.s2-catchips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-catchips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.sv2 .s2-catchips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-catchips i{font-style:normal;color:var(--muted);margin-left:2px}
+.sv2 .s2-boq small.is-need{color:var(--warn)}
+@media(max-width:700px){.sv2 .s2-bill{min-width:520px}}
+@media(pointer:coarse){.sv2 .s2-catchips button{min-height:44px}}
+/* tidy-up after the calm screens: phone footer in two rows, narrow titles, icon beside its word */
+.ld-results td>.s2-check{display:flex}
+.s2-foot-short{display:none}
+@media(max-width:860px){.s2-foot-warn{flex-wrap:nowrap;overflow-x:auto;position:static;min-height:44px}.s2-foot-warn .is-note .s2-foot-long,.s2-foot-warn .is-missing .s2-foot-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s2-foot-warn .is-note .s2-foot-short,.s2-foot-warn .is-missing .s2-foot-short{display:inline}.s2-foot-end:not(:has(.s2-spin,.s2-link)){display:none}}
+@media(max-width:600px){.s2-title{flex-wrap:wrap}.s2-title>div:first-child{flex:1 1 220px}}
