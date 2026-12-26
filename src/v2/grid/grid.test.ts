@@ -44,7 +44,7 @@ describe("load flow", () => {
   });
 });
 
-describe("short circuit, the same numbers as the engine", () => {
+describe("short circuit", () => {
   const z = trafoZ({ kva: 1000, ukPct: 6, volts: 400 });
   // K_T = 0,95·1,05 / (1 + 0,6·0,06) on the transformer's own per unit reactance.
   const kt = 0.9975 / 1.036;
@@ -54,7 +54,7 @@ describe("short circuit, the same numbers as the engine", () => {
     expect(r.get("t")!.ik3).toBeCloseTo((1.05 * 400) / (Math.sqrt(3) * 0.0096 * kt) / 1000, 6);
     expect(r.get("s")!.ik3).toBeNull();
   });
-  it("adds 100 m of 16 mm² copper as the engine does", () => {
+  it("adds 100 m of 16 mm² copper to the transformer", () => {
     const r = shortCircuits([{ id: "s", parent: null }, { id: "t", parent: "s", max: z }, { id: "p", parent: "t", max: { r: 1.15 * 0.1, x: 0 } }], 400);
     expect(Math.hypot(r.get("p")!.z.r, r.get("p")!.z.x)).toBeCloseTo(Math.hypot(0.115, 0.0096 * kt), 9);
   });
