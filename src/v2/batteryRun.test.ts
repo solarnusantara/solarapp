@@ -24,7 +24,7 @@ describe("battery runs", () => {
   beforeEach(() => { simulate.mockReset(); simulate.mockImplementation(answer); });
   it("never lets a blackout into a bill: a week dark saves exactly what no blackout saves", async () => {
     const week = await runStudy(job(design({ outage: { date: "28-07", hour: 15, hours: 168 } }))), none = await runStudy(job(design()));
-    expect(savingOf(week.rows[0], week.base, null)).toEqual(savingOf(none.rows[0], none.base, null));
+    expect(savingOf(week.rows[0], week.base, null, "")).toEqual(savingOf(none.rows[0], none.base, null, ""));
     expect(none.rows[0].usableKwh).toBe(45);
     expect([week.rows[0].backedKwh, week.rows[0].unservedKwh > 0]).toEqual([45, true]);
     expect((simulate.mock.calls[0][0] as Sent).consumption.calendar_year).toBe(2025);

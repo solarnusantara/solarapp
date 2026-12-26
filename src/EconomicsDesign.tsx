@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, TrendingUp } from "lucide-react";
 import * as api from "./api";
 import { OLD_DEFAULT_TARIFF, TARIFF_SOURCE, typedTariff } from "./tariff";
-import { tariffOf, useCalculator } from "./v2/useTariff";
+import { tariffOf, useCalculator, useHasBattery } from "./v2/useTariff";
 import { fetchSolarClimatology } from "./gisSolarService";
 import { siteCoords } from "./v2/design";
 
@@ -89,7 +89,8 @@ export default function EconomicsDesign({
   const [typed, setTariffIdr] = useState<number | null>(null);
   const calc = useCalculator(projectId);
   const pln = calc === undefined || calc === "failed" ? null : tariffOf(null, calc, null).pln;
-  const tariffIdr = typed ?? pln?.rate ?? NaN, noPrice = !Number.isFinite(tariffIdr);
+  const battery = useHasBattery(projectId);
+  const tariffIdr = battery ? NaN : typed ?? pln?.rate ?? NaN, noPrice = !Number.isFinite(tariffIdr);
   const [escalationPct, setEscalationPct] = useState<number>(3.0);
   const [omPct, setOmPct] = useState<number>(1.0);
   const [degradationPct, setDegradationPct] = useState<number>(0.45);
@@ -420,7 +421,7 @@ export default function EconomicsDesign({
       )}
 
       <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted, #9eb2a8)" }}>
-        {noPrice ? `Hemat belum bisa dihitung: ${pln && pln.rate === null ? pln.why : "golongan tarif belum terbaca"}. Isi golongan tarif di Kalkulator daya, atau isi Tarif PLN di bawah.`
+        {battery ? "Proyek ini ber-baterai, jadi hemat dihitung dari tagihan mesin hitung. Lihat Ekonomi di tampilan baru." : noPrice ? `Hemat belum bisa dihitung: ${pln && pln.rate === null ? pln.why : "golongan tarif belum terbaca"}. Isi golongan tarif di Kalkulator daya, atau isi Tarif PLN di bawah.`
           : typed !== null ? "Tarif diisi sendiri." : `Tarif Rp ${tariffIdr.toLocaleString("id-ID")}/kWh mengikuti ${pln?.rate != null ? pln.basis : ""}. Sumber: ${TARIFF_SOURCE}.`}
       </p>
 

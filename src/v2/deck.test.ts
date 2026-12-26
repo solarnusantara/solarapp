@@ -20,7 +20,7 @@ const energy = {
 } as Energy;
 const input = (settings: object = {}, more: Partial<DeckInput> = {}): DeckInput => {
   const l = layout(settings);
-  return { project, design: deriveDesign(l, project), energy, report: reportMeta(l), deck: deckMeta(l), tariffIdr: null, tariffGroup: "", supply: "", ...more };
+  return { project, design: deriveDesign(l, project), energy, report: reportMeta(l), deck: deckMeta(l), saving: null, tariffGroup: "", supply: "", ...more };
 };
 
 describe("price of the proposal", () => {
@@ -46,7 +46,7 @@ describe("price of the proposal", () => {
 
 describe("text of the proposal", () => {
   it("says what the design and the simulation say", () => {
-    const f = deckFacts(input({ report: { co2: 0.809 }, deck: { grid: "PLN 20 kV / 400 V" } }, { tariffIdr: 1114.74, tariffGroup: "I3" }));
+    const f = deckFacts(input({ report: { co2: 0.809 }, deck: { grid: "PLN 20 kV / 400 V" } }, { saving: { state: "ok", idr: 357_162_696, rate: 1114.74, basis: "", basisEn: "at the PLN tariff", engine: false }, tariffGroup: "I3" }));
     expect(f.title).toBe("PLTS GROUND MOUNTING 200 KWP - PT CONTOH");
     expect(f.system).toBe("SOLAR POWER PLANT ON GRID - GROUND MOUNTING");
     expect(Object.fromEntries(f.specs)).toMatchObject({ "PV Module (Tier 1)": "625 Wp", "Total PV Module": "320 pcs (17 string)", "Total Capacity PV": "200 kWp", Mounting: "Ground Mount (Tilt 10°)" });

@@ -4,9 +4,10 @@ import { Printer } from "lucide-react";
 import { whenRead } from "./whenRead";
 import { PAPER_CSS, PlanDrawing } from "./DrawingsScreen";
 import { fitScale, planOf } from "./drawings";
-import { BILL_LEAVES_OUT, billRate } from "./battery";
-import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, priced, type Assumptions } from "./economics";
-import { TARIFF_SOURCE } from "../tariff";
+import { BILL_LEAVES_OUT } from "./battery";
+import { useBattery } from "./batteryStore";
+import { pvSaving } from "./pvSaving";
+import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
 import { useTariff } from "./useTariff";
 import { inverterRows, type InverterRow } from "./electrical";
 import MicroReport, { microElectrical } from "./MicroReport";
@@ -91,7 +92,7 @@ function PrSection({ saved, simPct, onSave }: { saved: Partial<ReportPr> | undef
 export default function ReportScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { project, design: d, forReport: e, layout, session, warnings } = data, id = project?.id ?? null;
   const [money, setMoney] = useState<{ id: string; a: Assumptions } | "failed" | null>(null);
-  const tariff = useTariff(data.project, data.layout, data.engineResult);
+  const tariff = useTariff(data.project, data.layout, data.engineResult), study = useBattery(data).result;
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const sheets = useRef<HTMLDivElement>(null);
@@ -124,7 +125,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     </Screen>
   );
 
-  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, rate = billRate(battery?.pvSaving ?? null, e.p50Kwh, use?.share), a = typed && priced(typed, tariff.pln, rate), eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
+  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, share: use?.share, typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
   const p90 = e.pValues.find((p) => p.p === 90)?.kwh;
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -227,11 +228,11 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <p className="note">{d.ground ? "Rangka, tiang dan fondasi" : "Kekuatan atap"} harus dibuktikan ahli struktur. Tanda - berarti datanya belum ada.</p>
   </> });
   if (a && eco) pages.push({ key: "money", title: "Ekonomi", body: <>
-    <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun</p>
+    <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun. Dasar hemat: {saving?.state === "ok" ? saving.basis : ""}.</p>
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-    <h2>Asumsi</h2><Pairs rows={[[rate === null ? "Tarif listrik" : "Setara tarif, dari tagihan mesin hitung", `Rp ${num(a.tariffIdr, 2)}/kWh${rate !== null ? "" : typed!.tariffIdr !== null ? ", diisi sendiri" : tariff.pln?.rate != null ? `, ${tariff.pln.basis}, ${TARIFF_SOURCE}` : ""}`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
+    <h2>Asumsi</h2><Pairs rows={[[saving?.state === "ok" && saving.engine ? "Setara tarif, dari tagihan mesin hitung" : "Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
-    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{rate === null ? "" : ` ${BILL_LEAVES_OUT}`}</p>
+    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
   </> });
   if (battery) pages.push({ key: "battery", title: "Baterai", body: <>
     <h1>Baterai</h1><p className="sub">Tambahan di atas PLTS; halaman lain di laporan ini untuk PLTS saja</p><div style={{ height: "5mm" }} />
@@ -270,7 +271,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const side = (
     <>
       <button type="button" className="s2-btn is-primary is-wide" disabled={busy || money === "failed"} onClick={print}><Printer size={14} aria-hidden="true" />{busy ? "Menyiapkan" : `Simpan PDF, ${shownPages.length} halaman`}</button>
-      {typed && !a && typed.capexIdr > 0 && <p className="s2-note is-warn">Halaman Ekonomi tidak dibuat: {tariff.pln && tariff.pln.rate === null ? tariff.pln.why : "data Kalkulator daya belum terbaca"}. <button type="button" className="s2-link" onClick={() => go("economics")}>Buka Ekonomi</button></p>}
+      {saving && saving.state !== "ok" && typed!.capexIdr > 0 && <p className="s2-note is-warn">Halaman Ekonomi tidak dibuat: {saving.why}. <button type="button" className="s2-link" onClick={() => go("economics")}>Buka Ekonomi</button></p>}
       {money === "failed" && <p className="s2-note is-error">Data ekonomi belum terbaca. <button type="button" className="s2-link" onClick={() => setTick((n) => n + 1)}>Coba lagi</button></p>}
       <Section title="Halaman">
         <div className="s2-checks">{OPTIONAL.filter(([k]) => has.has(k)).map(([k, label]) => <label key={k}><input type="checkbox" checked={!m.hidden.includes(k)} onChange={(x) => void save({ hidden: x.target.checked ? m.hidden.filter((h) => h !== k) : [...m.hidden, k] })} />{label}</label>)}</div>

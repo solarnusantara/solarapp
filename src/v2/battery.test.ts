@@ -78,8 +78,9 @@ describe("battery result", () => {
     expect(priced.state === "ready" && priced.money?.paybackYears).toBe(2);
   });
   it("counts a demand charge only when one is typed", () => {
-    expect(savingOf(row, base, null)).toEqual({ energy: 100, demand: null, total: 100 });
-    expect(savingOf(row, base, 10)).toEqual({ energy: 100, demand: 200, total: 300 });
+    expect(savingOf(row, base, null, "")).toEqual({ energy: 100, demand: null, total: 100 });
+    expect(savingOf(row, base, 10, "kontrak")).toEqual({ energy: 100, demand: 200, total: 300 });
+    expect(savingOf(row, base, 10, " ")).toEqual({ energy: 100, demand: null, total: 100 });
   });
   it("lets the saving fall with capacity and takes a replacement in its year", () => {
     const m = money(100, 250, { escalationPct: 0, discountRatePct: 0, lifetimeYears: 4 }, { capacityPct: [100, 50], eolYear: null }, { year: 3, idr: 80 }, null);
@@ -161,11 +162,11 @@ describe("the verdict", () => {
     return verdict(r);
   };
   it("says what is cut, and that nothing is saved and why", () => {
-    expect(ready({}, 1000)).toContain("turun dari 100 menjadi 80 kW. Tidak menghemat: tagihan tidak berubah, karena PLN tidak menagih puncak kW pada golongan I-3.");
-    expect(ready({}, 1500)).toContain("tagihan malah naik");
-    expect(ready({ demandIdrPerKva: 10 }, 900)).toContain("Tagihan turun");
+    expect(ready({}, 1000)).toContain("turun dari 100 menjadi 80 kW. Menurut mesin hitung tagihan tidak berubah, karena PLN tidak menagih puncak kW pada golongan I-3.");
+    expect(ready({}, 1500)).toContain("tagihan naik");
+    expect(ready({ demandIdrPerKva: 10, demandSource: "kontrak" }, 900)).toContain("Tagihan menurut mesin hitung turun");
     // No monthly peaks outside the peak goal, so a typed demand charge is said to be left out, not claimed.
-    const self = typed({ goal: "self", demandIdrPerKva: 10, reservePct: 20 });
+    const self = typed({ goal: "self", demandIdrPerKva: 10, demandSource: "kontrak", reservePct: 20 });
     const r = batteryResult(at(self, { cached: { key: keyOf(self), study: { ...study(self), rows: [{ ...row, months: [] }] }, step: "", error: "" } }));
     expect(r.state === "ready" && verdict(r)).toMatch(/20 % isi ditahan.*Biaya beban tidak ikut dihitung/);
   });
@@ -173,10 +174,10 @@ describe("the verdict", () => {
 
 describe("the connection that might not be needed", () => {
   const months = (after: number[], before = 200) => after.map((a, i) => ({ month: i + 1, before, after: a, target: null, failed: 0 }));
-  const fits: StudyRow = { ...row, months: months(Array(12).fill(150)), eol: months(Array(12).fill(155)) }, ask = { upgradeKva: 260, powerFactor: 0.85, feeBand: "tm" as const, marginPct: 0 };
+  const fits: StudyRow = { ...row, months: months(Array(12).fill(150)), eol: months(Array(12).fill(152)) }, ask = { upgradeKva: 260, powerFactor: 0.85, feeBand: "tm" as const, marginPct: 0 };
   const ready = (p: Partial<BatteryDesign>, r: StudyRow, more: Partial<Situation> = {}, minutes = 15) => {
     const d = typed({ ...ask, unit: { ...typed().unit, priceIdr: 1e8 }, ...p });
-    const res = batteryResult(at(d, { bill: { tariff: "I-3", kva: 197 }, assume: { escalationPct: 0, discountRatePct: 10, lifetimeYears: 10 }, cached: { key: studyKey(d, run, "load1", { tariff: "I-3", kva: 197 }, 2025), study: { ...study(d), minutes, rows: [r] }, step: "", error: "" }, ...more }));
+    const res = batteryResult(at(d, { bill: { tariff: "I-3", kva: 197 }, assume: { escalationPct: 0, discountRatePct: 10, lifetimeYears: 10 }, cached: { key: studyKey(d, run, "load1", { tariff: "I-3", kva: 197 }, 2025), study: { ...study(d), minutes, rows: [r], loadPeakKw: Array(12).fill(200) }, step: "", error: "" }, ...more }));
     if (res.state !== "ready") throw new Error(res.state);
     return res;
   };

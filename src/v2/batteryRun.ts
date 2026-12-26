@@ -12,6 +12,17 @@ export interface StudyJob {
   /** Sizes to compute now; `prior` holds those already computed from the same inputs. */ counts: number[]; prior: Study | null;
   onStep: (text: string) => void; signal: AbortSignal;
 }
+/** Highest kW of each month of a 365-day load, at the finest resolution the file has. */
+export function monthPeaks(load: LoadFile): number[] {
+  const series = load.fine ?? load.hourly, per = series.length / load.hourly.length;
+  let at = 0;
+  return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].map((days) => {
+    let top = 0;
+    for (const end = at + days * 24 * per; at < end; at++) top = Math.max(top, (series[at] ?? 0) * per);
+    return top;
+  });
+}
+
 export async function runStudy({ design: d, result, layout, load, loadId, bill, year, counts, prior, onStep, signal }: StudyJob): Promise<Study> {
   const per = load.fine ? load.fine.length / load.hourly.length : 1;
   const input = {
@@ -27,6 +38,9 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
   const rows: StudyRow[] = [...(prior?.rows ?? [])], warnings = new Set(prior?.warnings);
   const total = counts.length;
   // One at a time: the server is shared.
+  // The engine was replaced since the kept answers: none of them may stand beside a new one.
+  const stale = (out: any) => (out.engine_build ?? out.engine_version) !== engine;
+  const again = () => runStudy({ design: d, result, layout, load, loadId, bill, year, counts: [...new Set([...rows.map((r) => r.count), ...counts])], prior: null, onStep, signal });
   const bare = async () => {
     onStep("Hitung tanpa baterai");
     const out = await run(null);
@@ -39,8 +53,7 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
     let row = rows.find((r) => r.count === n);
     if (!row) {
       const out = await run(toSystem(d, n, offsetH));
-      // The engine was replaced since the kept answers: none of them may stand beside this one.
-      if ((out.engine_build ?? out.engine_version) !== engine) return runStudy({ design: d, result, layout, load, loadId, bill, year, counts: [...new Set([...rows.map((r) => r.count), ...counts])], prior: null, onStep, signal });
+      if (stale(out)) return again();
       row = { ...rowOf(n, out, d.unit.rtePct ?? DEFAULTS.rtePct), usableKwh: usableOf(d, n) };
       for (const w of out.warnings ?? []) warnings.add(w);
       minutes = (out.peak_shaving ?? out.battery?.peak_shaving)?.resolution_minutes ?? minutes;
@@ -48,6 +61,7 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
         // A blackout is never a saving: this run only answers what was served and what was not.
         onStep(`${n} unit, saat padam`);
         const dark = await run(toSystem(d, n, offsetH, true));
+        if (stale(dark)) return again();
         const seen = rowOf(n, dark, d.unit.rtePct ?? DEFAULTS.rtePct);
         row = { ...row, unservedKwh: seen.unservedKwh, backedKwh: seen.backedKwh };
         for (const w of dark.warnings ?? []) warnings.add(w);
@@ -56,10 +70,12 @@ export async function runStudy({ design: d, result, layout, load, loadId, bill, 
     if (needsEol(d) && n === chosen && !row.eol) {
       onStep(`${n} unit pada kapasitas akhir umur`);
       const worn = toSystem(d, n, offsetH);
-      row = { ...row, eol: rowOf(n, await run({ ...worn, capacity_kwh: (worn.capacity_kwh * worn.eol_capacity_pct!) / 100 }), d.unit.rtePct ?? DEFAULTS.rtePct).months };
+      const old = await run({ ...worn, capacity_kwh: (worn.capacity_kwh * worn.eol_capacity_pct!) / 100 });
+      if (stale(old)) return again();
+      row = { ...row, eol: rowOf(n, old, d.unit.rtePct ?? DEFAULTS.rtePct).months };
     }
     const at = rows.findIndex((r) => r.count === n);
     if (at < 0) rows.push(row); else rows[at] = row;
   }
-  return { key: studyKey(d, result, loadId, bill, year), ranAt: new Date().toISOString(), engine, minutes, warnings: [...warnings], base: base!, rows: rows.sort((a, b) => a.count - b.count) };
+  return { key: studyKey(d, result, loadId, bill, year), ranAt: new Date().toISOString(), engine, minutes, warnings: [...warnings], base: base!, loadPeakKw: monthPeaks(load), rows: rows.sort((a, b) => a.count - b.count) };
 }

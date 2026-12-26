@@ -6,7 +6,7 @@ import { engineNote } from "../engine/designKey";
 import type { SavedLayout } from "../engine/layoutStore";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
-import { assumptionsFrom, economics, priced, type Assumptions, type Economics } from "./economics";
+import { assumptionsFrom, economics, type Assumptions, type Economics } from "./economics";
 import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
 import { loadOf, readLoad, type LoadChoice, type SelfUse } from "./load";
 import { localLosses, lossesOf } from "./losses";
@@ -15,10 +15,12 @@ import { shadingOf } from "./shading";
 import { simulate } from "./simulate";
 import { read, readCalculator, readEconomics } from "./stored";
 import { tariffOf } from "./useTariff";
+import { designedBattery } from "./battery";
+import { pvSaving } from "./pvSaving";
 import { selfUseFor } from "./useStudioData";
 import { weatherOf } from "./weather";
 
-export interface Evaluation { project: Project; design: StudioDesign; energy: Energy | null; load: LoadChoice | null; selfUse: SelfUse | null; assumptions: Assumptions | null; money: Economics | null; /** Why something is missing or not comparable. */ notes: string[] }
+export interface Evaluation { project: Project; design: StudioDesign; energy: Energy | null; load: LoadChoice | null; selfUse: SelfUse | null; assumptions: Assumptions | null; money: Economics | null; /** Why something is missing or not comparable. */ notes: string[]; /** What the saving is computed from. */ basis?: string }
 
 /** `given`: a layout already at hand, such as another variant of the same project. */
 export async function evaluate(project: Project, given?: SavedLayout): Promise<Evaluation> {
@@ -47,9 +49,11 @@ export async function evaluate(project: Project, given?: SavedLayout): Promise<E
   const selfUse = energy && load ? selfUseFor(energy, usedEngine ? engine : null, sim, load, file) : null;
   if (saved === undefined) notes.push("Asumsi ekonomi tidak terbaca.");
   const stated = saved === undefined ? null : assumptionsFrom(saved), pln = calc === undefined ? null : tariffOf(layout, calc, engine).pln;
-  const price = stated && priced(stated, pln);
-  if (stated && !price) notes.push(`Hemat belum bisa dihitung: ${pln && pln.rate === null ? pln.why : "data Kalkulator daya tidak terbaca"}.`);
-  return { project, design, energy, load, selfUse, assumptions: price || stated, money: energy && price ? economics(energy.p50Kwh, price, selfUse?.share) : null, notes };
+  // A battery project's saving comes from its own engine study, which is not run here; it is never compared as a flat tariff.
+  const saving = stated && energy && pvSaving({ annualKwh: energy.p50Kwh, share: selfUse?.share, typed: stated.tariffIdr, pln, battery: designedBattery(layout) ? { state: "blocked", on: "calc", title: "angkanya ada di Ekonomi proyek itu" } : { state: "none" } });
+  const price = stated && saving?.state === "ok" ? { ...stated, tariffIdr: saving.rate } : null;
+  if (saving && saving.state !== "ok") notes.push(`Hemat belum bisa dibandingkan: ${saving.why}.`);
+  return { project, design, energy, load, selfUse, assumptions: price ?? stated, money: energy && price ? economics(energy.p50Kwh, price, selfUse?.share) : null, notes, basis: saving?.state === "ok" ? saving.basis : undefined };
 }
 
 /** Differences that have nothing to do with the design itself. */

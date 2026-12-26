@@ -85,7 +85,7 @@ export function useBattery(data: StudioData): UseBattery {
   const bill = calc === "failed" ? "failed" : calc !== undefined ? tariffOf(layout, calc, run).bill : null;
   const inverter = design.solution ? unitAt(design.solution, 0) : null;
   const result = batteryResult({
-    design: d, site: siteAc(inverter), micro: !!design.micro, full, loadId: load?.id ?? null, measured: load?.measured ?? 0, fileYear: load?.calendarYear ?? null, run, bill, assume, cached,
+    design: d, site: siteAc(inverter), micro: !!design.micro, full, loadId: load?.id ?? null, measured: load?.measured ?? 0, fileYear: load?.calendarYear ?? null, twoYears: load?.twoYears, run, bill, assume, cached,
     staleRun: run && layout ? engineNote(run, layout)?.title ?? null : null,
   });
   const key = d && run && load && bill && bill !== "failed" ? studyKey(d, run, load.id, bill, loadYearOf(load.calendarYear, d)) : "";

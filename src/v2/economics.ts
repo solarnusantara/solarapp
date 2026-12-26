@@ -8,8 +8,8 @@ export type Assumptions = Omit<Stored, "tariffIdr"> & {
 };
 /** Assumptions with a price to count with. Without one there are no savings to show. */
 export type Priced = Assumptions & { tariffIdr: number };
-export function priced(a: Assumptions, pln: PvTariff | null, engineRate: number | null = null): Priced | null {
-  const tariffIdr = engineRate ?? a.tariffIdr ?? pln?.rate ?? null;
+export function priced(a: Assumptions, pln: PvTariff | null): Priced | null {
+  const tariffIdr = a.tariffIdr ?? pln?.rate ?? null;
   return tariffIdr === null ? null : { ...a, tariffIdr };
 }
 export const DEFAULT_ASSUMPTIONS: Assumptions = { capexIdr: 0, tariffIdr: null, escalationPct: 3, omPct: 1, degradationPct: 0.45, discountRatePct: 8, lifetimeYears: 25 };

@@ -4,10 +4,10 @@ import { whileSaving } from "../collab/busy";
 import * as api from "../api";
 import { OLD_DEFAULT_TARIFF, TARIFF_SOURCE } from "../tariff";
 import { BatteryMoney } from "./BatterySections";
-import { billRate, pvSavingOf } from "./battery";
+import { pvSaving } from "./pvSaving";
 import { noteAssumptions, useBattery } from "./batteryStore";
 import { boqTotals, designLines, mergeBoq } from "./boq";
-import { assumptionsFrom, economics, economicsCsv, priced, type Assumptions } from "./economics";
+import { assumptionsFrom, economics, economicsCsv, type Assumptions } from "./economics";
 import { useTariff } from "./useTariff";
 import { parseNumber } from "./calculator";
 import { download } from "./download";
@@ -92,11 +92,11 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     else setNote({ text: "Belum ada harga di BoQ.", bad: true });
   };
   const use = data.selfUse, battery = useBattery(data);
-  // With an engine bill there is one price for the whole screen: what that bill says a used kWh is worth.
-  const rate = energy ? billRate(pvSavingOf(battery.result), energy.p50Kwh, use?.share) : null;
   const tariff = useTariff(data.project, data.layout, data.engineResult), pln = tariff.pln;
-  const price = a ? priced(a, pln, rate) : null;
-  const e = useMemo(() => (energy && price ? economics(energy.p50Kwh, price, use?.share) : null), [energy, a, pln?.rate, use?.share, rate]);
+  const saving = energy && a ? pvSaving({ annualKwh: energy.p50Kwh, share: use?.share, typed: a.tariffIdr, pln, battery: battery.result }) : null;
+  const ok = saving?.state === "ok" ? saving : null, engine = !!ok?.engine, withBattery = battery.result.state !== "none";
+  const price = a && ok ? { ...a, tariffIdr: ok.rate } : null;
+  const e = useMemo(() => (energy && price ? economics(energy.p50Kwh, price, use?.share) : null), [energy, a, use?.share, ok?.rate]);
   // LCOE is what a kWh costs to make, so it needs no selling price.
   const lcoe = e?.lcoe ?? (energy && a ? economics(energy.p50Kwh, { ...a, tariffIdr: 0 }, use?.share).lcoe : null);
   if (!energy || !a) return (
@@ -107,8 +107,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     </Screen>
   );
   const capex = a.capexIdr > 0, last = e?.years[e.years.length - 1];
-  const basis = rate !== null ? null : a.tariffIdr !== null ? "diisi sendiri" : pln?.rate != null ? pln.basis : null;
-  const missing = price ? null : tariff.failed ? "data Kalkulator daya tidak terbaca" : pln && pln.rate === null ? pln.why : "membaca golongan tarif";
+  const missing = saving && saving.state !== "ok" ? saving.why : null;
   const need: Warning[] = [
     ...(capex ? [] : [{ id: "capex", title: "Capex belum diisi", body: "NPV, IRR, payback dan LCOE menunggu angka ini." }]),
     ...(capex && kwp && a.capexIdr / kwp < MIN_CAPEX_KWP ? [{ id: "capex-low", title: `Capex hanya ${rupiah(a.capexIdr / kwp)} per kWp`, body: "Terlalu kecil untuk sebuah PLTS, jadi payback dan IRR di sini tidak bisa dipakai. Periksa angkanya." }] : []),
@@ -124,21 +123,24 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
       <Section title="Cara menghitung">
         <p className="s2-note">{use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
       </Section>
-      <button type="button" className="s2-btn is-wide" onClick={() => download(`Ekonomi ${data.project?.name ?? ""}.csv`, economicsCsv(e!))} disabled={!e}><Download size={14} aria-hidden="true" />Unduh arus kas CSV</button>
+      <button type="button" className="s2-btn is-wide" onClick={() => download(`Ekonomi ${data.project?.name ?? ""}.csv`, `${economicsCsv(e!)}
+"Dasar hemat: ${ok!.basis.replace(/"/g, "'")}"`)} disabled={!e}><Download size={14} aria-hidden="true" />Unduh arus kas CSV</button>
     </>
   );
   return (
     <Screen label="Ekonomi" side={side}>
       <div className="s2-cols">
         <div>
-          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""} ${rate !== null ? `dan tagihan dari mesin hitung, setara Rp ${num(rate, 2)}/kWh; tarif rata di Asumsi tidak dipakai` : price ? `dan tarif Rp ${num(price.tariffIdr, 2)}/kWh (${basis})` : "tarif belum diketahui"}.`}>Ekonomi</Title>
-          {a.replaced && price && rate === null && a.tariffIdr === null && <p className="s2-note is-warn" role="status">Hemat dihitung ulang dengan Rp {num(price.tariffIdr, 2)}/kWh ({basis}). Angka lama Rp 1.114,74 adalah tarif kVArh, bukan tarif energi.</p>}
+          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""}${ok ? " " : ""}${ok ? (engine ? "hemat dari tagihan mesin hitung; tarif rata di Asumsi tidak dipakai" : `dan tarif Rp ${num(ok.rate, 2)}/kWh`) : ", dasar hemat belum ada"}.`}>Ekonomi</Title>
+          {a.replaced && price && !engine && a.tariffIdr === null && <p className="s2-note is-warn" role="status">Hemat dihitung ulang dengan {ok!.basis}. Angka lama Rp 1.114,74 adalah tarif kVArh, bukan tarif energi.</p>}
           {!e ? <>
-            <div className="s2-big"><b>-</b><span>hemat tagihan belum bisa dihitung: {missing}</span></div>
-            {pln && pln.rate === null && pln.missing !== "tabel" && <TariffAsk key={pln.missing} missing={pln.missing} save={tariff.save} />}
-            {pln?.rate === null && pln.missing === "tabel" && <p className="s2-note"><button type="button" className="s2-link" onClick={() => setEditing(true)}>Isi tarif listrik</button></p>}
+            <div className="s2-big"><b>-</b><span>{saving?.state === "pending" ? "hemat tagihan sedang dihitung" : "hemat tagihan belum bisa dihitung"}: {missing}</span></div>
+            {!withBattery && pln && pln.rate === null && pln.missing !== "tabel" && <TariffAsk key={pln.missing} missing={pln.missing} save={tariff.save} />}
+            {withBattery && <p className="s2-note"><button type="button" className="s2-link" onClick={() => go("battery")}>Buka Baterai</button></p>}
+            {!withBattery && pln?.rate === null && pln.missing === "tabel" && <p className="s2-note"><button type="button" className="s2-link" onClick={() => setEditing(true)}>Isi tarif listrik</button></p>}
           </> : <>
-          <div className="s2-big"><b key={Math.round(e.years[0].savings / 1e6)} className="s2-tick">{rupiah(e.years[0].savings)}</b><span>hemat tagihan, tahun pertama</span></div>
+          <div className="s2-big"><b key={Math.round(e.years[0].savings / 1e6)} className="s2-tick">{rupiah(e.years[0].savings)}</b><span>hemat tagihan PLTS, tahun pertama</span></div>
+          <p className="s2-note">Dasar hemat: {ok!.basis}.</p>
           <Section title="Hemat kumulatif" end={<span className="s2-unit">Rp miliar</span>}>
             <Bars label="Hemat kumulatif per tahun dalam miliar rupiah" tickEvery={5} labels={e.years.map((y) => String(y.year))} values={e.years.map((y) => y.cumulativeSavings / 1e9)} format={(v) => num(v, v < 10 ? 2 : 1)} />
           </Section>
@@ -167,7 +169,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
             {editing ? <div className="s2-form-2 s2-swap-in">{FIELDS.map((f) => <NumberField key={f.key} label={f.label} unit={f.unit} digits={f.digits} min={f.min} max={f.max} value={a[f.key] ?? NaN} onCommit={(v) => save({ [f.key]: v })} {...(f.key === "tariffIdr" && { hint: "Kosongkan untuk mengikuti tarif golongan.", onClear: () => save({ tariffIdr: null }) })} />)}</div>
               : <div>{FIELDS.map((f) => <Row key={f.key} label={f.label} value={(f.key === "tariffIdr" ? a.tariffIdr ?? pln?.rate : a[f.key]) == null ? "belum diketahui" : `${num((a[f.key] ?? pln!.rate)!, (a[f.key] ?? pln!.rate)! % 1 ? 2 : 0)} ${f.unit}`} />)}</div>}
           </Section>
-          <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? (rate !== null ? "Tarif listrik di atas tidak dipakai selama hemat dihitung dari tagihan mesin hitung." : a.tariffIdr !== null ? "Tarif diisi sendiri." : `Tarif mengikuti golongan. Sumber: ${TARIFF_SOURCE}. Belum termasuk PBJT dan PPN.`)}</p>
+          <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? (withBattery ? "Tarif listrik di atas tidak dipakai selama hemat dihitung dari tagihan mesin hitung." : a.tariffIdr !== null ? "Tarif diisi sendiri." : `Tarif mengikuti golongan. Sumber: ${TARIFF_SOURCE}. Belum termasuk PBJT dan PPN.`)}</p>
         </div>
       </div>
     </Screen>

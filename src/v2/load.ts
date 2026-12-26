@@ -5,8 +5,8 @@ import { fileUrl, putFile } from "./files";
 
 const HOURS = 8760, DAY = 86400000, WEEK = 7 * 24;
 export type LoadUnit = "kwh" | "kw";
-export interface LoadFile { name: string; stepMin: number; /** Year the data was measured in; absent when the file spans two. */ calendarYear?: number; /** Clock of the meter, hours ahead of UTC. */ utcOffsetH: number; hourly: number[]; /** kWh per interval, kept when the meter reads finer than an hour: peaks hide inside an hourly average. */ fine?: number[] }
-export interface LoadChoice { id: string; name: string; stepMin: number; utcOffsetH: number; kwh: number; /** Highest average over one interval. */ peakKw: number; /** Hours the meter really measured; the others repeat the same hour of the same weekday. */ measured: number; calendarYear?: number }
+export interface LoadFile { name: string; stepMin: number; /** Year the data was measured in; absent when the file spans two. */ calendarYear?: number; twoYears?: true; /** Clock of the meter, hours ahead of UTC. */ utcOffsetH: number; hourly: number[]; /** kWh per interval, kept when the meter reads finer than an hour: peaks hide inside an hourly average. */ fine?: number[] }
+export interface LoadChoice { twoYears?: true; id: string; name: string; stepMin: number; utcOffsetH: number; kwh: number; /** Highest average over one interval. */ peakKw: number; /** Hours the meter really measured; the others repeat the same hour of the same weekday. */ measured: number; calendarYear?: number }
 export interface ParsedLoad { file: LoadFile; peakKw: number; measured: number; unit: LoadUnit; notes: string[] }
 
 export const loadOf = (l: SavedLayout | null): LoadChoice | null => ((l?.settings as any)?.load as LoadChoice | undefined) ?? null;
@@ -60,6 +60,14 @@ export function parseLoad(text: string, fileName: string, o: { unit: LoadUnit | 
     rows.push({ t: at, v: x });
   }
   rows.sort((a, b) => a.t - b.t);
+  // An export often repeats a row at one end, or runs one row into the next year. Both are dropped, and said.
+  let trimmed = 0;
+  for (const end of [0, -1]) {
+    if (rows.length < 3) break;
+    const [edge, next] = end === 0 ? [rows[0], rows[1]] : [rows[rows.length - 1], rows[rows.length - 2]];
+    const yearOf = (t: number) => new Date(t).getUTCFullYear();
+    if (edge.t === next.t || (yearOf(edge.t) !== yearOf(next.t) && rows.length > 8000)) { rows.splice(end, 1); trimmed++; }
+  }
   if (rows.length < 2) throw new Error("Berkas ini tidak punya baris data yang cukup.");
   let step = Infinity;
   for (let i = 1; i < rows.length; i++) {
@@ -96,8 +104,9 @@ export function parseLoad(text: string, fileName: string, o: { unit: LoadUnit | 
   const notes = [
     ...(measured < HOURS ? [`${n0(measured)} jam terukur. ${n0(HOURS - measured)} jam lain diisi rata-rata hari dan jam yang sama.`] : []),
     ...(empty ? [`${n0(empty)} baris kosong dilewati.`] : []),
+    ...(trimmed ? [`${n0(trimmed)} baris di ujung berkas (ganda, atau sudah masuk tahun lain) tidak dipakai.`] : []),
   ];
-  return { file: { name: fileName.replace(/\.[^.]+$/, "").slice(0, 100) || "Beban", stepMin: step, utcOffsetH: o.utcOffsetH, ...(years.size === 1 ? { calendarYear: year } : {}), hourly: rounded, ...(fine ? { fine } : {}) }, peakKw, measured, unit, notes };
+  return { file: { name: fileName.replace(/\.[^.]+$/, "").slice(0, 100) || "Beban", stepMin: step, utcOffsetH: o.utcOffsetH, ...(years.size === 1 ? { calendarYear: year } : { twoYears: true as const }), hourly: rounded, ...(fine ? { fine } : {}) }, peakKw, measured, unit, notes };
 }
 
 export const totalOf = (hourly: number[]) => hourly.reduce((a, b) => a + b, 0);
@@ -126,7 +135,7 @@ export async function storeLoad(project: string, p: ParsedLoad): Promise<LoadCho
   const id = `load-${sha.slice(0, 32)}`;
   await putFile(project, id, new Blob([text], { type: "application/json" }));
   cache.set(`${project}/${id}`, Promise.resolve(p.file));
-  return { id, name: p.file.name, stepMin: p.file.stepMin, utcOffsetH: p.file.utcOffsetH, kwh: Math.round(totalOf(p.file.hourly)), peakKw: Math.round(p.peakKw * 10) / 10, measured: p.measured, ...(p.file.calendarYear ? { calendarYear: p.file.calendarYear } : {}) };
+  return { id, name: p.file.name, stepMin: p.file.stepMin, utcOffsetH: p.file.utcOffsetH, kwh: Math.round(totalOf(p.file.hourly)), peakKw: Math.round(p.peakKw * 10) / 10, measured: p.measured, ...(p.file.twoYears ? { twoYears: true as const } : {}), ...(p.file.calendarYear ? { calendarYear: p.file.calendarYear } : {}) };
 }
 export function readLoad(project: string, id: string): Promise<LoadFile> {
   const key = `${project}/${id}`;

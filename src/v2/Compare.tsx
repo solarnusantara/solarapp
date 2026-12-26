@@ -25,6 +25,7 @@ const WORDS: Array<{ label: string; text: (e: Evaluation) => string }> = [
   { label: "Tipe modul", text: (e) => (e.design.module ? `${e.design.module.manufacturer} ${e.design.module.model}` : "-") },
   { label: "Inverter", text: (e) => e.design.solution?.inverterSummaryLabel ?? "-" },
   { label: "Kemiringan dan arah", text: (e) => (e.design.modules ? `${num(e.design.tilt)}°, azimut ${num(e.design.azimuth)}°` : "-") },
+  { label: "Dasar hemat", text: (e) => e.basis ?? "-" },
   { label: "Energi dari", text: (e) => (e.energy ? `${e.energy.engineLabel}, ${e.energy.weather}` : "-") },
 ];
 
