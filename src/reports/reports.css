@@ -1,17 +1,6 @@
 /* Report renderers (Production Report, Engineering Calculation). Everything is scoped to .rpt-root. */
 .rpt-root { font-family: Arial, Helvetica, sans-serif; color: #111827; }
 .rpt-root * { box-sizing: border-box; }
-
-.rpt-toolbar {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
-  padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; background: #0d1410; border: 1px solid #1c2b20;
-}
-.rpt-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.rpt-tab {
-  padding: 7px 12px; border-radius: 6px; border: 1px solid #233527; background: transparent; color: #cbd5e1;
-  font-size: 12px; font-weight: 700; cursor: pointer;
-}
-.rpt-tab.is-active { background: #1e3a5f; color: #38bdf8; border-color: #38bdf8; }
 .rpt-notice {
   margin: 0 0 12px; padding: 9px 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
   background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
@@ -40,12 +29,11 @@
     -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
   }
   .rpt-sheet:last-child { break-after: auto; page-break-after: auto; }
-  .rpt-root .no-print, .rpt-toolbar, .rpt-notice { display: none !important; }
+  .rpt-root .no-print, .rpt-notice { display: none !important; }
   /* The app shell wraps the report: its content padding/margin shifted every sheet ~6 mm down and
      right so 277 mm no longer fit one printed page (the footer band spilled onto a blank page), and
      its footer printed as a trailing page. Strip both whenever a report is on screen. */
   body:has(.rpt-root) .page-content { padding: 0 !important; margin: 0 !important; max-width: none !important; width: auto !important; }
-  body:has(.rpt-root) .app-footer, body:has(.rpt-root) footer.app-footer { display: none !important; }
   .rpt-root img, .rpt-root svg { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
@@ -87,7 +75,7 @@
 .prd-map img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .prd-pin { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -12px 0 0 -6px; background: #ef4444; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 1px solid #7f1d1d; }
 .prd-render { position: relative; width: 100%; background: #dfe3e8; overflow: hidden; }
-.prd-render svg, .prd-render img.rbg { width: 100%; display: block; }
+.prd-render svg { width: 100%; display: block; }
 .prd-render .logo { position: absolute; left: 2%; bottom: 2%; width: 17%; height: auto; }
 
 /* ---------- Engineering calculation ---------- */
@@ -123,15 +111,3 @@
 .sim-note { padding: 6px 8px; font-size: 10px; color: #475569; background: #f1f5f9; border: 1px dashed #94a3b8; }
 
 /* meta form (screen only) */
-.rpt-form { background: #0d1410; border: 1px solid #1c2b20; border-radius: 8px; padding: 14px; color: #e2e8f0; font-size: 12px; max-width: 960px; }
-.rpt-form h3 { margin: 14px 0 6px; font-size: 13px; color: #b8f36b; }
-.rpt-form label { display: flex; flex-direction: column; gap: 3px; font-weight: 600; font-size: 11px; color: #94a3b8; }
-.rpt-form input, .rpt-form textarea { background: #111a14; border: 1px solid #233527; color: #edf5ef; border-radius: 5px; padding: 6px 8px; font-size: 12px; font-family: inherit; }
-.rpt-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.rpt-form .grid3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; align-items: end; }
-.rpt-form .rowx { display: grid; grid-template-columns: 90px 140px 1fr 32px; gap: 6px; margin-bottom: 4px; }
-.rpt-form .btn { padding: 6px 11px; border-radius: 6px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font-size: 11px; font-weight: 700; cursor: pointer; }
-.rpt-form .btn.primary { background: #166534; border-color: #22c55e; }
-.rpt-form .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.rpt-form .logo-box { background: #fff; border-radius: 6px; height: 70px; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
-.rpt-form .logo-box img { max-height: 60px; max-width: 100%; }
