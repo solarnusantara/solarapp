@@ -1,0 +1,108 @@
+// The strength map and the fire access plan as sheets. Each appears once the project has data for it. They are
+// read in black and white too: every class has its percentage or a mark, not only a fill.
+import type { SavedLayout } from "../../engine/layoutStore";
+type Draft = { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen };
+import { FRAME, type Sign } from "../cad/frame";
+import { Pen } from "../cad/pen";
+import type { PlanKind } from "../cad/plan";
+import type { StudioDesign } from "../design";
+import { hatched, type Plan } from "../drawings";
+import { num } from "../format";
+import { PIN_KINDS } from "../pins";
+import type { SheetTable } from "../sheets";
+import type { Gap } from "../siteData";
+import { zoneInputs } from "../roofZones.data";
+import { NOT_APPROVAL, PRESETS, fireExtra, fireReport, type FireFinding } from "./fire";
+import { strengthClass } from "./mapClass";
+import { rulesOf } from "./rules";
+import { ZONE_NAME, percent, strength, type CheckKind } from "./strength";
+import { signOff } from "./zoneCheck";
+
+interface PlanSheet { id: string; no: string; title: string; kind: PlanKind; table?: SheetTable | null; signs: Sign[]; notes: string[]; missing: Gap[] }
+interface Args { d: StudioDesign; layout: SavedLayout | null; plan: Plan; planSheet: (o: PlanSheet) => void; drafts: Draft[]; base: Sign[] }
+
+/** Light to dark, so the classes still differ on a photocopy. */
+const FILL = ["#e3f4e3", "#fdeea0", "#f7b977", "#f08080", "#ffffff"];
+const penOf = (drafts: Draft[], id: string) => drafts.find((q) => q.id === id)!.pen;
+
+export function mapSheets(a: Args) {
+  if (a.d.ground || !a.layout) return;
+  strengthSheet(a);
+  fireSheet(a);
+}
+
+function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
+  const z = zoneInputs(layout);
+  if (!(z.ballastKg || z.clampUpliftN !== null || Object.keys(z.coef).length)) return;
+  const s = strength(d, layout), signed = signOff(d, layout);
+  const cell = (r: (typeof s.rows)[number], k: CheckKind) => (r.worst[k] ? percent(r.worst[k]!.ratio) : "-");
+  planSheet({
+    id: "strength", no: "ST-003", title: "Peta kekuatan atap", kind: "load", signs: base,
+    table: { title: "Pemakaian kapasitas terberat per zona", widths: [0.07, 0.11, 0.09, 0.13, 0.13, 0.12, 0.12, 0.23], head: ["Blok", "Zona", "Modul", "Hisap klem", "Geser klem", "Pemberat", "Beban mati", "Hasil"], notes: [],
+      rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : "di bawah kapasitas"]) },
+    notes: [
+      "Angka pada modul: pemakaian cek terberatnya (kebutuhan dibagi kapasitas). Di atas 100% diarsir silang. Tanda ? berarti data kurang, bukan lolos.",
+      `Kecepatan angin rancangan ${s.design === null ? "belum diisi" : `${num(s.design, 1)} m/s`}. Tekanan menurut SNI 1727:2020, koefisien dari: ${z.coefSource.trim() || "belum dicatat"}.`,
+      signed?.valid ? `Disetujui ahli struktur ${signed.signed.name} (${signed.signed.reg}), ${signed.signed.date}.` : "Belum disetujui ahli struktur.",
+    ],
+    missing: s.gaps.map((g) => ({ text: g.text, to: g.to })),
+  });
+  const p = penOf(drafts, "strength"), at = new Map(d.panels.map((m, i) => [m.id, plan.modules[i]]));
+  s.modules.forEach((m) => {
+    const b = at.get(m.id);
+    if (!b) return;
+    const c = strengthClass(m);
+    p.mBox("PV_MODUL", b, FILL[c]);
+    if (c === 3) hatched(p, b);
+    const wide = Math.abs(p.X(b.x + b.w) - p.X(b.x)), label = m.state === "missing" || m.ratio === null ? "?" : percent(m.ratio);
+    if (wide >= 3.2) p.text(p.X(b.x + b.w / 2), p.Y(b.y + b.h / 2) + 0.6, label, { h: Math.min(1.8, wide / 4), a: "m", clear: c === 3 });
+  });
+}
+
+function fireSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
+  const r = rulesOf(layout);
+  if (!Object.keys(r).some((k) => k !== "waived")) return;
+  const findings = fireReport(layout, d, fireExtra(d, plan)), preset = PRESETS.find((x) => x.id === r.preset);
+  const pins = plan.pins.filter((q) => q.kind === "access" || q.kind === "isolator"), access = pins.filter((q) => q.kind === "access");
+  const far = pins.filter((q) => q.kind === "isolator").map((q) => (access.length ? `Pemutus ${q.tag ?? ""} ${num(Math.min(...access.map((e) => Math.hypot(e.x - q.x, e.y - q.y))) / 1000, 1)} m dari akses naik.` : "Akses naik belum ditandai.")).slice(0, 6);
+  planSheet({
+    id: "fire", no: "PV-012", title: "Rencana akses pemadam", kind: "load",
+    signs: [...base, { l: "JALUR_JALAN", as: "box", t: "Jalur jalan dan akses" }, { l: "PENGHALANG", as: "cross", t: "Modul dalam temuan" }, { l: "DINDING_API", t: "Dinding api atau sambungan muai" }],
+    notes: [
+      `Jarak yang dipakai: ${([["edgeM", "tepi atap"], ["pathM", "lebar jalur"], ["maxArrayM", "panjang blok"], ["maxWidthM", "lebar blok"], ["skylightM", "skylight"], ["hatchM", "akses naik"], ["wallM", "dinding api"], ["reachM", "jangkauan dari jalur"]] as const).filter(([k]) => r[k]).map(([k, t]) => `${t} ${num(r[k]!, 2)} m`).join(", ") || "belum ada"}.`,
+      `Sumber: ${preset ? `${preset.title}, ${preset.edition}` : r.source?.trim() || "belum ditulis"}.`,
+      ...far, ...Object.entries(r.waived ?? {}).map(([id, why]) => `Pengecualian ${layout!.segments?.find((s) => s.id === id)?.name ?? id}: ${why}.`),
+      "Nomor pada denah sama dengan daftar temuan di lembar berikutnya.", NOT_APPROVAL,
+    ],
+    missing: findings.filter((f) => f.level === "missing").map((f) => ({ text: f.what, to: f.go?.to ?? "layout" })),
+  });
+  const p = penOf(drafts, "fire");
+  for (const l of plan.kit) if (l.kind === "firewall") p.mLine("DINDING_API", l.points);
+  findings.forEach((f, n) => {
+    if (!f.boxes.length) return;
+    if (f.level === "fail") for (const b of f.boxes) { p.mBox("PENGHALANG", b); hatched(p, b); }
+    const b = f.boxes[0], x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2);
+    p.circle("TEKS", x, y, 2.2, "#fff"); p.text(x, y + 0.7, String(n + 1), { h: 2, a: "m", b: true });
+  });
+  for (const q of pins) { const x = p.X(q.x), y = p.Y(q.y); p.box("INVERTER", x - 1.5, y - 1.5, 3, 3, "#fff"); p.text(x + 2.2, y + 0.7, `${PIN_KINDS[q.kind].label}${q.tag ? ` ${q.tag}` : ""}`, { h: 1.8, b: true, clear: true }); }
+  findingPages(findings, drafts);
+}
+
+const LEVEL: Record<FireFinding["level"], string> = { fail: "LANGGAR", missing: "BELUM ADA DATA", info: "CATATAN" };
+function findingPages(list: FireFinding[], drafts: Draft[]) {
+  let p = new Pen(), y = 0, page = 1;
+  const open = () => {
+    p = new Pen(); page++;
+    p.text(FRAME.x0 + 4, FRAME.y0 + 7, "DAFTAR TEMUAN KEBAKARAN", { h: 3, b: true });
+    y = FRAME.y0 + 14;
+    drafts.push({ id: `fire-${page}`, no: `PV-012-${page}`, title: "Temuan akses pemadam", type: "Daftar", scale: null, missing: [], pen: p });
+  };
+  open();
+  list.forEach((f, i) => {
+    if (y > 225) open();
+    p.text(FRAME.x0 + 4, y, `${i + 1}. ${LEVEL[f.level]}`, { h: 2, b: true });
+    y = p.lines(FRAME.x0 + 42, y, 330, f.what, 2);
+    y = p.lines(FRAME.x0 + 42, y, 330, `${f.rule}. ${f.fix}`, 1.7) + 2;
+  });
+  p.text(FRAME.x0 + 4, y + 3, NOT_APPROVAL, { h: 2.2, b: true });
+}

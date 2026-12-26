@@ -45,7 +45,7 @@ import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
 import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
-import { fireReport } from "./v2/roof/fire";
+import { fireExtra, fireReport } from "./v2/roof/fire";
 import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
 import { FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
 import { takeMap, type MapKind } from "./v2/roof/mapState";
@@ -53,7 +53,6 @@ import { strength } from "./v2/roof/strength";
 import type { SavedLayout } from "./engine/layoutStore";
 import { deriveDesign } from "./v2/design";
 import { planOf } from "./v2/drawings";
-import { inverterRows } from "./v2/electrical";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
 import { turnBack, withoutService, type Service } from "./pv/service";
@@ -1430,8 +1429,7 @@ export default function PVLayout({
   const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, trySpeed ?? undefined) : null), [map, mapDoc, mapDesign, trySpeed]);
   const fire = useMemo(() => {
     if (map !== "fire" || !mapDoc) return null;
-    const rows = mapDesign!.solution && !mapDesign!.micro ? inverterRows(mapDesign!) : [], runs = rows.map((r) => r.dcWorst?.m ?? r.dcLengthM).filter((m) => m > 0);
-    return { findings: fireReport(mapDoc, mapDesign!, { cableM: runs.length ? Math.max(...runs) : null, inverters: planOf(mapDesign!, mapDoc)?.inverters }), clear: clearances(mapDoc) };
+    return { findings: fireReport(mapDoc, mapDesign!, fireExtra(mapDesign!, planOf(mapDesign!, mapDoc))), clear: clearances(mapDoc) };
   }, [map, mapDoc, mapDesign]);
   const jump = (j: Jump) => {
     if (j.to === "layout") setActiveStep(6); else go?.(j.to);

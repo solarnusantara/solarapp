@@ -1,3 +1,4 @@
+import { openMap } from "./roof/mapState";
 import { useMemo, useState } from "react";
 import { CheckMark } from "./ElectricalScreens";
 import { num } from "./format";
@@ -100,7 +101,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label={ground ? "Berat gording" : "Berat rel"} unit="kg/m" digits={2} min={0.1} max={20} value={inputs.railKgPerM ?? NaN} onCommit={(v) => set({ railKgPerM: v })} onClear={() => set({ railKgPerM: null })} />
       </Section>
       <MountingRulesPanel data={data} />
-      <Section title="Angin">
+      <Section title="Angin" end={!ground && <button type="button" className="s2-link" onClick={() => { openMap("strength"); go("layout"); }}>Lihat di peta</button>}>
         <NumberField label="Kecepatan angin dasar" unit="m/s" digits={1} min={10} max={100} value={inputs.windMs ?? NaN} onCommit={(v) => set({ windMs: v })} onClear={() => set({ windMs: null })} />
         <p className="s2-note">Dari peta angin SNI 1727:2020.</p>
         <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => (ground ? set({ heightM: v }) : void session?.patch((doc) => setHeight(doc, v)))} onClear={() => (ground ? set({ heightM: null }) : void session?.patch((doc) => setHeight(doc, undefined)))} />

@@ -7,6 +7,8 @@ import type { StudioDesign } from "../design";
 import { num } from "../format";
 import { PIN_KINDS, pinsOf } from "../pins";
 import { skylightsOf } from "../roofKit";
+import { inverterRows } from "../electrical";
+import type { Plan } from "../drawings";
 import type { ModuleId } from "../steps";
 import { findings, rulesOf, type Finding, type RuleNumber, type Rules } from "./rules";
 
@@ -94,4 +96,9 @@ export function fireReport(layout: SavedLayout | null, d: StudioDesign, extra: {
 }
 const ORDER = { fail: 0, missing: 1, info: 2 };
 const roofLinesHas = (layout: SavedLayout, kind: string) => Object.values(((layout as any).roofLines ?? {}) as Record<string, { kind?: string }>).some((l) => l?.kind === kind);
+/** What the report takes from the plan and the strings: the screen and the sheet hand over the same. */
+export function fireExtra(d: StudioDesign, plan: Plan | null | undefined) {
+  const rows = d.solution && !d.micro ? inverterRows(d) : [], runs = rows.map((r) => r.dcWorst?.m ?? r.dcLengthM).filter((m) => m > 0);
+  return { cableM: runs.length ? Math.max(...runs) : null, inverters: plan?.inverters, bases: plan?.supports };
+}
 export const NOT_APPROVAL = "Ini bukan persetujuan dinas pemadam kebakaran atau asuransi.";
