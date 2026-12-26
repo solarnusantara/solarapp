@@ -3,6 +3,7 @@ import { planScale } from "./pv/slope";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
+import { dxfFrom } from "./v2/dxfText";
 import { siteCoords } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
@@ -12,6 +13,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
 import { renderOnDemand } from "./renderLoop";
+import { addMountingParts, addParapets } from "./v2/roof/building3d";
+import { buildingOf, setHeight } from "./v2/roof/building";
 import { SHADE_TIMES, jpegOf, storePictures } from "./v2/pictures";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
 import {
@@ -205,6 +208,10 @@ export default function PVLayout3D({
     setCustomRoofW(next.customRoofW); setCustomRoofH(next.customRoofH); setWallHeight(next.wallHeight); setRoofPitchDeg(next.roofPitchDeg);
     if (r3d?.savedAt) setLastSavedTime(r3d.savedAt);
   }, [projectId, sharedRoof]);
+
+  // The eave height entered on the roof screen is the height of the walls here.
+  const eaveM = buildingOf(shared as any).eaveM ?? 0;
+  useEffect(() => { if (eaveM) setWallHeight(eaveM); }, [eaveM, sharedRoof]);
 
   // Save handler: writes to localStorage and syncs with cloud server
   const handleSaveConfig = async (manualClick = false) => {
@@ -1118,6 +1125,8 @@ export default function PVLayout3D({
       }
     });
 
+    if (mode.startsWith("roof-")) addParapets(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
+    if (mode.startsWith("roof-")) addMountingParts(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
     addRoofKit(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY);
 
     if (!panels.length) {
@@ -1234,7 +1243,7 @@ export default function PVLayout3D({
 
   const readDxf = async (file: File) => {
     try {
-      const { box, mmPerUnit } = parseDxf(await file.text());
+      const { box, mmPerUnit } = parseDxf(dxfFrom(await file.arrayBuffer()));
       // Without a unit in the file, a building over 500 units wide is taken to be drawn in millimetres.
       const toM = (mmPerUnit ?? (Math.max(box.w, box.h) > 500 ? 1 : 1000)) / 1000;
       const wM = Math.round(box.w * toM * 10) / 10, hM = Math.round(box.h * toM * 10) / 10;
@@ -1302,7 +1311,7 @@ export default function PVLayout3D({
         onFit={(f) => { setRoofFitMode(f); setCustomRoofW(0); setCustomRoofH(0); }}
         onSize={({ w, h, wall, pitch }) => {
           if (w || h) { setCustomRoofW(w ?? activeBuildingDim.w); setCustomRoofH(h ?? activeBuildingDim.h); setRoofFitMode("custom"); }
-          if (wall) setWallHeight(wall);
+          if (wall) { setWallHeight(wall); if (eaveM) void session?.patch((doc: any) => setHeight(doc, wall)); }
           if (pitch) setRoofPitchDeg(pitch);
         }}
         onDxf={(f) => void readDxf(f)} dxfNote={dxfImportMsg} onDem={() => void fetchDem()}

@@ -222,7 +222,7 @@ export default function WeatherPanel({ latLon, choice, onChoice }: {
         {choice
           ? <>Dipakai: <b>{choice.label}</b> · {weatherSourceName(choice.source)}{choice.kind === "series" ? ` · multi-tahun${choice.year_first != null ? ` ${choice.year_first}–${choice.year_last}` : ""}${choice.year_count ? ` (${choice.year_count} tahun)` : ""}` : ""}
             {" "}<button className="secondary-button" onClick={() => onChoice(null)}>Kembali ke PVGIS TMY otomatis</button></>
-          : <>Belum dipilih: saat Hitung, engine mengambil PVGIS TMY di titik proyek (bawaan).</>}
+          : <>Belum dipilih: saat Hitung, mesin hitung mengambil PVGIS TMY di titik proyek (bawaan).</>}
       </div>
       {choice && loaded && !listErr && !known && <div style={{ color: "#fbbf24", fontSize: 12 }}>Sumber terpilih tidak ada di daftar server (diarsipkan?). Pilih ulang.</div>}
       {listErr && <div style={{ color: "#f87171", fontSize: 12, marginTop: 4 }}>{listErr}</div>}
@@ -230,7 +230,7 @@ export default function WeatherPanel({ latLon, choice, onChoice }: {
       <div style={{ ...grid, marginTop: 8 }}>
         <L label="Sumber"><select style={inp} value={kind} onChange={(e) => { setKind(e.target.value as Kind); setMsg(null); }}>
           {KINDS.map((k) => <option key={k.v} value={k.v}>{k.label}</option>)}</select></L>
-        <L label="Nama (opsional)"><input style={inp} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "upload" ? "default: nama file" : "default otomatis"} /></L>
+        <L label="Nama (opsional)"><input style={inp} value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder={kind === "upload" ? "bawaan: nama file" : "bawaan otomatis"} /></L>
         <L label="UTC offset situs (jam)"><input style={inp} type="number" step="any" value={utc} onChange={(e) => setUtc(e.target.value)} />
           {utcHint && <span style={small}>acuan: {utcHint}</span>}</L>
         {kind === "pvgis_series" && <>
@@ -246,7 +246,7 @@ export default function WeatherPanel({ latLon, choice, onChoice }: {
       {kind === "pvgis_series" && <div style={small}>Kosongkan tahun untuk memakai rentang TMY PVGIS (bawaan sistem). Batas sistem: 1900–2100, selisih maksimal 40 tahun. Seri butuh dataset PVGIS TMY di titik ini; dibuat/dipakai ulang otomatis.</div>}
       {kind === "nasa" && <div style={small}>Tanpa tanggal: satu tahun kalender penuh terakhir. NASA POWER adalah cadangan terakhir (resolusi kasar).</div>}
       {kind === "solcast" && <div style={small}>
-        {solcastCfg ? (solcastCfg.configured ? "API key Solcast terpasang di organisasi ini." : "API key Solcast belum diisi di organisasi ini (pengelolaan key tidak tersedia dari /design); permintaan akan ditolak helio.") : "Status API key tidak terbaca."}</div>}
+        {solcastCfg ? (solcastCfg.configured ? "API key Solcast terpasang di organisasi ini." : "API key Solcast belum diisi di organisasi ini (key tidak bisa diatur dari sini); permintaan akan ditolak.") : "Status API key tidak terbaca."}</div>}
 
       {kind === "upload" && (
         <div style={{ marginTop: 6 }}>
@@ -337,7 +337,7 @@ export default function WeatherPanel({ latLon, choice, onChoice }: {
               {" "}· dugaan geser waktu: {qc.report.time_shift.suspected ? "ya" : "tidak"}{qc.report.time_shift.mean_offset_minutes != null ? ` (${f1(qc.report.time_shift.mean_offset_minutes)} menit)` : ""}</div>
             <div>Jam gagal uji: GHI {qc.report.irradiance.ghi_limit_fail_hours}, DNI {qc.report.irradiance.dni_limit_fail_hours}, DHI {qc.report.irradiance.dhi_limit_fail_hours}, konsistensi {qc.report.irradiance.consistency_fail_hours}, negatif {qc.report.irradiance.negative_hours}, macet {qc.report.irradiance.stuck_hours}</div>
             {qc.report.metadata.distance_km != null && <div>Jarak ke titik proyek {f1(qc.report.metadata.distance_km)} km{qc.report.metadata.distance_warning ? " (peringatan)" : ""}</div>}
-            {qc.report.warnings.length === 0 ? <div style={small}>Engine tidak melaporkan peringatan QC.</div>
+            {qc.report.warnings.length === 0 ? <div style={small}>Tidak ada peringatan QC.</div>
               : <ul style={{ margin: "4px 0 0 16px", color: "#fbbf24" }}>{qc.report.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
           </>}
         </div>

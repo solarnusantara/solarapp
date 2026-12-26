@@ -19,16 +19,17 @@ import { weatherOf } from "./weather";
 
 export interface Evaluation { project: Project; design: StudioDesign; energy: Energy | null; load: LoadChoice | null; selfUse: SelfUse | null; assumptions: Assumptions | null; money: Economics | null; /** Why something is missing or not comparable. */ notes: string[] }
 
-export async function evaluate(project: Project): Promise<Evaluation> {
+/** `given`: a layout already at hand, such as another variant of the same project. */
+export async function evaluate(project: Project, given?: SavedLayout): Promise<Evaluation> {
   const id = project.id, notes: string[] = [];
   const [doc, stored, engine, saved] = await Promise.all([
-    read(`/api/design/projects/${encodeURIComponent(id)}/layout`).catch(() => { throw new Error(`${project.name} tidak terbaca dari server.`); }),
+    given ? Promise.resolve(given as any) : read(`/api/design/projects/${encodeURIComponent(id)}/layout`).catch(() => { throw new Error(`${project.name} tidak terbaca dari server.`); }),
     fetchStoredConditions(id), getEngineState(id).then((s) => s.helio_last_result ?? null, () => null), readEconomics(id).catch(() => undefined),
   ]);
   const layout: SavedLayout | null = doc && Object.keys(doc).length ? doc : null;
   await loadUsedComponents(layout);
   const design = deriveDesign(layout, project), losses = lossesOf(layout, localLosses(id) ?? stored), load = loadOf(layout), aside = engineNote(engine, layout);
-  let raw = aside ? null : energyFromEngine(engine, losses.condition, losses.own), sim = null;
+  let raw = aside || design.micro ? null : energyFromEngine(engine, losses.condition, losses.own), sim = null;
   const usedEngine = !!raw;
   if (aside) notes.push("Hasil Hitung sudah usang, memakai simulasi per jam.");
   if (!raw) {

@@ -3,6 +3,7 @@
 import type { Project } from "../api";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { BoqRow } from "./boq";
+import { counted } from "./boq";
 import { editsOf, type DeckEdits } from "./deckEdits";
 import type { StudioDesign } from "./design";
 import type { Energy } from "./energy";
@@ -38,7 +39,8 @@ export function deckMeta(layout: SavedLayout | null): DeckMeta {
 
 export type ValueSource = "manual" | "boq" | "capex";
 export interface BoqCost { cost: number; /** Lines without a quantity or a price. */ open: number; lines: number }
-export function boqCost(rows: BoqRow[]): BoqCost {
+export function boqCost(all: BoqRow[]): BoqCost {
+  const rows = counted(all);
   const cost = rows.reduce((n, r) => n + (r.quantity ?? 0) * (r.unitPrice || 0) * (1 + (r.riskPct ?? 0) / 100), 0);
   return { cost, open: rows.filter((r) => r.quantity === null || (r.quantity > 0 && !(r.unitPrice > 0))).length, lines: rows.length };
 }
@@ -75,7 +77,7 @@ export interface DeckFacts {
 export function deckFacts({ project, design: d, energy: e, report, deck, tariffIdr, usedShare, tariffGroup, supply, starter }: DeckInput): DeckFacts {
   const s = d.solution, client = project.client_name?.trim() || project.name, kind = KIND[d.ground ? "Ground-mounted" : project.type === "Carport" ? "Carport" : "Rooftop"];
   const place = deck.place || project.city?.trim() || "", tariff = deck.tariff || tariffGroup.trim(), kwp = kw(d.dcKwp);
-  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0]].filter(([n, p]) => n > 0 && p > 0) : [];
+  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0], ...(s.others ?? []).map((o) => [o.count, o.inverter.ratedPowerKw])].filter(([n, p]) => n > 0 && p > 0) : [];
   const split = inverters.reduce((n, [c]) => n + c, 0) > 1 ? ` (${inverters.map(([n, p]) => (n > 1 ? `${n} x ${kw(p)}` : kw(p))).join(" + ")} kW)` : "";
   const strings = s?.totalStrings ?? 0, per = s?.chosenModulesPerString ?? 0;
   const tilts = [...new Set(d.planes.map((p) => p.tilt).filter(isNum))];

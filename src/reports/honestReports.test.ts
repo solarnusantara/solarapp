@@ -15,7 +15,8 @@ describe("reports without a calculation", () => {
     it(`${name}: invents no equipment, place, owner or energy`, () => {
       const text = renderToStaticMarkup(createElement(View, { data, projectId: "p", project: { id: "p", name: "Proyek Lain" } as any })).replace(/<[^>]+>/g, " ");
       expect(text).toContain("Proyek Lain");
-      expect(text).toContain("—");
+      expect(text).toContain("belum dihitung");
+      expect(text).not.toContain("—");
       expect(text).not.toMatch(/Huawei|SUN2000|LR8-66|Mas Silueta|Spandek|NASA|6[.,]96|110[.,]33|744|1[.,]?200 |4[.,]?820/);
     });
   }

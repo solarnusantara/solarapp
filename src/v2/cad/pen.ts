@@ -9,7 +9,7 @@ export interface Pt { x: number; y: number }
 export const LAYERS = {
   BINGKAI: { pen: 0.7, aci: 7 }, KOP: { pen: 0.35, aci: 7 }, KOP_TIPIS: { pen: 0.18, aci: 8 }, TEKS: { pen: 0.25, aci: 7 },
   UKURAN: { pen: 0.18, aci: 2 }, BATAS_AREA: { pen: 0.35, aci: 6, dash: [8, 1.5, 1.5, 1.5, 1.5, 1.5] }, SEGMEN: { pen: 0.5, aci: 7 }, PENGHALANG: { pen: 0.35, aci: 1 }, JALUR_JALAN: { pen: 0.18, aci: 1, dash: [2.5, 1.2] },
-  PV_MODUL: { pen: 0.18, aci: 5 }, PV_BLOK: { pen: 0.35, aci: 7 }, STRING: { pen: 0.35, aci: 4 }, SISA_MODUL: { pen: 0.35, aci: 1 },
+  PV_MODUL: { pen: 0.18, aci: 5 }, MODUL_MATI: { pen: 0.13, aci: 8 }, PAGAR: { pen: 0.35, aci: 3 }, PV_BLOK: { pen: 0.35, aci: 7 }, STRING: { pen: 0.35, aci: 4 }, SISA_MODUL: { pen: 0.35, aci: 1 },
   REL: { pen: 0.35, aci: 4 }, TIANG: { pen: 0.35, aci: 30 }, DUDUKAN: { pen: 0.25, aci: 30 },
   INVERTER: { pen: 0.5, aci: 7 }, KABEL_AC: { pen: 0.5, aci: 1 }, KABEL_DC: { pen: 0.35, aci: 4 }, PE: { pen: 0.35, aci: 3, dash: [5, 1.2, 1, 1.2] }, BONDING: { pen: 0.35, aci: 3 },
   TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },
@@ -25,16 +25,31 @@ export type Layer = keyof typeof LAYERS;
 /** Black, so it survives a photocopy, unless the layer says otherwise. */
 export const inkOf = (name: Layer): string => { const l = LAYERS[name]; return "ink" in l ? l.ink : "#111111"; };
 
-export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number } } & (
-  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true }
+/** The same layers in colour: the CAD colour of each, dark enough for white paper. */
+const ON_PAPER: Record<number, string> = { 1: "#c00000", 2: "#8a5a00", 3: "#1b7f2a", 4: "#00707c", 5: "#1f4fbf", 6: "#8e24aa", 7: "#111111", 8: "#6b6b6b", 30: "#b45309" };
+export const paintOf = (name: Layer, colour?: boolean, aci?: number): string => (colour && !("ink" in LAYERS[name]) ? ON_PAPER[aci ?? LAYERS[name].aci] ?? ON_PAPER[7] : inkOf(name));
+
+/** What several shapes are together, for the CAD file. `id` joins the shapes of one thing. */
+export type CadTag =
+  | { t: "arc" | "leader"; id: string }
+  /** A paragraph; `step` is the distance from line to line in letter heights. */
+  | { t: "mtext"; id: string; step: number }
+  /** A symbol. `local` are two of its points in its own millimetres, `at` where they stand among the points of its shapes. */
+  | { t: "insert"; id: string; block: string; name: string; flip?: boolean; at: [number, number]; local: [Pt, Pt]; /** This shape is the nth arc inside. */ arc?: number; /** This shape is the value of that field. */ value?: string };
+
+export type Ent = { cad?: CadTag; /** What it stands for in the design, so a click on the sheet finds it on the roof. Never exported. */ ref?: string; /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** A colour of its own, an AutoCAD number. */ aci?: number; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number; /** Line width in mm of paper instead of the layer's (the width of the box for an image); `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
+  /** A raster picture. `rings` are its outlines, 0 to 1 within the box, for the CAD file, which holds no picture. */
+  | { k: "image"; l: Layer; x: number; y: number; w: number; h: number; data: string; name?: string; rings?: number[][] }
+  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
-  | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
+  | { k: "area"; l: Layer; rings: Pt[][]; fill: string; /** A mask: CAD keeps it as a wipeout. */ wipe?: true }
   | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim });
 /** A dimension as CAD keeps it: from a to b, its line through `at`, turned clockwise from horizontal, and the true size. */
-export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number }
+export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number; /** Decimals, and units of the number for each millimetre. */ dp?: number; per?: number; /** The number was dragged. */ moved?: true }
 
 /** Where the drawing's own millimetres land on paper. */
-export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number } }
+export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number }; /** Several windows on the roof, each with its own scale, on a sheet somebody composed. */ panes?: Pane[] }
+export interface Pane { x0: number; y0: number; x1: number; y1: number; scale: number; px: number; py: number; mx: number; my: number }
 export const PAPER_VIEW: View = { scale: 1, px: 0, py: 0, mx: 0, my: 0 };
 
 /** Paper width of a line of text with capitals `h` high. Measured generously, so nothing runs out of its cell. */
@@ -72,6 +87,8 @@ export class Pen {
     all.forEach((s, i) => this.text(x, y + i * h * 1.65, s, { h }));
     return y + all.length * h * 1.65;
   }
+  /** Everything drawn since `from` stands for this. */
+  mark(from: number, ref: string) { for (const e of this.ents.slice(from)) e.ref = ref; }
   // The same, in millimetres of the roof.
   mBox(l: Layer, b: TurnedBox, fill?: string) { this.shape(l, corners(b).map(this.at), fill); }
   mLine(l: Layer, pts: Pt[], close = false) { this.ents.push({ k: "line", l, pts: pts.map(this.at), close }); }

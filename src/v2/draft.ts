@@ -7,7 +7,7 @@ import { overlap, type TurnedBox } from "../pv/turned";
 import { blocks } from "../pv/shape";
 
 export interface Pt { x: number; y: number }
-export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "mid" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
+export interface Snap { at: Pt; kind: "free" | "close" | "corner" | "mid" | "near" | "line"; /** Points the position lines up with, for drawing guides. */ with: Pt[] }
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const round = (p: Pt): Pt => ({ x: Math.round(p.x), y: Math.round(p.y) });
 

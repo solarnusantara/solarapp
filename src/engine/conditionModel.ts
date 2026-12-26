@@ -65,7 +65,7 @@ export const UNCERTAINTY_ROWS: ReadonlyArray<{ key: string; label: string }> = [
   { key: "availability", label: "Ketersediaan" },
 ];
 
-export const PVSYST_PRESET_SOURCE = "PLTS-MAS-E-CS-001-00 Rev.00";
+export const PVSYST_PRESET_SOURCE = "DED proyek referensi";
 export const PVSYST_PRESET_LABEL = `Preset Standar Bankable (DED) — sumber: ${PVSYST_PRESET_SOURCE}`;
 
 /** Applies the PVsyst report values onto `base` (a loaded ConditionSet: weather/characterizations are kept). */
@@ -109,7 +109,7 @@ export function applyPvsystPreset(base: ConditionSet): PresetResult {
       { name: "String mismatch", description: `Strings Mismatch loss 1.5% (${src})`, stage: "dc", monthly_pct: m12(1.5) },
     ],
   };
-  const absent = "tidak dicantumkan di PLTS-MAS-E-CS-001-00 (hanya memakai 5 komponen standar)";
+  const absent = "tidak dicantumkan di DED proyek referensi (hanya memakai 5 komponen standar)";
   const given: Record<string, { sigma_pct: number; source: string }> = {
     iav: { sigma_pct: 5.5, source: `${src}: year-to-year variability` },
     module_model: { sigma_pct: 1, source: `${src}: PV module modelling/parameters` },

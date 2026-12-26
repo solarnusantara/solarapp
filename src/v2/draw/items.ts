@@ -1,11 +1,12 @@
 // One view of everything that can be picked and snapped to, drawn or not: its curves and its key points.
-import { corners } from "../../pv/turned";
+import { outlineOf as edgeOf } from "../../pv/shape";
 import { angleOf, dist, inArc, lerp, norm360, onCircle, apply, signedArea, type Curve, type Move } from "./geom";
 import { layerOf, type Anchor, type Block, type Drawing, type Obj, type Pt, type Ref, type World } from "./model";
 import { symbolOf } from "./symbols";
+import { curved, flatten, midOf, sides } from "./arcs";
+import { dimLook, dimText } from "./looks";
 
 export interface Vertex { pts: Pt[]; closed: boolean }
-const rectPts = (o: { x: number; y: number; w: number; h: number; rot?: number }): Pt[] => corners(o);
 export const circlePts = (c: Pt, r: number, a0 = 0, sweep = 360): Pt[] => { const n = Math.max(2, Math.ceil(sweep / 3)); return Array.from({ length: sweep >= 360 ? n : n + 1 }, (_, i) => onCircle(c, r, a0 + (sweep * i) / n)); };
 
 export function objectOf(w: World, ref: Ref): Obj | null { return ref.k === "o" ? (w.drawObjects[ref.id] ?? null) : null; }
@@ -13,7 +14,7 @@ export function objectOf(w: World, ref: Ref): Obj | null { return ref.k === "o" 
 export function outlineOf(w: World, ref: Ref): Pt[] | null {
   if (ref.k === "s") return w.segments.find((s) => s.id === ref.id)?.polygon ?? null;
   const box = ref.k === "b" ? w.obstacles.find((o) => String(o.id) === ref.id) : ref.k === "w" ? w.walkways.find((o) => o.id === ref.id) : null;
-  return box ? rectPts(box) : null;
+  return box ? edgeOf(box) : null;
 }
 
 export const blockOf = (d: Drawing, id: string): Block | null => d.drawBlocks[id] ?? symbolOf(id);
@@ -28,6 +29,7 @@ export function verticesOf(w: World, ref: Ref): Vertex | null {
   if (ref.k !== "o") { const p = outlineOf(w, ref); return p && { pts: p, closed: true }; }
   const o = w.drawObjects[ref.id];
   if (o?.t === "line") return { pts: o.pts, closed: !!o.closed };
+  if (o?.t === "wipe") return { pts: o.pts, closed: true };
   if (o?.t === "hatch") return { pts: hatchRing(w, o), closed: true };
   return null;
 }
@@ -35,7 +37,7 @@ export function hatchRing(w: World, o: Extract<Obj, { t: "hatch" }>): Pt[] {
   if (!o.of) return o.pts;
   const src = objectOf(w, o.of);
   if (src?.t === "circle") return circlePts(src.c, src.r);
-  if (src?.t === "line") return src.closed ? src.pts : o.pts;
+  if (src?.t === "line") return src.closed ? flatten(src.pts, true, src.bulge) : o.pts;
   return outlineOf(w, o.of) ?? o.pts;
 }
 
@@ -44,7 +46,8 @@ const segs = (pts: Pt[], closed: boolean): Curve[] => pts.slice(0, closed ? pts.
 /** Curves of one drawn object; text is picked by its box, not by curves. */
 export function curvesOfObj(o: Obj, w: World, depth = 0): Curve[] {
   switch (o.t) {
-    case "line": return segs(o.pts, !!o.closed);
+    case "line": return sides(o.pts, o.closed, o.bulge);
+    case "wipe": return segs(o.pts, true);
     case "circle": return [{ k: "c", c: o.c, r: o.r, a0: 0, sweep: 360 }];
     case "arc": return [{ k: "c", c: o.c, r: o.r, a0: o.a0, sweep: o.sweep }];
     case "hatch": return segs(hatchRing(w, o), true);
@@ -56,7 +59,8 @@ export function curvesOfObj(o: Obj, w: World, depth = 0): Curve[] {
       const m = insertMove(o);
       return b.objects.flatMap((x) => curvesOfObj(x, w, depth + 1)).map((c) => (c.k === "s" ? { k: "s", a: apply(m, c.a), b: apply(m, c.b) } : movedArc(c, m, o.scale)));
     }
-    case "text": return [];
+    // Writing and tables are picked by their boxes, which depend on the zoom.
+    case "text": case "table": return [];
   }
 }
 function movedArc(c: Extract<Curve, { k: "c" }>, m: Move, scale: number): Curve {
@@ -72,7 +76,7 @@ export function keyPoint(w: World, ref: Ref, i: number): Pt | null {
   const v = verticesOf(w, ref);
   if (!v) return null;
   const a = v.pts[Math.floor(i)], b = v.pts[(Math.floor(i) + 1) % v.pts.length];
-  return a ? (i % 1 ? lerp(a, b, i % 1) : a) : null;
+  return a ? (i % 1 ? (o?.t === "line" && i % 1 === 0.5 ? midOf(a, b, o.bulge?.[Math.floor(i)]) : lerp(a, b, i % 1)) : a) : null;
 }
 /** Where an anchor is: on its object while that exists, else where it was left. */
 export const anchorAt = (a: Anchor, w: World): Pt => (a.ref && keyPoint(w, a.ref, a.i ?? 0)) || { x: a.x, y: a.y };
@@ -80,12 +84,17 @@ export const anchorAt = (a: Anchor, w: World): Pt => (a.ref && keyPoint(w, a.ref
 export interface DimGeom { lines: Pt[][]; arc?: Extract<Curve, { k: "c" }>; ticks: Array<[Pt, Pt]>; textAt: Pt; /** Value in mm, or degrees for an angle. */ value: number; text: string; /** Direction of the writing, degrees. */ rot: number }
 const readable = (deg: number) => { const d = norm360(deg); return d > 90 && d <= 270 ? d - 180 : d > 270 ? d - 360 : d; };
 export function dimGeom(o: Extract<Obj, { t: "dim" }>, w: World): DimGeom {
+  const look = dimLook(o, w), g = measured(o, w);
+  // A number the person dragged stays where it was put.
+  return { ...g, text: dimText(o.mode, g.value, look), ...(o.textAt && { textAt: o.textAt }) };
+}
+function measured(o: Extract<Obj, { t: "dim" }>, w: World): Omit<DimGeom, "text"> {
   const a = anchorAt(o.a, w), b = anchorAt(o.b, w);
   if (o.mode === "radius") {
     // The line keeps the direction the person chose and follows the radius.
     const obj = o.b.ref && objectOf(w, o.b.ref), r = obj && (obj.t === "circle" || obj.t === "arc") ? obj.r : dist(a, b), c = obj && (obj.t === "circle" || obj.t === "arc") ? obj.c : a;
     const deg = angleOf(c, o.at), tip = onCircle(c, r, deg), far = dist(c, o.at) > r ? o.at : tip;
-    return { lines: [[c, far]], ticks: [[tip, c]], textAt: lerp(c, far, far === tip ? 0.5 : 0.85), value: r, text: `R ${Math.round(r)}`, rot: readable(deg) };
+    return { lines: [[c, far]], ticks: [[tip, c]], textAt: lerp(c, far, far === tip ? 0.5 : 0.85), value: r, rot: readable(deg) };
   }
   if (o.mode === "angle") {
     const c = anchorAt(o.c!, w), r = Math.max(dist(a, o.at), 1);
@@ -93,7 +102,7 @@ export function dimGeom(o: Extract<Obj, { t: "dim" }>, w: World): DimGeom {
     // The dimension reads on the side of the corner where its arc was put.
     if (!inArc(from, sweep, angleOf(a, o.at))) { from = angleOf(a, c); sweep = 360 - sweep; }
     const mid = from + sweep / 2;
-    return { lines: [[a, onCircle(a, r * 1.08, from)], [a, onCircle(a, r * 1.08, from + sweep)]], arc: { k: "c", c: a, r, a0: from, sweep }, ticks: [], textAt: onCircle(a, r, mid), value: sweep, text: `${String(Math.round(sweep * 10) / 10).replace(".", ",")}°`, rot: readable(mid + 90) };
+    return { lines: [[a, onCircle(a, r * 1.08, from)], [a, onCircle(a, r * 1.08, from + sweep)]], arc: { k: "c", c: a, r, a0: from, sweep }, ticks: [], textAt: onCircle(a, r, mid), value: sweep, rot: readable(mid + 90) };
   }
   let p: Pt, q: Pt;
   if (o.mode === "x") { p = { x: a.x, y: o.at.y }; q = { x: b.x, y: o.at.y }; }
@@ -103,7 +112,7 @@ export function dimGeom(o: Extract<Obj, { t: "dim" }>, w: World): DimGeom {
     p = { x: a.x + nx * h, y: a.y + ny * h }; q = { x: b.x + nx * h, y: b.y + ny * h };
   }
   const value = dist(p, q);
-  return { lines: [[a, p], [p, q], [b, q]], ticks: [[p, q], [q, p]], textAt: lerp(p, q, 0.5), value, text: String(Math.round(value)), rot: readable(value ? angleOf(p, q) : 0) };
+  return { lines: [[a, p], [p, q], [b, q]], ticks: [[p, q], [q, p]], textAt: lerp(p, q, 0.5), value, rot: readable(value ? angleOf(p, q) : 0) };
 }
 
 /** Whether a reference can be seen at all, and whether it may be changed. */
@@ -131,6 +140,6 @@ export function curvesOf(w: World, ref: Ref): Curve[] {
 export function ringOf(w: World, ref: Ref): Pt[] | null {
   const o = objectOf(w, ref);
   if (o?.t === "circle") return circlePts(o.c, o.r);
-  const v = verticesOf(w, ref);
-  return v?.closed && Math.abs(signedArea(v.pts)) > 1 ? v.pts : null;
+  const v = verticesOf(w, ref), pts = v && (o?.t === "line" ? flatten(v.pts, v.closed, o.bulge) : v.pts);
+  return v?.closed && pts && (curved(o?.t === "line" ? o.bulge : undefined) || v.pts.length > 2) && Math.abs(signedArea(pts)) > 1 ? pts : null;
 }

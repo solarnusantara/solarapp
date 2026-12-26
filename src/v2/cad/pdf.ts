@@ -1,7 +1,7 @@
-// The sheets as a vector PDF of A3 pages at true scale, without a print window in between.
+// The sheets as a vector PDF at true scale, without a print window in between.
 import type { jsPDF } from "jspdf";
-import { A3 } from "./frame";
-import { LAYERS, inkOf, textW, type Ent, type Pt } from "./pen";
+import { PAPERS, type PaperName } from "./paper";
+import { LAYERS, paintOf, textW, type Ent, type Pt } from "./pen";
 
 const FONT = "SonusGambar", INK = "#111111", PT = 72 / 25.4;
 
@@ -13,7 +13,7 @@ const loadFonts = () => (fonts ??= Promise.all([import("./font/gambar-regular.tt
   .then(([regular, bold]) => ({ regular, bold }), (e) => { fonts = null; throw e; }));
 
 /** One sheet on the current page. The same marks as `Ents` puts on screen. */
-export function drawEnts(d: jsPDF, ents: Ent[]) {
+export function drawEnts(d: jsPDF, ents: Ent[], colour = false) {
   let now = "";
   const pen = (w: number, dash: readonly number[] | undefined, fill: string | null) => {
     const key = `${w}|${dash}|${fill}`;
@@ -26,17 +26,21 @@ export function drawEnts(d: jsPDF, ents: Ent[]) {
   for (const e of ents) {
     if (e.k === "text") {
       const size = e.h / 0.7;
-      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(inkOf(e.l));
+      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(paintOf(e.l, colour, e.aci ?? e.as?.aci));
       const w = d.getTextWidth(e.t), back = e.a === "m" ? w / 2 : e.a === "e" ? w : 0, a = ((e.rot ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), at = (u: number, v: number): Pt => ({ x: e.x + u * c - v * s, y: e.y + u * s + v * c });
       if (e.clear) { const wide = Math.max(w, textW(e.t, e.h) * 0.92), left = (e.a === "m" ? -wide / 2 : e.a === "e" ? -wide : 0) - 0.4; pen(0, undefined, "#ffffff"); trace([at(left, -e.h - 0.5), at(left + wide + 0.8, -e.h - 0.5), at(left + wide + 0.8, 0.5), at(left, 0.5)], true); d.fill(); }
       const p = at(-back, 0);
       d.text(e.t, p.x, p.y, e.rot ? { angle: -e.rot } : undefined);
       now = "";
+    } else if (e.k === "image") {
+      // The name lets a logo on every sheet be stored in the file once.
+      d.addImage(e.data, e.data.startsWith("data:image/jpeg") ? "JPEG" : "PNG", e.x, e.y, e.w, e.h, `${e.data.length}-${e.data.slice(-24)}`, "FAST");
+      now = "";
     } else if (e.k === "area") { pen(0, undefined, e.fill); for (const ring of e.rings) trace(ring, true); d.fillEvenOdd(); }
     else {
       const l = LAYERS[e.l], fill = e.fill === "solid" ? INK : e.fill ?? null;
-      pen(l.pen, "dash" in l ? l.dash : undefined, fill);
-      d.setDrawColor(e.l === "PV_MODUL" ? "#555555" : inkOf(e.l));
+      pen(e.w ?? l.pen, "dash" in l ? l.dash : undefined, fill);
+      d.setDrawColor(e.l === "PV_MODUL" && !colour ? "#555555" : paintOf(e.l, colour, e.aci ?? e.as?.aci));
       if (e.k === "circle") d.circle(e.x, e.y, e.r, fill ? "FD" : "S");
       else if (e.pts.length > 1) { trace(e.pts, !!e.close); if (fill) d.fillStroke(); else d.stroke(); }
     }
@@ -44,14 +48,15 @@ export function drawEnts(d: jsPDF, ents: Ent[]) {
 }
 
 const pause = () => new Promise<void>((ok) => setTimeout(ok));
-export async function sheetsPdf(sheets: Array<{ no: string; title: string; ents: Ent[] }>, title: string, o: { step?: (done: number) => void; fonts?: Fonts } = {}): Promise<Blob> {
+export async function sheetsPdf(sheets: Array<{ no: string; title: string; ents: Ent[]; paper?: PaperName }>, title: string, o: { step?: (done: number) => void; fonts?: Fonts; colour?: boolean } = {}): Promise<Blob> {
   const [{ jsPDF: Pdf }, f] = await Promise.all([import("jspdf"), o.fonts ?? loadFonts()]);
-  const d = new Pdf({ orientation: "landscape", unit: "mm", format: [A3.w, A3.h], compress: true, putOnlyUsedFonts: true });
+  const size = (s?: { paper?: PaperName }): [number, number] => { const q = PAPERS[s?.paper ?? "A3"]; return [q.w, q.h]; };
+  const d = new Pdf({ orientation: "landscape", unit: "mm", format: size(sheets[0]), compress: true, putOnlyUsedFonts: true });
   for (const [style, data] of [["normal", f.regular], ["bold", f.bold]] as const) { d.addFileToVFS(`${FONT}-${style}.ttf`, data); d.addFont(`${FONT}-${style}.ttf`, FONT, style); }
   d.setDocumentProperties({ title });
   for (const [i, s] of sheets.entries()) {
-    if (i) d.addPage([A3.w, A3.h], "landscape");
-    drawEnts(d, s.ents);
+    if (i) d.addPage(size(s), "landscape");
+    drawEnts(d, s.ents, o.colour);
     d.outline.add(null, `${s.no} ${s.title}`, { pageNumber: i + 1 });
     // A set of a hundred sheets must not freeze the page.
     if (i % 4 === 3) { o.step?.(i + 1); await pause(); }

@@ -9,6 +9,7 @@ import type { ModuleId } from "./steps";
 import { SURVEY_FIELDS, surveyDone, surveyOf, type Finding, type Survey } from "./survey";
 import { Section, Status, Screen, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { buildingOf, setHeight } from "./roof/building";
 
 const OPTIONS = {
   roofType: ["Metal, bentang lebar", "Metal, standing seam", "Dak beton", "Genteng", "Tanah", "Carport"],
@@ -49,7 +50,7 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
   const choice = (k: keyof typeof OPTIONS) => (
     <label className="s2-field"><span>{LABEL[k]}</span><select value={s[k] ?? ""} onChange={(e) => void save({ [k]: e.target.value })}><option value="">Belum diisi</option>{[...new Set([...OPTIONS[k], ...(s[k] ? [s[k]!] : [])])].map((o) => <option key={o}>{o}</option>)}</select></label>
   );
-  const number = (k: "heightM" | "capacityKnM2" | "supplyKva", label: string, unit: string, digits: number, max: number) => <NumberField label={label} unit={unit} digits={digits} min={0} max={max} value={s[k] ?? NaN} onCommit={(v) => void save({ [k]: v })} onClear={() => void save({ [k]: undefined })} />;
+  const number = (k: "heightM" | "capacityKnM2" | "supplyKva", label: string, unit: string, digits: number, max: number) => <NumberField label={label} unit={unit} digits={digits} min={0} max={max} value={(k === "heightM" ? buildingOf(layout).eaveM : s[k]) ?? NaN} onCommit={(v) => void (k === "heightM" ? session?.patch((doc) => setHeight(doc, v)) : save({ [k]: v }))} onClear={() => void (k === "heightM" ? session?.patch((doc) => setHeight(doc, undefined)) : save({ [k]: undefined }))} />;
   const setFinding = (id: number, p: Partial<Finding>) => void save((n) => ({ findings: (n.findings ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
   const addPhotos = async (slot: PhotoSlot, files: File[]) => {
     if (!project || !files.length) return;

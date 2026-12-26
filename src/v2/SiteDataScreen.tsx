@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Clock, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Clock, TriangleAlert } from "lucide-react";
 import { capacityClass } from "./cad/documents";
 import { useDrawings } from "./DrawingsScreen";
 import { inverterRows, protection, serviceCable, serviceText } from "./electrical";
@@ -14,6 +14,15 @@ import type { StudioData } from "./useStudioData";
 
 /** The field somebody clicked through to; the page reads it once when it opens. */
 let wanted: SiteKey | null = null;
+
+/** The groups under four headings, so the closed list reads as a table of contents. Whatever is not named here belongs to the mounting. */
+const PARTS: Array<{ title: string; ids?: string[] }> = [
+  { title: "Listrik", ids: ["grid", "panel", "inverter", "mlpe", "opt", "micro", "route", "earth", "lps", "acdb"] },
+  { title: "Struktur dan izin", ids: ["roof", "approval", "study"] },
+  { title: "Mounting dan jalur" },
+  { title: "Pemasangan alat", ids: ["invwall", "pad", "small"] },
+];
+const partOf = (id: string) => PARTS.find((p) => p.ids?.includes(id)) ?? PARTS[2];
 
 /** What a sheet still lacks. Each line opens the place where it is settled. */
 export function GapList({ gaps, go, onHere, title = "Data yang belum ada" }: { gaps: Gap[]; go: (m: ModuleId) => void; /** Where a gap that is filled on this very screen leads. */ onHere?: (g: Gap) => void; title?: string }) {
@@ -33,10 +42,11 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const rows = useMemo(() => inverterRows(d), [d]), p = useMemo(() => protection(d, rows, 0), [d, rows]), many = (d.solution?.acPanels.length ?? 1) > 1;
-  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
+  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
   useEffect(() => {
     if (!wanted) return;
     const at = page.current?.querySelector<HTMLElement>(`[data-key="${wanted}"]`); wanted = null;
+    const fold = at?.closest("details"); if (fold) fold.open = true;
     at?.scrollIntoView({ block: "center" }); at?.querySelector<HTMLElement>("input,select")?.focus();
   }, []);
   const save = async (key: SiteKey, v: string | number | undefined) => {
@@ -52,6 +62,9 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   };
   /** Sheets that still wait for a field of this group. */
   const waiting = (keys: SiteKey[]) => [...new Set((set?.sheets ?? []).filter((s) => s.missing.some((m) => m.key && keys.includes(m.key))).map((s) => s.no))];
+  const listed = groups.map((g) => { const f = g.fields.filter((x) => x.key !== "iscKa"); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
+  // Opens where the work is, once: filling the last field must not close the group under somebody's hands.
+  const [only, setOnly] = useState(false), [first] = useState(() => listed.find((x) => x.have < x.need)?.g.id);
   const isc = rows[0] ? shortCircuit(site, rows[0].vac) : null, service = many ? null : serviceCable(d, rows, p?.incomerA ?? null), bus = p?.ac.find((r) => r.item === "Busbar LVMDP"), open = set?.sheets.filter((s) => s.missing.length).length ?? 0;
   const side = (
     <>
@@ -68,13 +81,24 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   return (
     <Screen label="Data lapangan" side={side}>
       <Title sub="Data yang hanya bisa datang dari lokasi, PLN, datasheet atau ahli struktur. Yang kosong tidak ditebak." end={<Status tone={done === fields.length ? "ok" : "warn"}>{done} dari {fields.length} isian</Status>}>Data lapangan</Title>
+      <div className="gb-tabs s2-site-pick" role="group" aria-label="Isian yang ditampilkan">
+        <button type="button" className={only ? undefined : "is-on"} aria-pressed={!only} onClick={() => setOnly(false)}>Semua</button>
+        <button type="button" className={only ? "is-on" : undefined} aria-pressed={only} onClick={() => setOnly(true)}>Ditunggu gambar, {listed.filter((x) => x.wait.length).length} kelompok</button>
+      </div>
       <div ref={page} className="s2-site">
-        {groups.map((g) => { const wait = waiting(g.fields.map((f) => f.key)); return (
-          <Section key={g.id} title={g.title} end={<span className="s2-note">Dari {g.from}</span>}>
-            <div className="s2-form-3">{g.fields.map((f) => <div key={f.key} data-key={f.key}>{input(f)}{f.hint && <small className="s2-sub">{f.hint}</small>}</div>)}</div>
-            {wait.length > 0 && <p className="s2-note">Ditunggu oleh {wait.join(", ")}.</p>}
-          </Section>
+        {PARTS.map((part) => { const here = listed.filter((x) => partOf(x.g.id) === part && (!only || x.wait.length)); return here.length > 0 && (
+          <div key={part.title} className="s2-site-part">
+            <h3>{part.title}</h3>
+            {here.map(({ g, wait, need, have }) => (
+              <details key={g.id} className="s2-section s2-fold s2-site-group" open={g.id === first || undefined}>
+                <summary><h2>{g.title}</h2>{wait.length > 0 && <span className="s2-site-wait">Ditunggu {wait.length} lembar</span>}{have === need ? <span className="is-done"><Check size={14} aria-hidden="true" />Lengkap</span> : <span>{have} dari {need}</span>}<ChevronDown size={14} aria-hidden="true" /></summary>
+                <p className="s2-note">Dari {g.from}.{wait.length > 0 && ` Ditunggu oleh ${wait.join(", ")}.`}</p>
+                <div className="s2-form-3">{g.fields.map((f) => <div key={f.key} data-key={f.key}>{input(f)}{f.hint && <small className="s2-sub">{f.hint}</small>}</div>)}</div>
+              </details>
+            ))}
+          </div>
         ); })}
+        {only && !listed.some((x) => x.wait.length) && <p className="s2-note">Tidak ada lembar yang menunggu data lapangan.</p>}
       </div>
     </Screen>
   );

@@ -5,6 +5,7 @@ import { PAPER_CSS, PlanDrawing } from "./DrawingsScreen";
 import { fitScale, planOf } from "./drawings";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
 import { inverterRows, type InverterRow } from "./electrical";
+import MicroReport from "./MicroReport";
 import { MONTHS, dateTime, isNum, num, rupiah, shortName, signedPct } from "./format";
 import { printDocument } from "./print";
 import { fileUrl } from "./files";
@@ -25,7 +26,7 @@ import { Empty, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 /** One A4 sheet, the same on screen and in print. */
-const CSS = `
+export const CSS = `
 .rp{box-sizing:border-box;position:relative;width:210mm;height:296.5mm;padding:16mm 16mm 20mm;overflow:hidden;background:#fff;color:#17201b;font:9.5pt/1.45 Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 .rp *{box-sizing:border-box}.rp h1,.rp h2,.rp p,.rp dl,.rp dd,.rp ul{margin:0;padding:0;font-family:inherit;letter-spacing:0;color:inherit}
 .rp h1{font-size:22pt;line-height:1.15;font-weight:700}.rp h2{margin:7mm 0 2mm;font-size:11pt;line-height:1.3;font-weight:700}
@@ -108,6 +109,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     return () => o.disconnect();
   }, [shown]);
 
+  if (d.micro && plan && project) return <MicroReport data={data} plan={plan} />;
   if (!e || !s || !plan || !project) return (
     <Screen label="Laporan"><Title>Laporan</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan laporan" body="Menunggu energi dari simulasi." />
@@ -167,6 +169,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> });
   pages.push({ key: "energy", title: "Energi", body: <>
     <h1>Energi</h1><p className="sub">{e.engineLabel}, cuaca {e.weather}</p>
+    {s.optimiser && <p className="open">Rugi optimiser belum dihitung: angka energi di bawah seperti tanpa optimiser.</p>}
     <div className="two"><div><h2>Per bulan</h2><T head={["Bulan", "Energi, MWh", "Bagian"]} right={[1, 2]} rows={e.monthlyKwh.map((v, i) => [MONTHS[i], v === null ? "-" : num(v / 1000, 1), v === null ? "-" : `${num((v / e.p50Kwh) * 100, 1)} %`])} total={["Setahun", num(e.p50Kwh / 1000, 1), "100 %"]} /></div>
       <div><h2>Peluang tercapai</h2><T head={["Nilai", "Energi per tahun"]} right={[1]} rows={e.pValues.map((p) => [`P${p.p}`, mwh(p.kwh)])} />
         <p className="note">P90 berarti 9 dari 10 tahun menghasilkan paling sedikit angka ini.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>
@@ -191,14 +194,15 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const inverterTable = (list: InverterRow[]) => <T head={["Unit", "Modul", "String", "kWp", "DC/AC", "Drop DC, %", "Pemeriksaan"]} right={[1, 2, 3, 4, 5]} rows={list.map(inverterCells)} />;
   pages.push({ key: "electrical", title: "Listrik", body: <>
     <h1>Listrik</h1><p className="sub">{s.inverterSummaryLabel}{d.inverterChosen ? "" : ", saran otomatis yang belum disetujui"}</p>
-    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]} /></div>
+    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ...((s.optimiser ? [["Tegangan string", "Diatur optimiser, cek di alat pembuatnya"]] : [["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]) as Array<[string, string]>)]} /></div>
       <div><h2>Inverter</h2><Pairs rows={[["Tipe", s.inverter.model], ["Daya AC", `${num(s.inverter.ratedPowerKw)} kW`], ["Batas tegangan DC", `${num(s.inverter.maxDcVoltageV)} V`], ["Rentang MPPT", `${num(s.inverter.mpptVoltageRangeV[0])} sampai ${num(s.inverter.mpptVoltageRangeV[1])} V`], ["MPPT, input DC", `${num(s.inverter.mpptCount)}, ${num(s.inverter.totalDcInputs)}`], ["Kabel DC, kabel AC", `${num(s.stringCable.sizeMm2)} mm², ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`]]} /></div></div>
     <h2>Pemeriksaan</h2><T head={["Hal", "Hasil", "Keterangan"]} rows={s.validations.map((v) => [v.label, v.status === "pass" ? "Lolos" : v.status === "fail" ? <span className="bad">Tidak lolos</span> : "Perlu dicek", v.detail])} />
     <h2>Per inverter</h2>{inverterTable(inv[0])}
   </> });
   inv.slice(1).forEach((l, i) => pages.push({ key: "electrical", title: "Listrik", body: <><h1>Per inverter, lanjutan {i + 1}</h1><div style={{ height: "5mm" }} />{inverterTable(l)}</> }));
   const limits = { modules: s.chosenModulesPerString, vocColdV: s.stringVocColdV, vmpHotV: s.stringVmpHotV, maxDcV: s.inverter.maxDcVoltageV, mpptMinV: s.inverter.mpptVoltageRangeV[0], mpptMaxV: s.inverter.mpptVoltageRangeV[1] };
-  if (limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
+  // Module sums say nothing behind optimisers.
+  if (!s.optimiser && limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
     <h1>Tegangan string</h1><p className="sub">{num(limits.modules)} modul per string pada {s.inverter.model}</p><div style={{ height: "8mm" }} />
     <VoltageWindow {...limits} vmpNomV={s.stringVmpNomV} />
     <h2>Panjang string lain</h2>

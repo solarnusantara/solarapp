@@ -34,7 +34,7 @@ describe("strings on the roof", () => {
   it("joins roof planes only with what is left over", () => {
     for (const r of rows) expect(s.strings.filter((x) => x.inverter === r.index && x.mixed).length).toBeLessThanOrEqual(1);
   });
-  const of = (n: number, mppt: number): PvString => ({ name: `${n}`, inverter: 0, mppt, at: Array(n).fill(0), mixed: false, short: false });
+  const of = (n: number, mppt: number): PvString => ({ name: `${n}`, key: `${n}`, seq: 1, inverter: 0, mppt, at: Array(n).fill(0), mixed: false, short: false });
   it("writes unequal strings as they are", () => expect(stringsText([of(14, 1), of(14, 1), of(6, 2)])).toBe("2 × 14 + 1 × 6"));
   it("finds a short string beside a long one on the same MPPT only", () => {
     expect(unequal([of(14, 1), of(6, 1)]).map((x) => x.name)).toEqual(["6"]);
@@ -83,7 +83,7 @@ describe("the set", () => {
   const set = setOf(two());
   it("draws every sheet without a single place chosen", () => {
     expect(set.blocked).toEqual([]);
-    expect(set.sheets.map((s) => s.no)).toEqual(["GN-001", "GN-002", "GN-003", "GN-004", "PV-001", "PV-002", "PV-003", "PV-003-A", "PV-003-B", "PV-005", "PV-006", "PV-007", "CV-001", "EL-001", "EL-002", "EL-003", "EL-004", "EL-005", "EL-006", "EL-007", "EL-007-2", "SG-001", "TS-001", "TS-002", "ST-001", "BQ-001", "DOC-001", "DOC-002"]);
+    expect(set.sheets.map((s) => s.no)).toEqual(["GN-001", "GN-002", "GN-003", "GN-004", "PV-001", "PV-002", "PV-003", "PV-003-A", "PV-003-A-2", "PV-003-B", "PV-003-B-2", "PV-005", "PV-006", "PV-007", "CV-001", "EL-001", "EL-002", "EL-003", "EL-004", "EL-005", "EL-006", "EL-007", "EL-007-2", "SG-001", "TS-001", "TS-002", "ST-001", "BQ-001", "DOC-001", "DOC-002"]);
     expect(set.sheets.find((s) => s.no === "EL-001")!.missing.map((m) => m.text).join()).toContain("Konfirmasi posisi");
   });
   it("keeps every line on the paper and every number real", () => {

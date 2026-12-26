@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { layoutScale } from "./v2/cad/planFit";
 import * as api from "./api";
 import type { Project, SonusUser } from "./api";
 import PVLayout from "./PVLayout";
@@ -37,6 +38,7 @@ import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
 import { Empty } from "./v2/ui";
 import { ClashBanner } from "./collab/Peers";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
+import { Dual } from "./v2/Dual";
 import { useStudioData } from "./v2/useStudioData";
 import { loadAccount, useAccount } from "./v2/account";
 import { v2Screen } from "./v2/screens";
@@ -119,12 +121,15 @@ const moduleIcons: Record<ModuleId, any> = {
 };
 
 
-const VALID_MODULES: ModuleId[] = [
+const VALID_MODULES = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone"
-];
+  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site"
+] as const satisfies readonly ModuleId[];
+const isModule = (id: string): id is ModuleId => (VALID_MODULES as readonly string[]).includes(id);
+// Fails to compile when a screen is added and its address would open another one.
+const EVERY: Exclude<ModuleId, (typeof VALID_MODULES)[number]> extends never ? true : never = true; void EVERY;
 
 interface Route { module: ModuleId; project: Project | null; openNewModal: boolean; /** The address names a project that is not in the list. */ missing?: string }
 
@@ -159,7 +164,7 @@ function readRoute(projs: Project[]): Route {
       return { module: "layout", project: foundProj, openNewModal: false };
     }
 
-    if (VALID_MODULES.includes(single as ModuleId)) {
+    if (isModule(single)) {
       return { module: single as ModuleId, project: null, openNewModal: false };
     }
     return { module: "dashboard", project: null, openNewModal: false, missing: single };
@@ -168,7 +173,7 @@ function readRoute(projs: Project[]): Route {
   if (parts.length >= 2) {
     const [projId, modId] = parts;
     const foundProj = projs.find(p => p.id === projId) ?? null;
-    const validMod = VALID_MODULES.includes(modId as ModuleId) ? (modId as ModuleId) : "layout";
+    const validMod = isModule(modId) ? modId : "layout";
     return foundProj ? { module: validMod, project: foundProj, openNewModal: false } : { module: "dashboard", project: null, openNewModal: false, missing: projId };
   }
 
@@ -606,6 +611,7 @@ export default function App() {
 
   const v2 = UI === "v2";
   const studio = useStudioData(v2 ? activeProject : null, active);
+  const planScale = useCallback(() => layoutScale(studio.design, studio.layout), [studio.design, studio.layout]);
   const v2Body = v2 ? v2Screen({
     active, lang, data: studio, user, refreshProjects: () => void api.fetchProjects().then(setProjects), canEditCatalog, projects, loading, go: openModule,
     openProject: (p) => openProject(p), startProject: (p) => { setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]); openProject(p, "proposal"); }, addProject: (p) => setProjects((prev) => [p, ...prev.filter((x) => x.id !== p.id)]), newProject: openNewProjectModal, editProject: openEditProjectModal, removeProject: handleDeleteProject,
@@ -760,7 +766,7 @@ export default function App() {
           </div>
         </header>}
 
-        <div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
+        <Dual active={active} data={studio} project={v2 ? activeProject?.id ?? null : null}><div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
           {missing ? (
             <Empty title="Proyek tidak ditemukan" body="Proyek di alamat ini sudah dihapus, alamatnya salah, atau akun Anda tidak punya akses."
               action={<button type="button" className="s2-btn is-primary" onClick={() => openModule("dashboard")}>Lihat semua proyek</button>} />
@@ -970,6 +976,8 @@ export default function App() {
               projectType={activeProject ? (activeProject.type === "Ground-mounted" ? "Ground-mounted" : "Rooftop") : null}
               place={place}
               onNavigateToReport={() => navigateTo("report", activeProject)}
+              go={openModule}
+              planScale={planScale}
             />
           ) : active === "layout3d" ? (
             <PVLayout3D
@@ -1091,7 +1099,7 @@ export default function App() {
               onBack={() => openModule("dashboard")}
             />
           ))}
-        </div>
+        </div></Dual>
 
         {v2 && activeProject && stepOf(active) && <V2Footer data={studio} go={openModule} />}
         {!v2 && <footer className="app-footer">

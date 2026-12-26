@@ -1,16 +1,18 @@
 // Changes that reach across kinds of object: move, copy, turn, mirror, erase, stretch. Each returns one
 // change, saved and undone as one step.
 import type { FieldSegment, Obstacle, Panel, Walkway } from "../../PVLayout";
+import { outlineOf as edgeOf, shapeFrom, type Shaped } from "../../pv/shape";
 import { asLine, corners, overlap } from "../../pv/turned";
 import { badArea, fill, follow, moveTogether, nextName, renumber } from "../draft";
 import { apply, isMirror, norm360, turned, type Move } from "./geom";
 import { anchorAt, hatchRing } from "./items";
-import { newId, refKey, type Anchor, type Block, type Layer, type Obj, type Pt, type Ref, type World } from "./model";
+import { newId, refKey, type Anchor, type Block, type Layer, type Style, type Obj, type Pt, type Ref, type World } from "./model";
 
 export interface Change {
-  objects?: Record<string, Obj | null>; blocks?: Record<string, Block | null>; layers?: Record<string, Layer | null>;
+  objects?: Record<string, Obj | null>; blocks?: Record<string, Block | null>; layers?: Record<string, Layer | null>; styles?: Record<string, Style | null>;
+  /** Modules of the roof to select. */ modules?: number[];
   segments?: FieldSegment[]; obstacles?: Obstacle[]; walkways?: Walkway[];
-  /** What is selected afterwards. */ select?: Ref[]; note?: string;
+  /** What is selected afterwards. */ select?: Ref[]; note?: string; /** Part of the drawing to fill the screen with. */ zoom?: [Pt, Pt];
 }
 export type Result = Change | { why: string };
 export type Generate = (s: FieldSegment, obstacles: Obstacle[], walkways: Walkway[]) => Panel[];
@@ -31,7 +33,7 @@ const moved = (m: Move, a: Anchor, keep: Map<string, Ref>): Anchor => {
 export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Obj {
   const to = (p: Pt) => apply(m, p), flip = isMirror(m);
   switch (o.t) {
-    case "line": return { ...o, pts: o.pts.map(to) };
+    case "line": return { ...o, pts: o.pts.map(to), bulge: flip ? o.bulge?.map((b) => -b) : o.bulge };
     case "circle": return { ...o, c: to(o.c) };
     case "arc": return { ...o, c: to(o.c), a0: norm360(flip ? turned(m, o.a0 + o.sweep) : turned(m, o.a0)) };
     // Writing stays readable when mirrored.
@@ -41,9 +43,12 @@ export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Ob
       const quarter = Math.round(turned(m, 0) / 90);
       // A level or plumb dimension turned by an odd angle measures along its own line from then on.
       const mode = o.mode !== "x" && o.mode !== "y" ? o.mode : Math.abs(turned(m, 0) - quarter * 90) > 0.01 ? "aligned" : quarter % 2 ? (o.mode === "x" ? "y" : "x") : o.mode;
-      return { ...o, mode, a: moved(m, o.a, keep), b: moved(m, o.b, keep), c: o.c && moved(m, o.c, keep), at: to(o.at) };
+      return { ...o, mode, a: moved(m, o.a, keep), b: moved(m, o.b, keep), c: o.c && moved(m, o.c, keep), at: to(o.at), textAt: o.textAt && to(o.textAt) };
     }
     case "hatch": return { ...o, pts: o.pts.map(to), of: o.of && keep.get(refKey(o.of)) };
+    case "wipe": return { ...o, pts: o.pts.map(to) };
+    // A table stays upright; only its corner moves.
+    case "table": return { ...o, at: to(o.at) };
     case "insert": {
       // Reflecting a turned symbol: see the matrix R(2f) diag(1,-1) R(t) diag(s,1).
       const rot = flip ? norm360(turned(m, 0) - o.rot + 180) : norm360(turned(m, o.rot));
@@ -52,14 +57,18 @@ export function moveObj(o: Obj, m: Move, keep: Map<string, Ref> = new Map()): Ob
   }
 }
 
-function movedBox<T extends { x: number; y: number; w: number; h: number }>(b: T, m: Move): T | null {
+/** An obstacle turns to any angle: off the square it becomes a free shape. A walkway stays a rectangle. */
+function movedBox<T extends Shaped>(b: T, m: Move, free: boolean): T | null {
+  const same = m.a === 1 && m.d === 1 && !m.b && !m.c;
+  if (b.shape === "polygon" && !same) return { ...b, ...shapeFrom(edgeOf(b).map((q) => apply(m, q))) };
+  if (b.shape === "circle") { const c = apply(m, { x: b.x + b.w / 2, y: b.y + b.h / 2 }); return { ...b, x: Math.round(c.x - b.w / 2), y: Math.round(c.y - b.h / 2) }; }
   const p = corners({ x: b.x, y: b.y, w: b.w, h: b.h }).map((q) => apply(m, q)), x = Math.min(...p.map((q) => q.x)), y = Math.min(...p.map((q) => q.y));
   const w = Math.max(...p.map((q) => q.x)) - x, h = Math.max(...p.map((q) => q.y)) - y;
   // Still square to the canvas: every corner lies on the edge of the box round them.
-  if (!p.every((q) => (Math.abs(q.x - x) < 1 || Math.abs(q.x - x - w) < 1) && (Math.abs(q.y - y) < 1 || Math.abs(q.y - y - h) < 1))) return null;
+  if (!p.every((q) => (Math.abs(q.x - x) < 1 || Math.abs(q.x - x - w) < 1) && (Math.abs(q.y - y) < 1 || Math.abs(q.y - y - h) < 1))) return free ? { ...b, ...shapeFrom(p) } : null;
   return { ...b, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
 }
-const SQUARE = "Penghalang dan jalur jalan hanya bisa diputar atau dicermin lurus, kelipatan 90°. Untuk sudut lain, gambar sebagai bentuk.";
+const SQUARE = "Jalur jalan hanya bisa diputar atau dicermin lurus, kelipatan 90°.";
 
 /** A module under a move: the same size, at its new place and angle. */
 function movedPanel(p: Panel, m: Move): Panel {
@@ -103,7 +112,7 @@ export function transform(w: World, refs: Ref[], m: Move | Move[], copy: boolean
       const from: Array<Obstacle | Walkway> = (list === "b" ? w.obstacles : w.walkways).filter((o) => chosen.has(String(o.id)));
       const made: Array<Obstacle | Walkway> = [];
       for (const o of from) {
-        const n = movedBox(o, move);
+        const n = movedBox(o, move, list === "b");
         if (!n) return { why: SQUARE };
         made.push(copy ? ({ ...n, id: list === "b" ? Number(id("b", String(o.id))) : id("w", String(o.id)), label: list === "b" ? `Penghalang ${Number(id("b", String(o.id)))}` : `Jalur jalan ${++ways}` } as Obstacle | Walkway) : n);
       }
@@ -169,9 +178,9 @@ export function stretch(w: World, refs: Ref[], a: Pt, b: Pt, d: Pt, generate: Ge
     if (!o) continue;
     if (o.t === "line") objects[o.id] = { ...o, pts: o.pts.map(go) };
     else if (o.t === "leader") objects[o.id] = { ...o, pts: o.pts.map((p) => (p.ref ? p : go(p))) };
-    else if (o.t === "hatch") objects[o.id] = { ...o, pts: o.pts.map(go) };
-    else if (o.t === "dim") objects[o.id] = { ...o, a: o.a.ref ? o.a : go(o.a), b: o.b.ref ? o.b : go(o.b), c: o.c && (o.c.ref ? o.c : go(o.c)), at: go(o.at) };
-    else if (has(o.t === "text" || o.t === "insert" ? o.at : o.c)) objects[o.id] = moveObj(o, m);
+    else if (o.t === "hatch" || o.t === "wipe") objects[o.id] = { ...o, pts: o.pts.map(go) };
+    else if (o.t === "dim") objects[o.id] = { ...o, a: o.a.ref ? o.a : go(o.a), b: o.b.ref ? o.b : go(o.b), c: o.c && (o.c.ref ? o.c : go(o.c)), at: go(o.at), textAt: o.textAt && go(o.textAt) };
+    else if (has("at" in o ? o.at : o.c)) objects[o.id] = moveObj(o, m);
   }
   if (refs.some((r) => r.k === "s")) {
     const k = { obstacles: w.obstacles, walkways: w.walkways };

@@ -20,7 +20,7 @@ describe("DWG lewat server", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); })); await expect(dxfToDwg("0")).rejects.toThrow("Server tidak menjawab");
   });
   it("menolak berkas yang terlalu besar sebelum mengirim", async () => { says(200, ""); await expect(dwgToDxf({ size: 21 * 1024 * 1024 } as Blob)).rejects.toThrow("20 MB"); expect(fetch).not.toHaveBeenCalled(); });
-  it("bisa dipilih di kedua tombol buka draft", () => { for (const f of ["../PVLayout.tsx", "./LayoutFrame.tsx"]) expect(readFileSync(new URL(f, import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"); });
+  it("bisa dipilih di tombol pilih berkas", () => expect(readFileSync(new URL("./underlay/UnderlayPanel.tsx", import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"));
 });
 
 it("gambar seukuran kertas tidak dianggap berskala", () => {
@@ -39,4 +39,10 @@ it("sudut garis draft jatuh tepat di kanvas, juga kalau drafnya diputar", () => 
   expect(normalizeOverlay(JSON.parse(JSON.stringify(o)))?.corners).toEqual(corners); // kept when the project is opened again
   const turned = draftCorners({ ...o, rot: 90 }); // centre 31000, 17000
   expect(turned.some((p) => Math.abs(p.x - 46000) < 1 && Math.abs(p.y + 13000) < 1)).toBe(true);
+});
+
+it("versi yang dipilih ditulis di DXF yang dikirim", async () => {
+  says(200, "AC1032");
+  await dxfToDwg("9\r\n$ACADVER\r\n1\r\nAC1015\r\n0\r\nEOF", "AC1032");
+  expect(await (fetch as any).mock.calls[0][1].body.text()).toContain("$ACADVER\r\n1\r\nAC1032");
 });

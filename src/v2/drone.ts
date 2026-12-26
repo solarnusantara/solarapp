@@ -62,9 +62,11 @@ export function applyReading(doc: SavedLayout, r: Reading, picks: Picks): { doc:
   const was = { obstacles: doc.obstacles ?? [], walkways: doc.walkways ?? [] }, fits = new Map(r.roofs.map((x) => [x.id, x.fit])), kept: string[] = [];
   const height = new Map(picks.heights ? r.roofs.flatMap((x) => x.fit?.keepouts ?? []).filter((k) => (k.height_above_roof_m ?? 0) > 0).map((k) => [k.id, Number(k.height_above_roof_m!.toFixed(2))]) : []);
   let id = Math.max(0, ...was.obstacles.map((o) => Number(o.id) || 0));
+  // Each find keeps a number of its own, so a list or a note can point at one.
+  let named = Math.max(0, ...was.obstacles.map((o: any) => Number(/^Dari drone (\d+)$/.exec(o.label ?? "")?.[1]) || 0));
   const obstacles = [
     ...was.obstacles.map((o) => (height.has(String(o.id)) ? { ...o, heightM: height.get(String(o.id)) } : o)),
-    ...picks.objects.map((o) => ({ id: ++id, x: o.x, y: o.y, w: o.w, h: o.h, label: "Dari drone", heightM: o.heightM, visible: true })),
+    ...picks.objects.map((o) => ({ id: ++id, x: o.x, y: o.y, w: o.w, h: o.h, label: `Dari drone ${++named}`, heightM: o.heightM, visible: true })),
   ];
   const all = (doc.segments ?? []) as FieldSegment[];
   const segments = all.map((s) => {

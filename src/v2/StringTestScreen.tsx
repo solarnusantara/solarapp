@@ -7,6 +7,7 @@ import { printDocument } from "./print";
 import type { ModuleId } from "./steps";
 import { DEFAULT_TOL, MAX_EARTH_OHM, countStates, earthsOf, evaluate, isMeasured, orphans, projectStrings, readingsOf, testInfoOf, type Reading, type Result, type TestInfo } from "./stringTest";
 import { LABEL_CSS, REPORT_CSS, documentHtml, earthReportHtml, labelsHtml, stateWord, stringReportHtml } from "./stringTestPrint";
+import { getCurrentUser } from "../api";
 import { DOC_STATUS, fetchTestDocs, sendTestDoc, type MdlProject, type TestDoc } from "./testDocs";
 import { Cell, Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -19,8 +20,9 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
   const { design, layout, session, project } = data;
   const strings = useMemo(() => projectStrings(design, layout), [design, layout]);
   // A module that only looks like the drawn one has another voltage; its datasheet decides nothing here.
-  const module = design.moduleChosen ? design.module : null;
+  const module = design.moduleChosen && !design.solution?.optimiser ? design.module : null;
   const info = testInfoOf(layout), readings = readingsOf(layout), earths = earthsOf(layout);
+  // Behind optimisers the datasheet of the module says nothing about the voltage of a string.
   const rows = useMemo(() => evaluate(strings, readingsOf(layout), module, testInfoOf(layout)), [strings, layout, module]);
   const [pick, setPick] = useState(() => new URLSearchParams(location.search).get("s")), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   // "Berikutnya" also moves along the list, which runs sideways on a phone.
@@ -31,7 +33,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
       <Empty title="Belum ada string" body="Daftar uji dibuat dari string di Listrik." action={<button type="button" className="s2-btn is-primary" onClick={() => go(design.modules ? "string" : "layout")}>{design.modules ? "Buka String" : "Buka Layout"}</button>} />
     </Screen>
   );
-  const at = Math.max(0, rows.findIndex((r) => r.name === pick)), row = rows[at], n = countStates(rows), left = orphans(strings, readings);
+  const at = Math.max(0, rows.findIndex((r) => r.key === pick)), row = rows[at], n = countStates(rows), left = orphans(strings, readings);
   const patch = async (f: (doc: any) => any) => {
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
     const ok = await session.patch(f);
@@ -39,10 +41,10 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
   };
   /** Only this string is written, so somebody filling in another one is never overwritten. */
   const save = (p: Partial<Reading>) => void patch((doc) => {
-    const next: Record<string, unknown> = { ...doc.stringTests?.[row.name], ...p };
+    const next: Record<string, unknown> = { ...doc.stringTests?.[row.key], ...p };
     for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
-    const { [row.name]: _old, ...others } = doc.stringTests ?? {};
-    return { ...doc, stringTests: isMeasured(next as Reading) || next.g !== undefined || next.t !== undefined ? { ...others, [row.name]: { ...next, n: row.modules, at: new Date().toISOString(), by: person } } : others };
+    const { [row.key]: _old, ...others } = doc.stringTests ?? {};
+    return { ...doc, stringTests: isMeasured(next as Reading) || next.g !== undefined || next.t !== undefined ? { ...others, [row.key]: { ...next, n: row.modules, at: new Date().toISOString(), by: person } } : others };
   });
   const setInfo = (p: Partial<TestInfo>) => void patch((doc) => ({ ...doc, testInfo: { ...doc.testInfo, ...p } }));
   const setEarth = (id: string, p: Record<string, unknown> | null) => void patch((doc) => { const { [id]: old, ...others } = doc.earthTests ?? {}; return { ...doc, earthTests: p ? { ...others, [id]: { ...old, ...p } } : others }; });
@@ -65,7 +67,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
         <button type="button" className="s2-btn is-wide" disabled={!reports.string.ready} onClick={() => printDocument(reports.string.title, REPORT_CSS, reports.string.html())}><Printer size={14} aria-hidden="true" />Laporan uji string</button>
         <button type="button" className="s2-btn is-wide" disabled={!reports.earth.ready} onClick={() => printDocument(reports.earth.title, REPORT_CSS, reports.earth.html())}><Printer size={14} aria-hidden="true" />Laporan pembumian</button>
       </Section>
-      {project && <ErpSection key={project.id} project={project.id} saved={info as TestInfo & { mdlKey?: string }} onKey={(mdlKey) => setInfo({ mdlKey } as Partial<TestInfo>)} reports={reports} />}
+      {project && getCurrentUser().accountType !== "external" && <ErpSection key={project.id} project={project.id} saved={info as TestInfo & { mdlKey?: string }} onKey={(mdlKey) => setInfo({ mdlKey } as Partial<TestInfo>)} reports={reports} />}
       <Section title="Batas">
         <div className="s2-form-2">
           <NumberField label="Voc" unit="%" digits={1} min={0.5} max={50} value={info.vocTol ?? DEFAULT_TOL.vocTol} onCommit={(v) => setInfo({ vocTol: v })} />
@@ -81,7 +83,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
         <h2>String</h2>
         <div className="s2-list s2-string-list">
           {rows.map((r, i) => (
-            <button type="button" key={r.name} ref={i === at ? here : undefined} className={i === at ? "is-on" : undefined} aria-pressed={i === at} onClick={() => setPick(r.name)}>
+            <button type="button" key={r.key} ref={i === at ? here : undefined} className={i === at ? "is-on" : undefined} aria-pressed={i === at} onClick={() => setPick(r.key)}>
               <span><b>{r.name}</b><i className={`is-${r.state}`}>{stateWord(r.state)}</i></span><small>INV-{r.inverter + 1} {r.site}, {num(r.modules)} modul</small>
             </button>
           ))}
@@ -108,14 +110,14 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
           </div>}
           {row.notes.map((t) => <p key={t} className={`s2-note ${row.state === "fail" ? "is-error" : "is-warn"}`}>{t}</p>)}
           <div className="s2-test-nav">
-            <button type="button" className="s2-btn" disabled={at === 0} onClick={() => setPick(rows[at - 1].name)}><ChevronLeft size={14} aria-hidden="true" />Sebelumnya</button>
+            <button type="button" className="s2-btn" disabled={at === 0} onClick={() => setPick(rows[at - 1].key)}><ChevronLeft size={14} aria-hidden="true" />Sebelumnya</button>
             <span className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? "Tersimpan otomatis"}</span>
-            <button type="button" className="s2-btn is-primary" disabled={at === rows.length - 1} onClick={() => setPick(rows[at + 1].name)}>Berikutnya<ChevronRight size={14} aria-hidden="true" /></button>
+            <button type="button" className="s2-btn is-primary" disabled={at === rows.length - 1} onClick={() => setPick(rows[at + 1].key)}>Berikutnya<ChevronRight size={14} aria-hidden="true" /></button>
           </div>
         </Section>
         <Section title="Semua string">
-          <Table label="Hasil semua string" rows={rows} rowKey={(r) => r.name} empty="" cols={[
-            { head: "String", width: "11%", cell: (r) => <button type="button" className="s2-link" onClick={() => setPick(r.name)}>{r.name}</button> },
+          <Table label="Hasil semua string" rows={rows} rowKey={(r) => r.key} empty="" cols={[
+            { head: "String", width: "11%", cell: (r) => <button type="button" className="s2-link" onClick={() => setPick(r.key)}>{r.name}</button> },
             { head: "Letak", width: "15%", cell: (r) => `INV-${r.inverter + 1} ${r.site}` },
             { head: "Voc (V)", right: true, width: "12%", cell: (r) => num(r.r.voc, 1) }, { head: "Beda Voc", right: true, width: "12%", cell: (r) => pct(r.vocDev) },
             { head: "Isc (A)", right: true, width: "11%", cell: (r) => num(r.r.isc, 2) }, { head: "Beda Isc", right: true, width: "12%", cell: (r) => pct(r.iscDev) },

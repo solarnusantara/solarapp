@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesOf, compareModules, reasonFor, sameChanges, type Frozen, type Mod } from "./asBuilt";
+import { changesOf, compareModules, reasonFor, sameChanges, type Frozen, type Mod , lockAsBuilt, unlessLocked } from "./asBuilt";
 
 const grid = (nx: number, ny: number, dx = 0): Mod[] => Array.from({ length: nx * ny }, (_, i) => ({ x: (i % nx) * 1154 + dx, y: Math.floor(i / nx) * 2402, w: 1134, h: 2382, rot: 0 }));
 const flat = (m: Mod[]) => m.flatMap((p) => [p.x, p.y, p.w, p.h, p.rot]);
@@ -34,4 +34,19 @@ describe("as-built", () => {
     expect(sameChanges([c], [c])).toBe(true); expect(sameChanges([c], [])).toBe(false);
   });
   it("membandingkan 20.000 modul yang digeser semua dengan cepat", () => { const t = performance.now(); expect(compareModules(grid(200, 100), grid(200, 100, 200)).moved).toHaveLength(20_000); expect(performance.now() - t).toBeLessThan(2000); });
+});
+
+describe("kunci as-built", () => {
+  const stamp = { by: "Rani", at: "2026-12-01T00:00:00.000Z" };
+  const doc = { asBuilt: { base: {}, rev: "0", ...stamp, done: { ...stamp, changes: [{ key: "modul", subject: "Tipe modul", detail: "a menjadi b" }] } }, asBuiltReasons: { modul: { detail: "a menjadi b", text: "stok", ...stamp } } };
+  it("menyalin catatan dan menolak tulisan sesudahnya", () => {
+    const locked = lockAsBuilt(doc, stamp);
+    expect(locked.asBuilt.locked.reasons.modul.text).toBe("stok");
+    expect(unlessLocked((d: any) => ({ ...d, asBuilt: null }))(locked)).toBe(locked);
+    expect(lockAsBuilt(locked, { by: "lain", at: stamp.at })).toBe(locked);
+  });
+  it("hanya yang sudah diselesaikan yang bisa dikunci", () => {
+    const open = { asBuilt: { base: {}, rev: "0", ...stamp } };
+    expect(lockAsBuilt(open, stamp)).toBe(open);
+  });
 });

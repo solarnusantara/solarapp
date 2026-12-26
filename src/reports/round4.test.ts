@@ -24,26 +24,26 @@ describe("System Output Power Distribution reads the real hourly shape", () => {
 });
 
 describe("Engineering Calculation wording", () => {
-  it("racking: helio spells it flush_mount and flushmount; both read 'Flush mount'", () => {
+  it("racking: helio spells it flush_mount and flushmount; both read the same words", () => {
     expect(result.production.design.racking).toBe("flushmount");
     expect(normalizeRacking("flushmount")).toBe("flush_mount");
-    expect(rackingLabel("flushmount")).toBe("Flush mount");
-    expect(rackingLabel("flush_mount")).toBe("Flush mount");
-    expect(mountingPhrase("flushmount")).toBe("Tables on a building (flush mount)");
+    expect(rackingLabel("flushmount")).toBe("Menempel atap (flush mount)");
+    expect(rackingLabel("flush_mount")).toBe("Menempel atap (flush mount)");
+    expect(mountingPhrase("flushmount")).toBe("Modul menempel di atap");
     expect(mountingPhrase(null)).toBeNull();
   });
 
-  it("User's needs: physical export or no consumption limit = Unlimited load (grid)", () => {
-    expect(usersNeedsLabel(result.input.export_limitation_mode, result.output.consumption_source)).toBe("Unlimited load (grid)");
-    expect(usersNeedsLabel(undefined, undefined)).toBe("Unlimited load (grid)");
-    expect(usersNeedsLabel("zero_export", "profile")).toMatch(/load profile/i);
+  it("User's needs: physical export or no consumption limit = unlimited grid load", () => {
+    expect(usersNeedsLabel(result.input.export_limitation_mode, result.output.consumption_source)).toBe("Beban tidak dibatasi (jaringan)");
+    expect(usersNeedsLabel(undefined, undefined)).toBe("Beban tidak dibatasi (jaringan)");
+    expect(usersNeedsLabel("zero_export", "profile")).toMatch(/profil beban/i);
   });
 
   it("thermal block uses PVsyst wording, never raw field names", () => {
     const t = thermalRows(conditionSet(result)!.temperature_model)!;
-    expect(t.heading).toBe("Module temperature according to irradiance");
+    expect(t.heading).toBe("Suhu modul mengikuti iradiasi");
     expect(Object.fromEntries(t.rows)).toEqual({
-      "Uc (const)": "20.0 W/m²K", "Uv (wind)": "0.0 W/m²K/m/s", "Absorption coef.": "0.90", "Module efficiency": "22.97 %",
+      "Uc (tetap)": "20,0 W/m²K", "Uv (angin)": "0,0 W/m²K/m/s", "Koef. serapan": "0,90", "Efisiensi modul": "22,97 %",
     });
     expect(JSON.stringify(t)).not.toMatch(/alpha_absorption|u_c|u_v|module_efficiency/);
   });
@@ -60,8 +60,9 @@ describe("Engineering Calculation wording", () => {
     expect(result.weather_used.label).toContain("Mas Silueta");
     const s = sourceLabel(result);
     expect(s).toContain("PVGIS TMY");
-    expect(s).toContain("-6.9606");
-    expect(s).toContain("110.3342");
+    expect(s).toContain("-6,9606");
+    expect(s).toContain("110,3342");
+    expect(s).not.toMatch(/https?:|www\./);
     expect(s).not.toContain("Mas Silueta");
   });
 });

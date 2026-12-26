@@ -17,7 +17,7 @@ describe("near-shading isometric scene", () => {
   });
 
   it("labels North and East, with North behind (higher on the page than) East for a south-east camera", () => {
-    const north = s.labels.find((l) => l.text === "North")!, east = s.labels.find((l) => l.text === "East")!;
+    const north = s.labels.find((l) => l.text === "Utara")!, east = s.labels.find((l) => l.text === "Timur")!;
     expect(north).toBeTruthy(); expect(east).toBeTruthy();
     expect(north.at[1]).toBeLessThan(east.at[1]); // SVG y grows downward
   });

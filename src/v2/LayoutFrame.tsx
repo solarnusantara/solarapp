@@ -1,8 +1,10 @@
 import EdgeSetbacks from "./EdgeSetbacks";
+import { DwgVersion } from "./DwgVersion";
 import { RowPitch } from "./LayoutHelp";
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler, Sun } from "lucide-react";
+import { Rail, type RailGroup } from "./Rail";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
@@ -23,7 +25,7 @@ export interface SegmentLike {
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight"; shape?: "circle" | "polygon"; pts?: Array<{ u: number; v: number }>; clearMm?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
 /** Which panel is open on the right. */
-export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit" | "draw";
+export type Pane = "segment" | "keepout" | "image" | "wiring" | "kit" | "draw";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
 /** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
@@ -112,7 +114,7 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
 /** A module that is not in the catalogue: only its power and size are known. */
 export const MANUAL_MODULE = "manual";
 
-export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, extra, limit, onLimit, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike;
   /** Nothing is drawn yet: these are the settings the first segment gets. */
   starter: boolean;
@@ -127,10 +129,14 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
   shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
+  /** Modules of this segment that are switched off. */
+  omitted: number; onRestore: () => void; extra?: ReactNode;
+  /** Share of the direct sun a module may lose in a year, %. */
+  limit: number; onLimit: (v: number) => void;
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
-  const [limit, setLimit] = useState(5), over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
+  const over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
   const picked = AUTHENTIC_PV_MODULES.find((x) => x.id === seg.moduleId && x.widthMm !== undefined && x.heightMm !== undefined);
   const n = seg.panels.length;
   const chosen = !!picked;
@@ -181,6 +187,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
         {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
+        {extra}
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
         <div className="s2-form-2">
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
@@ -207,12 +214,13 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
         {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
       </Section>
-      {!starter && n > 0 && shade && <Section title="Bayangan penghalang">
+      {!starter && n > 0 && shade && <Section title="Bayangan per modul">
         {shade.missing.length ? <p className="s2-note">Isi dulu tinggi: {shade.missing.slice(0, 3).join(", ")}{shade.missing.length > 3 && ` dan ${shade.missing.length - 3} lainnya`}.</p> : <>
-          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={setLimit} />
+          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
+          <Row label="Paling teduh" value={`${num(Math.max(0, ...Array.from(shade.lost)) * 100, 1)} %`} />
           <Row label="Modul di atas batas" value={num(over)} />
-          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Hapus {num(over)} modul</button>
-          <p className="s2-note">Dihitung untuk langit cerah, dari penghalang yang digambar saja.</p></>}
+          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button>
+          <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Simulasi energi per jam memakai bayangan yang sama, kecuali rugi bayangan diisi sendiri di kondisi rugi.</p></>}
       </Section>}
       {!starter && <><Section title="Area segmen">
         <div className="s2-form-2">
@@ -226,6 +234,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
       </Section>
       <Section title="Segmen ini">
         <Row label="Modul" value={num(n)} />
+        {omitted > 0 && <><Row label="Dimatikan, tidak dihitung" value={num(omitted)} /><button type="button" className="s2-link" onClick={onRestore}>Nyalakan lagi</button></>}
         <Row label="Kapasitas DC" value={`${num((n * seg.moduleWatts) / 1000, 1)} kWp`} />
         <Row label="Luas modul" value={`${num((n * seg.moduleWidth * seg.moduleHeight) / 1e6, 1)} m²`} />
       </Section></>}
@@ -247,17 +256,17 @@ export interface LayoutFrameProps {
   zoom: number; canUndo: boolean; canRedo: boolean; hasImage: boolean; notice: string;
   canvas: ReactNode; side: ReactNode;
   /** Modules picked on the canvas. */
-  picked: number; onDeletePicked: () => void; onUnpick: () => void;
+  picked: number; onDeletePicked: () => void; onUnpick: () => void; onOmitPicked: () => void;
   onTool: (t: Tool) => void; onPane: (p: Pane) => void;
   /** Segments picked together; a change in the inspector goes to all of them. */
   group: ReadonlySet<string>; onUngroup: () => void; onRemoveGroup: () => void; onCommand: () => void;
   onSegment: (id: string, add: boolean) => void; onKeepout: (k: KeepoutLike) => void; onAdd: () => void;
   onZoom: (next: number) => void; onFit: () => void; onUndo: () => void; onRedo: () => void;
   /** Nothing is drawn yet. */
-  starter: boolean; hasDraft: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
+  starter: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
   /** Menu on the canvas. */
   overlay: ReactNode;
-  onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onCsv: () => void;
+  /** The key of the sun map while it is open. */ sunMap: ReactNode; onSunMap: () => void; onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDwg: () => void; onDxfBack: () => void; onCsv: () => void;
 }
 
 export const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
@@ -268,25 +277,18 @@ export function LayoutFrame(p: LayoutFrameProps) {
   const by = (tag: string) => peers.filter((x) => x.sel === tag && x.at === "layout").map((x) => (
     <span key={x.cid} className="s2-by" style={{ background: peerColor(x) }} title={`${x.name} sedang di sini`}>{x.name.slice(0, 1).toUpperCase()}</span>
   ));
-  const pickFile = useRef<HTMLInputElement>(null), [over, setOver] = useState(false);
+  const [over, setOver] = useState(false);
   const drawing = p.pane === "segment" || p.pane === "keepout";
-  const rail: Array<{ label: string; key?: string; icon: ReactNode; on: boolean; go: () => void } | null> = [
-    { label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } },
-    { label: "Geser", key: "H", icon: <Hand size={18} />, on: p.tool === "pan", go: () => p.onTool("pan") },
-    { label: "Gambar", icon: <PencilRuler size={18} />, on: p.pane === "draw", go: () => { p.onTool("select"); p.onPane("draw"); } },
-    null,
-    { label: "Draft", icon: <FileImage size={18} />, on: p.pane === "image" || p.tool === "scale", go: () => { if (p.hasDraft) { p.onTool("select"); p.onPane("image"); } else pickFile.current?.click(); } },
-    { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap },
-    null,
-    { label: "Area", key: "P", icon: <Pentagon size={18} />, on: p.tool === "polygon", go: () => p.onTool("polygon") },
-    { label: "Kotak", key: "R", icon: <Square size={18} />, on: p.tool === "rectangle", go: () => p.onTool("rectangle") },
-    { label: "Penghalang", key: "K", icon: <Ban size={18} />, on: p.tool === "keepout", go: () => p.onTool("keepout") },
-    { label: "Jalur jalan", key: "W", icon: <Footprints size={18} />, on: p.tool === "walkway", go: () => p.onTool("walkway") },
-    { label: "Perlengkapan", icon: <ShieldCheck size={18} />, on: p.pane === "kit", go: () => { p.onTool("select"); p.onPane("kit"); } },
-    { label: "Ukur", key: "M", icon: <Ruler size={18} />, on: p.tool === "measure", go: () => p.onTool("measure") },
-    null,
-    { label: "Kabel", icon: <Cable size={18} />, on: p.pane === "wiring", go: () => { p.onTool("select"); p.onPane("wiring"); } },
-    { label: "Lanjutan", icon: <SlidersHorizontal size={18} />, on: p.pane === "advanced", go: () => { p.onTool("select"); p.onPane("advanced"); } },
+  const pane = (label: string, icon: ReactNode, to: Pane, on = p.pane === to) => ({ label, icon, on, go: () => { p.onTool("select"); p.onPane(to); } });
+  const tool = (label: string, key: string, icon: ReactNode, t: Tool) => ({ label, key, icon, on: p.tool === t, go: () => p.onTool(t) });
+  const rail: RailGroup[] = [
+    { name: "Pilih", tools: [{ label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } }, tool("Geser", "H", <Hand size={18} />, "pan")] },
+    { name: "Area", tools: [tool("Area", "P", <Pentagon size={18} />, "polygon"), tool("Kotak", "R", <Square size={18} />, "rectangle")] },
+    { name: "Penghalang", tools: [tool("Penghalang", "K", <Ban size={18} />, "keepout"), tool("Jalur jalan", "W", <Footprints size={18} />, "walkway")] },
+    { name: "Gambar", tools: [pane("Gambar", <PencilRuler size={18} />, "draw")] },
+    { name: "Ukur", tools: [tool("Ukur", "M", <Ruler size={18} />, "measure")] },
+    { name: "Perlengkapan", tools: [pane("Perlengkapan", <ShieldCheck size={18} />, "kit"), pane("Kabel", <Cable size={18} />, "wiring")] },
+    { name: "Latar", tools: [pane("Gambar acuan", <FileImage size={18} />, "image", p.pane === "image" || p.tool === "scale"), { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap }] },
   ];
   const walkways = p.keepouts.filter((k) => k.kind === "walkway"), obstacles = p.keepouts.filter((k) => k.kind === "obstacle");
   const keepoutRow = (k: KeepoutLike) => (
@@ -297,10 +299,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
   const toast = p.notice.replace(/^[^\p{L}\d]+/u, "");
   return (
     <section className="s2-cad" aria-label="Atap dan modul">
-      <nav className="s2-rail" aria-label="Alat gambar">
-        <input ref={pickFile} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Buka draft" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) p.onDraft(f); }} />
-        {rail.map((t, i) => t ? <button type="button" key={t.label} title={t.key ? `${t.label} (${t.key})` : undefined} aria-pressed={t.on} onClick={t.go}>{t.icon}<span>{t.label}</span></button> : <hr key={i} />)}
-      </nav>
+      <Rail groups={rail} />
       <aside className="s2-objects" aria-label="Objek">
         <header><h2>Objek</h2><button type="button" className="s2-icon" onClick={p.onAdd} aria-label="Gambar segmen"><Plus size={16} /></button></header>
         <Group title="Segmen" note={`${num(p.segments.reduce((n, s) => n + (s.visible ? s.panels.length : 0), 0))} modul`}>
@@ -327,6 +326,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
         {p.picked > 0 && (
           <div className="s2-picked" role="status">
             <b>{num(p.picked)} modul dipilih</b>
+            <button type="button" className="s2-btn" onClick={p.onOmitPicked} title="Tetap tergambar, tidak dihitung">Matikan</button>
             <button type="button" className="s2-btn" onClick={p.onDeletePicked}><Trash2 size={14} aria-hidden="true" />Hapus</button>
             <button type="button" className="s2-btn" onClick={p.onUnpick}>Batal</button>
           </div>
@@ -339,14 +339,16 @@ export function LayoutFrame(p: LayoutFrameProps) {
           </div>
         )}
         <div className="s2-float">
+          {p.sunMap}
           <div><button type="button" className="s2-menu-btn" onClick={p.onCommand} title="Ketik perintah seperti di CAD (Ctrl+K)"><Terminal size={14} aria-hidden="true" />Perintah</button></div>
           <div><button type="button" onClick={() => p.onZoom(p.zoom / 1.2)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={p.onFit} title="Pas ke layar (F)">{Math.round(p.zoom * 100)}%</button><button type="button" onClick={() => p.onZoom(p.zoom * 1.2)} aria-label="Perbesar"><Plus size={14} /></button></div>
           <div><button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Urungkan (Ctrl+Z)"><Undo2 size={14} /></button><button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label="Ulangi (Ctrl+Y)"><Redo2 size={14} /></button></div>
+          <div><button type="button" className={p.sunMap ? "s2-menu-btn is-on" : "s2-menu-btn"} aria-pressed={!!p.sunMap} onClick={p.onSunMap} title="Warna tiap modul menurut sinar yang hilang karena bayangan"><Sun size={14} aria-hidden="true" />Peta bayangan</button></div>
           <div><Menu label="Tampilan" button={<><Layers size={14} aria-hidden="true" />Tampilan</>}>{LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={!!p.layers[k]} onChange={() => p.onLayer(k)} />{label}</label>)}</Menu></div>
-          <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
+          <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onDwg}>Gambar CAD (DWG)</button><DwgVersion /><button type="button" onClick={p.onDxfBack}>Masukkan DXF yang sudah diedit</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
         </div>
       </div>
-      <aside className={`s2-side ${p.pane === "wiring" || p.pane === "advanced" ? "is-wide s2-legacy" : ""}`} aria-label="Pengaturan objek">
+      <aside className="s2-side" aria-label="Pengaturan objek">
         <div className="s2-swap" key={p.pane}>{p.side}</div>
       </aside>
     </section>

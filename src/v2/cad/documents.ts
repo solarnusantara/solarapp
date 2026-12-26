@@ -46,11 +46,11 @@ export const STANDARDS: T = {
     ["ISO 5457, ISO 7200, ISO 128", "Lembar, kop dan garis gambar"]],
 };
 
-export function designBasis(d: StudioDesign, s: ElectricalSolution): T {
+export function designBasis(d: StudioDesign, s: Pick<ElectricalSolution, "tMinC" | "tMaxCellC" | "acFactors" | "inverter">): T {
   return { title: "Dasar desain", widths: [0.46, 0.54], head: ["Hal", "Nilai"], rows: [
     ["Suhu terendah untuk Voc", `${num(s.tMinC)} °C`], ["Suhu sel tertinggi untuk Vmp", `${num(s.tMaxCellC)} °C`],
-    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Koreksi kabel AC", layingText(s)],
-    ["Tegangan AC", s.inverter.acVoltage], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
+    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Koreksi kabel AC", layingText(s as ElectricalSolution)],
+    ["Tegangan AC", s.inverter.acVoltage || "belum ada"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
 }
 
 /** Every electrical result with its rule and the numbers that went in, so a reviewer can redo it by hand. */
@@ -59,7 +59,7 @@ export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: P
   const worst = <K extends "ibA" | "dcDropPct" | "acDropPct">(k: K) => rows.reduce((a, r) => ((r[k] ?? -1) > (a[k] ?? -1) ? r : a), rows[0]);
   const ib = worst("ibA"), dc = worst("dcDropPct"), ac = worst("acDropPct"), p = prot[ib.index], ok = (b: boolean | null) => (b === null ? "Data kurang" : b ? "Lolos" : "Tidak lolos"), input = inv.maxDcCurrentA / Math.max(1, inv.totalDcInputs), pe = peSizeMm2(s.acCable.sizeMm2), k = ac.threePhase ? "√3" : "2";
   const short = shortCircuit(site, ib.vac), fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
-  return { title: "Hitungan listrik, keadaan terberat", widths: [0.17, 0.23, 0.29, 0.1, 0.13, 0.08], head: ["Hal", "Rumus", "Angka masuk", "Hasil", "Batas", "Hasil cek"], rows: [
+  const sheet: T = { title: "Hitungan listrik, keadaan terberat", widths: [0.17, 0.23, 0.29, 0.1, 0.13, 0.08], head: ["Hal", "Rumus", "Angka masuk", "Hasil", "Batas", "Hasil cek"], rows: [
     ["Voc string, dingin", "n × Voc × (1 + βVoc × (Tmin − 25))", `${n} × ${num(m.voc, 2)} V × (1 + ${neg(m.tempCoeffVoc, 3)} % × ${neg(s.tMinC - 25, 0)})`, v(s.stringVocColdV, 1, "V"), `≤ ${num(inv.maxDcVoltageV)} V`, ok(s.stringVocColdV <= inv.maxDcVoltageV)],
     ["Vmp string, panas", "n × Vmp × (1 + γPmax × (Tsel − 25))", `${n} × ${num(m.vmp, 2)} V × (1 + ${neg(m.tempCoeffPmax, 3)} % × ${neg(s.tMaxCellC - 25, 0)})`, v(s.stringVmpHotV, 1, "V"), `≥ ${num(inv.mpptVoltageRangeV[0])} V`, ok(s.stringVmpHotV >= inv.mpptVoltageRangeV[0])],
     ["Arus string", "Isc modul", `${num(m.isc, 2)} A, STC`, v(m.isc, 2, "A"), `≤ ${num(input, 1)} A per input`, m.isc <= input ? "Lolos" : "Perlu dicek"],
@@ -76,13 +76,22 @@ export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: P
     ...(service ? [["Kabel ACDB ke LVMDP", "Σ KHA ≥ In incomer; drop ≤ 2 %", `L ${num(service.lengthM, 1)} m, ${serviceText(service)}`, `${num(service.izA)} A, ${num(service.dropPct, 2)} %`, `≥ ${v(prot[0].incomerA, 0, "A")}`, "Lolos"]] : []),
     short ? ["Arus hubung singkat", short.from === "PLN" ? "Data PLN" : "1,05 × S / (√3 × U × uk)", short.from === "PLN" ? "Di titik sambung" : `S ${num(site.trafoKva)} kVA, U ${num(ib.vac)} V, uk ${num(site.trafoUkPct, 2)} %`, `${num(short.ka, 1)} kA`, "Icu pemutus tidak boleh di bawahnya", "Syarat beli"]
       : ["Kapasitas putus", "Icu ≥ arus hubung singkat", "Belum ada data PLN atau trafo", "belum ada", "", "Data kurang"]] };
+  const o = s.optimiser;
+  if (!o) return sheet;
+  // The module sums say nothing behind optimisers.
+  const own = (r: string[]) => /^(Voc string|Vmp string|Arus string|Arus balik|KHA kabel string|Drop tegangan DC)/.test(r[0]);
+  return { ...sheet, rows: [
+    ["Tegangan string", "Diatur optimiser", "Cek dengan alat pembuat optimiser", "tidak dihitung", `≤ ${num(inv.maxDcVoltageV)} V`, "Data kurang"],
+    ["KHA kabel string", "Iz ≥ 1,25 × I keluaran", o.iOut === null ? "arus keluaran belum ada" : `1,25 × ${num(o.iOut, 2)} A`, v(o.iOut === null ? null : 1.25 * o.iOut, 1, "A"), `≤ ${num(s.stringCable.ampacityA)} A`, ok(o.iOut === null ? null : 1.25 * o.iOut <= s.stringCable.ampacityA)],
+    [`Drop tegangan DC, string ${dc.dcWorst?.name ?? "-"}`, "2 × L × I × ρ / S / V", `L ${num(dc.dcWorst?.m, 1)} m, I ${num(o.iOut, 2)} A, V ${num(o.vString)} V`, v(Number.isFinite(dc.dcDropPct) ? dc.dcDropPct : null, 2, "%"), "≤ 1,5 %", ok(Number.isFinite(dc.dcDropPct) ? dc.dcDropPct <= 1.5 : null)],
+    ...sheet.rows.filter((r) => !own(r))] };
 }
 
 /** What each string should show, and room to write what it does show. */
 export function stringTests(s: ElectricalSolution, plan: StringPlan): T {
   const m = s.moduleSpec;
-  return { title: "Uji string DC", widths: [0.07, 0.07, 0.07, 0.07, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09], head: ["String", "Inverter", "MPPT", "Modul", "Voc STC (V)", "Isc STC (A)", "Voc ukur (V)", "Isc ukur (A)", "Iradiasi (W/m²)", "Suhu modul (°C)", "Isolasi (MΩ)", "Polaritas"],
-    rows: plan.strings.map((x) => [x.name, `INV-${x.inverter + 1}`, String(x.mppt), String(x.at.length), num(x.at.length * m.voc, 1), num(m.isc, 2), "", "", "", "", "", ""]) };
+  return { title: s.optimiser ? "Uji string DC (dengan optimiser: acuan tegangan dari pembuat optimiser)" : "Uji string DC", widths: [0.07, 0.07, 0.07, 0.07, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09], head: ["String", "Inverter", "MPPT", "Modul", "Voc STC (V)", "Isc STC (A)", "Voc ukur (V)", "Isc ukur (A)", "Iradiasi (W/m²)", "Suhu modul (°C)", "Isolasi (MΩ)", "Polaritas"],
+    rows: plan.strings.map((x) => [x.name, `INV-${x.inverter + 1}`, String(x.mppt), String(x.at.length), s.optimiser ? "-" : num(x.at.length * m.voc, 1), s.optimiser ? "-" : num(m.isc, 2), "", "", "", "", "", ""]) };
 }
 export const SYSTEM_TESTS: T = { title: "Uji sistem", widths: [0.36, 0.3, 0.18, 0.16], head: ["Pemeriksaan", "Acuan", "Hasil", "Tanggal, paraf"], rows: [
   ["Fungsi sakelar dan proteksi arus lebih", "Permen ESDM 2/2024, Lampiran V", "", ""], ["Anti-islanding dan sinkron dengan jaringan", "Permen ESDM 2/2024, Lampiran V", "", ""],

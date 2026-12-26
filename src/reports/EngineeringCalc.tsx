@@ -5,17 +5,18 @@ import { createContext, useContext, type ReactNode } from "react";
 import { reportAssetUrl } from "../engine/client";
 import { monthlyBalance, monthlyBalanceFromEngineering, dailyInOut, powerHistogram, horizonAverage, horizonDiffuseFactor, pvsystAzimuth, sunPathSegments, splitAtAzimuthWrap, behindPlaneSegments, sunBandQuads, col, type MonthlyBalance } from "./aggregate";
 import { IsoShadingChart, NormalCurve, Scatter, StackedBars, StepHistogram, SunPathChart, Waterfall, BarChart, type SunCurve, type SunHourLine, type WaterfallItem } from "./charts";
-import { DASH, MONTHS_SHORT, MONTHS_EN, dateLong, firstOf, dateTime, isNum, monthlyUniform, n, pct, plain, text } from "./format";
+import { DASH, MONTHS_SHORT, MONTHS_LONG, commaDecimals, dateLong, dec, filled, firstOf, dateTime, isNum, monthlyUniform, n, noUrl, pct, text, withUnit } from "./format";
 import { moduleAreaStats } from "./layoutGeometry";
 import NearShadingScene from "./NearShadingScene";
 import { buildIsoScene } from "./isoProjection";
 import { hasIsoData, isoAttenuationText, isoContourSegments, isoMissingNote } from "./isoShading";
 import LossDiagram from "./LossFunnel";
 import { exportModeLabel } from "../engine/exportMode";
+import { UNCERTAINTY_ROWS } from "../engine/conditionModel";
 import { sigmaEnergy, Z } from "./probability";
 import { conditionSet, engineering, horizonPoints, inverterRatings, iamTable, lossGroups, lossTree, orientations, out, prod, sourceLabel, stringingReports, uncertaintyRows, weatherVariability } from "./model";
-import { mountingPhrase, thermalRows, usersNeedsLabel, wiringLossLabel } from "./labels";
-import { LogoImg, Sheet, makerLogo, SourceNotice, type ReportProps } from "./parts";
+import { modelLabel, mountingPhrase, thermalRows, usersNeedsLabel, wiringLossLabel } from "./labels";
+import { LogoImg, Sheet, SourceNotice, useMaker, type ReportProps } from "./parts";
 import { SUN_DATES } from "./useReportData";
 
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (<div className="sim-row"><span>{k}</span><span>{v}</span></div>);
@@ -26,6 +27,7 @@ const Box = ({ title, children }: { title: string; children: ReactNode }) => (
 
 export default function EngineeringCalc({ data, projectId, project }: ReportProps) {
   const { result, layout, meta, hourly, sun, shade, iso } = data;
+  const maker = useMaker();
   const m = meta.data;
   const lay = layout.data;
   const o = out(result), p = prod(result);
@@ -35,7 +37,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const dc = p?.summary?.nameplate_dc_kwp ?? o?.dc_capacity_kwp;
   const ac = p?.summary?.nameplate_ac_kw ?? o?.ac_capacity_kw;
   const variant = isNum(dc) ? `${n(dc, 0, { group: false })} kWp` : DASH;
-  const ver = result?.engine_version ? `Sonus Studio Engine v${result.engine_version}` : "Sonus Studio Engine";
+  const ver = result?.engine_version ? `${maker.engine} v${result.engine_version}` : maker.engine;
   const simDate = dateTime(result?.ran_at);
   const ords = orientations(result, lay);
   // PVsyst measures azimuth from the direction of the equator (south hemisphere: 0 = north, east negative).
@@ -69,69 +71,69 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
     pages.push({ toc, node: (no, total) => (
       <Sheet key={`sim-${no}`}>
         <div className="sim-head">
-          <div className="meta"><b>{ver}</b>Simulation date:<br />{simDate}</div>
-          <div className="ttl"><div>Project: {name}</div><div>Variant: {variant}</div></div>
+          <div className="meta"><b>{ver}</b>Tanggal simulasi:<br />{simDate}</div>
+          <div className="ttl"><div>Proyek: {name}</div><div>Varian: {variant}</div></div>
           <div style={{ width: "38mm" }} />
         </div>
         <div className="rpt-sheet-body" style={{ paddingTop: "5mm" }}>{body}</div>
-        <div className="sim-foot"><span>{dateLong(result?.ran_at)}</span><span>{ver}</span><span>Page {no}/{total}</span></div>
+        <div className="sim-foot"><span>{dateLong(result?.ran_at)}</span><span>{ver}</span><span>Halaman {no}/{total}</span></div>
       </Sheet>
     ) });
 
   // 1 - simulation cover
   sim(undefined, (
     <div style={{ textAlign: "center", marginTop: "22mm" }}>
-      <div style={{ fontSize: 26 }}>Simulation report</div>
-      <div style={{ fontSize: 16, display: "inline-block", borderBottom: "1px solid #111", padding: "0 20mm 3px", marginTop: 6 }}>Grid-Connected System</div>
-      <div style={{ fontSize: 18, marginTop: "7mm" }}>Project: {name}</div>
-      <div style={{ fontSize: 14, marginTop: 4 }}>Variant: {variant}</div>
+      <div style={{ fontSize: 26 }}>Laporan simulasi</div>
+      <div style={{ fontSize: 16, display: "inline-block", borderBottom: "1px solid #111", padding: "0 20mm 3px", marginTop: 6 }}>Sistem PLTS terhubung jaringan (on-grid)</div>
+      <div style={{ fontSize: 18, marginTop: "7mm" }}>Proyek: {name}</div>
+      <div style={{ fontSize: 14, marginTop: 4 }}>Varian: {variant}</div>
       <div style={{ fontSize: 14, marginTop: 4 }}>{mountingText}</div>
-      <div style={{ fontSize: 14, marginTop: 4 }}>System power: {variant}</div>
-      <div style={{ fontSize: 13, marginTop: 4 }}>{text(m?.owner_name || m?.client)}</div>
+      <div style={{ fontSize: 14, marginTop: 4 }}>Daya sistem: {variant}</div>
+      <div style={{ fontSize: 13, marginTop: 4 }}>{m?.owner_name || m?.client}</div>
       <div style={{ fontSize: 10, color: "#475569", marginTop: "12mm" }}>Dihasilkan oleh {ver}</div>
     </div>
   ));
 
   // 2 - project & results summary
-  sim("Project and results summary", (
+  sim("Ringkasan proyek dan hasil", (
     <>
-      <Box title="Project summary">
+      <Box title="Ringkasan proyek">
         <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-          <div><h5>Geographical Site</h5><div>{name}</div></div>
-          <div><h5>Situation</h5>
-            <Row k="Latitude" v={isNum(w?.latitude) ? `${n(w.latitude, 2, { group: false })} °` : DASH} />
-            <Row k="Longitude" v={isNum(w?.longitude) ? `${n(w.longitude, 2, { group: false })} °` : DASH} />
-            <Row k="Altitude" v={isNum(w?.elevation_m) ? `${n(w.elevation_m, 0)} m` : DASH} />
-            <Row k="Time zone" v={isNum(w?.utc_offset_h) ? `UTC${w.utc_offset_h >= 0 ? "+" : ""}${w.utc_offset_h}` : DASH} />
+          <div><h5>Lokasi</h5><div>{name}</div></div>
+          <div><h5>Posisi</h5>
+            <Row k="Lintang" v={isNum(w?.latitude) ? `${n(w.latitude, 2, { group: false })} °` : DASH} />
+            <Row k="Bujur" v={isNum(w?.longitude) ? `${n(w.longitude, 2, { group: false })} °` : DASH} />
+            <Row k="Ketinggian" v={isNum(w?.elevation_m) ? `${n(w.elevation_m, 0)} m` : DASH} />
+            <Row k="Zona waktu" v={isNum(w?.utc_offset_h) ? `UTC${w.utc_offset_h >= 0 ? "+" : ""}${dec(w.utc_offset_h)}` : DASH} />
           </div>
-          <div><h5>Project settings</h5><Row k="Albedo" v={cs ? monthlyUniform(cs.albedo, 2) : DASH} /></div>
+          <div><h5>Pengaturan proyek</h5><Row k="Albedo" v={cs ? monthlyUniform(cs.albedo, 2) : DASH} /></div>
         </div>
-        <div style={{ marginTop: 8 }}><h5>Weather data</h5><div>{sourceLabel(result)}</div></div>
+        <div style={{ marginTop: 8 }}><h5>Data cuaca</h5><div>{sourceLabel(result)}</div></div>
       </Box>
-      <Box title="System summary">
+      <Box title="Ringkasan sistem">
         <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-          <div><h5>Grid-Connected System</h5><div>{mountingText}</div></div>
+          <div><h5>Pemasangan</h5><div>{mountingText}</div></div>
           <div /><div />
-          <div><h5>PV Field Orientation</h5>
-            <Row k="Planes" v={ords.length ? `${ords.length} orientation${ords.length > 1 ? "s" : ""}` : DASH} />
-            <Row k="Tilts/azimuths" v={ords.length ? <>{ords.map((x, i) => <div key={i}>{n(x.tilt, 0, { group: false })} / {isNum(x.azimuth) ? n(azP(x.azimuth), 0, { group: false }) : DASH} °</div>)}</> : DASH} />
+          <div><h5>Orientasi modul</h5>
+            <Row k="Jumlah bidang" v={ords.length ? `${ords.length} orientasi` : DASH} />
+            <Row k="Kemiringan/azimut" v={ords.length ? <>{ords.map((x, i) => <div key={i}>{n(x.tilt, 0, { group: false })} / {isNum(x.azimuth) ? n(azP(x.azimuth), 0, { group: false }) : DASH} °</div>)}</> : DASH} />
           </div>
-          <div><h5>Near Shadings</h5><div>{text(cs ? "3D scene" : null)}</div></div>
-          <div><h5>User's needs</h5><div>{needsTxt}</div><div>Export mode: {exportTxt}</div></div>
+          <div><h5>Bayangan dekat</h5><div>{cs ? "Model 3D" : DASH}</div></div>
+          <div><h5>Kebutuhan beban</h5><div>{needsTxt}</div><div>Mode ekspor: {exportTxt}</div></div>
         </div>
         <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 8 }}>
-          <div><h5>PV Array</h5><Row k="Nb. of modules" v={`${n(p?.design?.module_count, 0)} units`} /><Row k="Pnom total" v={isNum(dc) ? `${n(dc, 0)} kWp` : DASH} /></div>
-          <div><h5>Inverters</h5><Row k="Nb. of units" v={invs.length ? `${invs.length} units` : DASH} /><Row k="Pnom total" v={isNum(ac) ? `${n(ac, 0)} kWac` : DASH} /><Row k="Pnom ratio" v={isNum(o?.dc_ac_ratio) ? n(o.dc_ac_ratio, 3) : DASH} /></div>
+          <div><h5>Array PV</h5><Row k="Jumlah modul" v={withUnit(p?.design?.module_count, "unit", 0)} /><Row k="Daya nominal total" v={withUnit(dc, "kWp", 0)} /></div>
+          <div><h5>Inverter</h5><Row k="Jumlah unit" v={invs.length ? `${invs.length} unit` : DASH} /><Row k="Daya nominal total" v={withUnit(ac, "kWac", 0)} /><Row k="Rasio DC/AC" v={isNum(o?.dc_ac_ratio) ? n(o.dc_ac_ratio, 3) : DASH} /></div>
         </div>
       </Box>
-      <Box title="Results summary">
+      <Box title="Ringkasan hasil">
         <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-          <div>Produced Energy &nbsp; <b>{isNum(o?.annual_p50_kwh) ? `${plain(o.annual_p50_kwh)} kWh/year` : DASH}</b></div>
-          <div>Specific production &nbsp; <b>{isNum(o?.specific_yield_kwh_kwp) ? `${plain(o.specific_yield_kwh_kwp)} kWh/kWp/year` : DASH}</b></div>
-          <div>Perf. Ratio PR &nbsp; <b>{pct(o?.performance_ratio_pct, 2)}</b></div>
+          <div>Energi produksi &nbsp; <b>{withUnit(o?.annual_p50_kwh, "kWh/tahun", 0)}</b></div>
+          <div>Produksi spesifik &nbsp; <b>{withUnit(o?.specific_yield_kwh_kwp, "kWh/kWp/tahun", 0)}</b></div>
+          <div>PR &nbsp; <b>{pct(o?.performance_ratio_pct, 2)}</b></div>
         </div>
       </Box>
-      <Box title="Table of contents"><TocList /></Box>
+      <Box title="Daftar isi"><TocList /></Box>
     </>
   ));
 
@@ -154,24 +156,24 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
       <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div>
           <h5>Array #{a.i + 1} - {a.r.inverter_id}</h5>
-          <Row k="Orientation" v={a.o1 ? `#${a.o1.id}` : DASH} />
-          <Row k="Tilt/Azimuth" v={a.plane ? `${n(a.plane.tilt, 0, { group: false })}/${n(azP(a.plane.az), 0, { group: false })} °` : a.o1 ? `${n(a.o1.tilt, 0, { group: false })}/${isNum(a.o1.azimuth) ? n(azP(a.o1.azimuth), 0, { group: false }) : DASH} °` : DASH} />
-          <Row k="Number of PV modules" v={`${n(a.r.strung_module_count)} units`} />
-          <Row k="Nominal (STC)" v={`${n(a.r.strung_dc_kwp, 0)} kWp`} />
-          <Row k="Modules" v={`${n(a.r.string_count)} string x ${a.series} in series`} />
-          <h5 style={{ marginTop: 3 }}>At operating cond. (50°C)</h5>
-          <Row k="Pmpp" v={isNum(a.op50?.p_mpp_kw) ? `${n(a.op50.p_mpp_kw, 0)} kWp` : DASH} />
-          <Row k="U mpp" v={isNum(a.op50?.u_mpp_v) ? `${n(a.op50.u_mpp_v, 0)} V` : DASH} />
-          <Row k="I mpp" v={isNum(a.op50?.i_mpp_a) ? `${n(a.op50.i_mpp_a, 0)} A` : DASH} />
+          {a.o1 && <Row k="Orientasi" v={`#${a.o1.id}`} />}
+          <Row k="Kemiringan/azimut" v={a.plane ? `${n(a.plane.tilt, 0, { group: false })}/${n(azP(a.plane.az), 0, { group: false })} °` : a.o1 ? `${n(a.o1.tilt, 0, { group: false })}/${isNum(a.o1.azimuth) ? n(azP(a.o1.azimuth), 0, { group: false }) : DASH} °` : DASH} />
+          <Row k="Jumlah modul" v={withUnit(a.r.strung_module_count, "unit", 0)} />
+          <Row k="Nominal (STC)" v={withUnit(a.r.strung_dc_kwp, "kWp", 0)} />
+          <Row k="Susunan" v={a.series === DASH ? `${n(a.r.string_count)} string, panjang berbeda-beda` : `${n(a.r.string_count)} string x ${a.series} modul seri`} />
+          <h5 style={{ marginTop: 3 }}>Kondisi operasi (50 °C)</h5>
+          <Row k="Pmpp" v={withUnit(a.op50?.p_mpp_kw, "kWp", 0)} />
+          <Row k="U mpp" v={withUnit(a.op50?.u_mpp_v, "V", 0)} />
+          <Row k="I mpp" v={withUnit(a.op50?.i_mpp_a, "A", 0)} />
         </div>
         <div>
           <h5>&nbsp;</h5>
-          <Row k="Number of inverters" v={`${a.r.mppt_string_counts.length} MPPT, 1 unit`} />
-          <Row k="Total power" v={isNum(a.iv?.nominal_ac_kw) ? `${n(a.iv.nominal_ac_kw, 0)} kWac` : DASH} />
+          <Row k="Inverter" v={`${a.r.mppt_string_counts.length} MPPT, 1 unit`} />
+          <Row k="Daya total" v={withUnit(a.iv?.nominal_ac_kw, "kWac", 0)} />
           <h5 style={{ marginTop: 3 }}>&nbsp;</h5>
-          <Row k="Operating voltage" v={a.er ? `${n(a.er.mppt_v_min_v, 0, { group: false })}-${n(a.er.mppt_v_max_v, 0, { group: false })} V` : mpptWindow(a.r.inverter_id) ?? DASH} />
-          <Row k="Max. power (=>30°C)" v={isNum(pMaxAcKw) ? `${n(pMaxAcKw, 0)} kWac` : DASH} />
-          <Row k="Pnom ratio (DC:AC)" v={a.er ? n(a.er.dc_ac_ratio, 2) : isNum(a.iv?.nominal_ac_kw) && a.iv.nominal_ac_kw > 0 ? n(a.r.strung_dc_kwp / a.iv.nominal_ac_kw, 2) : DASH} />
+          <Row k="Tegangan operasi" v={a.er ? `${n(a.er.mppt_v_min_v, 0, { group: false })}-${n(a.er.mppt_v_max_v, 0, { group: false })} V` : mpptWindow(a.r.inverter_id) ?? DASH} />
+          <Row k="Daya maks. (30 °C ke atas)" v={withUnit(pMaxAcKw, "kWac", 0)} />
+          <Row k="Rasio DC/AC" v={a.er ? n(a.er.dc_ac_ratio, 2) : isNum(a.iv?.nominal_ac_kw) && a.iv.nominal_ac_kw > 0 ? n(a.r.strung_dc_kwp / a.iv.nominal_ac_kw, 2) : DASH} />
         </div>
       </div>
     </div>
@@ -179,20 +181,20 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const pvHead = (
     <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr", marginBottom: 6 }}>
       <div>
-        <h5>PV module</h5>
-        <Row k="Manufacturer" v={text(mod?.manufacturer)} />
+        <h5>Modul PV</h5>
+        <Row k="Pabrikan" v={text(mod?.manufacturer)} />
         <Row k="Model" v={text(mod?.model)} />
-        <Row k="Unit Nom. Power" v={isNum(mod?.nameplate_w) ? `${n(mod.nameplate_w, 0)} Wp` : DASH} />
-        <Row k="Number of PV modules" v={isNum(p?.design?.module_count) ? `${n(p.design.module_count)} units` : DASH} />
-        <Row k="Nominal (STC)" v={isNum(dc) ? `${n(dc, 0)} kWp` : DASH} />
+        <Row k="Daya nominal per unit" v={withUnit(mod?.nameplate_w, "Wp", 0)} />
+        <Row k="Jumlah modul" v={withUnit(p?.design?.module_count, "unit", 0)} />
+        <Row k="Nominal (STC)" v={withUnit(dc, "kWp", 0)} />
       </div>
       <div>
         <h5>Inverter</h5>
-        <Row k="Manufacturer" v={text(inv?.manufacturer)} />
+        <Row k="Pabrikan" v={text(inv?.manufacturer)} />
         <Row k="Model" v={text(inv?.model)} />
-        <Row k="Unit Nom. Power" v={isNum(nomAcKw) ? `${n(nomAcKw, 0)} kWac` : DASH} />
-        <Row k="Number of inverters" v={invs.length ? `${invs.length} units` : DASH} />
-        <Row k="Total power" v={isNum(ac) ? `${n(ac, 0)} kWac` : DASH} />
+        <Row k="Daya nominal per unit" v={withUnit(nomAcKw, "kWac", 0)} />
+        <Row k="Jumlah inverter" v={invs.length ? `${invs.length} unit` : DASH} />
+        <Row k="Daya total" v={withUnit(ac, "kWac", 0)} />
       </div>
     </div>
   );
@@ -200,27 +202,27 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const arrChunks = [arrayRows.slice(0, FIRST_ARR)];
   for (let i = FIRST_ARR; i < arrayRows.length; i += REST_ARR) arrChunks.push(arrayRows.slice(i, i + REST_ARR));
   const orientTxt = ords.length ? ords.map((x) => `${n(x.tilt, 0, { group: false })} / ${isNum(x.azimuth) ? n(azP(x.azimuth), 0, { group: false }) : DASH} °`) : [];
-  arrChunks.forEach((chunk, ci) => sim(ci === 0 ? "General parameters, PV Array Characteristics, System losses" : undefined, (
+  arrChunks.forEach((chunk, ci) => sim(ci === 0 ? "Parameter umum, karakteristik array, rugi sistem" : undefined, (
     <>
       {ci === 0 && (
-        <Box title="General parameters">
+        <Box title="Parameter umum">
           <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-            <div><h5>PV Field Orientation</h5><Row k="Orientation" v={ords.length ? `${ords.length} orientations` : DASH} /><Row k="Tilts/azimuths" v={orientTxt.length ? <>{orientTxt.map((t, i) => <div key={i}>{t}</div>)}</> : DASH} /></div>
-            <div><h5>Sheds configuration</h5><Row k="Nb. of modules" v={isNum(p?.design?.module_count) ? `${n(p.design.module_count)} units` : DASH} /></div>
-            <div><h5>Models used</h5>
-              <Row k="Transposition" v={cs ? cs.transposition : DASH} />
-              <Row k="Decomposition" v={cs ? cs.decomposition : DASH} />
-              <Row k="IAM" v={cs ? cs.iam : DASH} />
+            <div><h5>Orientasi modul</h5><Row k="Jumlah bidang" v={ords.length ? `${ords.length} orientasi` : DASH} /><Row k="Kemiringan/azimut" v={orientTxt.length ? <>{orientTxt.map((t, i) => <div key={i}>{t}</div>)}</> : DASH} /></div>
+            <div><h5>Susunan modul</h5><Row k="Jumlah modul" v={withUnit(p?.design?.module_count, "unit", 0)} /></div>
+            <div><h5>Model yang dipakai</h5>
+              <Row k="Transposisi" v={cs ? modelLabel(cs.transposition) : DASH} />
+              <Row k="Dekomposisi" v={cs ? modelLabel(cs.decomposition) : DASH} />
+              <Row k="IAM" v={cs ? modelLabel(cs.iam) : DASH} />
             </div>
-            <div><h5>Horizon</h5><Row k="Average Height" v={isNum(horizonAverage(horizon)) ? `${n(horizonAverage(horizon), 1)} °` : DASH} /></div>
-            <div><h5>Near Shadings</h5><div>{text(cs ? "3D scene" : null)}</div></div>
-            <div><h5>User's needs</h5><div>{needsTxt}</div><div>Export mode: {exportTxt}</div></div>
+            <div><h5>Horizon</h5><Row k="Tinggi rata-rata" v={isNum(horizonAverage(horizon)) ? `${n(horizonAverage(horizon), 1)} °` : DASH} /></div>
+            <div><h5>Bayangan dekat</h5><div>{cs ? "Model 3D" : DASH}</div></div>
+            <div><h5>Kebutuhan beban</h5><div>{needsTxt}</div><div>Mode ekspor: {exportTxt}</div></div>
           </div>
         </Box>
       )}
-      <Box title="PV Array Characteristics">
+      <Box title="Karakteristik array PV">
         {ci === 0 && pvHead}
-        {chunk.length ? chunk.map((a) => <ArrayBlock key={a.i} a={a} />) : <div>{DASH} stringing belum dibuat (pilih modul & inverter lalu Buat sirkuit)</div>}
+        {chunk.length ? chunk.map((a) => <ArrayBlock key={a.i} a={a} />) : <div>Rangkaian string belum dibuat (pilih modul dan inverter, lalu Buat sirkuit)</div>}
       </Box>
     </>
   )));
@@ -234,10 +236,10 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
       soiling: monthlyUniform(cs.soiling_pct, 1, " %"),
       tm: cs.temperature_model,
       lid: cs.lid.mode === "pct" ? pct(cs.lid.pct, 1) : "Tidak diterapkan",
-      quality: find(/quality|kualitas/i) ? monthlyUniform(find(/quality|kualitas/i)!.monthly_pct, 1, " %") : DASH,
-      strings: find(/string/i) ? monthlyUniform(find(/string/i)!.monthly_pct, 1, " %") : DASH,
+      quality: find(/quality|kualitas/i) ? monthlyUniform(find(/quality|kualitas/i)!.monthly_pct, 1, " %") : null,
+      strings: find(/string/i) ? monthlyUniform(find(/string/i)!.monthly_pct, 1, " %") : null,
       mismatch: pct(cs.mismatch.pct, 1),
-      degr: `${n(cs.degradation.annual_rate_pct, 2, { group: false })} %/year`,
+      degr: withUnit(cs.degradation.annual_rate_pct, "%/tahun", 2),
       dcw: wiringLossLabel(cs.dc_wiring, 1),
       avail: cs.availability.mode === "annual" ? pct(cs.availability.pct, 1) : cs.availability.mode === "monthly" ? monthlyUniform(cs.availability.pct, 1, " %") : "Tidak diterapkan",
       acl: wiringLossLabel(cs.ac_loss, 2),
@@ -246,43 +248,43 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   })();
   const tmRows = thermalRows(cs?.temperature_model);
   const iam = iamTable(result);
-  const IAM_ANGLES = [0, 30, 50, 60, 70, 75, 80, 85, 90];
+  const iamCols = [0, 30, 50, 60, 70, 75, 80, 85, 90].flatMap((a) => iam?.find((x) => x.angle === a) ?? []);
   const ws = o?.wire_schedule;
   const acEntries: any[] = Array.isArray(ws?.entries) ? ws.entries.filter((e: any) => /ac/.test(String(e.conductor_type))) : [];
   sim(undefined, (
     <>
-      <Box title="Array losses">
+      <Box title="Rugi-rugi array">
         <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
-          <div><h5>Array Soiling Losses</h5><Row k="Loss Fraction" v={lossRowsCS?.soiling ?? DASH} /></div>
-          <div><h5>Thermal Loss factor</h5>
+          <div><h5>Soiling (kotoran pada modul)</h5><Row k="Besar rugi" v={lossRowsCS?.soiling ?? DASH} /></div>
+          <div><h5>Rugi termal</h5>
             {tmRows ? <><div>{tmRows.heading}</div>{tmRows.rows.map(([k, v]) => <Row key={k} k={k} v={v} />)}</> : <div>{DASH}</div>}
           </div>
-          <div><h5>DC wiring losses</h5><Row k="Loss Fraction" v={lossRowsCS?.dcw ?? DASH} /></div>
-          <div><h5>LID - Light Induced Degradation</h5><Row k="Loss Fraction" v={lossRowsCS?.lid ?? DASH} /></div>
-          <div><h5>Module Quality Loss</h5><Row k="Loss Fraction" v={lossRowsCS?.quality ?? DASH} /></div>
-          <div><h5>Module mismatch losses</h5><Row k="Loss Fraction" v={lossRowsCS?.mismatch ?? DASH} /></div>
-          <div><h5>Strings Mismatch loss</h5><Row k="Loss Fraction" v={lossRowsCS?.strings ?? DASH} /></div>
-          <div><h5>Module average degradation</h5><Row k="Year no" v={cs ? "1" : DASH} /><Row k="Loss factor" v={lossRowsCS?.degr ?? DASH} /></div>
-          <div>{lossRowsCS?.customOthers.map((c) => <div key={c.name}><h5>{c.name}</h5><Row k="Loss Fraction" v={monthlyUniform(c.monthly_pct, 1, " %")} /></div>)}</div>
+          <div><h5>Rugi kabel DC</h5><Row k="Besar rugi" v={lossRowsCS?.dcw ?? DASH} /></div>
+          <div><h5>LID (penurunan awal karena cahaya)</h5><Row k="Besar rugi" v={lossRowsCS?.lid ?? DASH} /></div>
+          {lossRowsCS?.quality && <div><h5>Kualitas modul</h5><Row k="Besar rugi" v={lossRowsCS.quality} /></div>}
+          <div><h5>Mismatch modul</h5><Row k="Besar rugi" v={lossRowsCS?.mismatch ?? DASH} /></div>
+          {lossRowsCS?.strings && <div><h5>Mismatch string</h5><Row k="Besar rugi" v={lossRowsCS.strings} /></div>}
+          <div><h5>Degradasi modul rata-rata</h5><Row k="Tahun ke" v={cs ? "1" : DASH} /><Row k="Besar rugi" v={lossRowsCS?.degr ?? DASH} /></div>
+          <div>{lossRowsCS?.customOthers.map((c) => <div key={c.name}><h5>{c.name}</h5><Row k="Besar rugi" v={monthlyUniform(c.monthly_pct, 1, " %")} /></div>)}</div>
         </div>
-        <h5 style={{ marginTop: 8 }}>IAM loss factor</h5>
-        <div style={{ marginBottom: 4 }}>Incidence effect (IAM): {cs ? cs.iam : DASH}</div>
-        <table className="sim-table"><tbody>
-          <tr>{IAM_ANGLES.map((a) => <td key={a} style={{ textAlign: "center", fontWeight: 400 }}>{a}°</td>)}</tr>
-          <tr>{IAM_ANGLES.map((a) => { const hit = iam?.find((x) => x.angle === a); return <td key={a} style={{ textAlign: "center", fontWeight: 400 }}>{hit ? n(hit.value, 3, { group: false }) : DASH}</td>; })}</tr>
-        </tbody></table>
+        <h5 style={{ marginTop: 8 }}>Faktor rugi IAM</h5>
+        <div style={{ marginBottom: 4 }}>Pengaruh sudut datang (IAM): {cs ? modelLabel(cs.iam) : DASH}</div>
+        {iamCols.length ? <table className="sim-table"><tbody>
+          <tr>{iamCols.map((x) => <td key={x.angle} style={{ textAlign: "center", fontWeight: 400 }}>{x.angle}°</td>)}</tr>
+          <tr>{iamCols.map((x) => <td key={x.angle} style={{ textAlign: "center", fontWeight: 400 }}>{n(x.value, 3)}</td>)}</tr>
+        </tbody></table> : <div>Tabel IAM {DASH}</div>}
       </Box>
-      <Box title="System losses">
-        <h5>Unavailability of the system</h5>
-        <Row k="Time fraction" v={lossRowsCS?.avail ?? DASH} />
+      <Box title="Rugi sistem">
+        <h5>Sistem tidak tersedia (unavailability)</h5>
+        <Row k="Porsi waktu" v={lossRowsCS?.avail ?? DASH} />
       </Box>
-      <Box title="AC wiring losses">
-        <h5>Inv. output line up to injection point</h5>
-        <Row k="Inverter voltage" v={isNum(ws?.ac_line_voltage_v) && ws.ac_line_voltage_v > 0 ? `${n(ws.ac_line_voltage_v, 0)} Vac${ws.ac_phase_system ? ` ${/^three_phase/.test(String(ws.ac_phase_system)) ? "tri" : /^single_phase/.test(String(ws.ac_phase_system)) ? "mono" : String(ws.ac_phase_system).replace(/_/g, " ")}` : ""}` : DASH} />
-        <Row k="Loss Fraction" v={lossRowsCS?.acl ?? DASH} />
-        <Row k="AC wiring loss at STC" v={isNum(ws?.ac_wiring_loss_stc_kw) && !(ws.ac_wiring_loss_stc_kw === 0 && cs?.ac_loss?.mode === "pct") ? `${n(ws.ac_wiring_loss_stc_kw, 2)} kW` : DASH} />
-        <Row k="Wire section" v={acEntries.length ? `${text(acEntries[0].material)} ${n(acEntries[0].num_conductors, 0)} x ${n(acEntries[0].cross_section_mm2, 0)} mm²` : DASH} />
-        <Row k="Average wires length" v={acEntries.length ? `${n(acEntries.reduce((a, e) => a + (isNum(e.one_way_length_m) ? e.one_way_length_m : 0), 0) / acEntries.length, 0)} m` : DASH} />
+      <Box title="Rugi kabel AC">
+        <h5>Dari keluaran inverter sampai titik injeksi</h5>
+        <Row k="Tegangan inverter" v={isNum(ws?.ac_line_voltage_v) && ws.ac_line_voltage_v > 0 ? `${n(ws.ac_line_voltage_v, 0)} Vac${ws.ac_phase_system ? ` ${/^three_phase/.test(String(ws.ac_phase_system)) ? "3 fasa" : /^single_phase/.test(String(ws.ac_phase_system)) ? "1 fasa" : String(ws.ac_phase_system).replace(/_/g, " ")}` : ""}` : DASH} />
+        <Row k="Besar rugi" v={lossRowsCS?.acl ?? DASH} />
+        {isNum(ws?.ac_wiring_loss_stc_kw) && !(ws.ac_wiring_loss_stc_kw === 0 && cs?.ac_loss?.mode === "pct") && <Row k="Rugi kabel AC pada STC" v={`${n(ws.ac_wiring_loss_stc_kw, 2)} kW`} />}
+        <Row k="Penampang kabel" v={acEntries.length ? `${text(acEntries[0].material)} ${n(acEntries[0].num_conductors, 0)} x ${n(acEntries[0].cross_section_mm2, 0)} mm²` : DASH} />
+        <Row k="Panjang kabel rata-rata" v={acEntries.length ? `${n(acEntries.reduce((a, e) => a + (isNum(e.one_way_length_m) ? e.one_way_length_m : 0), 0) / acEntries.length, 0)} m` : DASH} />
       </Box>
     </>
   ));
@@ -306,25 +308,25 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const sunBand = sunBandQuads(SUN_DATES.map((d) => sun.data?.[d.key]?.samples), latDeg);
   const horizonChunks: Array<typeof hProfile> = [];
   if (hProfile) for (let i = 0; i < hProfile.length; i += 14) horizonChunks.push(hProfile.slice(i, i + 14));
-  sim("Horizon definition", (
-    <Box title="Horizon definition">
-      <div style={{ fontWeight: 700, marginBottom: 4 }}>Horizon: {horizon ? text((result?.input as any)?.horizon_source ?? lay?.engine_inputs?.horizon_source ?? "profil dari input simulasi") : DASH}</div>
+  sim("Profil horizon", (
+    <Box title="Profil horizon">
+      <div style={{ fontWeight: 700, marginBottom: 4 }}>Sumber horizon: {horizon ? noUrl(commaDecimals(text((result?.input as any)?.horizon_source ?? lay?.engine_inputs?.horizon_source ?? "profil dari input simulasi"))) : "belum diambil"}</div>
       <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr", marginBottom: 6 }}>
-        <Row k="Average Height" v={isNum(horizonAverage(horizon)) ? `${n(horizonAverage(horizon), 1)} °` : DASH} />
-        <Row k="Diffuse Factor" v={isNum(horizonDiffuseFactor(horizon)) ? n(horizonDiffuseFactor(horizon), 2, { group: false }) : DASH} />
-        <Row k="Albedo Factor / Fraction" v={isNum(albedoFactor) ? n(albedoFactor, 2, { group: false }) : `${DASH} tidak disediakan engine`} />
+        <Row k="Tinggi rata-rata" v={isNum(horizonAverage(horizon)) ? `${n(horizonAverage(horizon), 1)} °` : DASH} />
+        <Row k="Faktor difus" v={isNum(horizonDiffuseFactor(horizon)) ? n(horizonDiffuseFactor(horizon), 2, { group: false }) : DASH} />
+        {isNum(albedoFactor) && <Row k="Faktor albedo" v={n(albedoFactor, 2)} />}
       </div>
-      <h5 style={{ textAlign: "center" }}>Horizon profile</h5>
+      <h5 style={{ textAlign: "center" }}>Garis horizon</h5>
       {horizonChunks.length ? horizonChunks.map((ch, i) => (
         <table key={i} className="sim-table" style={{ marginBottom: 3 }}><tbody>
-          <tr><td>Azimuth [°]</td>{ch!.map((q, j) => <td key={j}>{q.az}</td>)}</tr>
-          <tr><td>Height [°]</td>{ch!.map((q, j) => <td key={j}>{n(q.el, 1, { group: false })}</td>)}</tr>
+          <tr><td>Azimut [°]</td>{ch!.map((q, j) => <td key={j}>{q.az}</td>)}</tr>
+          <tr><td>Tinggi [°]</td>{ch!.map((q, j) => <td key={j}>{n(q.el, 1, { group: false })}</td>)}</tr>
         </tbody></table>
-      )) : <div>{DASH} profil horizon belum diambil (gunakan “Ambil horizon PVGIS”)</div>}
-      <h5 style={{ marginTop: 8 }}>Sun Paths (Height / Azimuth diagram)</h5>
+      )) : <div>Profil horizon belum diambil (gunakan “Ambil horizon PVGIS”)</div>}
+      <h5 style={{ marginTop: 8 }}>Lintasan matahari (tinggi terhadap azimut)</h5>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {(ords.length ? ords : [{ id: "1", tilt: null, azimuth: null } as any]).slice(0, 4).map((x: any) => (
-          <SunPathChart key={x.id} curves={curves} hourLines={hourLines} behind={isNum(x.tilt) && isNum(x.azimuth) ? behindPlaneSegments(x.tilt, azP(x.azimuth)) : undefined} horizon={horizonLine} band={sunBand} title={`Orientation #${x.id}`} subtitle={isNum(x.tilt) ? `Fixed plane, Tilts/azimuths: ${n(x.tilt, 0, { group: false })}°/ ${n(azP(x.azimuth), 0, { group: false })}°` : undefined} />
+          <SunPathChart key={x.id} curves={curves} hourLines={hourLines} behind={isNum(x.tilt) && isNum(x.azimuth) ? behindPlaneSegments(x.tilt, azP(x.azimuth)) : undefined} horizon={horizonLine} band={sunBand} title={`Orientasi #${x.id}`} subtitle={isNum(x.tilt) ? `Bidang tetap, kemiringan/azimut: ${n(x.tilt, 0, { group: false })}°/ ${n(azP(x.azimuth), 0, { group: false })}°` : undefined} />
         ))}
       </div>
     </Box>
@@ -334,13 +336,13 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const isoScene = lay ? buildIsoScene(lay) : null;
   const isoData = hasIsoData(iso.data) ? iso.data : null;
   const isoUsable = !!(shade.data && typeof shade.data === "object" && ((shade.data as any).iso || (shade.data as any).orientations?.some?.((x: any) => x?.iso)));
-  sim("Near shading definition - Iso-shadings diagram", (
-    <Box title="Near shadings parameter">
-      <div style={{ textAlign: "center", fontWeight: 700, marginBottom: 4 }}>Perspective of the PV-field and surrounding shading scene</div>
+  sim("Bayangan dekat dan diagram iso-shading", (
+    <Box title="Bayangan dekat">
+      <div style={{ textAlign: "center", fontWeight: 700, marginBottom: 4 }}>Perspektif susunan PV dan benda di sekitarnya yang membayangi</div>
       {isoScene ? (
         <div style={{ border: "1px solid #cbd5e1", background: "#fff" }}><NearShadingScene layout={lay} height="125mm" /></div>
-      ) : <div className="sim-note">{DASH} layout belum dimuat</div>}
-      {!isoData && <div className="sim-note" style={{ marginTop: 8 }}>{isoUsable ? "Diagram iso-shading tersedia dari engine (lihat lampiran shade)." : isoMissingNote(iso)}</div>}
+      ) : <div className="sim-note">Layout belum dimuat</div>}
+      {!isoData && <div className="sim-note" style={{ marginTop: 8 }}>{isoUsable ? "Diagram iso-shading ada di lampiran bayangan." : isoMissingNote(iso)}</div>}
     </Box>
   ));
 
@@ -349,7 +351,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
     const isoOrients = isoData.orientations;
     for (let i = 0; i < isoOrients.length; i += 2) {
       sim(undefined, (
-        <Box title="Iso-shadings diagram">
+        <Box title="Diagram iso-shading">
           {isoOrients.slice(i, i + 2).map((io, k) => {
             const tilt = io.orientation.tilt_deg, az = azP(io.orientation.azimuth_deg);
             return (
@@ -358,8 +360,8 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
                 behind={behindPlaneSegments(tilt, az)}
                 contours={io.contours.map((c) => ({ level: c.level, segments: isoContourSegments(c, latDeg) }))}
                 attenuation={isoAttenuationText(io, isoData.warnings)}
-                title={`Orientation #${i + k + 1}`}
-                subtitle={`Fixed plane, Tilts/azimuths: ${n(tilt, 0, { group: false })}°/ ${n(az, 0, { group: false })}°`} />
+                title={`Orientasi #${i + k + 1}`}
+                subtitle={`Bidang tetap, kemiringan/azimut: ${n(tilt, 0, { group: false })}°/ ${n(az, 0, { group: false })}°`} />
             );
           })}
         </Box>
@@ -370,60 +372,62 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   // main results
   const sumArr = (a: Array<number | null>) => (a.every(isNum) ? (a as number[]).reduce((x, y) => x + y, 0) : null);
   const dcK = isNum(dc) ? dc : null;
-  const spec = (e: unknown) => (isNum(e) && dcK ? `${plain(e / dcK)} kWh/kWp/year` : DASH);
-  const f = (v: number | null | undefined, d = 1) => (isNum(v) ? n(v, d, { group: false }) : DASH);
+  const spec = (e: unknown) => (isNum(e) && dcK ? `${n(e / dcK)} kWh/kWp/tahun` : DASH);
+  const f = (v: number | null | undefined, d = 1) => n(v, d);
   const prArr = bal.pr ?? (dcK && eGrid.every(isNum) && globInc.every(isNum) ? eGrid.map((e, i) => ((globInc[i] as number) > 0 ? (e as number) / (dcK * (globInc[i] as number)) : null)) : null);
+  const LC = "Lc: rugi array PV", LS = "Ls: rugi sistem (inverter, dll.)", YF = "Yf: energi keluaran inverter";
+  const perDay = (a: number[] | null) => (isNum(day(a)) ? `${n(day(a), 2)} kWh/kWp/hari` : DASH);
   const tAmbYear = bal.tAmb && bal.tAmb.every(isNum) ? bal.tAmb.reduce((a, b) => a + b, 0) / 12 : null;
   const tbl: Array<[string, string, Array<number | null> | null, number, boolean]> = [
     ["GlobHor", "kWh/m²", globHor, 1, true], ["DiffHor", "kWh/m²", bal.diffHor, 1, true], ["T_Amb", "°C", bal.tAmb, 2, false],
     ["GlobInc", "kWh/m²", globInc, 1, true], ["GlobEff", "kWh/m²", bal.globEff, 1, true], ["EArray", "kWh", bal.eArray, 0, true],
-    ["E_Grid", "kWh", eGrid, 0, true], ["PR", "ratio", prArr, 3, false],
+    ["E_Grid", "kWh", eGrid, 0, true], ["PR", "rasio", prArr, 3, false],
   ];
   const yearOf = (k: string, arr: Array<number | null> | null) => k === "T_Amb" ? tAmbYear : k === "PR" ? (dcK && sumArr(eGrid) !== null && sumArr(globInc) ? (sumArr(eGrid) as number) / (dcK * (sumArr(globInc) as number)) : null) : arr ? sumArr(arr) : null;
   const day = (v: number[] | null) => (v && v.every(isNum) ? (v as number[]).reduce((a, b) => a + b, 0) / 12 : null);
-  sim("Main results", (
-    <Box title="Main results">
-      <h5>System Production</h5>
+  sim("Hasil utama", (
+    <Box title="Hasil utama">
+      <h5>Produksi sistem</h5>
       <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div>
-          <Row k="Produced Energy (P50)" v={isNum(o?.annual_p50_kwh) ? `${plain(o.annual_p50_kwh)} kWh/year` : DASH} />
-          <Row k="Produced Energy (P90)" v={isNum(o?.annual_p90_kwh) ? `${plain(o.annual_p90_kwh)} kWh/year` : DASH} />
-          <Row k="Produced Energy (P95)" v={isNum(o?.annual_p95_kwh) ? `${plain(o.annual_p95_kwh)} kWh/year` : DASH} />
+          <Row k="Energi produksi (P50)" v={withUnit(o?.annual_p50_kwh, "kWh/tahun", 0)} />
+          <Row k="Energi produksi (P90)" v={withUnit(o?.annual_p90_kwh, "kWh/tahun", 0)} />
+          <Row k="Energi produksi (P95)" v={withUnit(o?.annual_p95_kwh, "kWh/tahun", 0)} />
         </div>
         <div>
-          <Row k="Specific production (P50)" v={spec(o?.annual_p50_kwh)} />
-          <Row k="Specific production (P90)" v={spec(o?.annual_p90_kwh)} />
-          <Row k="Specific production (P95)" v={spec(o?.annual_p95_kwh)} />
-          <Row k="Perf. Ratio PR" v={pct(o?.performance_ratio_pct, 2)} />
+          <Row k="Produksi spesifik (P50)" v={spec(o?.annual_p50_kwh)} />
+          <Row k="Produksi spesifik (P90)" v={spec(o?.annual_p90_kwh)} />
+          <Row k="Produksi spesifik (P95)" v={spec(o?.annual_p95_kwh)} />
+          <Row k="Performance ratio (PR)" v={pct(o?.performance_ratio_pct, 2)} />
         </div>
       </div>
       <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 8 }}>
         <div>
-          <h5 style={{ textAlign: "center" }}>Normalized productions (per installed kWp)</h5>
-          <StackedBars labels={MONTHS_SHORT} yLabel="Normalized Energy [kWh/kWp/day]" series={[
-            { name: "Lc: Collection Loss (PV-array losses)", color: "#7c3aed", values: bal.lc ?? [] },
-            { name: "Ls: System Loss (inverter, ...)", color: "#15803d", values: bal.ls ?? [] },
-            { name: "Yf: Produced useful energy (inverter output)", color: "#7f1d1d", values: bal.yf ?? [] },
-          ]} legendNote={{ "Lc: Collection Loss (PV-array losses)": isNum(day(bal.lc)) ? `${n(day(bal.lc), 2)} kWh/kWp/day` : DASH, "Ls: System Loss (inverter, ...)": isNum(day(bal.ls)) ? `${n(day(bal.ls), 2)} kWh/kWp/day` : DASH, "Yf: Produced useful energy (inverter output)": isNum(day(bal.yf)) ? `${n(day(bal.yf), 2)} kWh/kWp/day` : DASH }} />
+          <h5 style={{ textAlign: "center" }}>Produksi per kWp terpasang</h5>
+          <StackedBars labels={MONTHS_SHORT} yLabel="Energi [kWh/kWp/hari]" series={[
+            { name: LC, color: "#7c3aed", values: bal.lc ?? [] },
+            { name: LS, color: "#15803d", values: bal.ls ?? [] },
+            { name: YF, color: "#7f1d1d", values: bal.yf ?? [] },
+          ]} legendNote={{ [LC]: perDay(bal.lc), [LS]: perDay(bal.ls), [YF]: perDay(bal.yf) }} />
         </div>
         <div>
-          <h5 style={{ textAlign: "center" }}>Performance Ratio PR</h5>
-          <BarChart values={prArr} labels={MONTHS_SHORT} color="#7f1d1d" maxOverride={1.2} yLabel="Performance Ratio PR" fmt={(v) => v.toFixed(1)} />
+          <h5 style={{ textAlign: "center" }}>Performance ratio (PR)</h5>
+          <BarChart values={prArr} labels={MONTHS_SHORT} color="#7f1d1d" maxOverride={1.2} yLabel="PR" fmt={(v) => n(v, 1)} />
         </div>
       </div>
-      <h5 style={{ textAlign: "center", margin: "8px 0 3px" }}>Balances and main results</h5>
+      <h5 style={{ textAlign: "center", margin: "8px 0 3px" }}>Neraca bulanan dan hasil utama</h5>
       <table className="sim-table">
         <thead>
           <tr><th />{tbl.map((r) => <th key={r[0]} style={{ textAlign: "center" }}>{r[0]}</th>)}</tr>
           <tr className="sub"><th />{tbl.map((r) => <th key={r[0]} style={{ textAlign: "center" }}>{r[1]}</th>)}</tr>
         </thead>
         <tbody>
-          {MONTHS_EN.map((mn, i) => <tr key={mn}><td>{mn}</td>{tbl.map((r) => <td key={r[0]}>{r[2] && isNum(r[2][i]) ? f(r[2][i] as number, r[3]) : DASH}</td>)}</tr>)}
-          <tr><td>Year</td>{tbl.map((r) => <td key={r[0]} style={{ fontWeight: 700 }}>{f(yearOf(r[0], r[2]), r[3])}</td>)}</tr>
+          {MONTHS_LONG.map((mn, i) => <tr key={mn}><td>{mn}</td>{tbl.map((r) => <td key={r[0]}>{r[2] && isNum(r[2][i]) ? f(r[2][i] as number, r[3]) : DASH}</td>)}</tr>)}
+          <tr><td>Setahun</td>{tbl.map((r) => <td key={r[0]} style={{ fontWeight: 700 }}>{f(yearOf(r[0], r[2]), r[3])}</td>)}</tr>
         </tbody>
       </table>
       <div style={{ fontSize: 8.5, marginTop: 6, display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1px 12px" }}>
-        {[["GlobHor", "Global horizontal irradiation"], ["DiffHor", "Horizontal diffuse irradiation"], ["T_Amb", "Ambient Temperature"], ["GlobInc", "Global incident in coll. plane"], ["GlobEff", "Effective Global, corr. for IAM and shadings"], ["EArray", "Effective energy at the output of the array (optimal_dc_power)"], ["E_Grid", "Energy injected into grid"], ["PR", "Performance Ratio (E_Grid / (kWp x GlobInc))"]].map(([a, b]) => <div key={a}><b style={{ display: "inline-block", width: 52 }}>{a}</b>{b}</div>)}
+        {[["GlobHor", "Iradiasi horizontal global (GHI)"], ["DiffHor", "Iradiasi difus horizontal"], ["T_Amb", "Suhu udara"], ["GlobInc", "Iradiasi pada bidang modul (POA)"], ["GlobEff", "Iradiasi efektif setelah IAM dan bayangan"], ["EArray", "Energi keluaran array"], ["E_Grid", "Energi masuk jaringan"], ["PR", "Performance ratio (E_Grid / (kWp x GlobInc))"]].map(([a, b]) => <div key={a}><b style={{ display: "inline-block", width: 52 }}>{a}</b>{b}</div>)}
       </div>
     </Box>
   ));
@@ -431,19 +435,19 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   // loss diagram (funnel; every engine stage and sub-loss, not-modeled ones greyed)
   const lossStages = lossTree(result);
   const modStats = moduleAreaStats(lay, result?.components?.module?.nameplate_w);
-  sim("Loss diagram", <Box title="Loss diagram">{lossStages.length ? <LossDiagram stages={lossStages} moduleAreaM2={modStats.areaM2} moduleEffPct={modStats.effPct} /> : <div className="sim-note">{DASH} loss tree belum tersedia</div>}</Box>);
+  sim("Diagram rugi-rugi", <Box title="Diagram rugi-rugi">{lossStages.length ? <LossDiagram stages={lossStages} moduleAreaM2={modStats.areaM2} moduleEffPct={modStats.effPct} /> : <div className="sim-note">Rincian rugi-rugi belum tersedia</div>}</Box>);
 
   // predefined graphs
   const dio = eng?.daily?.length ? eng.daily.map((d) => ({ month: d.month, day: d.day, x: d.glob_inc_kwh_m2, y: d.e_grid_kwh })) : dailyInOut(hr, cols, "poa_irradiance", "grid_power");
   // System output power: AC power of the plant, per 5 kW class (falls back to grid power when absent).
   const histCol = col(hr, "ac_power") ? "ac_power" : "grid_power";
   const hist = powerHistogram(hr, cols, histCol, 5);
-  sim("Predef. graphs", (
-    <Box title="Predef. graphs">
-      <h5 style={{ textAlign: "center" }}>Daily Input/Output diagram</h5>
-      <Scatter points={dio ? dio.map((q) => ({ x: q.x, y: q.y / 1000 })) : null} xLabel="Global incident in coll. plane [kWh/m²/day]" yLabel="Useful out system energy [MWh/day]" legend="Values from 01/01 to 31/12" h={225} />
-      <h5 style={{ textAlign: "center", marginTop: 8 }}>System Output Power Distribution</h5>
-      <StepHistogram bins={hist ? hist.map((b) => ({ from: b.from, to: b.to, value: b.energyMwh })) : null} xLabel="Useful out system energy [kW]" yLabel="Useful out system energy [MWh / class of 5 kW]" legend="Values from 01/01 to 31/12" h={225} note={hourly.status === "loading" ? "memuat data per jam dari engine…" : hourly.status === "ok" ? undefined : "data per jam tidak tersedia dari engine"} />
+  sim("Grafik harian dan sebaran daya", (
+    <Box title="Grafik harian dan sebaran daya">
+      <h5 style={{ textAlign: "center" }}>Masukan dan keluaran harian</h5>
+      <Scatter points={dio ? dio.map((q) => ({ x: q.x, y: q.y / 1000 })) : null} xLabel="Iradiasi pada bidang modul [kWh/m²/hari]" yLabel="Energi keluaran [MWh/hari]" legend="Data 1 Januari s.d. 31 Desember" h={225} />
+      <h5 style={{ textAlign: "center", marginTop: 8 }}>Sebaran daya keluaran sistem</h5>
+      <StepHistogram bins={hist ? hist.map((b) => ({ from: b.from, to: b.to, value: b.energyMwh })) : null} xLabel="Daya keluaran [kW]" yLabel="Energi [MWh per kelas 5 kW]" legend="Data 1 Januari s.d. 31 Desember" h={225} note={hourly.status === "loading" ? "memuat data per jam…" : hourly.status === "ok" ? undefined : "data per jam belum tersedia"} />
     </Box>
   ));
 
@@ -457,31 +461,31 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const sigmaMwh = sigmaEnergy(p50, sigmaPct, p90, p95, zc);
   const urows = uncertaintyRows(result);
   const wv = weatherVariability(result);
-  sim("P50 - P90 evaluation", (
-    <Box title="P50 - P90 evaluation">
+  sim("Evaluasi P50 - P90", (
+    <Box title="Evaluasi P50 - P90">
       <div className="sim-cols" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div>
-          <h5>Weather data</h5>
-          <Row k="Source" v={sourceLabel(result)} />
-          <Row k="Kind" v={unc ? (wv.fromSeries ? "Multi-year series" : "TMY") : DASH} />
-          <Row k="Year-to-year variability (IAV)" v={isNum(wv.sigmaIavPct) ? `${pct(wv.sigmaIavPct, 1)}${wv.fromSeries ? ` (multi-year series${wv.yearCount ? `, ${wv.yearCount} years` : ""})` : wv.fromUser ? " (user input)" : ""}` : DASH} />
-          {wv.fromSeries && isNum(wv.medianKwh) && <Row k="Multi-year median energy" v={`${n(wv.medianKwh / 1000, 1, { group: false })} MWh${isNum(wv.medianDeltaPct) ? ` (${n(wv.medianDeltaPct, 1, { group: false })}% vs TMY P50)` : ""}`} />}
-          <h5 style={{ marginTop: 6 }}>Global variability (weather data + system)</h5>
-          <Row k="Variability (quadratic sum)" v={isNum(sigmaPct) ? pct(sigmaPct, 1) : DASH} />
+          <h5>Data cuaca</h5>
+          <Row k="Sumber" v={sourceLabel(result)} />
+          <Row k="Jenis" v={unc ? (wv.fromSeries ? "Seri multi-tahun" : "TMY") : DASH} />
+          <Row k="Variasi antar-tahun (IAV)" v={isNum(wv.sigmaIavPct) ? `${pct(wv.sigmaIavPct, 1)}${wv.fromSeries ? ` (seri multi-tahun${wv.yearCount ? `, ${wv.yearCount} tahun` : ""})` : wv.fromUser ? " (diisi pengguna)" : ""}` : DASH} />
+          {wv.fromSeries && isNum(wv.medianKwh) && <Row k="Median energi multi-tahun" v={`${n(wv.medianKwh / 1000, 1)} MWh${isNum(wv.medianDeltaPct) ? ` (${n(wv.medianDeltaPct, 1)}% terhadap P50 TMY)` : ""}`} />}
+          <h5 style={{ marginTop: 6 }}>Variasi total (cuaca + sistem)</h5>
+          <Row k="Gabungan (akar jumlah kuadrat)" v={isNum(sigmaPct) ? pct(sigmaPct, 1) : DASH} />
         </div>
         <div>
-          <h5>Simulation and parameters uncertainties</h5>
-          {urows.length ? urows.map((r) => <Row key={r.key} k={text(r.label)} v={isNum(r.sigma_pct) ? pct(r.sigma_pct, 1) : DASH} />) : <div>{DASH}</div>}
-          <h5 style={{ marginTop: 6 }}>Annual production probability</h5>
-          <Row k="Variability" v={isNum(sigmaMwh) ? `${n(sigmaMwh, 1, { group: false })} MWh` : DASH} />
-          <Row k="P50" v={isNum(p50) ? `${n(p50, 1, { group: false })} MWh` : DASH} />
-          <Row k="P90" v={isNum(p90) ? `${n(p90, 1, { group: false })} MWh` : DASH} />
-          <Row k="P95" v={isNum(p95) ? `${n(p95, 1, { group: false })} MWh` : DASH} />
+          <h5>Ketidakpastian simulasi dan parameter</h5>
+          {urows.length ? urows.map((r) => <Row key={r.key} k={UNCERTAINTY_ROWS.find((u) => u.key === r.key)?.label ?? text(r.label)} v={isNum(r.sigma_pct) ? pct(r.sigma_pct, 1) : DASH} />) : <div>{DASH}</div>}
+          <h5 style={{ marginTop: 6 }}>Peluang produksi tahunan</h5>
+          <Row k="Simpangan baku" v={withUnit(sigmaMwh, "MWh", 1)} />
+          <Row k="P50" v={withUnit(p50, "MWh", 1)} />
+          <Row k="P90" v={withUnit(p90, "MWh", 1)} />
+          <Row k="P95" v={withUnit(p95, "MWh", 1)} />
         </div>
       </div>
-      <h5 style={{ textAlign: "center", margin: "8px 0 2px" }}>Probability distribution</h5>
+      <h5 style={{ textAlign: "center", margin: "8px 0 2px" }}>Sebaran peluang</h5>
       <NormalCurve p50={p50} sigma={sigmaMwh} simul={p50} markers={[{ name: "P90", x: p90, color: "#15803d" }, { name: "P95", x: p95, color: "#15803d" }]} />
-      <div style={{ fontSize: 8.5, color: "#475569", marginTop: 4 }}>{text(unc?.formula)}</div>
+      <div style={{ fontSize: 8.5, color: "#475569", marginTop: 4 }}>{commaDecimals(unc?.formula ?? "")}</div>
     </Box>
   ));
 
@@ -496,38 +500,41 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
     slot?.signed && slot.signature_url ? <img className="eng-sign" src={slot.signature_url} alt="tanda tangan" /> : null;
   const ownerLogo = projectId ? reportAssetUrl(projectId, "owner_logo") : "";
   const epcLogo = projectId ? reportAssetUrl(projectId, "epc_logo") : "";
+  const epc = epcLogo ? <LogoImg src={epcLogo} fallbackSrc={maker.logo} fallbackText={maker.name} alt="logo EPC" />
+    : maker.logo ? <img className="eng-logo" src={maker.logo} alt={maker.name} /> : <b>{maker.name}</b>;
+  const ground = /ground|tracker/.test(String(rackKey));
 
   return (
     <div className="rpt-pages">
       <div className="no-print" style={{ width: "100%" }}><SourceNotice data={data} /></div>
 
       <Sheet>
-        <div className="eng-cover-band">ENGINEERING CALCULATION</div>
+        <div className="eng-cover-band">PERHITUNGAN TEKNIK</div>
         <div className="rpt-sheet-body" style={{ padding: "8mm 8mm" }}>
           <table className="eng-box" style={{ textAlign: "center" }}>
             <tbody>
-              <tr><td style={{ width: "26%" }}>OWNER</td><td rowSpan={2} style={{ fontSize: 15, lineHeight: 1.9 }}>{text(m?.client || m?.owner_name || name)}<br />PV ROOFTOP – ONGRID <b>({variant})</b></td><td style={{ width: "26%" }}>EPC</td></tr>
+              <tr><td style={{ width: "26%" }}>PEMILIK</td><td rowSpan={2} style={{ fontSize: 15, lineHeight: 1.9 }}>{m?.client || m?.owner_name || name}<br />{ground ? "PLTS DI ATAS TANAH" : "PLTS ATAP"} ON-GRID <b>({variant})</b></td><td style={{ width: "26%" }}>EPC</td></tr>
               <tr>
-                <td style={{ height: "30mm" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={text(m?.owner_name)} /> : null}</td>
-                <td>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={makerLogo()} alt="logo EPC" /> : <img className="eng-logo" src={makerLogo()} alt="EPC" />}</td>
+                <td style={{ height: "30mm" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={m?.owner_name} /> : null}</td>
+                <td>{epc}</td>
               </tr>
             </tbody>
           </table>
           <div className="eng-rule" style={{ marginTop: "9mm" }} />
-          <div className="eng-title">SIMULATION REPORT</div>
+          <div className="eng-title">LAPORAN SIMULASI</div>
           <div className="eng-rule" />
           <table className="eng-box" style={{ marginTop: "8mm" }}>
             <tbody>
-              {([["PROJECT ADDRESS", m?.project_address || lay?.site?.address], ["CLIENT", m?.client], ["EPC CONTRACTOR", m?.epc_contractor], ["DOCUMENT NO.", m?.doc_no], ["REV NO.", m?.rev]] as const).map(([k, v]) => (
-                <tr key={k}><th style={{ width: "28%" }}>{k}</th><td>{text(v)}</td></tr>
+              {([["ALAMAT PROYEK", m?.project_address || lay?.site?.address], ["KLIEN", m?.client], ["KONTRAKTOR EPC", m?.epc_contractor], ["NO. DOKUMEN", m?.doc_no], ["NO. REVISI", m?.rev]] as const).map(([k, v]) => (
+                <tr key={k}><th style={{ width: "28%" }}>{k}</th><td>{filled(v)}</td></tr>
               ))}
             </tbody>
           </table>
           <table className="eng-box is-thin" style={{ marginTop: "8mm" }}>
-            <thead><tr><th>Approval</th><th style={{ textAlign: "center" }}>Name</th><th style={{ textAlign: "center" }}>Date</th><th style={{ textAlign: "center" }}>Sign</th></tr></thead>
+            <thead><tr><th>Persetujuan</th><th style={{ textAlign: "center" }}>Nama</th><th style={{ textAlign: "center" }}>Tanggal</th><th style={{ textAlign: "center" }}>Tanda tangan</th></tr></thead>
             <tbody>
-              {([["PREPARED BY", ap?.prepared], ["CHECKED BY", ap?.checked], ["APPROVED BY", ap?.approved]] as const).map(([k, s]) => (
-                <tr key={k}><td style={{ textDecoration: "underline" }}>{k}</td><td>{text(s?.name).toUpperCase()}</td><td>{s?.date ? dateLong(s.date).toUpperCase() : DASH}</td><td style={{ height: "13mm" }}><Sign slot={s} /></td></tr>
+              {([["DISUSUN OLEH", ap?.prepared], ["DIPERIKSA OLEH", ap?.checked], ["DISETUJUI OLEH", ap?.approved]] as const).map(([k, s]) => (
+                <tr key={k}><td style={{ textDecoration: "underline" }}>{k}</td><td>{s?.name?.toUpperCase()}</td><td>{s?.date ? dateLong(s.date).toUpperCase() : ""}</td><td style={{ height: "13mm" }}><Sign slot={s} /></td></tr>
               ))}
             </tbody>
           </table>
@@ -539,19 +546,19 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
           <table className="eng-box is-thin">
             <tbody>
               <tr>
-                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={text(m?.owner_name)} /> : null}</td>
-                <td style={{ width: "20%" }}>Project name</td><td>{name}</td>
-                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{epcLogo ? <LogoImg src={epcLogo} fallbackSrc={makerLogo()} alt="logo EPC" /> : <img className="eng-logo" src={makerLogo()} alt="EPC" />}</td>
+                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={m?.owner_name} /> : null}</td>
+                <td style={{ width: "20%" }}>Nama proyek</td><td>{name}</td>
+                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{epc}</td>
               </tr>
-              <tr><td>Project address</td><td>{text(m?.project_address || lay?.site?.address)}</td></tr>
-              <tr><td>Doc No</td><td>{text(m?.doc_no)}</td></tr>
-              <tr><td>Rev No</td><td>{text(m?.rev)}</td></tr>
-              <tr><td>Effective date</td><td>{m?.effective_date ? dateLong(m.effective_date).toUpperCase() : DASH}</td></tr>
+              <tr><td>Alamat proyek</td><td>{filled(m?.project_address || lay?.site?.address)}</td></tr>
+              <tr><td>No. dokumen</td><td>{filled(m?.doc_no)}</td></tr>
+              <tr><td>No. revisi</td><td>{filled(m?.rev)}</td></tr>
+              <tr><td>Berlaku sejak</td><td>{m?.effective_date ? dateLong(m.effective_date).toUpperCase() : "belum diisi"}</td></tr>
             </tbody>
           </table>
-          <div style={{ margin: "5mm 0 2mm", textDecoration: "underline", fontSize: 12 }}>Revision History</div>
+          <div style={{ margin: "5mm 0 2mm", textDecoration: "underline", fontSize: 12 }}>Riwayat revisi</div>
           <table className="eng-box is-thin">
-            <thead><tr><th style={{ width: "10%", textAlign: "center" }}>Rev</th><th style={{ width: "24%", textAlign: "center" }}>Date</th><th style={{ textAlign: "center" }}>Description</th></tr></thead>
+            <thead><tr><th style={{ width: "10%", textAlign: "center" }}>Rev</th><th style={{ width: "24%", textAlign: "center" }}>Tanggal</th><th style={{ textAlign: "center" }}>Keterangan</th></tr></thead>
             <tbody>
               {Array.from({ length: rows }, (_, i) => {
                 const r = m?.revisions?.[i];
@@ -560,9 +567,9 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
             </tbody>
           </table>
           <div style={{ border: "1.5px solid #111", background: "#f2f2f2", minHeight: "45mm", marginTop: "6mm", padding: "2mm 3mm", fontSize: 12, whiteSpace: "pre-wrap" }}>
-            <b style={{ textDecoration: "underline" }}>Notes :</b><br />{m?.notes ?? ""}
+            <b style={{ textDecoration: "underline" }}>Catatan:</b><br />{m?.notes ?? ""}
           </div>
-          {makerLogo() && <img className="rpt-wm" src={makerLogo()} alt="" />}
+          {maker.logo && <img className="rpt-wm" src={maker.logo} alt="" />}
         </div>
       </Sheet>
 

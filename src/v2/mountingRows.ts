@@ -3,7 +3,7 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
 import { FOUNDATIONS, groundTables, groundTakeoff, runsOf, takeoffOf } from "./ground";
-import { mountingInputs, velocityPressure } from "./mounting";
+import { longestSpan, mountingInputs, velocityPressure } from "./mounting";
 import { moduleKg } from "./sheets";
 import { surveyOf } from "./survey";
 
@@ -29,7 +29,7 @@ export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { qua
     ...(t.breaks ? [{ item: `Sambungan muai ${rail}`, value: num(t.breaks), unit: "titik", from: `${d.ground ? "Gording" : "Rel"} menerus paling panjang ${num(i.maxRailM, 1)} m` }] : []),
     { item: "Mid clamp", value: num(t.midClamps), unit: "pcs", from: `Celah antar modul × 2 ${rail}` },
     { item: "End clamp", value: num(t.endClamps), unit: "pcs", from: t.breaks ? `2 tiap potong ${rail} menerus` : `2 ujung tiap jalur ${rail}` },
-    ...(g ? [] : [{ item: "Dudukan atap", value: v(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : i.roofs && [...i.roofs.values()].some((r) => r.purlins) ? `Di atas gording, paling jauh ${num(i.supportSpacingM, 2)} m` : i.cantileverPct ? `Tiap paling jauh ${num(i.supportSpacingM, 2)} m, kantilever ${num(i.cantileverPct)}%` : `Tiap ${num(i.supportSpacingM, 2)} m dan di kedua ujung` }]),
+    ...(g ? [] : [{ item: "Dudukan atap", value: v(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : i.roofs && [...i.roofs.values()].some((r) => r.purlins) ? `Di atas gording, terpanjang ${num(longestSpan(t) / 1000, 2)} m` : i.cantileverPct ? `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, kantilever ${num(i.cantileverPct)}%` : `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, dan di kedua ujung` }]),
   ];
   const modules = kg === null ? null : (kg * d.modules * G) / 1000, rails = i.railKgPerM ? (i.railKgPerM * t.railM * G) / 1000 : null, capacity = surveyOf(layout).capacityKnM2;
   const loads: MountingLine[] = [

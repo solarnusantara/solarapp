@@ -6,7 +6,10 @@ import { PROJECT_TYPE, dateTime, num } from "./format";
 import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { useAccount } from "./account";
-import { Avatar, Menu } from "./ui";
+import { Avatar, Menu, WarningList } from "./ui";
+import { Finder } from "./Finder";
+import { KeyList } from "./KeyList";
+import { DualButton } from "./Dual";
 import type { StudioData } from "./useStudioData";
 
 interface Props {
@@ -72,6 +75,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
           </nav>
           <div className="s2-header-end">
             <PeerAvatars session={data.session} where={placeName} onPick={(at) => { const m = tabOf(at); if (m) go(m.id); }} />
+            <Finder active={active} inProject={!!(step && project)} go={go} /><KeyList />
             {account}
             {next
               ? <button type="button" className="s2-btn is-primary" onClick={() => go(next.tabs[0].id)}>Lanjut ke {next.label}<ArrowRight size={14} aria-hidden="true" /></button>
@@ -87,6 +91,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
           </nav>
           <div className="s2-header-end">
             <button type="button" className="s2-btn is-primary" onClick={newProject}>Proyek baru<Plus size={14} aria-hidden="true" /></button>
+            <Finder active={active} inProject={!!(step && project)} go={go} /><KeyList />
             {account}
           </div>
         </>
@@ -124,6 +129,7 @@ export function Tabs({ active, go, data, user }: { active: ModuleId; go: (m: Mod
     <nav className="s2-tabs" aria-label={`Bagian ${step.label}`}>
       {step.tabs.map((t) => <button type="button" key={t.id} aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}</button>)}
       <StepApproval key={step.id} step={step.id} data={data} user={user} />
+      <DualButton active={active} />
     </nav>
   );
 }
@@ -140,16 +146,16 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
     <footer className="s2-footer" aria-label="Ringkasan desain">
       <Cell label="Modul" value={d.modules ? num(d.modules) : "-"} />
       <Cell label="DC" value={num(d.dcKwp, 1)} unit="kWp" />
-      <Cell label="AC" value={num(d.solution?.acNameplateKw, 1)} unit="kW" />
+      <Cell label="AC" value={num(d.solution?.acNameplateKw ?? d.micro?.acKw, 1)} unit="kW" />
       <Cell label="Energi P50" value={old + num(e ? e.p50Kwh / 1000 : null, 1)} unit="MWh/thn" />
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />
-      {warnings.length > 0 && <button type="button" className="s2-foot-cell is-warn" onClick={() => go("energy")}><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</button>}
+      {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={`${warnings.length} perlu data`} button={<><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</>}><WarningList items={warnings} go={go} /></Menu></div>}
       <div className="s2-foot-end" role="status">
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>
           : energyStatus === "error" ? <><TriangleAlert size={14} aria-hidden="true" />Simulasi gagal<button type="button" className="s2-link" onClick={data.retry}>Coba lagi</button></>
           : e ? <><CircleCheck size={14} aria-hidden="true" />{e.engineLabel}{e.ranAt ? `, ${dateTime(e.ranAt)}` : `, ${e.weather}`}</>
-          : "Belum dihitung"}
+          : d.micro ? "Energi mikroinverter belum bisa dihitung" : "Belum dihitung"}
       </div>
     </footer>
   );

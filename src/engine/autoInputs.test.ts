@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../v2/design";
-import { plant } from "../v2/cad/big.test";
+import { plant } from "../v2/cad/plantFixture";
 import { autoInputs, ownInputs, sameModel, tariffCode, withAuto } from "./autoInputs";
 import { buildSimulationInput } from "./inputBuilder";
 import { circuitRequest } from "./useEngine";

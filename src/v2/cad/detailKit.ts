@@ -1,5 +1,6 @@
 // One detail on a sheet: drawn in real millimetres with y up, placed in its own box at a standard scale.
 // Line weights: cut roof and concrete 0,5 (SEGMEN), parts 0,35 (RANGKA), hatching, leaders and dimensions 0,18.
+import { STRIP_X, TITLE } from "./frame";
 import { dimension, textW, wrapText, Pen, type Layer } from "./pen";
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -19,7 +20,10 @@ export class Detail {
   private below = 0; private left = 0;
   private bottom: number; private listH: number;
   /** `real` is what has to fit, in millimetres; `labels` are the item texts, which get the room under the drawing. */
-  constructor(readonly p: Pen, readonly box: Box, readonly title: string, private real: Box, private labels: string[], o: { dimsBelow?: number; scale?: number } = {}) {
+  readonly box: Box;
+  constructor(readonly p: Pen, at: Box, readonly title: string, private real: Box, private labels: string[], o: { dimsBelow?: number; scale?: number } = {}) {
+    // Boxes are given for an A3 sheet; on a larger one they share out the room that is left of the strip and above the title block.
+    const sx = (STRIP_X - 25) / 279, sy = (TITLE.y - 12) / 229, box = (this.box = { x: 21 + (at.x - 21) * sx, y: 11 + (at.y - 11) * sy, w: at.w * sx, h: at.h * sy });
     const listW = box.w - 8, lines = labels.reduce((n, t) => n + wrapText(t, listW - 6, 1.8).length, 0);
     this.listH = lines * 3 + (labels.length ? 3 : 0);
     const under = 5 + (o.dimsBelow ?? 2) * 5.5, w = box.w - LEFT - RIGHT, h = box.h - TOP - under - this.listH;

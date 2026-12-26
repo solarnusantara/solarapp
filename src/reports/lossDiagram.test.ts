@@ -31,19 +31,19 @@ describe("buildLossDiagram", () => {
     for (const k of ["poa_irradiance", "shaded_irradiance", "shading_horizon_loss", "soiled_irradiance", "module_mpp_power", "optimal_dc_power", "inverter_overpower_loss", "inverter_overvoltage_loss", "inverter_undervoltage_loss", "ac_power", "inverter_night_tare_loss", "transformer_power", "availability_derated_power"]) {
       expect(byKey(k), k).toBeTruthy();
     }
-    expect(byKey("inverter_overvoltage_loss").pct).toBe("0.00%");
+    expect(byKey("inverter_overvoltage_loss").pct).toBe("0,00%");
     expect(byKey("inverter_undervoltage_loss").notModeled).toBe(true);
     expect(byKey("transformer_power").notModeled).toBe(true);
     expect(byKey("transformer_power").pct).toBe("tidak dimodelkan");
   });
   it("milestones carry helio absolutes and the collector text", () => {
-    expect(byKey("ghi").value).toBe("1929 kWh/m²");
-    expect(byKey("total_irradiance").value).toBe("1811 kWh/m² * 3241 m² coll.");
-    expect(byKey("efficiency_stc").value).toBe("efficiency at STC = 22.97%");
-    expect(byKey("nameplate_power").value).toBe("1348518 kWh");
-    expect(byKey("virtual_energy_mpp").value).toBe("1088205 kWh");
-    expect(byKey("inverter_output").value).toBe("1066995 kWh");
-    expect(byKey("energy_to_grid").value).toBe("1049404 kWh");
+    expect(byKey("ghi").value).toBe("1.929 kWh/m²");
+    expect(byKey("total_irradiance").value).toBe("1.811 kWh/m² * 3.241 m² modul");
+    expect(byKey("efficiency_stc").value).toBe("efisiensi STC = 22,97%");
+    expect(byKey("nameplate_power").value).toBe("1.348.518 kWh");
+    expect(byKey("virtual_energy_mpp").value).toBe("1.088.205 kWh");
+    expect(byKey("inverter_output").value).toBe("1.066.995 kWh");
+    expect(byKey("energy_to_grid").value).toBe("1.049.404 kWh");
   });
   it("orders efficiency row before the constrained-DC limits, milestone after both", () => {
     const keys = d.rows.map((r) => r.key);
@@ -60,7 +60,7 @@ describe("buildLossDiagram", () => {
   });
   it("signs: gain positive points inward, loss negative", () => {
     const g = buildLossDiagram([st("ghi", "irradiance", 100, null), st("poa_irradiance", "irradiance", 110, 10, { pvsyst_label: "Global incident in coll. plane" })], { moduleAreaM2: null, moduleEffPct: null });
-    expect(g.rows.find((r) => r.key === "poa_irradiance")!.pct).toBe("+10.00%");
-    expect(fmtSigned(-0.554)).toBe("-0.55%");
+    expect(g.rows.find((r) => r.key === "poa_irradiance")!.pct).toBe("+10,00%");
+    expect(fmtSigned(-0.554)).toBe("-0,55%");
   });
 });

@@ -1,9 +1,13 @@
+import { cablePath } from "../pv/cableRoute";
+import { firstPin } from "./pins";
+import { REPLACED, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
+import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
-import { acVoltage, inverterRows } from "./electrical";
+import { acVoltage, inverterRows, serviceFor } from "./electrical";
 import { num } from "./format";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -37,6 +41,7 @@ export interface StudioDesign {
   address: string | null;
   ground: boolean;
   solution: ElectricalSolution | null;
+  /** Microinverters instead of strings; then `solution` is null. */ micro?: Micro;
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
   /** As drawn on the map, seen from above. */
@@ -49,6 +54,8 @@ export interface StudioDesign {
   suggestionFits: boolean;
   /** What was brought from site, the utility and the datasheets. */
   site: SiteData;
+  /** Pattern and numbering of the strings, when somebody chose them. */
+  stringOpts?: StringOpts;
   /** Things placed on the plan besides modules and inverters. */
   pins?: NamedPin[];
   /** Resistance of one earth rod from the soil data, when all of it is given. */
@@ -120,7 +127,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const moduleHeightMm = fin(first?.moduleHeight) || fin(s.moduleHeight) || fin(s.panelHeight) || 1134;
 
   const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i] })) : []));
-  const raw: any[] = segPanels.length ? segPanels : layout?.panels ?? [];
+  // `panels` at the top is for old layouts without segments; beside segments it can be a variant or a moment behind.
+  const raw: any[] = segPanels.length || layout?.segments?.length ? segPanels : layout?.panels ?? [];
   const clean = (list: any[]) => list.map((p, i) => ({
     id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined,
   }));
@@ -161,6 +169,9 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       inverterCount: (cfg?.inverterId && fin(cfg.inverterCount)) || rec.inverterCount,
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
       secondaryInverterCount: fin(cfg?.secondaryInverterCount) || 0,
+      ...(cfg?.stringJoins && typeof cfg.stringJoins === "object" ? { stringJoins: cfg.stringJoins } : {}),
+      ...(cfg?.joinOutM && typeof cfg.joinOutM === "object" ? { joinOutM: cfg.joinOutM } : {}),
+      ...(Array.isArray(cfg?.otherInverters) && cfg.otherInverters.length ? { otherInverters: cfg.otherInverters } : {}),
       moduleId,
       stringCableId: cfg?.stringCableId || rec.stringCableId,
       acCableId: cfg?.acCableId || rec.acCableId,
@@ -170,6 +181,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       tMaxCellC: fin(cfg?.tMaxCellC) ?? rec.tMaxCellC,
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
+      ...(cfg?.heldPins?.inverters ? { heldPins: cfg.heldPins } : {}),
       cableAirC: fin(cfg?.cableAirC) || null,
       acLaying: cfg?.acLaying ?? null,
     };
@@ -181,14 +193,38 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
-    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
+    solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
+  if (design.solution && isMicro(design.site)) {
+    const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;
+    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });
+    design.solution = null;
+    // Onward to the main panel: a typed length, or the run from the AC panel to its mark along the tray.
+    const u = design.micro, to = design.pins && firstPin(design.pins, "lvmdp");
+    u.mainRoute = to && u.panel ? cablePath(u.panel, to, trayPaths(layout)) : null;
+    const m = design.site.lvmdpM ?? (u.mainRoute ? Math.max(5, u.mainRoute.mm / 1000 + 5) : null);
+    if (u.vac && u.threePhase !== null) u.service = serviceFor(design, { m, amps: u.busyA, threePhase: u.threePhase, vac: u.threePhase && u.vac < 300 ? Math.round(u.vac * Math.sqrt(3)) : u.vac, incomerA: u.incomerA });
+    return design;
+  }
+  if (design.solution && isOptimiser(design.site)) {
+    const s = design.solution, o = optimised(s, design.site);
+    s.optimiser = { model: o.model, per: o.per, units: o.units, iOut: o.iOut, vString: o.vString };
+    s.validations = [...s.validations.filter((v) => !REPLACED.includes(v.id)), ...o.checks];
+    const rows = inverterRows(design), pct = Math.max(0, ...rows.map((r) => r.dcDropPct));
+    s.validations.push(...optLimits(rows, rows.map((r) => r.inverter), design.site));
+    s.validations.push(Number.isFinite(pct) && rows.length ? { id: "opt-drop", status: pct > 1.5 || (s.acVoltageDropPct ?? 0) > 2 ? "warn" : "pass", label: "Drop tegangan kabel dengan optimiser", detail: `DC ${num(pct, 2)} % paling besar, batas 1,5 %` }
+      : { id: "opt-drop", status: "warn", label: "Drop tegangan DC belum bisa dihitung", detail: "Isi arus keluaran dan tegangan kerja string, dari datasheet optimiser." });
+    s.overallStatus = overall(s.validations);
+    return design;
+  }
   // The solver judges the drop from an average string. Here every string is routed, so the check names the worst one,
   // with the same number as the cable schedule.
   const worst = inverterRows(design).reduce<{ pct: number; name: string } | null>((a, r) => (r.dcWorst && r.dcDropPct > (a?.pct ?? 0) ? { pct: r.dcDropPct, name: r.dcWorst.name } : a), null);
+  const open = !!design.solution?.joins && inverterRows(design).some((r) => r.dcOpen);
+  if (design.solution && open) design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" && v.status === "pass" ? { ...v, status: "warn" } : v));
   if (design.solution && worst) {
     const ac = design.solution.acVoltageDropPct, over = worst.pct > 1.5 || (ac ?? 0) > 2;
-    design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" ? { ...v, status: over ? "warn" : "pass", label: over ? "Drop tegangan di atas batas" : ac === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel", detail: `${v.detail.replace(/^DC [\d.,]+ %/, `DC ${num(worst.pct, 2)} % di string ${worst.name}`).replace(/ Perbesar kabel\.$/, "").replace(/\.$/, "")}${over ? ". Perbesar kabel." : ""}` } : v));
+    design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" ? { ...v, status: over ? "warn" : "pass", label: over ? "Drop tegangan di atas batas" : ac === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel", detail: `${v.detail.replace(/^DC [\d.,]+ %/, `DC ${num(worst.pct, 2)} % di string ${worst.name}`).replace(/ Perbesar kabel\.$/, "").replace(/\.$/, "")}${over ? ". Perbesar kabel." : ""}${open ? " Belum termasuk kabel keluaran combiner: isi panjangnya di layar String." : ""}`, ...(open && !over ? { status: "warn" as const } : {}) } : v));
   }
   return design;
 }

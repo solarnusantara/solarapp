@@ -1,12 +1,13 @@
 // The frozen sheets of an issue: gzipped, packed into JSON files under the server's limit of 4 MB, written
 // once under a fresh id. An unchanged sheet keeps pointing at the file that already holds it.
+import type { PaperName } from "../cad/paper";
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from "fflate";
 import type { Frozen } from "../asBuilt";
 import type { Dim, Ent, View } from "../cad/pen";
 import type { CadSheet } from "../cad/set";
 import { sigOf, lastOf, nextCode, type Issue, type IssueStatus, type Override } from "./model";
 
-export interface FrozenSheet { no: string; title: string; ents: Ent[]; body: number; view: View; scale: number | null }
+export interface FrozenSheet { paper?: PaperName; no: string; title: string; ents: Ent[]; body: number; view: View; scale: number | null }
 interface Pack { v: 1; s: Record<string, string>; f?: string }
 /** The server takes 4 MB a file and 150 files a project, photos included. */
 export const PACK_MAX = 3_200_000;
@@ -24,23 +25,28 @@ const unsquash = <T>(s: string): T => JSON.parse(strFromU8(gunzipSync(strToU8(at
  * The shapes as short rows: positions in thousandths of a millimetre, each counted from the one before. A plant has half a
  * million of them; written out as objects they take five times as long to pack and to open.
  */
-type Row = Array<string | number | null>;
+type Row = Array<string | number | null | object>;
 export function encode(ents: Ent[]): Row[] {
   let px = 0, py = 0;
   const dx = (x: number) => { const v = Math.round(x * 1000), d = v - px; px = v; return d; }, dy = (y: number) => { const v = Math.round(y * 1000), d = v - py; py = v; return d; };
   const out: Row[] = [];
-  let own = "";
+  let own = "", pane: number | undefined;
   for (const e of ents) {
+    if (e.v !== pane) { pane = e.v; out.push(["v", pane ?? null]); }
     // What only the CAD file needs stands in a row before the shape: the drafter's own layer, and what a dimension measures.
     const as = e.as ? `${e.as.aci}|${e.as.name}` : "";
     if (as !== own) { own = as; out.push(e.as ? ["s", e.as.name, e.as.aci] : ["s"]); }
-    if (e.k === "text" && e.dim) out.push(["d", ...[e.dim.a, e.dim.b, e.dim.at].flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), e.dim.turn, e.dim.mm]);
+    if (e.k === "text" && e.dim) out.push(["d", ...[e.dim.a, e.dim.b, e.dim.at].flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), e.dim.turn, e.dim.mm, e.dim.dp ?? null, e.dim.per ?? null, e.dim.moved ? 1 : 0]);
+    // Line widths, arcs and masks of the free drawing.
+    const extra = { aci: e.aci, w: e.k === "image" ? undefined : e.w, wide: e.wide, raw: e.k === "line" ? e.raw : undefined, wipe: e.k === "area" ? e.wipe : undefined, cad: e.cad };
+    if (Object.values(extra).some((v) => v !== undefined)) out.push(["x", extra]);
     out.push(shape(e));
   }
   return out;
   function shape(e: Ent): Row {
     if (e.k === "text") return ["t", e.l, dx(e.x), dy(e.y), e.h, e.t, e.a ?? null, e.rot ?? null, e.b ? 1 : 0, e.clear ? 1 : 0];
     if (e.k === "circle") return ["c", e.l, dx(e.x), dy(e.y), e.r, e.fill ?? null];
+    if (e.k === "image") return ["i", e.l, dx(e.x), dy(e.y), e.w, e.h, e.data, e.name ?? null, e.rings ?? null];
     const row: Row = e.k === "line" ? ["l", e.l, (e.close ? 1 : 0) + (e.part ? 2 : 0), e.fill ?? null] : ["a", e.l, e.fill];
     if (e.k === "line") for (const p of e.pts) row.push(dx(p.x), dy(p.y));
     else for (const ring of e.rings) { row.push(ring.length); for (const p of ring) row.push(dx(p.x), dy(p.y)); }
@@ -50,17 +56,20 @@ export function encode(ents: Ent[]): Row[] {
 export function decode(rows: any[][]): Ent[] {
   let px = 0, py = 0;
   const pt = (a: number, b: number) => ({ x: (px += a) / 1000, y: (py += b) / 1000 });
-  let own: Ent["as"], dim: Dim | undefined;
+  let own: Ent["as"], dim: Dim | undefined, extra: object | undefined, pane: number | undefined;
   const out: Ent[] = [];
   for (const r of rows) {
     if (r[0] === "s") { own = r.length > 1 ? { name: r[1], aci: r[2] } : undefined; continue; }
-    if (r[0] === "d") { const at = (i: number) => ({ x: r[i] / 1000, y: r[i + 1] / 1000 }); dim = { a: at(1), b: at(3), at: at(5), turn: r[7], mm: r[8] }; continue; }
-    out.push({ ...shape(r), ...(dim && { dim }), ...(own && { as: own }) } as Ent); dim = undefined;
+    if (r[0] === "d") { const at = (i: number) => ({ x: r[i] / 1000, y: r[i + 1] / 1000 }); dim = { a: at(1), b: at(3), at: at(5), turn: r[7], mm: r[8], ...(r[9] != null && { dp: r[9] }), ...(r[10] != null && { per: r[10] }), ...(r[11] && { moved: true as const }) }; continue; }
+    if (r[0] === "v") { pane = r[1] ?? undefined; continue; }
+    if (r[0] === "x") { extra = r[1]; continue; }
+    out.push({ ...shape(r), ...(dim && { dim }), ...(own && { as: own }), ...(pane !== undefined && { v: pane }), ...extra } as Ent); dim = undefined; extra = undefined;
   }
   return out;
   function shape(r: any[]): Ent {
     const [k, l] = r;
     if (k === "t") { const p = pt(r[2], r[3]); return { k: "text", l, ...p, h: r[4], t: r[5], ...(r[6] && { a: r[6] }), ...(r[7] !== null && { rot: r[7] }), ...(r[8] && { b: true }), ...(r[9] && { clear: true }) }; }
+    if (k === "i") { const p = pt(r[2], r[3]); return { k: "image", l, ...p, w: r[4], h: r[5], data: r[6], ...(r[7] && { name: r[7] }), ...(r[8] && { rings: r[8] }) }; }
     if (k === "c") { const p = pt(r[2], r[3]); return { k: "circle", l, ...p, r: r[4], ...(r[5] && { fill: r[5] }) }; }
     if (k === "l") { const pts = []; for (let i = 4; i < r.length; i += 2) pts.push(pt(r[i], r[i + 1])); return { k: "line", l, pts, ...(r[2] & 1 && { close: true }), ...(r[2] & 2 && { part: true as const }), ...(r[3] && { fill: r[3] }) }; }
     const rings = [];
@@ -75,7 +84,7 @@ export async function packSheets(sheets: CadSheet[], frozen?: Frozen): Promise<A
   let pack: Pack = { v: 1, s: {}, ...(frozen && { f: squash(frozen) }) }, size = pack.f?.length ?? 0;
   const close = () => { out.push({ json: JSON.stringify(pack), ids: Object.keys(pack.s) }); pack = { v: 1, s: {} }; size = 0; };
   for (const s of sheets) {
-    const z = squash({ no: s.no, title: s.title, ents: encode(s.ents), body: s.body, view: s.view, scale: s.scale });
+    const z = squash({ no: s.no, title: s.title, ents: encode(s.ents), body: s.body, view: s.view, scale: s.scale, paper: s.paper });
     if (z.length > PACK_MAX) throw new Error(`Lembar ${s.no} terlalu besar untuk disimpan.`);
     if (size + z.length > PACK_MAX && Object.keys(pack.s).length) close();
     pack.s[s.id] = z; size += z.length + s.id.length + 8;

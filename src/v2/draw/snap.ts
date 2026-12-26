@@ -2,13 +2,16 @@
 import { corners, type TurnedBox } from "../../pv/turned";
 import { dist, footOn, inside, intersect, nearestOn, onCircle, type Curve } from "./geom";
 import { allRefs, anchorAt, curvesOf, outlineOf, stateOf } from "./items";
-import { refKey, type Pt, type Ref, type World } from "./model";
+import { refKey, type Obj, type Pt, type Ref, type World } from "./model";
+import { gridCorners, tableGrid, textHeight } from "./looks";
 
 export type SnapKind = "end" | "int" | "mid" | "centre" | "perp" | "near";
 export const SNAPS: Array<[SnapKind, string]> = [["end", "Ujung"], ["int", "Perpotongan"], ["mid", "Tengah"], ["centre", "Pusat"], ["perp", "Tegak lurus"], ["near", "Terdekat"]];
 export interface Hit { at: Pt; kind: SnapKind; ref?: Ref; i?: number }
 
 interface Entry { c: Curve; ref?: Ref; i: number }
+/** Lines that are not part of the drawing but can be snapped to: those of the underlays near a point. */
+export type Under = (p: Pt, tol: number) => Curve[];
 const CELL = 2000;
 const key = (x: number, y: number) => x * 100003 + y;
 
@@ -17,12 +20,18 @@ export class Index {
   /** Too long for the grid: always looked at. */
   private wide: Entry[] = [];
   private texts: Array<{ ref: Ref; at: Pt; text: string; h: number }> = [];
+  private tables: Array<{ ref: Ref; o: Extract<Obj, { t: "table" }> }> = [];
+
+  under?: Under;
+  /** World millimetres of one millimetre of paper, at the scale of the plan sheet. */
+  anno = 100;
 
   constructor(readonly world: World) {
     for (const ref of allRefs(world)) {
       const o = ref.k === "o" ? world.drawObjects[ref.id] : null;
-      if (o?.t === "text") this.texts.push({ ref, at: o.at, text: o.text, h: o.h });
-      else if (o?.t === "leader") this.texts.push({ ref, at: anchorAt(o.pts[o.pts.length - 1], world), text: o.text, h: o.h });
+      if (o?.t === "table") this.tables.push({ ref, o });
+      if (o?.t === "text") this.texts.push({ ref, at: o.at, text: o.text, h: textHeight(o, world) });
+      else if (o?.t === "leader") this.texts.push({ ref, at: anchorAt(o.pts[o.pts.length - 1], world), text: o.text, h: textHeight(o, world) });
       curvesOf(world, ref).forEach((c, i) => this.add({ c, ref, i }));
     }
     for (const m of world.modules) { const p = corners(m as TurnedBox); p.forEach((a, i) => this.add({ c: { k: "s", a, b: p[(i + 1) % 4] }, i })); }
@@ -49,7 +58,8 @@ export class Index {
   /** The best object snap at the pointer, ends and crossings before middles and the rest. `from` is the previous point. */
   snap(p: Pt, tol: number, on: ReadonlySet<SnapKind>, from?: Pt, skip?: string): Hit | null {
     const other = (e: Entry) => !e.ref || refKey(e.ref) !== skip;
-    const near = this.near(p, tol).filter(other).slice(0, 24);
+    const under = (this.under?.(p, tol) ?? []).map((c) => { const q = nearestOn(c, p); return { c, i: 0, q, d: dist(p, q), ref: undefined }; });
+    const near = [...this.near(p, tol).filter(other), ...under].sort((a, b) => a.d - b.d).slice(0, 24);
     const best = new Map<SnapKind, Hit & { d: number }>();
     const offer = (kind: SnapKind, at: Pt, ref?: Ref, i?: number) => {
       if (!on.has(kind)) return;
@@ -72,7 +82,7 @@ export class Index {
       offer("near", e.q, undefined);
     }
     // A centre is offered from the curve round it and from the middle itself.
-    for (const e of [...near, ...this.centres(p, tol).filter(other)]) if (e.c.k === "c") {
+    for (const e of [...near, ...under, ...this.centres(p, tol).filter(other)]) if (e.c.k === "c") {
       const at = e.c.c, ref = e.ref?.k === "o" && (this.world.drawObjects[e.ref.id]?.t === "circle" || this.world.drawObjects[e.ref.id]?.t === "arc") ? e.ref : undefined;
       if (dist(p, at) <= tol || dist(p, nearestOn(e.c, p)) <= tol) { const d = dist(p, at); if (on.has("centre")) { const was = best.get("centre"); if (!was || d < was.d) best.set("centre", { at, kind: "centre", ref, i: -1, d }); } }
     }
@@ -94,8 +104,12 @@ export class Index {
   pick(p: Pt, px: number, o: { locked?: boolean; only?: (r: Ref) => boolean } = {}): Ref | null {
     const ok = (r: Ref) => (o.locked || !stateOf(this.world, r).locked) && (!o.only || o.only(r));
     for (let i = this.texts.length - 1; i >= 0; i--) {
-      const t = this.texts[i], h = t.h * 4.8 * px, lines = t.text.split("\n");
+      const t = this.texts[i], h = Math.max(t.h * this.anno, 4 * px), lines = t.text.split("\n");
       if (ok(t.ref) && p.x >= t.at.x - 4 * px && p.x <= t.at.x + Math.max(...lines.map((l) => l.length), 1) * h * 0.6 && p.y >= t.at.y - h && p.y <= t.at.y + (lines.length - 1) * h * 1.3 + 4 * px) return t.ref;
+    }
+    for (let i = this.tables.length - 1; i >= 0; i--) {
+      const t = this.tables[i], [a, , b] = gridCorners(tableGrid(t.o, this.world, this.anno));
+      if (ok(t.ref) && p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y) return t.ref;
     }
     // Drawn objects lie on top of the roof, so among equals they win.
     const hits = this.near(p, 8 * px).filter((e) => e.ref && ok(e.ref));
@@ -104,7 +118,7 @@ export class Index {
     if (hits.length) return hits[0].ref!;
     // Obstacles and filled hatches are also picked inside.
     for (const r of allRefs(this.world).reverse()) {
-      if (r.k === "s" || (r.k === "o" && this.world.drawObjects[r.id].t !== "hatch") || !ok(r)) continue;
+      if (r.k === "s" || (r.k === "o" && !["hatch", "wipe"].includes(this.world.drawObjects[r.id].t)) || !ok(r)) continue;
       const ring = r.k === "o" ? curvesOf(this.world, r).map((c) => (c as { a: Pt }).a) : outlineOf(this.world, r)!;
       if (ring.length > 2 && inside(p, ring)) return r;
     }
@@ -121,7 +135,8 @@ export class Index {
     return allRefs(this.world).filter((r) => {
       if (stateOf(this.world, r).locked) return false;
       const o = r.k === "o" ? this.world.drawObjects[r.id] : null;
-      if (o?.t === "text") { const h = o.h * 4.8 * px, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
+      if (o?.t === "text") { const h = textHeight(o, this.world) * this.anno, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
+      if (o?.t === "table") { const all = gridCorners(tableGrid(o, this.world, this.anno)); return crossing ? all.some(has) : all.every(has); }
       const curves = curvesOf(this.world, r);
       return curves.length > 0 && (crossing ? curves.some(touches) : curves.every(whole));
     });

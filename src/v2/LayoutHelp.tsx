@@ -4,14 +4,14 @@ import { NumberField } from "./LayoutFrame";
 import { bigFields, rowGapM, walkwaysFor } from "./fieldHelp";
 import { planScale } from "../pv/slope";
 import type { FieldSegment, Walkway } from "../PVLayout";
-import { Row, Section } from "./ui";
+import { Row, Fold, Section } from "./ui";
 
 export function WalkwayHelp({ segments, walkways, onAdd }: { segments: FieldSegment[]; walkways: Walkway[]; onAdd: (w: Walkway[]) => void }) {
   const [width, setWidth] = useState(NaN), [every, setEvery] = useState(NaN), { open, turned } = bigFields(segments, walkways);
   if (!open.length && !turned) return null;
   return (
-    <Section title="Belum ada jalur jalan">
-      <p className="s2-note is-warn">{open.length + turned} bidang modul panjangnya lebih dari 20 m tanpa jalur jalan.</p>
+    <Fold title="Jalur jalan" warn state={`${open.length + turned} bidang belum punya`}>
+      <p className="s2-note">{open.length + turned} bidang modul panjangnya lebih dari 20 m tanpa jalur jalan.</p>
       {turned > 0 && <p className="s2-note">Di bidang yang barisnya diputar, pakai "Celah tiap" di Susunan.</p>}
       {open.length > 0 && <>
         <div className="s2-form-2">
@@ -21,7 +21,7 @@ export function WalkwayHelp({ segments, walkways, onAdd }: { segments: FieldSegm
         <button type="button" className="s2-btn is-wide" disabled={!(width > 0 && every > 0)} onClick={() => onAdd(walkwaysFor(open, Math.round(width * 1000), Math.round(every * 1000), walkways.length + 1))}>Pasang jalur jalan</button>
         <p className="s2-note">Keduanya pilihan Anda. Sesuaikan dengan syarat K3, pemadam atau pemilik gedung.</p>
       </>}
-    </Section>
+    </Fold>
   );
 }
 

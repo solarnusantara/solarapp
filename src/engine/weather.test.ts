@@ -125,7 +125,7 @@ describe("report labels", () => {
   it("sourceLabel prefers weather_used over the echoed meta", () => {
     expect(sourceLabel(result({ weather_used: sr }, { weather: { name: "ref", source: "reference_site" } }))).toContain("multi-tahun");
     expect(sourceLabel(result({}, { weather: { name: "ref", source: "reference_site" } }))).toBe("ref, reference_site");
-    expect(sourceLabel(null)).toBe("—");
+    expect(sourceLabel(null)).toBe("belum dihitung");
   });
   it("weatherVariability reads helio's IAV figures and is null when absent", () => {
     const v = weatherVariability(result({}, { uncertainty: { sigma_iav_pct: 3.2, iav_source: "multi_year_series", iav_from_user: false, years: [{}, {}, {}], p50_multiyear_median_kwh: 1000, p50_multiyear_delta_pct: -1.5 } }));

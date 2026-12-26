@@ -10,10 +10,10 @@ import type { Pt } from "./draft";
 import { num } from "./format";
 import { surveyOf } from "./survey";
 
-export type LineKind = "safety" | "pipe" | "tray";
+export type LineKind = "safety" | "pipe" | "tray" | "fence";
 export interface RoofLine { kind: LineKind; points: Pt[]; /** Made by the program and not yet looked at by a person. */ proposed?: boolean }
 export const LINE_KINDS: Record<LineKind, { label: string; color: string }> = {
-  safety: { label: "Tali pengaman", color: "#f2b544" }, pipe: { label: "Pipa air", color: "#5eb1ff" }, tray: { label: "Tray kabel", color: "#c9a7ff" },
+  safety: { label: "Tali pengaman", color: "#f2b544" }, pipe: { label: "Pipa air", color: "#5eb1ff" }, tray: { label: "Tray kabel", color: "#c9a7ff" }, fence: { label: "Pagar atau kanopi peralatan", color: "#8fd19e" },
 };
 /** Stored in the shared document as one entry per line, so two people never overwrite each other's. */
 export type RoofLines = Record<string, RoofLine>;
@@ -84,7 +84,7 @@ export function tapsOf(pipes: RoofLine[], layout: SavedLayout | null | undefined
 }
 
 /** How far each line runs outside the modules, so the three do not lie on top of each other. */
-const OFFSET: Record<LineKind, number> = { tray: 200, pipe: 450, safety: 800 };
+const OFFSET: Record<Exclude<LineKind, "fence">, number> = { tray: 200, pipe: 450, safety: 800 };
 /** Room for the three of them between the modules and the edge of the roof. */
 export const SERVICE_MM = 1000;
 /** In less than this the lines cannot be told apart, so none are proposed. */
@@ -106,7 +106,7 @@ function edgesOf(layout: SavedLayout | null | undefined): Edge[] {
   }
   return out;
 }
-const missing = (layout: SavedLayout | null | undefined): LineKind[] => { const have = new Set(roofLinesOf(layout).map((l) => l.kind)); return (Object.keys(OFFSET) as LineKind[]).filter((k) => !have.has(k)); };
+const missing = (layout: SavedLayout | null | undefined): Array<Exclude<LineKind, "fence">> => { const have = new Set(roofLinesOf(layout).map((l) => l.kind)); return (Object.keys(OFFSET) as Array<Exclude<LineKind, "fence">>).filter((k) => !have.has(k)); };
 
 /** Roofs whose modules leave too little room for the lines, with the strip each of them needs. */
 export const serviceNeeds = (layout: SavedLayout | null | undefined): Map<string, Service> =>
@@ -170,10 +170,12 @@ export function kitLines(d: StudioDesign, layout: SavedLayout | null): KitLine[]
     add("pump", "O&M", "Pompa air", "Head dan debit perlu data", "unit", k.pumps ?? ASSUMED.pumps, k.pumps === null ? "Asumsi, jumlah belum diisi" : "Perlengkapan atap");
   }
   if (tray.length) add("tray", "Cable Tray", d.site.trayWmm && d.site.trayHmm ? `Tray kabel ${num(d.site.trayWmm)} × ${num(d.site.trayHmm)} mm` : `Tray kabel ${num(d.site.trayWmm ?? k.trayMm ?? ASSUMED.trayMm)} mm`, d.site.trayWmm ?? k.trayMm ? "Bahan dan tutup perlu data" : "Lebar asumsi, bahan dan tutup perlu data", "m", metres(tray) + (k.trayDropM ?? 0), `${drawn(tray)}${k.trayDropM ? `, ditambah ${num(k.trayDropM, 1)} m turun di dinding` : ", belum termasuk turun di dinding"}`);
-  const units = d.solution ? d.solution.inverterCount + d.solution.secondaryInverterCount : 0;
+  const units = d.solution ? d.solution.units?.length ?? d.solution.inverterCount + d.solution.secondaryInverterCount : 0;
   // Frames stood under the inverters on the roofs that were built, so that is the assumption once a project plans its equipment.
   const frame = k.inverterMount === "frame" || (k.inverterMount === null && lines.length > 0);
   if (frame && units) add("frame", "Structure", "Rangka baja inverter", "Baja galvanis, profil dari ahli struktur", "set", units, k.inverterMount ? "Satu per inverter" : "Asumsi satu per inverter");
-  if (k.fenceM) add("fence", "Civil", "Pagar area inverter", "", "m", k.fenceM, "Perlengkapan atap");
+  const fence = of("fence");
+  if (fence.length) add("fence", "Civil", "Pagar atau kanopi peralatan", "Tipe dari pemilik bangunan", "m", metres(fence), drawn(fence));
+  else if (k.fenceM) add("fence", "Civil", "Pagar area inverter", "", "m", k.fenceM, "Perlengkapan atap");
   return out;
 }

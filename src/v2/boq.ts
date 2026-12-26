@@ -1,19 +1,24 @@
 // Bill of quantities: quantities come from the design every time it is opened; people own the prices and any extra lines.
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
-import { inverterRows, peSizeMm2, protection } from "./electrical";
+import { dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
-import { BUILT_IN } from "./siteData";
+import { racewayLines } from "./raceway";
+import { breaking, BUILT_IN } from "./siteData";
+import { lightning } from "./lightning";
+import { joinList } from "./joins";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
 import { mountingParts } from "./mountingParts";
 import { ASSUMED, kitLines, supportFor } from "./roofKit";
+import { extraLines } from "./roof/boq";
+import { vendorBomOf } from "./roof/vendor";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
-export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean }
+export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean; /** An estimate the vendor's bill has taken over. */ replaced?: boolean }
 
 export const CATEGORY: Record<string, string> = {
   "PV Module": "Modul PV", Inverter: "Inverter", Cable: "Kabel", Electrical: "Proteksi", Mounting: "Mounting", Structure: "Struktur", "Cable Tray": "Tray kabel",
@@ -22,6 +27,8 @@ export const CATEGORY: Record<string, string> = {
 export const UNITS = ["pcs", "unit", "m", "m²", "btg", "kg", "set", "lot", "titik", "blok", "paket", "roll", "box"];
 
 type Line = Omit<BoqRow, "unitPrice" | "riskPct" | "auto">;
+/** Our estimate of the mounting gives way to the racking maker's bill: shown on request, never counted. */
+export const counted = <T extends { replaced?: boolean }>(rows: T[]): T[] => rows.filter((r) => !r.replaced);
 export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[] {
   if (!d.modules) return [];
   const out: Line[] = [];
@@ -29,9 +36,13 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     out.push({ id, category, description, specification, unit, quantity: quantity === null ? null : Math.ceil(quantity - 1e-9), from });
   const s = d.solution, rows = inverterRows(d);
   add("sync-pv", "PV Module", d.module ? `${d.module.manufacturer} ${d.module.model}` : `Modul PV ${num(d.moduleWatts)} Wp`, `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`, "pcs", d.modules, d.moduleChosen ? `Layout, ${num(d.segments.length || 1)} segmen` : "Tebakan dari ukuran dan daya, tipe belum dipilih");
+  if (d.micro) microLines(d, add);
   if (s) {
+    const o = s.optimiser, dcV = dcPeakV(s);
+    if (o) add("sync-optimiser", "Electrical", o.model ?? "Optimiser, tipe belum diisi", o.per ? `${num(o.per)} modul per unit` : "Jumlah modul per unit belum diisi", "unit", o.units, o.units === null ? "Isi modul per optimiser di layar String" : "Dihitung per string");
     add("sync-inv-1", "Inverter", `${s.inverter.manufacturer} ${s.inverter.model}`, `${num(s.inverter.ratedPowerKw)} kW, ${s.inverter.acVoltage}`, "unit", s.inverterCount, d.inverterChosen ? "Listrik, String" : "Saran otomatis, belum dipilih");
     if (s.secondaryInverter && s.secondaryInverterCount) add("sync-inv-2", "Inverter", `${s.secondaryInverter.manufacturer} ${s.secondaryInverter.model}`, `${num(s.secondaryInverter.ratedPowerKw)} kW, ${s.secondaryInverter.acVoltage}`, "unit", s.secondaryInverterCount, "Listrik, String");
+    (s.others ?? []).forEach((o, k) => add(`sync-inv-${k + 3}`, "Inverter", `${o.inverter.manufacturer} ${o.inverter.model}`, `${num(o.inverter.ratedPowerKw)} kW, ${o.inverter.acVoltage}`, "unit", o.count, "Listrik, String"));
     const strings = rows.reduce((n, r) => n + r.strings, 0);
     add("sync-dc-cable", "Cable", `PV1-F 1×${num(s.stringCable.sizeMm2)} mm²`, "1,5 kV DC", "m", rows.reduce((n, r) => n + 2 * r.strings * r.dcLengthM, 0), `${num(strings)} string × 2 × panjang rata-rata${rows.some((r) => r.dcTray) ? ", lewat tray" : ""}`);
     add("sync-mc4", "Electrical", "Konektor MC4, pasangan", "", "set", 2 * strings, "2 per string");
@@ -41,15 +52,29 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const breakers = new Map<number, number>(), incomers = new Map<number, number>(), seen = new Set<number>();
     let p0 = null as ReturnType<typeof protection>;
     rows.forEach((_, i) => { const p = protection(d, rows, i); p0 ??= p; if (p?.mccbA) breakers.set(p.mccbA, (breakers.get(p.mccbA) ?? 0) + 1); if (p?.incomerA && !seen.has(rows[i].panel)) { seen.add(rows[i].panel); incomers.set(p.incomerA, (incomers.get(p.incomerA) ?? 0) + 1); } });
-    for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
-    for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
-    if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
+    for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, breaking(d.site, rows[0].vac), "unit", n, "Listrik, Proteksi");
+    for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, breaking(d.site, rows[0].vac), "unit", n, "Listrik, Proteksi");
+    const spd = lightning(d.site).spd;
+    if (p0?.spdUc) add("sync-spd-ac", "Electrical", `SPD AC tipe ${spd}`, `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
+    if (p0?.spdUc) add("sync-spd-fuse", "Electrical", "Fuse untuk SPD AC", "Sesuai datasheet SPD", "pcs", s.acPanels.length * (rows[0].threePhase ? 3 : 1), "Diagram satu garis, satu tiap fase");
+    // String fuses, where the module cannot take the current of the strings beside it.
+    const fuses = new Map<string, number>();
+    rows.forEach((r, i) => { const f = protection(d, rows, i)?.dc[0].picked; if (f?.startsWith("gPV")) fuses.set(f, (fuses.get(f) ?? 0) + 2 * r.strings); });
+    for (const [f, n] of fuses) add(`sync-fuse-${f.replace(/\D+/g, "")}`, "Electrical", `Fuse string ${f}`, `${num(dcV)} V DC atau lebih`, "pcs", n, "Dua tiap string, kutub plus dan minus");
     // What the single line diagram draws besides: listed unless the inverter has it built in.
     const separate = (v: string | undefined) => !v?.startsWith(BUILT_IN), open = (v: string | undefined) => (v ? "" : ", bawaan inverter atau terpisah belum dipastikan");
-    if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
-    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", "SPD DC tipe II", `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
+    if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(dcV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
+    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(dcV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
-    const list = cableList(d, rows), glanded = list.cables.filter((c) => c.kind === "ac" || c.kind === "main").length;
+    for (const j of joinList(d, rows)) add(`sync-join-${j.inverter + 1}-${j.mppt}`, "Electrical", j.kind === "box" ? `Combiner box DC, ${num(j.strings)} masukan` : "Konektor Y, pasang", `${j.tag}. ${num(dcV)} V DC atau lebih, arus ${num(1.25 * j.iscA, 1)} A atau lebih`, j.kind === "box" ? "unit" : "set", j.kind === "box" ? 1 : j.strings - 1, `${j.label} MPPT ${j.mppt}`);
+    for (const j of joinList(d, rows)) add(`sync-join-cable-${j.inverter + 1}-${j.mppt}`, "Cable", j.out ? `${j.out.label}, keluaran ${j.tag}` : `Kabel keluaran ${j.tag}`, j.out ? "1,5 kV DC, plus dan minus" : "Penampang dari pembuat combiner box", "m", j.outM && j.out ? 2 * j.outM : null, j.outM ? `2 × ${num(j.outM, 1)} m` : "Isi panjang kabel keluaran di layar String");
+    const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
+    // The cable to the service panel, once its length and size are known; several in parallel count one each.
+    const known = main.filter((c) => c.lengthM !== null && c.sizeMm2 !== null);
+    if (known.length) add("sync-main-cable", "Cable", `Kabel AC ${num(known[0].sizeMm2)} mm², ACDB ke ${s.acPanels.length > 1 ? "trafo" : "LVMDP"}`, known[0].type, "m", known.reduce((a, c) => a + c.lengthM!, 0), `${num(known.length)} kabel, panjang dari jadwal kabel`);
+    else if (main.length) add("sync-main-cable", "Cable", "Kabel AC ke panel induk", "Penampang menunggu panjang", "m", null, "Isi Panjang kabel ACDB ke LVMDP di Data lapangan");
+    if (s.acPanels.length > 1) add("sync-trafo", "Electrical", "Trafo step up", "Ukuran usulan di EL-001, pastikan dengan PLN", "unit", s.acPanels.length, "Diagram satu garis, satu tiap panel AC");
+    const glanded = list.cables.filter((c) => c.kind === "ac" || c.kind === "main").length;
     add("sync-gland", "Electrical", "Cable gland kabel AC", "Ukuran mengikuti diameter kabel", "pcs", 2 * glanded, "2 per kabel AC, di kedua ujung");
     const out = list.cables.reduce((n, c) => n + (c.route && (c.kind === "dc" || c.kind === "ac" || c.kind === "main") ? Math.max(0, c.route.mm - (c.route.use ? c.route.use.to - c.route.use.from : 0)) / 1000 : 0), 0);
     if (out) add("sync-conduit", "Cable Tray", d.site.outsideTray ? `Pelindung kabel: ${d.site.outsideTray.toLowerCase().replace("pvc", "PVC")}` : "Pelindung kabel di luar tray, jenis belum dipilih", d.site.conduit ?? "Ukuran belum diisi", "m", out, "Panjang kabel di luar tray, satu kabel satu jalur");
@@ -72,14 +97,33 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (!g) add("sync-mt-support", "Mounting", hold.name, hold.spec, "pcs", t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports, t.supports === null ? `Asumsi tiap ${num(ASSUMED.supportM, 1)} m, isi di Struktur` : `Tiap ${num(m.supportSpacingM, 2)} m`);
     for (const l of mountingParts(d, layout, t, g ? g.posts : t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   }
-  for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
+  for (const l of [...kitLines(d, layout), ...extraLines(d, layout)]) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   const rods = d.pins?.filter((q) => q.kind === "electrode").length ?? 0;
-  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || null, rods ? "Titik elektroda di denah" : "Tandai letak elektroda di Gambar");
+  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || d.site.earthRods || null, rods ? "Titik elektroda di denah" : d.site.earthRods ? "Data lapangan" : "Isi jumlah elektroda di Data lapangan, atau tandai di Gambar");
   if (rods) {
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
-  return out;
+  const sized = racewayLines(out, d, layout) as Line[];
+  const vendor = vendorBomOf(layout), keep = new Set(Array.isArray(vendor?.keep) ? vendor.keep : []);
+  return vendor ? sized.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") && !keep.has(l.id) ? { ...l, replaced: true } : l)) : sized;
+}
+
+/** Microinverters and what connects them; there is no DC cable, isolator or DC surge protection. */
+function microLines(d: StudioDesign, add: (id: string, category: string, description: string, specification: string, unit: string, quantity: number | null, from: string) => void) {
+  const m = d.micro!, b = m.branches, known = b.length > 0, ask = "Isi data mikroinverter di layar String";
+  add("sync-micro", "Inverter", m.model ?? "Mikroinverter, tipe belum diisi", d.site.microW ? `${num(d.site.microW)} W AC` : "Daya AC belum diisi", "unit", m.per ? m.units.length : null, m.per ? `${num(m.per)} modul per unit` : ask);
+  add("sync-micro-trunk", "Cable", "Kabel trunk mikroinverter", d.site.microTrunkMm2 ? `${num(d.site.microTrunkMm2, 1)} mm², dari pabrik` : "Penampang dari pabrik", "m", known ? b.reduce((a, x) => a + x.trunkM, 0) : null, known ? "Antar unit dalam satu cabang" : ask);
+  const sizes = new Map<string, number>(), breakers = new Map<number, number>();
+  for (const x of b) { if (x.cable && x.runM) sizes.set(x.cable.label, (sizes.get(x.cable.label) ?? 0) + x.runM); if (x.breakerA) breakers.set(x.breakerA, (breakers.get(x.breakerA) ?? 0) + 1); }
+  if (!known || b.some((x) => !x.cable)) add("sync-micro-cable-open", "Cable", "Kabel AC cabang ke ACDB", "Penampang menunggu data", "m", null, known ? (m.panel ? "Isi data mikroinverter di layar String" : "Tandai letak panel AC di Gambar") : ask);
+  for (const [label, len] of sizes) add(`sync-micro-cable-${label.replace(/\W+/g, "")}`, "Cable", `Kabel AC ${label}`, "Cabang mikroinverter ke ACDB, sudah termasuk PE", "m", len, "Jalur dari unit pertama ke panel AC");
+  for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCB cabang ${num(a)} A`, breaking(d.site, m.vac ?? 0), "unit", n, "Satu tiap cabang");
+  const v = m.service;
+  if (known) add("sync-micro-main", "Cable", v ? `Kabel AC ${v.runs > 1 ? `${v.runs} × ` : ""}${v.cable.label}` : "Kabel AC ACDB ke LVMDP", v ? "ACDB ke LVMDP" : "Penampang menunggu data", "m", v ? v.lengthM * v.runs : d.site.lvmdpM ?? null, v ? (d.site.lvmdpM ? "Panjang dari Data lapangan" : "Jalur ACDB ke LVMDP di denah") : "Isi panjang ACDB ke LVMDP di Data lapangan atau tandai keduanya di Gambar");
+  if (m.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(m.incomerA)} A`, breaking(d.site, m.vac ?? 0), "unit", 1, "Fasa terbeban paling besar");
+  add("sync-spd-ac", "Electrical", `SPD AC tipe ${lightning(d.site).spd}`, "Uc menurut sistem jaringan", "unit", 1, "Panel AC");
+  add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", 1, "Diagram satu garis");
 }
 
 const n0 = (v: unknown) => Math.max(0, Number(v) || 0);
@@ -101,10 +145,12 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
   return [...auto, ...own];
 }
 
-export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, quantity, ...r }) => ({ ...r, quantity: quantity ?? 0 }));
+// A replaced line keeps its price for the day the bill is taken off, with no quantity so nothing that reads the list counts it.
+export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, replaced, quantity, ...r }) => ({ ...r, quantity: replaced ? 0 : quantity ?? 0 }));
 
 export interface BoqTotals { goods: number; risk: number; beforeTax: number; priced: number; counted: number }
-export function boqTotals(rows: Array<{ quantity: number | null; unitPrice: number; riskPct?: number }>): BoqTotals {
+export function boqTotals(all: Array<{ quantity: number | null; unitPrice: number; riskPct?: number; replaced?: boolean }>): BoqTotals {
+  const rows = counted(all);
   let goods = 0, risk = 0;
   for (const r of rows) { const v = n0(r.quantity) * n0(r.unitPrice); goods += v; risk += (v * n0(r.riskPct)) / 100; }
   return { goods, risk, beforeTax: goods + risk, priced: rows.filter((r) => n0(r.unitPrice) > 0).length, counted: rows.filter((r) => n0(r.quantity) > 0).length };
@@ -113,6 +159,6 @@ export function boqTotals(rows: Array<{ quantity: number | null; unitPrice: numb
 export function boqCsv(rows: BoqRow[]): string {
   // A leading = + - @ would run as a formula in a spreadsheet.
   const q = (v: unknown) => { const t = String(v ?? ""); const s = typeof v === "string" && /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const body = rows.map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
+  const body = counted(rows).map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
   return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Sumber harga", "Cadangan (%)", "Jumlah (Rp)"], ...body].map((l) => l.map(q).join(",")).join("\n");
 }

@@ -7,6 +7,7 @@ import { equipmentCsv, equipmentList, handover } from "./cad/more";
 import { signCsv, signList, type Sign } from "./cad/signs";
 import type { StudioDesign } from "./design";
 import { ATTACH_KINDS, attachmentsOf, type Attachment } from "./docsData";
+import { drawingSet } from "./cad/set";
 import { planOf } from "./drawings";
 import { inverterRows } from "./electrical";
 import { fileUrl } from "./files";
@@ -53,7 +54,7 @@ export async function extraFiles(design: StudioDesign, layout: SavedLayout | nul
     "daftar/material.csv": strToU8(boqCsv(mergeBoq(designLines(design, layout), []))),
     "daftar/label-rambu.csv": strToU8(signCsv(signsFor(design, layout))),
     "daftar/peralatan.csv": strToU8(equipmentCsv(equipmentList({ design, layout }))),
-    "daftar/kelengkapan-dokumen.csv": strToU8(toCsv([["Bagian", "Keadaan", "Letak, atau yang dibutuhkan"], ...handover({ design, layout, rows }).map((r) => [r.part, r.state, r.where])])),
+    "daftar/kelengkapan-dokumen.csv": strToU8(toCsv([["Bagian", "Keadaan", "Letak, atau yang dibutuhkan"], ...handover({ design, layout, rows, drawn: drawingSet({ design, layout, project: null })?.index.filter((q) => !q.off).map((q) => q.def.no) }).map((r) => [r.part, r.state, r.where])])),
     "daftar/lampiran.csv": strToU8(toCsv([["No", "Jenis", "Nama", "Di paket"], ...files.map((f, i) => [`L${i + 1}`, ATTACH_KINDS[f.kind], f.name, got[i] ? "Ada" : "Tidak terambil"])])),
   };
   files.forEach((f, i) => { const bytes = got[i]; if (bytes) out[`lampiran/L${i + 1} ${safeName(f.name)}`] = bytes; });

@@ -15,6 +15,7 @@ import { loadUsedComponents } from "../catalogSearch";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import type { ConditionSetSettings } from "../gisSolarService";
 import { collectWarnings, type Warning } from "./warnings";
+import { ruleWarnings } from "./roof/warn";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { weatherOf } from "./weather";
 import { knownSim, simKey, simulate } from "./simulate";
@@ -119,7 +120,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineResult = engineReady ? engine.data : null;
   // A run of another design, or one without its inputs, must not stand as this project's energy.
   const setAside = useMemo(() => engineNote(engineResult, current), [engineResult, current]);
-  const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses]);
+  const engineEnergy = useMemo(() => (setAside || design.micro ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses, design]);
 
   // A percentage somebody typed for this project goes before the calculation.
   const shading = useMemo(() => shadingOf(current, design), [current, design]);
@@ -174,8 +175,8 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside }) : []),
-    [id, settled, design, energy, energyStatus, losses, shading, setAside],
+    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside }), ...ruleWarnings(layout.data, design)] : []),
+    [id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
   );
 
   const saveElectrical = useCallback(async (patch: Partial<ElectricalDesignConfig>) => {

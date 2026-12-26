@@ -7,7 +7,10 @@ import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { FORCES, ZONES, clampMark, zoneInputs, zoneNotes, zonesRequest, type ZoneInputs, type ZonesAnswer } from "./roofZones.data";
 import type { ModuleId } from "./steps";
-import { Cell, Section, Table } from "./ui";
+import { Cell, Row, Section, Table } from "./ui";
+import { roofBlocks } from "./roof/blocks";
+import { deadLoad } from "./roof/deadLoad";
+import { blockLabel, fingerprint, zoneFails } from "./roof/zoneCheck";
 import type { StudioData } from "./useStudioData";
 
 const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
@@ -22,11 +25,24 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
     if (!body) { setAnswer(null); return; }
     const stop = new AbortController(), wait = window.setTimeout(() => {
       engineJson<ZonesAnswer>("roof/structural", { method: "POST", raw: body, headers: { "Content-Type": "application/json" }, signal: stop.signal })
-        .then((a) => { setAnswer(a); setError(null); }, (e: any) => { if (!stop.signal.aborted) { setAnswer(null); setError(e?.detail?.message ?? "Belum terhitung, server tidak menjawab."); } });
+        .then((a) => {
+          setAnswer(a); setError(null);
+          // Kept for the sheets, which cannot ask the server themselves.
+          const next = { key: fingerprint(body), fails: zoneFails(a.report, blockLabel(design, layout)) };
+          if (JSON.stringify((layout?.settings as any)?.zoneCheck) !== JSON.stringify(next)) void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, zoneCheck: next } }));
+        }, (e: any) => { if (!stop.signal.aborted) { setAnswer(null); setError(e?.detail?.message ?? "Belum terhitung, server tidak menjawab."); } });
     }, 500);
     return () => { window.clearTimeout(wait); stop.abort(); };
   }, [body, again]);
+  const ballast = useMemo(() => roofBlocks(layout, design), [layout, design]);
   if (!request) return null;
+  const load = deadLoad(design, layout), KG = 1000 / 9.80665;
+  // The capacity verdict is the load summary's own, so this table, the summary and ST-001 cannot disagree.
+  const roof = (id: string) => {
+    const p = load.parts.find((x) => x.id === id), limit = load.capacityKnM2;
+    const status = !p || limit === null ? "not_computed" as const : p.over ? "fail" as const : p.knM2 === null ? "not_computed" as const : "pass" as const;
+    return { id, item: "Kapasitas atap", status, got: !p ? "-" : p.knM2 !== null ? val(p.knM2 * KG, "kg/m²", 1) : `sekurangnya ${val(p.knownKnM2 * KG, "kg/m²", 1)}`, limit: val(limit === null ? null : limit * KG, "kg/m²", 1) };
+  };
   const set = (p: Partial<ZoneInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, roofZones: { ...doc.settings?.roofZones, ...p } } }));
   const n = (key: "edgeM" | "edgeSpacingM" | "cornerSpacingM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
     <NumberField label={label} unit={unit} digits={digits} min={min} max={max} value={z[key] ?? NaN} onCommit={(v) => set({ [key]: v })} onClear={() => set({ [key]: null })} />;
@@ -34,7 +50,7 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
   const names = new Map((layout?.segments ?? []).map((s) => [s.id, s.name])), r = answer?.report, notes = r ? zoneNotes(r) : [];
   const wind = r?.segments.flatMap((s) => (s.wind?.zones ?? []).map((x) => ({ ...x, id: s.field_segment_id }))) ?? [];
   const checks = r?.segments.flatMap((s) => [
-    { id: s.field_segment_id, item: "Kapasitas atap", status: s.roof_capacity.status, got: val(s.roof_capacity.total_load_kg_m2 ?? s.dead_load_kg_m2, "kg/m²", 1), limit: val(s.allowable_added_load_kg_m2, "kg/m²", 1) },
+    roof(s.field_segment_id),
     ...(s.attachment ? [{ id: s.field_segment_id, item: `Hisap per klem, ${num(s.attachment.count)} titik`, status: clampMark(s.attachment.uplift_n_per_attachment, s.attachment.uplift_capacity_n), got: val(s.attachment.uplift_n_per_attachment, "N"), limit: val(s.attachment.uplift_capacity_n, "N") },
       { id: s.field_segment_id, item: "Geser per klem", status: clampMark(s.attachment.shear_n_per_attachment, s.attachment.shear_capacity_n), got: val(s.attachment.shear_n_per_attachment, "N"), limit: val(s.attachment.shear_capacity_n, "N") }] : []),
     ...(s.ballast ? [{ id: s.field_segment_id, item: `Ballast perlu per blok, ${num(s.ballast.block_count)} blok`, status: s.ballast.status, got: val(s.ballast.required_kg_per_block, "kg", 1), limit: val(s.ballast.provided_kg_per_block, "kg", 1) }] : []),
@@ -51,7 +67,7 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
           <p className="s2-note">Koefisien tekanan bersih, positif, dari ahli struktur menurut SNI 1727:2020. Kecepatan angin, tinggi dan eksposur ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p></div>
         <div><h3>Klem dan atap</h3>{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{t("clampSource", "Sumber kapasitas klem")}{t("capacitySource", "Sumber kapasitas atap")}
           <p className="s2-note">Satu klem per dudukan. Jumlahnya dari jarak dudukan. Kapasitas atap diisi di <button type="button" className="s2-link" onClick={() => go("survey")}>Survey</button>.</p>{t("engineer", "Ahli struktur")}{t("engineerNo", "Nomor registrasi")}</div>
-        <div><h3>Ballast, kalau dipakai</h3>{request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={1} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
+        <div><h3>Ballast, kalau dipakai</h3>{ballast?.fromPlan ? <>{request.scene.field_segments.map((f) => <Row key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} value={ballast.perSeg[f.id] == null ? "belum lengkap" : num(ballast.perSeg[f.id]!)} />)}<p className="s2-note">Dari blok per alas di Layout, Perlengkapan atap. Sama dengan BoQ.</p></> : request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={0} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
           {n("ballastKg", "Berat per blok", "kg", 1, 0.1, 5000)}<div className="s2-form-2">{n("friction", "Koefisien gesek", "", 2, 0.01, 1.5)}{n("safety", "Faktor aman", "", 2, 1, 5)}</div>{t("ballastSource", "Sumber data ballast")}
           <div className="rz-three">{n("sds", "SDS", "g", 3, 0.001, 3)}{n("rp", "Rp", "", 2, 0.5, 12)}{n("ip", "Ip", "", 2, 1, 1.5)}</div>{t("seismicSource", "Sumber data gempa")}</div>
       </div>}

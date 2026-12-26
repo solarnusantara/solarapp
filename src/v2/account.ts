@@ -20,7 +20,7 @@ export const ROLES: Record<Role, { label: string; can: string }> = {
 let current: Account | null = null;
 const listeners = new Set<() => void>();
 export const getAccount = () => current;
-export const useAccount = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, getAccount);
+export const useAccount = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, getAccount, getAccount);
 export async function loadAccount(): Promise<void> {
   const next = await call("GET", "account").catch(() => null);
   if (next?.user) { current = next; listeners.forEach((f) => f()); }
@@ -41,6 +41,15 @@ export async function call(method: string, path: string, body?: unknown): Promis
 /** Staff always; an account from outside only when the server says so. */
 export const runsFullEngine = (a: Account | null, external: boolean) => !(a?.user.external ?? external) || !!a?.fullEngine;
 export const useFullEngine = () => runsFullEngine(useAccount(), getCurrentUser().accountType === "external");
+
+/** The role that counts for closing comments and issuing drawings. The page only knows the staff role, which makes everybody from outside a
+ *  viewer; they get the role they have in their own company, and somebody without a company owns what they make. Nothing may be done while the account loads. */
+export function projectRole(a: Account | null, staff: string, external: boolean): string {
+  if (!(a?.user.external ?? external)) return staff;
+  if (!a?.canWrite) return "viewer";
+  return a.role ?? "owner";
+}
+export const useProjectRole = () => projectRole(useAccount(), getCurrentUser().role, getCurrentUser().accountType === "external");
 
 /** What a client document carries as the sender. */
 export interface Brand { name: string; phone: string; email: string; website: string; address: string; about: string; logo: string | null }

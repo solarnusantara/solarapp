@@ -127,8 +127,8 @@ export function buildIsoScene(layout: SavedLayout | null | undefined, opts: IsoO
     { kind: "north", a: cam.project([g0E, g0N, 0]), b: cam.project([g0E, g1N, 0]) },
   ];
   const labels: IsoLabel[] = [
-    { text: "East", at: cam.project([g1E, g0N, 0]), anchor: "middle" },
-    { text: "North", at: cam.project([g0E, g1N, 0]), anchor: "middle" },
+    { text: "Timur", at: cam.project([g1E, g0N, 0]), anchor: "middle" },
+    { text: "Utara", at: cam.project([g0E, g1N, 0]), anchor: "middle" },
   ];
 
   const xs = [...gridLines.flat().map((q) => q[0]), ...polys.flatMap((q) => q.pts.map((r) => r[0]))];

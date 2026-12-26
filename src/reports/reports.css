@@ -62,7 +62,7 @@
 .prd-card { border: 1px solid #c3ccd6; border-radius: 3px; background: #fff; overflow: hidden; }
 .prd-card-head { background: #f3f7fb; padding: 5px 8px; font-size: 10.5px; border-bottom: 1px solid #d5dde6; display: flex; gap: 6px; align-items: center; }
 .prd-table { width: 100%; border-collapse: collapse; font-size: 8.8px; }
-.prd-table th, .prd-table td { padding: 4px 6px; border: 1px solid #dbe2ea; text-align: left; vertical-align: middle; }
+.prd-table th, .prd-table td { padding: 4px 6px; border: 1px solid #dbe2ea; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .prd-table th.k { background: #dde4ec; font-weight: 700; width: 34%; }
 .prd-table thead th { background: #dde4ec; font-weight: 700; }
 .prd-table tbody tr:nth-child(even) td { background: #eef3f8; }
@@ -71,7 +71,9 @@
 .prd-table td.sec { background: #dde4ec; font-weight: 700; width: 17%; }
 .prd-annual, .prd-monthly { table-layout: fixed; }
 .prd-annual .sec-h { width: 15%; }
-.prd-annual th:nth-child(3), .prd-annual th:nth-child(4) { width: 19%; }
+.prd-annual th.out { width: 23%; }
+.prd-annual th.dlt { width: 16%; }
+.rpt-sheet .prd-table td.num { white-space: nowrap; padding-left: 3px; padding-right: 3px; }
 .prd-monthly { font-size: 8.4px; }
 .prd-monthly th, .prd-monthly td { padding: 4px 4px; }
 .prd-monthly th:first-child { width: 15%; }

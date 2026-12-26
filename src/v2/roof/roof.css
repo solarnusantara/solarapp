@@ -1,0 +1,16 @@
+.rv-bar{position:absolute;top:8px;left:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-width:calc(100% - 16px);padding:3px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
+.sv2 .rv-bar>button{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:0;border-radius:6px;background:none;color:var(--text);font-size:13px;cursor:pointer;white-space:nowrap}
+.sv2 .rv-bar>button:hover{background:var(--panel-hover)}
+.sv2 .rv-bar>button[aria-selected="true"]{background:var(--border);font-weight:600}
+.rv-bar .s2-menu-btn{height:32px}
+.rv-note{position:absolute;top:56px;left:8px;z-index:5;display:flex;align-items:center;gap:10px;margin:0;padding:6px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px}
+.rv-compare{position:absolute;inset:56px 8px 8px;z-index:7;overflow:auto;padding:0 12px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel)}
+.rv-rename{display:flex;gap:4px;padding:4px}
+.s2-table tr.is-replaced td:not(:nth-child(3)){text-decoration:line-through;opacity:.65}
+/* Long names wrap, so every variant stays in view. */
+.rv-compare th,.rv-compare td{white-space:normal;overflow-wrap:anywhere}.rv-compare .s2-table{width:100%}
+.rv-roof{display:grid;gap:6px;border:1px solid var(--border);border-radius:8px;padding:8px}
+.rv-roof legend{font-weight:600;padding:0 4px}
+.rv-replaced{display:grid;gap:6px}
+.rv-replaced-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.rv-replaced-list label{display:flex;gap:8px;align-items:center;min-height:32px}

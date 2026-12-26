@@ -11,6 +11,7 @@ import type { Gap, SiteData, SiteKey } from "../siteData";
 import { surveyOf } from "../survey";
 import { Detail, mmText, type Box } from "./detailKit";
 import { notes } from "./frame";
+import { spacingProblems, spacingText } from "./spacing";
 import { Pen } from "./pen";
 
 export interface Draft { id: string; no: string; title: string; type: string; scale: null; missing: Gap[]; pen: Pen }
@@ -171,12 +172,53 @@ export function attachSheet(c: Ctx): Draft {
 }
 
 /** Inverters side by side on their wall or frame, with the free room the maker asks for, and one seen from the side. */
-export function inverterSheet(c: Ctx): Draft | null {
+export function inverterSheets(c: Ctx): Draft[] {
+  const sol = c.d.solution;
+  if (!sol) return [];
+  const pages = Math.ceil(sol.stringGroups.length / 4);
+  return [...Array.from({ length: pages }, (_, k) => inverterSheet(c, 4 * k)!), ...acdbSheet(c)];
+}
+/** The AC panel from the front and the side, once somebody has its size. */
+function acdbSheet(c: Ctx): Draft[] {
+  const s = c.site, sol = c.d.solution!;
+  if (![s.acdbWmm, s.acdbHmm, s.acdbDmm].some((v) => v !== undefined)) return [];
+  const W = s.acdbWmm ?? 0, H = s.acdbHmm ?? 0, D = s.acdbDmm ?? 0, mount = s.acdbMountMm ?? 0, front = s.acdbFrontMm ?? 0, high = mount + H + 300;
+  const p = new Pen();
+  const missing = needs(s, "Ukuran, tinggi pasang dan ruang kerja panel ACDB, dari pembuat panel", ["acdbWmm", "acdbHmm", "acdbDmm", "acdbMountMm", "acdbFrontMm"], "acdbSource");
+  const name = sol.acPanels.length > 1 ? "ACDB-1" : "ACDB";
+  // A box drawn to a size nobody gave would be read as real.
+  if (s.acdbWmm === undefined || s.acdbHmm === undefined || s.acdbDmm === undefined || s.acdbMountMm === undefined) {
+    p.box("BELUM_ADA", 120, 60, 90, 110);
+    p.text(165, 112, name, { h: 4, a: "m", b: true }); p.text(165, 120, "ukuran belum diisi", { h: 3, a: "m" });
+    const given = ([["lebar", s.acdbWmm], ["tinggi", s.acdbHmm], ["tebal", s.acdbDmm], ["tinggi pasang", s.acdbMountMm], ["ruang kerja", s.acdbFrontMm]] as const).filter(([, v]) => v !== undefined);
+    strip(p, [...(given.length ? [`Sudah diisi: ${given.map(([k, v]) => `${k} ${mmText(v)}`).join(", ")}.`] : []), "Elevasi digambar setelah lebar, tinggi, tebal dan tinggi pasang diisi.", source("Sumber data panel", s.acdbSource)], missing);
+    return [sheet("detail-acdb", "CV-003", "Elevasi panel ACDB", p, missing)];
+  }
+  const face = new Detail(p, { x: 21, y: 11, w: 139.5, h: 229 }, "Panel ACDB, tampak depan", { x: -250, y: -150, w: W + 500, h: high + 150 }, ["Panel ACDB", "Lantai"], { dimsBelow: 1 });
+  face.line("TANAH", [-250, 0], [W + 250, 0]); face.hatch("concrete", -250, -110, W + 500, 110);
+  face.rect("INVERTER", 0, mount, W, H, "#fff"); face.line("KOP_TIPIS", [W / 2, mount + 40], [W / 2, mount + H - 40]);
+  face.note(W / 2, mount + H * 0.8, name, "m");
+  face.item(W * 0.8, mount + H * 0.3); face.item(W + 150, 0);
+  face.dimX(0, W, -110, `lebar ${mmText(s.acdbWmm)}`); face.dimY(mount, mount + H, -40, `tinggi ${mmText(s.acdbHmm)}`); if (mount) face.dimY(0, mount, -40, mmText(s.acdbMountMm));
+  face.end();
+  const side = new Detail(p, { x: 160.5, y: 11, w: 139.5, h: 229 }, "Panel ACDB, tampak samping", { x: -120, y: -150, w: D + front + 220, h: high + 150 }, ["Dinding atau rangka", "Ruang kerja di depan panel"], { dimsBelow: 1, scale: face.scale });
+  side.line("TANAH", [-120, 0], [D + front + 100, 0]); side.hatch("concrete", -120, -110, D + front + 220, 110);
+  side.rect("SEGMEN", -80, 0, 80, mount + H + 200); side.hatch("concrete", -80, 0, 80, mount + H + 200);
+  side.rect("INVERTER", 0, mount, D, H, "#fff"); if (front) side.rect("BELUM_ADA", D, 0, front, mount + H);
+  side.item(-40, H / 3); side.item(D + front / 2, mount + H / 2);
+  side.dimX(0, D, -110, `tebal ${mmText(s.acdbDmm)}`); if (front) side.dimX(D, D + front, -110, mmText(s.acdbFrontMm));
+  side.end();
+  strip(p, [...(sol.acPanels.length > 1 ? [`${num(sol.acPanels.length)} panel ACDB, dipasang sama.`] : []), "Garis putus-putus adalah ruang kerja. Tidak boleh ada benda lain di dalamnya.", source("Sumber data panel", s.acdbSource)], missing);
+  return [sheet("detail-acdb", "CV-003", "Elevasi panel ACDB", p, missing)];
+}
+
+/** Inverters side by side on their wall or frame, four to a sheet. */
+export function inverterSheet(c: Ctx, from = 0): Draft | null {
   const sol = c.d.solution, s = c.site;
   if (!sol) return null;
   const spec = sol.inverter, W = s.invWmm ?? spec.dimensionsMm?.[0] ?? null, H = s.invHmm ?? spec.dimensionsMm?.[1] ?? null, D = s.invDmm ?? spec.dimensionsMm?.[2] ?? null;
   const w = W ?? 500, h = H ?? 600, dp = D ?? 250, side = s.invSideMm ?? 100, top = s.invTopMm ?? 300, bottom = s.invBottomMm ?? 300, mount = s.invMountMm ?? 800;
-  const count = sol.inverterCount + sol.secondaryInverterCount, shown = Math.min(count, 4), pitch = w + 2 * side, frame = roofKitOf(c.layout).inverterMount !== "wall";
+  const count = sol.stringGroups.length, shown = Math.min(count - from, 4), pitch = w + 2 * side, frame = roofKitOf(c.layout).inverterMount !== "wall";
   const p = new Pen(), place = frame ? "rangka" : "dinding", total = shown * pitch + 500, high = mount + h + top + 250;
   const front = new Detail(p, { x: 21, y: 11, w: 189, h: 229 }, `Tampak depan inverter di ${place}`, { x: -250, y: -150, w: total, h: high + 150 },
     [`Inverter ${spec.manufacturer} ${spec.model}`, `Ruang bebas: samping ${mmText(s.invSideMm)}, atas ${mmText(s.invTopMm)}, bawah ${mmText(s.invBottomMm)}`, frame ? `Rangka baja: ${s.invWall || "jenis belum ada"}` : `Dinding: ${s.invWall || "jenis belum ada"}`, "Lantai"], { dimsBelow: 2 });
@@ -190,7 +232,7 @@ export function inverterSheet(c: Ctx): Draft | null {
     front.rect("BELUM_ADA", x - side, mount - bottom, w + 2 * side, h + bottom + top);
     front.rect("INVERTER", x, mount, w, h, "#fff"); front.rect("KOP_TIPIS", x + w * 0.2, mount + h * 0.62, w * 0.6, h * 0.2);
     for (const u of [0.2, 0.4, 0.6, 0.8]) front.circle("RANGKA", x + w * u, mount + 30, 18);
-    front.note(x + w / 2, mount + h * 0.45, `INV-${i + 1}`, "m");
+    front.note(x + w / 2, mount + h * 0.45, `INV-${from + i + 1}`, "m");
   }
   front.item(side + w * 0.85, mount + h * 0.9); front.item(pitch * shown - side / 2, mount + h + top * 0.6); front.item(pitch * shown, mount + h / 2); front.item(total - 300, 0);
   front.dimX(side, side + w, -110, `lebar ${mmText(W)}`); front.dimX(0, side, -110, `${mmText(s.invSideMm)}`, 1);
@@ -208,15 +250,15 @@ export function inverterSheet(c: Ctx): Draft | null {
     ...needs(s, "Ruang bebas, tinggi pasang dan batas miring inverter, dari manualnya", ["invSideMm", "invTopMm", "invBottomMm", "invMountMm", "invTiltDeg"], "invSource"),
     ...needs(s, "Jenis dinding atau rangka tempat inverter", ["invWall"]),
   ];
-  const pins = c.plan.inverters, need = W !== null && s.invSideMm !== undefined ? W + s.invSideMm : null;
-  const tight = need === null ? [] : pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < need).map((b) => `${a.label} dan ${b.label}`));
+  const tight = from ? [] : spacingProblems(c.d, c.plan.inverters);
   strip(p, [
-    ...(tight.length ? [`PERHATIAN: ruang bebas bertumpuk di denah, ${tight.slice(0, 4).join("; ")}${tight.length > 4 ? ` dan ${tight.length - 4} pasang lain` : ""}. Jarak antar inverter minimal ${num(need!)} mm.`] : []),
-    ...(count > shown ? [`Digambar ${shown} dari ${count} inverter; yang lain dipasang sama.`] : []),
-    ...(sol.secondaryInverterCount ? ["Ukuran mengikuti inverter utama."] : []),
+    ...(tight.length ? [`PERHATIAN: ${spacingText(tight)}.`] : []),
+    ...(count > shown ? [`Lembar ini INV-${from + 1} sampai INV-${from + shown} dari ${count} inverter.`] : []),
+    ...(sol.secondaryInverterCount || sol.others?.length ? ["Ukuran badan digambar mengikuti inverter utama."] : []),
     "Garis putus-putus adalah ruang bebas. Tidak boleh ada benda lain di dalamnya.", ...(s.invWmm || !spec.dimensionsMm ? [] : ["Ukuran badan inverter dari katalog."]), source("Sumber data inverter", s.invSource),
   ], missing);
-  return sheet("detail-inverter", "CV-001", "Elevasi pemasangan inverter", p, missing);
+  const n = from / 4 + 1;
+  return sheet(`detail-inverter${n > 1 ? `-${n}` : ""}`, `CV-001${n > 1 ? `-${n}` : ""}`, "Elevasi pemasangan inverter", p, missing);
 }
 
 /** Tray support, walkway, lifeline anchor and equipment pad: only those the project has. */
@@ -227,7 +269,7 @@ export function supportSheets(c: Ctx): Draft[] {
     const w = s.trayWmm ?? roofKitOf(c.layout).trayMm ?? 200, h = s.trayHmm ?? 50, span = s.traySpanM ? s.traySpanM * 1000 : 1500;
     cells.push({
       missing: [...needs(s, "Ukuran tray, dari survey", ["trayWmm", "trayHmm"]), ...needs(s, "Jarak penyangga, panjang batang dan sambungan muai tray, dari katalognya", ["traySpanM", "trayLenM", "trayRunM"], "traySource")],
-      notes: [source("Sumber data tray", s.traySource), `Sambungan muai tiap paling jauh ${s.trayRunM ? `${num(s.trayRunM, 1)} m` : "belum ada"}.`],
+      notes: [source("Sumber data tray", s.traySource), `Sambungan muai tiap paling jauh ${s.trayRunM ? `${num(s.trayRunM, 1)} m` : "belum ada"}.`, ...(s.traySpliceExtra ? [`Penyangga tambahan di tiap sambungan batang: ${num(s.traySpliceExtra)}.`] : [])],
       draw: (p, box) => {
         const d = new Detail(p, box, "Penyangga tray, potongan", { x: -w * 0.3, y: -110, w: w * 1.6, h: 110 + h + 40 }, ["Tray kabel dan tutup", "Kabel", "Profil penumpu", "Kaki penyangga", "Alas karet di atap"], { dimsBelow: 1 });
         d.line("SEGMEN", [-w * 0.3, -90], [w * 1.3, -90]);

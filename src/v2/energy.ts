@@ -102,7 +102,7 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
       ...(sim.ghiKwhM2 > 0 ? [{ key: "poa", label: "Kemiringan bidang modul", deltaPct: (sim.poaKwhM2 / sim.ghiKwhM2 - 1) * 100, source: "Simulasi per jam", assumed: false }] : []),
       line("iam", "Pantulan kaca (IAM)", l.iamPct, "Simulasi per jam"),
       fromCond("soiling", "Debu", l.soilingPct, "soilingFlatPct"),
-      shaded ? line("shading", "Bayangan", l.shadingPct, "Dari penghalang di layout") : fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
+      shaded ? line("shading", "Bayangan", l.shadingPct, "Dari penghalang, parapet dan baris di depan") : fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
       line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
       fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
       fromCond("lid", "Penurunan awal modul (LID)", l.lidPct, "lidLossPct"),

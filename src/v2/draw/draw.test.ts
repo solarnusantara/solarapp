@@ -8,9 +8,9 @@ import { drawPlan, planView } from "../cad/plan";
 import { fill, rectOf } from "../draft";
 import { layoutDxf, planOf } from "../drawings";
 import { emit, worldOf } from "./emit";
-import { offsetPath, nearestOn, edges, dist } from "./geom";
+import { offsetPath, nearestOn, edges, dist, signedArea } from "./geom";
 import { dragGrip, gripsOf } from "./grips";
-import { dimGeom } from "./items";
+import { dimGeom, outlineOf } from "./items";
 import { patchDrawing, readDrawing, type Obj, type Pt, type Ref, type World } from "./model";
 import { transform, erase } from "./ops";
 import { Index, SNAPS, type SnapKind } from "./snap";
@@ -51,7 +51,7 @@ describe("menggambar", () => {
     expect(dxf).toContain("10\r\n13000\r\n20\r\n3000");
   });
   it("proyek lama tanpa gambar tetap kosong, dan isian rusak diabaikan", () => {
-    expect(readDrawing({ segments: [] })).toEqual({ drawObjects: {}, drawLayers: {}, drawBlocks: {} });
+    expect(readDrawing({ segments: [] })).toEqual({ drawObjects: {}, drawLayers: {}, drawBlocks: {}, drawStyles: {} });
     expect(readDrawing({ drawObjects: { a: { id: "a", layer: "0", t: "circle", c: { x: 0, y: 0 }, r: -1 }, b: null, c: { id: "lain" } }, drawLayers: 5 }).drawObjects).toEqual({});
   });
   it("A02 persegi dari ukuran 12x6, bukan area modul", () => {
@@ -123,8 +123,11 @@ describe("mengubah", () => {
     // A line at 30 degrees brought to level.
     const b = run(withObjs(line("a", [0, 0], [866, -500])), "rotate", [pt(0, 0), say("r"), pt(0, 0), pt(866, -500), say("0")], [{ k: "o", id: "a" }]);
     expect((b.objs[0] as any).pts[1].y).toBeCloseTo(0, 0);
-    const no = run({ ...empty(), obstacles: [obstacle] }, "rotate", [pt(0, 0), say("17,5")], [{ k: "b", id: "1" }]);
-    expect(no.errors[0]).toMatch(/kelipatan 90/);
+    // An obstacle turned off the square keeps its true corners and area as a free shape.
+    const turned17 = run({ ...empty(), obstacles: [obstacle] }, "rotate", [pt(1000, 1000), say("17,5")], [{ k: "b", id: "1" }]).w, ring = outlineOf(turned17, { k: "b", id: "1" })!;
+    const want = [[1000, 1000], [1000 + 2000 * Math.cos(17.5 * Math.PI / 180), 1000 - 2000 * Math.sin(17.5 * Math.PI / 180)]];
+    want.forEach(([x, y]) => expect(ring.some((q) => Math.hypot(q.x - x, q.y - y) < 1)).toBe(true));
+    expect(Math.abs(signedArea(ring)) / 1e6).toBeCloseTo(2, 2);
     const yes = run({ ...empty(), obstacles: [obstacle] }, "rotate", [pt(1000, 1000), say("-90")], [{ k: "b", id: "1" }]);
     expect(yes.w.obstacles[0]).toMatchObject({ x: 0, y: 1000, w: 1000, h: 2000 });
   });

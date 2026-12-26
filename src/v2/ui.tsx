@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
+import { reveal } from "./reveal";
 import type { Warning } from "./warnings";
 import type { ModuleId } from "./steps";
 
@@ -27,6 +28,11 @@ export const Card = ({ label, value, unit, note }: { label: string; value: React
 
 export const Section = ({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) => (
   <section className="s2-section"><header><h2>{title}</h2>{end}</header>{children}</section>
+);
+
+/** A section for things not every project needs: closed it still says what is set in it, and it opens by itself when something is wrong. */
+export const Fold = ({ title, state, alert, warn = alert, children }: { title: string; state?: string; alert?: boolean; /** Coloured, but left closed. */ warn?: boolean; children: ReactNode }) => (
+  <details className="s2-section s2-fold" open={alert || undefined}><summary><h2>{title}</h2>{state && <span className={warn ? "is-warn" : undefined}>{state}</span>}<ChevronDown size={14} aria-hidden="true" /></summary>{children}</details>
 );
 
 export const Row = ({ label, value, tone }: { label: ReactNode; value: ReactNode; tone?: Tone }) => (
@@ -63,7 +69,7 @@ export function WarningList({ items, go, title = "Perlu data" }: { items: Warnin
         {items.map((w) => (
           <li key={w.id}>
             <TriangleAlert size={14} aria-hidden="true" />
-            <div><b>{w.title}</b><p>{w.body}</p>{w.action && <button type="button" className="s2-link" onClick={() => go(w.action!.to)}>{w.action.label}</button>}</div>
+            <div><b>{w.title}</b><p>{w.body}</p>{w.action && <button type="button" className="s2-link" onClick={() => { go(w.action!.to); if (w.action!.at) void reveal(w.action!); }}>{w.action.label}</button>}</div>
           </li>
         ))}
       </ul>

@@ -7,6 +7,7 @@ import { takeoffOf } from "./ground";
 import { mountingInputs, type Takeoff } from "./mounting";
 import { roofKitOf, roofLinesOf, lengthM, pointsAlong } from "./roofKit";
 import { zoneInputs } from "./roofZones.data";
+import { deadLoad } from "./roof/deadLoad";
 
 export interface PartLine { id: string; category: string; description: string; specification: string; unit: string; quantity: number | null; from: string }
 
@@ -30,7 +31,8 @@ export function mountingParts(d: StudioDesign, layout: SavedLayout | null, t: Ta
   const lines = roofLinesOf(layout), tray = lines.filter((l) => l.kind === "tray");
   if (tray.length) {
     const kit = roofKitOf(layout), drop = kit.trayDropM ?? 0, run = tray.reduce((n, l) => n + lengthM(l), 0);
-    add("tray-support", "Cable Tray", "Penyangga tray", s.traySource ?? "", "pcs", s.traySpanM ? tray.reduce((n, l) => n + pointsAlong(l, s.traySpanM!), 0) + Math.ceil(drop / s.traySpanM) : null, s.traySpanM ? `Tiap paling jauh ${num(s.traySpanM, 2)} m, di ujung dan belokan` : "Isi jarak penyangga di Data lapangan");
+    const joints = s.trayLenM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayLenM! - 1e-9) - 1), 0) : 0, extra = joints * (s.traySpliceExtra ?? 0);
+    add("tray-support", "Cable Tray", "Penyangga tray", s.traySource ?? "", "pcs", s.traySpanM ? tray.reduce((n, l) => n + pointsAlong(l, s.traySpanM!), 0) + Math.ceil(drop / s.traySpanM) + extra : null, s.traySpanM ? `Tiap paling jauh ${num(s.traySpanM, 2)} m, di ujung dan belokan${extra ? `, ditambah ${num(extra)} di sambungan` : ""}` : "Isi jarak penyangga di Data lapangan");
     add("tray-splice", "Cable Tray", "Pelat sambung tray, pasang", "", "set", s.trayLenM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayLenM! - 1e-9) - 1), 0) : null, s.trayLenM ? `Batang ${num(s.trayLenM, 2)} m, ${num(run, 1)} m jalur` : "Isi panjang batang tray di Data lapangan");
     add("tray-expand", "Cable Tray", "Sambungan muai tray", "", "set", s.trayRunM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayRunM! - 1e-9) - 1), 0) : null, s.trayRunM ? `Tiap paling jauh ${num(s.trayRunM, 1)} m` : "Isi batas tray menerus di Data lapangan");
   }
@@ -49,11 +51,11 @@ const G = 9.80665;
 export function loadNotes(d: StudioDesign, layout: SavedLayout | null, moduleKg: number | null): string[] {
   const i = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, i), s = d.site, z = zoneInputs(layout), out: string[] = [];
   const clamps = s.clampKg ? s.clampKg * (t.midClamps + t.endClamps) : null, supports = s.supportKg && t.supports ? s.supportKg * t.supports : null;
-  const ballast = z.ballastKg ? z.ballastKg * Object.values(z.blocks).reduce<number>((n, b) => n + (b ?? 0), 0) : 0;
+  const ballast = deadLoad(d, layout).parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);
   const extra = (clamps ?? 0) + (supports ?? 0) + ballast;
   if (extra) {
     const parts = [clamps === null ? null : `clamp ${num(clamps)} kg`, supports === null ? null : `dudukan ${num(supports)} kg`, ballast ? `pemberat ${num(ballast)} kg` : null].filter(Boolean).join(", ");
-    out.push(`Tambahan di luar tabel: ${parts}, jumlah ${num((extra * G) / 1000, 2)} kN.`);
+    out.push(`Tambahan, sudah masuk beban mati di tabel: ${parts}, jumlah ${num((extra * G) / 1000, 2)} kN.`);
     if (moduleKg !== null && i.railKgPerM && clamps !== null && supports !== null) {
       const total = ((moduleKg * d.modules + i.railKgPerM * t.railM + extra) * G) / 1000, area = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
       out.push(`Total modul, ${d.ground ? "gording" : "rel"} dan tambahan: ${num(total, 2)} kN, ${num(total / area, 3)} kN/m²${t.supports ? `, rata-rata ${num(total / t.supports, 3)} kN per titik` : ""}.`);

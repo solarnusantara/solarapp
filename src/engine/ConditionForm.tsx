@@ -11,6 +11,9 @@ import {
 import type { ConditionSet, CustomLoss, OptionalDerate } from "./types";
 import type { WiringBasis } from "./types/OptionalDerate";
 import type { EngineInputs } from "./types/local";
+import { modelLabel, paramLabel } from "../reports/labels";
+
+const named = (keys: string[]): Record<string, string> => Object.fromEntries(keys.map((k) => [k, modelLabel(k)]));
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -127,14 +130,14 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
     try {
       const d = await getConditionDefaults(projectHelioId);
       setCs({ ...d.params, weather: cs.weather, module_characterization_id: cs.module_characterization_id, inverter_characterization_id: cs.inverter_characterization_id });
-      preset(); setUnsupported([]); setNeedsInput([]); setPresetNote("Preset: Standar Bawaan (condition-sets/defaults dari engine)");
+      preset(); setUnsupported([]); setNeedsInput([]); setPresetNote("Asumsi: nilai bawaan mesin hitung");
     } catch (e) { setMsg(verbatimError(e)); }
   };
   const pvsyst = () => {
     const r = applyPvsystPreset(cs);
     preset(); setCs(r.params); setUnsupported(r.unsupported); setNeedsInput(r.needsInput);
     onEngineInputs({ uncertainty: r.uncertainty });
-    setPresetNote(`Preset: ${r.source}`);
+    setPresetNote(`Asumsi: ${r.source}`);
   };
 
   const unc = engineInputs.uncertainty ?? { horizon_years: 1, combination: "rss" as const, components: [] };
@@ -146,9 +149,9 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <button className="secondary-button" onClick={() => void defaults()} disabled={!projectHelioId}>Preset Bawaan</button>
+        <button className="secondary-button" onClick={() => void defaults()} disabled={!projectHelioId}>Pakai nilai bawaan</button>
         <button className="secondary-button" onClick={pvsyst}>{PVSYST_PRESET_LABEL}</button>
-        {(dirty === "preset" || errs.length > 0) && <button className="primary-button" onClick={() => save(cs)} disabled={busy}>{dirty === "preset" ? "Pakai preset ini" : "Simpan asumsi"}</button>}
+        {(dirty === "preset" || errs.length > 0) && <button className="primary-button" onClick={() => save(cs)} disabled={busy}>{dirty === "preset" ? "Pakai asumsi ini" : "Simpan asumsi"}</button>}
         {presetNote && <span style={{ fontSize: 12 }}>{presetNote} (belum disimpan)</span>}
       </div>
       {msg && <div style={{ fontSize: 12, marginTop: 6 }}>{msg}</div>}
@@ -163,11 +166,11 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
 
       <div style={sec}><b>Irradiansi</b>
         <div style={grid}>
-          <Sel label="Transposisi" value={cs.transposition} options={["perez", "hay_davies", "isotropic"]} onChange={(v) => set({ transposition: v })} />
-          <Sel label="Dekomposisi" value={cs.decomposition} options={["dirint", "erbs"]} onChange={(v) => set({ decomposition: v })} />
-          <Sel label="Lokasi sudut matahari" value={cs.solar_angle_location} options={["project", "weather"]} onChange={(v) => set({ solar_angle_location: v })} />
-          <Sel label="Model IAM" value={cs.iam} options={["physical", "ashrae", "martin_ruiz", "pan_profile"]} onChange={(v) => set({ iam: v })} />
-          <Sel label="IAM difus" value={cs.iam_diffuse} options={["no_loss", "marion"]} onChange={(v) => set({ iam_diffuse: v })} />
+          <Sel label="Transposisi" value={cs.transposition} options={["perez", "hay_davies", "isotropic"]} labels={named(["perez", "hay_davies", "isotropic"])} onChange={(v) => set({ transposition: v })} />
+          <Sel label="Dekomposisi" value={cs.decomposition} options={["dirint", "erbs"]} labels={named(["dirint", "erbs"])} onChange={(v) => set({ decomposition: v })} />
+          <Sel label="Lokasi sudut matahari" value={cs.solar_angle_location} options={["project", "weather"]} labels={{ project: "Koordinat proyek", weather: "Koordinat data cuaca" }} onChange={(v) => set({ solar_angle_location: v })} />
+          <Sel label="Model IAM" value={cs.iam} options={["physical", "ashrae", "martin_ruiz", "pan_profile"]} labels={named(["physical", "ashrae", "martin_ruiz", "pan_profile"])} onChange={(v) => set({ iam: v })} />
+          <Sel label="IAM difus" value={cs.iam_diffuse} options={["no_loss", "marion"]} labels={{ no_loss: "Tanpa rugi", marion: "Marion" }} onChange={(v) => set({ iam_diffuse: v })} />
           <Num label="ASHRAE b0 (bila iam=ashrae)" value={cs.iam_b0} onChange={(v) => set({ iam_b0: v })} />
           <Num label="Martin-Ruiz a_r (bila iam=martin_ruiz)" value={cs.iam_a_r} onChange={(v) => set({ iam_a_r: v })} />
         </div>
@@ -181,13 +184,13 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
 
       <div style={sec}><b>Suhu sel</b>
         <div style={grid}>
-          <Sel label="Model suhu" value={tm.model} options={["sapm", "faiman", "pvsyst", "noct_sam"]} labels={{ sapm: "Sandia (SAPM)", faiman: "Faiman", pvsyst: "Uc/Uv Thermal (IEC)", noct_sam: "NOCT (SAM)" }} onChange={(m) => {
+          <Sel label="Model suhu" value={tm.model} options={["sapm", "faiman", "pvsyst", "noct_sam"]} labels={named(["sapm", "faiman", "pvsyst", "noct_sam"])} onChange={(m) => {
             if (m === tm.model) return;
             const z = NaN;
             set({ temperature_model: m === "sapm" ? { model: "sapm", a: z, b: z, delta_t: z } : m === "faiman" ? { model: "faiman", u0: z, u1: z } : m === "pvsyst" ? { model: "pvsyst", u_c: z, u_v: z, alpha_absorption: z, module_efficiency: z } : { model: "noct_sam", noct_c: z, module_efficiency: z, transmittance_absorptance: z, array_height: z, mount_standoff_in: z } });
           }} />
           {Object.entries(tm).filter(([k]) => k !== "model").map(([k, v]) => (
-            <Num key={k} label={k} value={typeof v === "number" && Number.isFinite(v) ? v : null} onChange={(n) => set({ temperature_model: { ...tm, [k]: n ?? NaN } as ConditionSet["temperature_model"] })} />
+            <Num key={k} label={paramLabel(k)} value={typeof v === "number" && Number.isFinite(v) ? v : null} onChange={(n) => set({ temperature_model: { ...tm, [k]: n ?? NaN } as ConditionSet["temperature_model"] })} />
           ))}
           <Num label="Koef. suhu Pmax (%/°C), kosong = dari karakterisasi" value={cs.module_temp_coeff_p_max_pct_per_c} onChange={(v) => set({ module_temp_coeff_p_max_pct_per_c: v })} />
         </div>
@@ -214,26 +217,26 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
           <Num label="Degradasi tahun pertama (%)" value={cs.degradation.first_year_pct} onChange={(v) => set({ degradation: { ...cs.degradation, first_year_pct: v ?? NaN } })} />
           <Num label="Degradasi tahunan (%/tahun)" value={cs.degradation.annual_rate_pct} onChange={(v) => set({ degradation: { ...cs.degradation, annual_rate_pct: v ?? NaN } })} />
           <Num label="Porsi tegangan degradasi (%)" value={cs.degradation.voltage_share_pct} onChange={(v) => set({ degradation: { ...cs.degradation, voltage_share_pct: v ?? NaN } })} />
-          <Sel label="Ketersediaan" value={cs.availability.mode} options={["not_applied", "annual", "monthly"]} onChange={(m) => set({ availability: m === "not_applied" ? { mode: "not_applied" } : m === "annual" ? { mode: "annual", pct: 0 } : { mode: "monthly", pct: Array(12).fill(0) as never } })} />
-          {cs.availability.mode === "annual" && <Num label="Unavailability tahunan (%)" value={cs.availability.pct} onChange={(v) => set({ availability: { mode: "annual", pct: v ?? NaN } })} />}
+          <Sel label="Ketersediaan" value={cs.availability.mode} options={["not_applied", "annual", "monthly"]} labels={{ not_applied: "Tidak diterapkan", annual: "Tahunan", monthly: "Bulanan" }} onChange={(m) => set({ availability: m === "not_applied" ? { mode: "not_applied" } : m === "annual" ? { mode: "annual", pct: 0 } : { mode: "monthly", pct: Array(12).fill(0) as never } })} />
+          {cs.availability.mode === "annual" && <Num label="Tidak tersedia setahun (%)" value={cs.availability.pct} onChange={(v) => set({ availability: { mode: "annual", pct: v ?? NaN } })} />}
         </div>
-        {cs.availability.mode === "monthly" && <Months12 label="Unavailability per bulan (%)" values={cs.availability.pct} onChange={(v) => set({ availability: { mode: "monthly", pct: v as never } })} />}
+        {cs.availability.mode === "monthly" && <Months12 label="Tidak tersedia per bulan (%)" values={cs.availability.pct} onChange={(v) => set({ availability: { mode: "monthly", pct: v as never } })} />}
       </div>
 
-      <div style={sec}><b>Loss kustom</b> (maks {MAX_CUSTOM_LOSSES}; mis. kualitas modul)
+      <div style={sec}><b>Rugi tambahan</b> (maks {MAX_CUSTOM_LOSSES}; mis. kualitas modul)
         {cs.custom_losses.map((c, i) => (
           <div key={i} style={{ marginTop: 8, borderTop: "1px dashed #233527", paddingTop: 6 }}>
             <div style={grid}>
               <label style={{ fontSize: 12, display: "grid", gap: 2 }}>Nama<input style={inp} value={c.name} onChange={(e) => setLoss(i, { name: e.target.value })} /></label>
               <label style={{ fontSize: 12, display: "grid", gap: 2 }}>Keterangan / sumber<input style={inp} value={c.description} onChange={(e) => setLoss(i, { description: e.target.value })} /></label>
-              <Sel label="Tahap" value={c.stage} options={["irradiance", "dc", "ac"]} onChange={(v) => setLoss(i, { stage: v })} />
+              <Sel label="Tahap" value={c.stage} options={["irradiance", "dc", "ac"]} labels={{ irradiance: "Iradiasi", dc: "DC", ac: "AC" }} onChange={(v) => setLoss(i, { stage: v })} />
             </div>
             <Months12 label="Persen per bulan" values={c.monthly_pct} onChange={(v) => setLoss(i, { monthly_pct: v as CustomLoss["monthly_pct"] })} />
             <button className="secondary-button" style={{ marginTop: 4 }} onClick={() => set({ custom_losses: cs.custom_losses.filter((_, j) => j !== i) })}>Hapus</button>
           </div>
         ))}
         {cs.custom_losses.length < MAX_CUSTOM_LOSSES && (
-          <button className="secondary-button" style={{ marginTop: 8 }} onClick={() => set({ custom_losses: [...cs.custom_losses, { name: "", description: "", stage: "dc", monthly_pct: Array(12).fill(0) as CustomLoss["monthly_pct"] }] })}>+ Tambah loss</button>
+          <button className="secondary-button" style={{ marginTop: 8 }} onClick={() => set({ custom_losses: [...cs.custom_losses, { name: "", description: "", stage: "dc", monthly_pct: Array(12).fill(0) as CustomLoss["monthly_pct"] }] })}>+ Tambah rugi</button>
         )}
       </div>
 
@@ -244,7 +247,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
       <div style={sec}><b>Ketidakpastian (P50–P90)</b>
         <div style={grid}>
           <Num label="Horizon (tahun)" value={unc.horizon_years} onChange={(v) => onEngineInputs({ uncertainty: { ...unc, horizon_years: v ?? 1 } })} />
-          <Sel label="Penggabungan" value={unc.combination} options={["rss", "linear"]} onChange={(v) => onEngineInputs({ uncertainty: { ...unc, combination: v } })} />
+          <Sel label="Penggabungan" value={unc.combination} options={["rss", "linear"]} labels={{ rss: "Akar jumlah kuadrat", linear: "Dijumlahkan" }} onChange={(v) => onEngineInputs({ uncertainty: { ...unc, combination: v } })} />
         </div>
         {p90Status && p90Status !== "ready" && (
           <div role="alert" style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>Status P90 SolarApp: <b>{p90Status}</b>{p90Status === "needs_uncertainty_inputs" ? " - isi sigma dan sumber untuk ke-10 komponen di bawah." : ""}</div>
@@ -258,7 +261,7 @@ export default function ConditionForm({ projectHelioId, conditionSetId, engineIn
               setUnc([...unc.components.filter((c) => c.key !== k), { key: k, sigma_pct: row?.sigma_pct ?? null, source: row?.source ?? "", ...patch }]);
             return (
               <div key={k} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 1fr) 90px 2fr", gap: 6, alignItems: "end", borderLeft: missing ? "3px solid #f59e0b" : "3px solid transparent", paddingLeft: 6 }}>
-                <span style={{ fontSize: 12 }}>{label} <code style={{ opacity: 0.6 }}>{k}</code></span>
+                <span style={{ fontSize: 12 }}>{label}</span>
                 <Num label="σ (%)" value={row?.sigma_pct ?? null} onChange={(v) => upd({ sigma_pct: v })} />
                 <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Sumber
                   <input style={inp} value={row?.source ?? ""} onChange={(e) => upd({ source: e.target.value })} /></label>
