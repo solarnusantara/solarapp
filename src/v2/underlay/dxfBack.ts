@@ -1,13 +1,23 @@
 // An exported layout DXF comes back after somebody else edited it. Obstacles, walkways and areas are found
-// again by their outlines, the differences listed, and the chosen ones applied to the design.
-import type { DxfDrawing } from "../dxf";
+// again by their outlines, modules and drawn objects by their shapes; the differences are listed and the
+// chosen ones applied to the design.
+import { parseDxf, type DxfDrawing } from "../dxf";
+import { layoutDxf, type LayoutParts } from "../drawings";
+import { newId as drawId } from "../draw/model";
+import { transform } from "../draw/ops";
+import type { Layer, Obj, World } from "../draw/model";
+import { boxOf, compareDraw, compareModules, NEAR, near, sameRing, shapesOf, type DrawChange, type ModuleChange, type ModuleSegment } from "./dxfBackDraw";
 import { grow, outlineOf, shapeFrom, type Pt, type Shaped } from "../../pv/shape";
 import { corners, type TurnedBox } from "../../pv/turned";
 
 export interface Box extends Shaped { id: number | string; label?: string; visible?: boolean }
-export interface Parts { obstacles: Box[]; walkways: Box[]; segments: Array<{ id: string; name: string; visible?: boolean; polygon: Pt[]; panels: TurnedBox[] }> }
+export interface Parts {
+  obstacles: Box[]; walkways: Box[]; segments: ModuleSegment[];
+  /** The free drawing, and the export of everything else: what else to compare. */
+  draw?: World; exported?: LayoutParts;
+}
 export type Kind = "obstacle" | "walkway" | "area";
-export interface Change {
+export interface RoofChange {
   key: string; kind: Kind; how: "moved" | "reshaped" | "added" | "removed";
   name: string; id?: number | string;
   was?: Pt[]; now?: Pt[];
@@ -15,21 +25,11 @@ export interface Change {
   round?: boolean;
   dx: number; dy: number;
 }
+export type Change = RoofChange | DrawChange | ModuleChange;
 export interface Found { changes: Change[]; same: number; /** What differs but is not applied from here. */ notes: string[] }
 
 const LAYER: Record<Kind, string> = { obstacle: "PENGHALANG", walkway: "JALUR_JALAN", area: "SEGMEN" };
-/** Closer than this is the same point: the export rounds to 0.001 mm, other programs may round more. */
-const NEAR = 2;
-
 interface Ring { pts: Pt[]; round?: boolean; used?: boolean }
-const boxOf = (p: Pt[]) => {
-  const x = Math.min(...p.map((q) => q.x)), y = Math.min(...p.map((q) => q.y));
-  const w = Math.max(...p.map((q) => q.x)) - x, h = Math.max(...p.map((q) => q.y)) - y;
-  return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
-};
-const near = (a: Pt, b: Pt) => Math.abs(a.x - b.x) <= NEAR && Math.abs(a.y - b.y) <= NEAR;
-/** The same outline, wherever it starts and whichever way it runs. */
-const sameRing = (a: Pt[], b: Pt[]) => a.every((p) => b.some((q) => near(p, q))) && b.every((q) => a.some((p) => near(p, q)));
 
 /** Closed outlines of one layer. Lines that another program has taken apart are joined end to end. */
 export function ringsOf(d: DxfDrawing, layer: string): Ring[] {
@@ -73,7 +73,7 @@ export function compare(d: DxfDrawing, now: Parts): Found {
     area: shown(now.segments).filter((s) => s.polygon.length > 2).map((s) => ({ id: s.id, name: s.name.split(" (")[0], pts: s.polygon })),
   };
   if (!Object.values(LAYER).some((l) => d.paths.some((p) => p.layer.toUpperCase() === l))) throw new Error("Berkas ini bukan ekspor layout: layer SEGMEN, PENGHALANG, dan JALUR_JALAN tidak ada. Ekspor DXF dari sini, edit, lalu masukkan lagi.");
-  const changes: Change[] = [];
+  const changes: RoofChange[] = [];
   let same = 0;
   for (const kind of ["obstacle", "walkway", "area"] as Kind[]) {
     let rings = ringsOf(d, LAYER[kind]);
@@ -98,29 +98,36 @@ export function compare(d: DxfDrawing, now: Parts): Found {
     for (const m of left) changes.push({ key: `${kind}-${m.id}`, kind, how: "removed", name: m.name, id: m.id, was: m.pts, dx: 0, dy: 0 });
     rings.filter((r) => !r.used).forEach((r, i) => changes.push({ key: `${kind}-baru-${i}`, kind, how: "added", name: kind === "obstacle" ? "Penghalang baru" : kind === "walkway" ? "Jalur baru" : "Area baru", now: r.pts, round: r.round, dx: 0, dy: 0 }));
   }
-  const notes: string[] = [];
-  const modules = shown(now.segments).flatMap((s) => s.panels), theirs = ringsOf(d, "PV_MODUL");
-  if (modules.length || theirs.length) {
-    const at = new Set(theirs.map((r) => { const b = boxOf(r.pts); return `${Math.round(b.cx / 20)},${Math.round(b.cy / 20)}`; }));
-    const gone = modules.filter((m) => { const b = boxOf(corners(m)); return ![-1, 0, 1].some((i) => [-1, 0, 1].some((j) => at.has(`${Math.round(b.cx / 20) + i},${Math.round(b.cy / 20) + j}`))); }).length;
-    if (gone || theirs.length !== modules.length) notes.push(`Modul di DXF berbeda (${gone} dipindah atau dihapus, ${theirs.length} di berkas, ${modules.length} di layout). Modul tidak diubah dari sini.`);
+  const theirs = shapesOf(d), notes: string[] = [];
+  const all: Change[] = [...changes, ...compareModules(theirs, shown(now.segments))];
+  // Layers the export writes by itself; what differs there without being one of the above is only reported.
+  const own = now.exported ? shapesOf(parseDxf(layoutDxf({ ...now.exported, draw: undefined }))) : [];
+  const system = new Set(["PV_MODUL", ...Object.values(LAYER), ...own.map((s) => s.layer)]);
+  for (const layer of new Set(own.map((s) => s.layer))) {
+    if (layer === "PV_MODUL" || Object.values(LAYER).includes(layer)) continue;
+    const a = own.filter((s) => s.layer === layer), b = theirs.filter((s) => s.layer === layer);
+    const found = (x: (typeof a)[number], list: typeof a) => list.some((y) => y.text === x.text && sameRing(x.pts, y.pts));
+    const n = Math.max(a.filter((x) => !found(x, b)).length, b.filter((x) => !found(x, a)).length);
+    // The note about the unit moves with the edges of the drawing.
+    if (n && a.some((s) => s.text === undefined)) notes.push(`Layer ${layer}: ${n} garis berbeda. Batas area dan perlengkapan atap diubah di layarnya sendiri, tidak dari DXF.`);
   }
-  // A new area needs a module type and settings of its own, which a DXF does not carry.
-  if (changes.some((c) => c.kind === "area" && c.how === "added")) notes.push("Area baru tidak diterapkan. Gambar dengan alat Area di atasnya.");
-  if (changes.some((c) => c.kind === "area" && c.how === "removed")) notes.push("Area yang hilang tidak dihapus dari sini. Hapus dari daftar Objek bila memang dibuang.");
-  return { changes, same, notes };
+  if (now.draw) all.push(...compareDraw(theirs, now.draw, system, () => drawId("d")));
+  return { changes: all, same, notes };
 }
 
-export const canApply = (c: Change) => !(c.kind === "area" && (c.how === "added" || c.how === "removed"));
+export const canApply = (c: Change) => c.how !== "unmatched";
 
 const metres = (mm: number) => (Math.abs(mm) / 1000).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 export function say(c: Change): string {
+  if (c.how === "unmatched") return c.reason!;
+  const way = () => [Math.abs(c.dx) > NEAR && `${metres(c.dx)} m ke ${c.dx > 0 ? "kanan" : "kiri"}`, Math.abs(c.dy) > NEAR && `${metres(c.dy)} m ke ${c.dy > 0 ? "bawah" : "atas"}`].filter(Boolean).join(", ");
+  if (c.kind === "module") return `${c.ids.length || c.at!.length} modul ${c.how === "moved" ? `dipindah ${way()}` : c.how === "added" ? "baru" : "dihapus"}`;
+  if (c.kind === "draw") return c.how === "moved" ? `Dipindah ${way()}` : c.how === "reshaped" ? "Diubah" : c.how === "added" ? "Baru" : "Dihapus";
   if (c.how === "added" || c.how === "removed") {
     const b = boxOf((c.now ?? c.was)!);
     return `${c.how === "added" ? "Baru" : "Dihapus"}, ${metres(b.w)} × ${metres(b.h)} m`;
   }
-  const way = [Math.abs(c.dx) > NEAR && `${metres(c.dx)} m ke ${c.dx > 0 ? "kanan" : "kiri"}`, Math.abs(c.dy) > NEAR && `${metres(c.dy)} m ke ${c.dy > 0 ? "bawah" : "atas"}`].filter(Boolean).join(", ");
-  if (c.how === "moved") return `Dipindah ${way}`;
+  if (c.how === "moved") return `Dipindah ${way()}`;
   const a = boxOf(c.was!), b = boxOf(c.now!);
   return `Bentuk berubah, ${metres(a.w)} × ${metres(a.h)} m menjadi ${metres(b.w)} × ${metres(b.h)} m`;
 }
@@ -134,11 +141,46 @@ function shaped(pts: Pt[], round?: boolean): Shaped {
   return plain ? { ...box, shape: undefined, pts: undefined, rot: undefined } as Shaped : { ...shapeFrom(pts), rot: undefined } as Shaped;
 }
 
-export function applyChanges<P extends Parts>(now: P, chosen: Change[], stamp = Date.now()): Pick<P, "obstacles" | "walkways" | "segments"> {
+export interface Applied<P extends Parts> {
+  obstacles: P["obstacles"]; walkways: P["walkways"]; segments: P["segments"];
+  /** Outlines of areas to make, with the settings a new area gets on screen. */
+  areas: Pt[][];
+  /** Segments whose modules were taken from the file: they are not filled again. */
+  edited: Set<string>;
+  objects: Record<string, Obj | null>; layers: Record<string, Layer>;
+}
+
+export function applyChanges<P extends Parts>(now: P, chosen: Change[], stamp = Date.now()): Applied<P> {
   let { obstacles, walkways, segments } = now as Parts;
+  const areas: Pt[][] = [], edited = new Set<string>(), objects: Record<string, Obj | null> = {}, layers: Record<string, Layer> = {};
+  let top = Math.max(stamp, ...segments.flatMap((s) => s.panels.map((p) => p.id)));
   chosen.filter(canApply).forEach((c, i) => {
+    if (c.kind === "module") {
+      edited.add(c.segment);
+      const ids = new Set(c.ids);
+      segments = segments.map((s) => {
+        if (s.id !== c.segment) return s;
+        if (c.how === "removed") return { ...s, panels: s.panels.filter((p) => !ids.has(p.id)) };
+        if (c.how === "moved") return { ...s, panels: s.panels.map((p) => (ids.has(p.id) ? { ...p, x: p.x + c.dx, y: p.y + c.dy } : p)) };
+        const like = s.panels[0];
+        return { ...s, panels: [...s.panels, ...c.at!.map((at) => ({ ...like, id: ++top, x: at.x - like.w / 2, y: at.y - like.h / 2 }))] };
+      });
+      return;
+    }
+    if (c.kind === "draw") {
+      if (c.layer) layers[c.layer.id] = c.layer;
+      if (c.how === "removed") objects[c.id!] = null;
+      else if (c.how === "moved") {
+        // Through the drawing's own move, so what hangs on other objects is written where it now is.
+        const moved = transform(now.draw!, [{ k: "o", id: c.id! }], { a: 1, b: 0, c: 0, d: 1, e: c.dx, f: c.dy }, false, () => []);
+        if (!("why" in moved)) Object.assign(objects, moved.objects);
+      } else for (const o of c.objects!) objects[o.id] = o;
+      return;
+    }
     if (c.kind === "area") {
-      segments = segments.map((s) => (s.id === c.id ? { ...s, polygon: c.now!.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) } : s));
+      if (c.how === "added") areas.push(c.now!.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })));
+      else if (c.how === "removed") segments = segments.filter((s) => s.id !== c.id);
+      else segments = segments.map((s) => (s.id === c.id ? { ...s, polygon: c.now!.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })) } : s));
       return;
     }
     const edit = (list: Box[]): Box[] => {
@@ -153,5 +195,5 @@ export function applyChanges<P extends Parts>(now: P, chosen: Change[], stamp = 
     };
     if (c.kind === "obstacle") obstacles = edit(obstacles); else walkways = edit(walkways);
   });
-  return { obstacles, walkways, segments } as Pick<P, "obstacles" | "walkways" | "segments">;
+  return { obstacles, walkways, segments, areas, edited, objects, layers } as Applied<P>;
 }

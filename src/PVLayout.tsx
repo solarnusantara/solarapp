@@ -37,10 +37,10 @@ import { saveGeom, useGeoms } from "./v2/underlay/useGeoms";
 import { UnderlayCanvas } from "./v2/underlay/UnderlayCanvas";
 import { UnderlayPanel } from "./v2/underlay/UnderlayPanel";
 import { UnderlayTool } from "./v2/underlay/UnderlayTool";
-import { placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
+import { alignOverlay, placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
-import { parseDxf } from "./v2/dxf";
+import { parseDxf, stemOf } from "./v2/dxf";
 import { applyChanges, compare, type Change } from "./v2/underlay/dxfBack";
 import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPanel";
 import { moduleShade, shadeSources } from "./v2/shading";
@@ -886,10 +886,10 @@ export default function PVLayout({
   const clip = useRef<{ segment: FieldSegment } | { keepout: "walkway" | "obstacle"; rect: { x: number; y: number; w: number; h: number; label?: string; heightM?: number } } | { refs: DrawRef[] } | null>(null);
   const [menu, setMenu] = useState<CanvasTarget | null>(null);
   /** Kept in this tab so another page of the same PDF can be shown. */
-  const draftFile = useRef(new Map<string, { file: File; page: number; pages: number }>());
+  const draftFile = useRef(new Map<string, { file: File; page: number; pages: number; refs: File[] }>());
   /** The underlay the panel and the scale tool work on, and what the pointer does with it. */
   const [activeUnder, setActiveUnder] = useState<string | null>(null);
-  const [underMode, setUnderMode] = useState<"move" | "take" | null>(null);
+  const [underMode, setUnderMode] = useState<"move" | "take" | "align" | null>(null);
   const [underBusy, setUnderBusy] = useState("");
   const [dxfReview, setDxfReview] = useState<Review | null>(null);
   const dxfInput = useRef<HTMLInputElement>(null), reloadInput = useRef<HTMLInputElement>(null), reloading = useRef("");
@@ -1259,14 +1259,18 @@ export default function PVLayout({
   /** On a roof, modules are drawn as they look from above. Ground tables keep their real size; their drawings count on it. */
   const seenFromAbove = (s: FieldSegment): FieldSegment => ({ ...s, slopeNorth: settings.system === "Ground-mounted" ? undefined : site?.rotationDeg || 0 });
   const middleOf = (p: Pt[]): Pt => ({ x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length });
-  /** A drawn outline becomes a segment full of modules, with the settings of the segment worked on last. */
-  const addArea = (polygon: Pt[]) => {
-    const base = activeSegment ?? segments[0], rest = starter ? [] : segments;
-    let seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
-    const lay = (s: FieldSegment) => fill(s, rest, { obstacles, walkways }, generatePanelsForSegment);
+  /** A new segment full of modules, with the settings of the segment worked on last. */
+  const areaFrom = (polygon: Pt[], rest: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] }) => {
+    const base = activeSegment ?? segments[0];
+    const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
+    const lay = (s: FieldSegment) => fill(s, rest, keep, generatePanelsForSegment);
     // Tables on the ground face the sun, whatever the plot looks like.
-    const rows = settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay), more = rows.segment.rotation ? rows.segment.panels.length - rows.before : 0;
-    seg = rows.segment;
+    return settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay);
+  };
+  /** A drawn outline becomes a segment. */
+  const addArea = (polygon: Pt[]) => {
+    const rest = starter ? [] : segments;
+    const rows = areaFrom(polygon, rest, { obstacles, walkways }), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
     const alone = rest.length ? generatePanelsForSegment(seg, obstacles, walkways).length : seg.panels.length;
     const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
     if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
@@ -1390,6 +1394,7 @@ export default function PVLayout({
       { label: "Gambar acuan: tambah dan atur (XREF)", names: ["xr", "xref", "xa", "xattach", "acuan"], run: () => { pickTool("select"); setActiveStep(1); } },
       ...(draft ? [tool("Atur skala gambar acuan", "scale", "sc", "scale", "skala"),
         { label: "Ambil garis gambar acuan ke gambar", names: ["ambil", "pdfimport"], run: () => startUnder(draft.id, "take") },
+        { label: "Luruskan gambar acuan 2 titik", names: ["luruskanacuan", "alignref"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "align"); } },
         { label: "Pindahkan gambar acuan", names: ["pindahacuan"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "move"); } }] : []),
       ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
       { label: "Pilih semua modul", names: ["all", "semua"], run: () => { pickTool("select"); setSelectedIds(new Set(allPanels.map((p) => p.id))); } },
@@ -1451,37 +1456,47 @@ export default function PVLayout({
     applyOverlays(overlays.filter((x) => x.id !== o.id));
     setNotice(`${o.name} dihapus. Ctrl+Z mengembalikannya.`);
   };
-  const addDraft = async (file: File, page = 1, replace?: string) => {
+  const addDraft = async (file: File, page = 1, replace?: string, refs: File[] = (replace && draftFile.current.get(replace)?.refs) || []) => {
     setNotice("Membuka gambar acuan."); setActiveStep(1); setUnderBusy("Membuka berkas");
     try {
       const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
       const before = latest.current.overlays.find((x) => x.id === replace), another = before && draftFile.current.get(before.id)?.file !== file;
-      if (another && before.src === sum) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
-      const pic = await readDraft(file, page, setUnderBusy), id = `photo-${crypto.randomUUID()}`;
+      if (another && before.src === sum && !refs.length) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
+      const pic = await readDraft(file, page, setUnderBusy, refs), id = `photo-${crypto.randomUUID()}`;
       setUnderBusy("Menyimpan");
       let src = "";
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
       const vec = pic.geom ? await saveGeom(projectId ?? undefined, pic.geom) : undefined;
-      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
-      draftFile.current.set(`draft-${id}`, { file, page: pic.page, pages: pic.pages });
+      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", absent: pic.absent, src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
+      draftFile.current.set(`draft-${id}`, { file, page: pic.page, pages: pic.pages, refs });
     } catch (e) { setNotice((e as Error).message); }
     setUnderBusy("");
   };
   const changedNote = (was?: number, now?: number) => `Berkas berubah${was !== undefined && now !== undefined ? `: ${was.toLocaleString("id-ID")} garis menjadi ${now.toLocaleString("id-ID")}` : ""}`;
+  /** The files a drawing refers to. After a page reload the drawing itself has to be among them. */
+  const addRefs = (id: string, files: File[]) => {
+    const o = overlays.find((x) => x.id === id), had = draftFile.current.get(id), wanted = new Set((o?.absent ?? []).map(stemOf));
+    const host = had?.file ?? files.find((f) => !wanted.has(stemOf(f.name)));
+    if (!host) { setNotice(`Pilih juga berkas utamanya (${o?.name}) bersama berkas rujukannya.`); return; }
+    void addDraft(host, 1, id, [...(had?.refs ?? []), ...files.filter((f) => f !== host)]);
+  };
   const reloadUnder = (id: string) => { reloading.current = id; reloadInput.current?.click(); };
   const readBack = async (file: File) => {
     pickTool("select"); setActiveStep(1); setUnderBusy("Membandingkan DXF");
     try {
-      setDxfReview({ ...compare(parseDxf(await drawingText(file)), { obstacles, walkways, segments: starter ? [] : segments }), file: file.name, off: new Set() });
+      setDxfReview({ ...compare(parseDxf(await drawingText(file)), { obstacles, walkways, segments: starter ? [] : segments, draw: drawWorld, exported: exportParts() }), file: file.name, off: new Set() });
     } catch (e) { setNotice((e as Error).message); }
     setUnderBusy("");
   };
   const applyBack = (chosen: Change[]) => {
-    const r = applyChanges({ obstacles, walkways, segments }, chosen), o = r.obstacles as Obstacle[], w = r.walkways as Walkway[];
+    const r = applyChanges({ obstacles, walkways, segments: starter ? [] : segments, draw: drawWorld }, chosen), o = r.obstacles as Obstacle[], w = r.walkways as Walkway[];
+    const given = r.segments as FieldSegment[];
+    // Modules taken from the file stand as they are; only the other areas are filled again.
+    let next = refit(given, { obstacles: o, walkways: w }).map((s) => (r.edited.has(s.id) ? given.find((x) => x.id === s.id) ?? s : s));
+    for (const polygon of r.areas) next = [...next, areaFrom(polygon, next, { obstacles: o, walkways: w }).segment];
+    if (!commitDraw({ segments: renumber(next), obstacles: o, walkways: w, objects: r.objects, layers: r.layers }, false)) return;
     setNotice(`${chosen.length} perubahan dari DXF diterapkan. Ctrl+Z mengembalikannya.`);
-    const next = refit(r.segments as FieldSegment[], { obstacles: o, walkways: w });
-    setSegments(next); setObstacles(o); setWalkways(w); pushHistory(next, o, w); void saveDraft(next, o, w);
     setDxfReview(null);
   };
   /** Nothing is drawn yet: the canvas becomes as large as the underlay. */
@@ -1540,7 +1555,7 @@ export default function PVLayout({
     setZoom(1); setPan({ x: 0, y: 0 });
     pickTool(starter ? "polygon" : "select");
   };
-  const startUnder = (id: string, mode: "move" | "take") => {
+  const startUnder = (id: string, mode: "move" | "take" | "align") => {
     pickTool("select"); setActiveStep(1); setActiveUnder(id); setUnderMode(mode);
     if (!overlays.find((o) => o.id === id)?.visible) applyOverlays(overlays.map((o) => (o.id === id ? { ...o, visible: true } : o)));
   };
@@ -2212,12 +2227,12 @@ export default function PVLayout({
   };
 
   // Export CAD DXF
+  const exportParts = () => ({
+    modules: allPanels, areas: starter ? [] : segments.filter((seg) => seg.visible).map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
+    site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any), draw: drawWorld,
+  });
   const handleExportDxf = () => {
-    const shown = segments.filter((seg) => seg.visible);
-    const dxf = layoutDxf({
-      modules: allPanels, areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
-      site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any), draw: drawWorld,
-    });
+    const dxf = layoutDxf(exportParts());
     const blob = new Blob([dxf], { type: "application/dxf" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -3034,7 +3049,12 @@ export default function PVLayout({
                 {v2 && dxfReview && <DxfBackMarks review={dxfReview} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} />}
                 {v2 && underMode && draft && <UnderlayTool key={`${underMode}:${draft.id}`} mode={underMode} target={{ o: draft, g: geoms.get(draft.id) }} others={placedUnder.filter((u) => u.o.id !== draft.id && u.o.visible)} targets={cornersOf(null).filter((p) => !draftCorners(draft).some((q) => q.x === p.x && q.y === p.y))}
                   X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} locate={locateRef.current.fn} mmPerPx={mmPerPx} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
-                  onMove={(dx, dy) => { applyOverlays(overlays.map((o) => (o.id === draft.id ? { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : o))); setUnderMode(null); }} onTake={takeUnder} onLeave={() => setUnderMode(null)} />}
+                  onMove={(dx, dy) => { applyOverlays(overlays.map((o) => (o.id === draft.id ? { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : o))); setUnderMode(null); }} onTake={takeUnder} onLeave={() => setUnderMode(null)}
+                  onAlign={(p, q, fit) => {
+                    const next = alignOverlay(draft, p, q, fit);
+                    if ("why" in next) { setNotice(next.why); return; }
+                    applyOverlays(overlays.map((o) => (o.id === draft.id ? next : o))); setUnderMode(null); setNotice("Gambar acuan diluruskan. Ctrl+Z mengembalikannya.");
+                  }} />}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setAlike((a) => a && { ...a, hits: a.hits.filter((x) => x !== h) }); }} />)}
                 <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
@@ -3154,7 +3174,7 @@ export default function PVLayout({
       <>
         <Section title="Gambar acuan">
           <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null}
-            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder}
+            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder} onRefs={addRefs} onAlign={(id) => startUnder(id, "align")}
             onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
             onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
             onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />

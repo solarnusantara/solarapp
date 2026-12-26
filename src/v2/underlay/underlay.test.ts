@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeOverlay, type Overlay } from "../../pv/overlayModel";
 import { parseDxf } from "../dxf";
 import { decodeGeom, encodeGeom, fromDxf, fromPdf, GRID, originMm } from "./geom";
-import { pickAt, pickBox, placeOf, snapUnder, takeOver, toCanvas, toGrid, underOf } from "./find";
+import { alignOverlay, pickAt, pickBox, placeOf, snapUnder, takeOver, toCanvas, toGrid, underOf } from "./find";
 
 const file = (entities: string) => `0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|0|SECTION|2|ENTITIES|${entities}0|ENDSEC|0|EOF`.split("|").join("\n");
 // A 100 x 50 m frame with a cross in it, a circle, an arc and a note.
@@ -86,4 +86,19 @@ describe("the lines of a PDF page", () => {
     expect(half).toEqual([50, 50, 70, 50]);
   });
   it("has nothing for a scanned page", () => expect(fromPdf({ ops, view, fnArray: [1, 3, 85, 2], argsArray: [null, [200, 0, 0, 100, 0, 0], ["img"], null] }).paths).toEqual([]));
+});
+
+describe("aligning an underlay by two pairs of points", () => {
+  const o: Overlay = { id: "draft-a", name: "a", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w: 4000, h: 2000, opacity: 1, visible: true, rot: 10 };
+  const g = { w: 4000, h: 2000 };
+  const point = (v: Overlay, x: number, y: number) => toCanvas(placeOf(v, g), x, y);
+  it("lands both points, turning and sizing in one go", () => {
+    const p: [{ x: number; y: number }, { x: number; y: number }] = [point(o, 0, 0), point(o, 4000, 0)];
+    const q: typeof p = [{ x: 1000, y: 1000 }, { x: 1000, y: 9000 }];
+    const got = alignOverlay(o, p, q, true) as Overlay;
+    for (const [i, at] of [point(got, 0, 0), point(got, 4000, 0)].entries()) { expect(at.x).toBeCloseTo(q[i].x, -1); expect(at.y).toBeCloseTo(q[i].y, -1); }
+    expect([got.w, got.h, got.rot]).toEqual([8000, 4000, 90]);
+    expect((alignOverlay(o, p, q, false) as Overlay).w).toBe(4000);
+    expect(alignOverlay(o, [p[0], p[0]], q, true)).toHaveProperty("why");
+  });
 });

@@ -29,6 +29,8 @@ export interface Overlay {
   locked?: boolean;
   /** Fingerprint of the file it was read from, to tell whether a reload brings something new. */
   src?: string;
+  /** Files the drawing refers to that have not been given. */
+  absent?: string[];
   /** What the last reload changed, until it is acknowledged. */
   changed?: string;
   /** Project files holding the line work, so it stays sharp and can be snapped to and taken over. */
@@ -141,6 +143,7 @@ export function normalizeOverlay(raw: unknown): Overlay | null {
     ...(Array.isArray(o.corners) && o.corners.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite)) ? { corners: o.corners } : {}),
     ...(o.locked === true ? { locked: true } : {}),
     ...(typeof o.src === "string" && /^[0-9a-f]{16}$/.test(o.src) ? { src: o.src } : {}),
+    ...(Array.isArray(o.absent) && o.absent.length ? { absent: o.absent.filter((v) => typeof v === "string").slice(0, 50) } : {}),
     ...(typeof o.changed === "string" && o.changed ? { changed: o.changed.slice(0, 200) } : {}),
     ...(Array.isArray(o.vec) && o.vec.length && o.vec.every((v) => typeof v === "string" && /^weather-u-[a-z0-9-]{8,56}$/.test(v)) ? { vec: o.vec } : {}),
     ...(Array.isArray(o.off) && o.off.length ? { off: o.off.filter((v) => typeof v === "string") } : {}),
