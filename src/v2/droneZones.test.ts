@@ -41,7 +41,7 @@ describe("angin per zona", () => {
   const of = (settings: object) => { const l = layout(); const doc = { ...l, segments: [{ ...l.segments[0], panels: generatePanelsForSegment(l.segments[0], l.obstacles, []) }], settings: { ...l.settings, ...settings } }; return zonesRequest(doc, deriveDesign(doc, null)); };
   it("mengirim kosong untuk yang belum diisi, bukan angka karangan", () => {
     const s = of({})!.scene.structural;
-    expect(s).toMatchObject({ basic_wind_speed: null, seismic: null, engineer: null }); expect(s.segments[0]).toMatchObject({ wind_pressure: null, attachments: null, ballast: null, racking_mass_kg: null, exposure: null, building_height_m: null });
+    expect(s).toMatchObject({ basic_wind_speed: null, seismic: null, engineer: null }); expect(s.segments[0]).toMatchObject({ wind_pressure: null, attachments: null, ballast: null, racking_mass_kg: null, exposure: null, building_height_m: 9 }); // the height entered in the survey is the building height everywhere
   });
   it("mengirim isian bersama sumbernya", () => {
     const c = { uplift: 1, down: 0.5, shear: 0.2 };

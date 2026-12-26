@@ -7,6 +7,7 @@ import { fitScale } from "./drawings";
 import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
 import StructureExtras from "./roof/StructureExtras";
 import { tableWarnings } from "./roof/tables";
+import { heightConflict, setHeight } from "./roof/building";
 import MountingRulesPanel from "./roof/MountingRulesPanel";
 import { longestSpan, mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
@@ -102,7 +103,8 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
       <Section title="Angin">
         <NumberField label="Kecepatan angin dasar" unit="m/s" digits={1} min={10} max={100} value={inputs.windMs ?? NaN} onCommit={(v) => set({ windMs: v })} onClear={() => set({ windMs: null })} />
         <p className="s2-note">Dari peta angin SNI 1727:2020.</p>
-        <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => set({ heightM: v })} onClear={() => set({ heightM: null })} />
+        <NumberField label={ground ? "Tinggi tepi atas meja" : "Tinggi atap"} unit="m" digits={1} min={1} max={150} value={inputs.heightM ?? NaN} onCommit={(v) => (ground ? set({ heightM: v }) : void session?.patch((doc) => setHeight(doc, v)))} onClear={() => (ground ? set({ heightM: null }) : void session?.patch((doc) => setHeight(doc, undefined)))} />
+        {heightConflict(layout) && <p className="s2-note is-warn" role="alert">{heightConflict(layout)}</p>}
         <label className="s2-field">Kategori eksposur
           <select className="s2-select" value={inputs.exposure ?? ""} onChange={(e) => set({ exposure: (e.target.value || null) as MountingInputs["exposure"] })}>
             <option value="">Belum dipilih</option><option value="B">B, perkotaan atau hutan</option><option value="C">C, terbuka</option><option value="D">D, tepi air</option>

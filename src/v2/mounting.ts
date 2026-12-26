@@ -1,5 +1,6 @@
 import { levelled, spin, type TurnedBox } from "../pv/turned";
 import { letter } from "./drawings";
+import { buildingOf } from "./roof/building";
 import { onRoof, planScale } from "../pv/slope";
 import { sideOf, uphill } from "../pv/service";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -58,6 +59,7 @@ export function mountingInputs(layout: SavedLayout | null): MountingInputs {
     const v = read(site[k]);
     if (v !== null) m[k] = v;
   }
+  if (set.system !== "Ground-mounted" && !m.heightM) m.heightM = buildingOf(layout).eaveM ?? null;
   if (set.system !== "Ground-mounted") { const roofs = roofFrames(layout); if (roofs.size) m.roofs = roofs; }
   return m;
 }
