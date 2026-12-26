@@ -764,7 +764,7 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-side .s2-roofmap li.is-fail span,.s2-side .s2-roofmap .s2-map-list span{white-space:normal;overflow-wrap:anywhere}.s2-side .s2-roofmap header{flex-wrap:wrap;gap:4px 12px}
 .s2-not-signed{white-space:nowrap;align-self:flex-start}
 /* Atap dan modul and Gambar: a calmer right panel */
-.lf-seg,.gb-side{display:flex;flex-direction:column;gap:14px;min-width:0}.lf-seg{gap:8px}.lf-seg>.s2-section{gap:6px}.s2-swap:has(>.lf-seg){gap:8px}.s2-cad>.s2-side:has(.lf-seg){gap:8px;padding:12px}
+.lf-seg,.gb-side{display:flex;flex-direction:column;gap:14px;min-width:0}.lf-seg{gap:6px}.lf-seg>.s2-section{gap:4px}.s2-swap:has(>.lf-seg){gap:8px}.s2-cad>.s2-side:has(.lf-seg){gap:8px;padding:12px}
 .lf-warn{display:flex;flex-direction:column;gap:6px}.lf-warn p{margin:0}
 .lf-links{display:flex;flex-wrap:wrap;gap:4px 12px}
 .lf-sum{display:flex;flex-direction:column;gap:4px;font-size:12px}.lf-sum p{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;margin:0;color:var(--text-2)}.lf-sum b{color:var(--text)}
