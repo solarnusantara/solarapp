@@ -106,8 +106,9 @@ export interface Strength {
 export interface PurlinResult { line: number; stress: number; limit: number; sag: number; sagLimit: number }
 
 const n0 = (v: number) => num(v), n1 = (v: number) => num(v, 1), n2 = (v: number) => num(v, 2);
-const item = (check: CheckKind, demand: number, limit: number, unit: string, formula: string, zone?: Zone): Item =>
-  ({ check, demand, limit, unit, formula, zone, ratio: limit > 0 ? demand / limit : demand > 0 ? Infinity : 0 });
+// The formula is written out only when someone reads it: a large roof has thousands of items and a few are opened.
+const item = (check: CheckKind, demand: number, limit: number, unit: string, formula: () => string, zone?: Zone): Item =>
+  ({ check, demand, limit, unit, zone, ratio: limit > 0 ? demand / limit : demand > 0 ? Infinity : 0, get formula() { return formula(); } });
 const worse = (a: Item | undefined, b: Item) => (!a || b.ratio > a.ratio ? b : a);
 const RANK: Record<Zone, number> = { interior: 0, edge: 1, corner: 2 };
 
@@ -149,7 +150,7 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
     const arrayPa = part && part.areaM2 ? ((part.knownKg - (part.ballast?.kg ?? 0)) * G) / part.areaM2 : 0;
     const blocksShort = part?.ballast && part.ballast.kg === null ? [part.ballast.blocks === null ? "blocks" : "blockKg"] : [];
     const deadShort = [...no.weight.filter((x) => x !== "spacing"), ...blocksShort];
-    const average = part ? item("dead", part.knownKnM2, capacity ?? 0, "kN/m²", `${n2(part.knownKg)} kg × ${n2(G)} / ${n1(part.areaM2)} m² = ${num(part.knownKnM2, 3)} kN/m²${part.knM2 === null ? " (belum semua berat)" : ""}`) : null;
+    const average = part ? item("dead", part.knownKnM2, capacity ?? 0, "kN/m²", () => `${n2(part.knownKg)} kg × ${n2(G)} / ${n1(part.areaM2)} m² = ${num(part.knownKnM2, 3)} kN/m²${part.knM2 === null ? " (belum semua berat)" : ""}`) : null;
     const mine = new Map<number, Record<CheckKind, { item: Item | null; need: Set<string> }>>();
     const zoneOfModule = new Map<number, Zone>();
     for (const p of panels) {
@@ -186,7 +187,7 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
       const total = mass(pu, ps, a);
       if (total === null) return null;
       const own = (arrayPa * a) / G, need = Math.max(0, total - own);
-      return item("ballast", need, has, "kg", `SF ${n2(safety!)} × ${n2(a)} m² × (${n0(pu)} + ${n0(ps)}/µ) Pa / g${theta ? " (dengan kemiringan atap)" : ""} = ${n1(total)} kg, dikurangi berat array ${n1(own)} kg: pemberat perlu ${n1(need)} kg, ada ${n1(has)} kg${zone ? ` (zona ${ZONE_NAME[zone]})` : ""}`, zone);
+      return item("ballast", need, has, "kg", () => `SF ${n2(safety!)} × ${n2(a)} m² × (${n0(pu)} + ${n0(ps)}/µ) Pa / g${theta ? " (dengan kemiringan atap)" : ""} = ${n1(total)} kg, dikurangi berat array ${n1(own)} kg: pemberat perlu ${n1(need)} kg, ada ${n1(has)} kg${zone ? ` (zona ${ZONE_NAME[zone]})` : ""}`, zone);
     };
     local.forEach(({ foot, holds, along, across, crosses }, i) => {
       const p = wind.zones?.[foot.zone], { uplift: capUp, shear: capSh } = wind.cap;
@@ -200,8 +201,8 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         const lift = p.uplift * foot.area, side = p.shear * foot.area;
         foot.uplift = Math.max(0, combo.wind * lift - combo.hold * own * cos);
         foot.shear = combo.wind * side + combo.slide * own * sin;
-        if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.area)} m² − ${num(combo.hold, 1)} × berat array ${n0(own * cos)} N = ${n0(foot.uplift)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
-        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", `${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + ${num(combo.slide, 1)} × gaya lereng ${n0(own * sin)} N` : ""} = ${n0(foot.shear)} N ${tail}`, foot.zone);
+        if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", () => `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.area)} m² − ${num(combo.hold, 1)} × berat array ${n0(own * cos)} N = ${n0(foot.uplift!)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
+        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + ${num(combo.slide, 1)} × gaya lereng ${n0(own * sin)} N` : ""} = ${n0(foot.shear!)} N ${tail}`, foot.zone);
         // Speed at which this support reaches its clamp: pressure grows with the square of the speed, weight stays.
         if (at && capUp !== null && capSh !== null) {
           const factor = Math.min((capUp + combo.hold * own * cos) / (combo.wind * lift), Math.max(0, capSh - combo.slide * own * sin) / (combo.wind * side));
@@ -224,11 +225,11 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
       // The average over the roof, and the share of this one support: ballast is rarely even.
       if (average && capacity !== null) {
         const here = (localPa * cos) / 1000;
-        found.dead = fromPlan && load.ballasted && here > average.demand ? item("dead", here, capacity, "kN/m²", `di bawah satu dudukan: (berat array${b ? ` + ${b} blok × ${n1(z.ballastKg ?? 0)} kg` : ""}) / ${n2(foot.area)} m² = ${num(here, 3)} kN/m²`, foot.zone) : average;
+        found.dead = fromPlan && load.ballasted && here > average.demand ? item("dead", here, capacity, "kN/m²", () => `di bawah satu dudukan: (berat array${b ? ` + ${b} blok × ${n1(z.ballastKg ?? 0)} kg` : ""}) / ${n2(foot.area)} m² = ${num(here, 3)} kN/m²`, foot.zone) : average;
       }
       const downPa = p ? localPa * cos + 0.6 * p.down : null;
       if (downPa !== null && capacity !== null && z.capacityScope) {
-        const down = item("down", downPa / 1000, capacity, "kN/m²", `beban mati ${num((localPa * cos) / 1000, 3)} + 0,6 × angin tekan ${num(p!.down / 1000, 3)} = ${num(downPa / 1000, 3)} kN/m²`, foot.zone);
+        const down = item("down", downPa / 1000, capacity, "kN/m²", () => `beban mati ${num((localPa * cos) / 1000, 3)} + 0,6 × angin tekan ${num(p!.down / 1000, 3)} = ${num(downPa / 1000, 3)} kN/m²`, foot.zone);
         // A figure for dead load alone still proves a pass when everything together stays under it.
         if (z.capacityScope === "angin" || down.ratio <= 1) found.down = down;
       }
@@ -239,8 +240,8 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         const w = (downPa / 1000) * Math.max(member.purlinSpacingM!, loaded / 1000);
         const stress = ((w * spanM! * spanM!) / 8) * 1000 / member.wCm3!, sag = (5 * w * (spanM! * 1000) ** 4) / (384 * member.eMpa * member.iCm4! * 1e4), sagLimit = (spanM! * 1000) / member.deflection;
         line = { line: w, stress, limit: member.limitMpa!, sag, sagLimit };
-        const bend = item("purlin", stress, member.limitMpa!, "MPa", `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa (beban ${num(w, 2)} kN/m)`, foot.zone);
-        const sags = item("purlin", sag, sagLimit, "mm", `lendutan ${n1(sag)} mm dari batas ${n1(sagLimit)} mm (beban ${num(w, 2)} kN/m)`, foot.zone);
+        const bend = item("purlin", stress, member.limitMpa!, "MPa", () => `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa (beban ${num(w, 2)} kN/m)`, foot.zone);
+        const sags = item("purlin", sag, sagLimit, "mm", () => `lendutan ${n1(sag)} mm dari batas ${n1(sagLimit)} mm (beban ${num(w, 2)} kN/m)`, foot.zone);
         found.purlin = worse(bend, sags);
         if (found.purlin.ratio > purlinRatio) { purlinRatio = found.purlin.ratio; purlin = line; }
       }
