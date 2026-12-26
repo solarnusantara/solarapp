@@ -818,5 +818,5 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 /* tidy-up after the calm screens: phone footer in two rows, narrow titles, icon beside its word */
 .ld-results td>.s2-check{display:flex}
 .s2-foot-short{display:none}
-@media(max-width:860px){.s2-foot-warn{flex-wrap:nowrap;overflow-x:auto}.s2-foot-warn .is-note .s2-foot-long,.s2-foot-warn .is-missing .s2-foot-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s2-foot-warn .is-note .s2-foot-short,.s2-foot-warn .is-missing .s2-foot-short{display:inline}.s2-foot-cells{flex:1 1 0;min-width:0}.s2-foot-end{padding:0 8px;max-width:45%;overflow:hidden}}
+@media(max-width:860px){.s2-foot-warn{flex-wrap:nowrap;overflow-x:auto;position:static;min-height:44px}.s2-foot-warn .is-note .s2-foot-long,.s2-foot-warn .is-missing .s2-foot-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s2-foot-warn .is-note .s2-foot-short,.s2-foot-warn .is-missing .s2-foot-short{display:inline}.s2-foot-end:not(:has(.s2-spin,.s2-link)){display:none}}
 @media(max-width:600px){.s2-title{flex-wrap:wrap}.s2-title>div:first-child{flex:1 1 220px}}
