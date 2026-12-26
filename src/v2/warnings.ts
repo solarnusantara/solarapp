@@ -29,6 +29,8 @@ export function collectWarnings(x: {
   for (const v of d.solution?.validations ?? d.micro?.checks ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string" } });
   }
+  if (d.micro) w.push({ id: "micro-energy", title: "Energi belum bisa dihitung untuk mikroinverter", body: "Simulasi belum bisa memodelkan mikroinverter, jadi energi, ekonomi dan proposal dikosongkan." });
+  if (e && d.solution?.optimiser) w.push({ id: "opt-losses", title: "Rugi optimiser belum dihitung", body: "Energi di sini dihitung seperti tanpa optimiser. Rugi dan manfaat optimiser belum masuk.", action: { label: "Lihat energi", to: "energy" } });
   const vac = d.solution ? acVoltage(d.solution.inverter.acVoltage) : null;
   if (vac && vac > 415) w.push({
     id: "vac", title: `Keluaran inverter ${num(vac)} V`, body: "Jaringan tegangan rendah PLN 400 V. Perlu trafo atau inverter lain.", action: { label: "Ganti inverter", to: "string" },

@@ -13,10 +13,10 @@ export const PER_THREE_LINE = 3;
 export const conductors = (threePhase: boolean): string[] => (threePhase ? ["L1", "L2", "L3", "N"] : ["L", "N"]);
 
 const X0 = 24, X1 = 296, BUS = 128, GAP = 6, PITCH = 7;
-const pole = (p: Pen, x: number, y: number, l: Layer) => { p.line(l, [x, y - 5], [x, y - 3]); p.line(l, [x, y + 5], [x, y + 3], [x - 2.2, y - 2.6]); p.line("SIMBOL", [x - 0.9, y - 3.9], [x + 0.9, y - 2.1]); p.line("SIMBOL", [x + 0.9, y - 3.9], [x - 0.9, y - 2.1]); };
+export const pole = (p: Pen, x: number, y: number, l: Layer) => { p.line(l, [x, y - 5], [x, y - 3]); p.line(l, [x, y + 5], [x, y + 3], [x - 2.2, y - 2.6]); p.line("SIMBOL", [x - 0.9, y - 3.9], [x + 0.9, y - 2.1]); p.line("SIMBOL", [x + 0.9, y - 3.9], [x - 0.9, y - 2.1]); };
 /** The poles of one breaker move together: two thin lines, as in IEC 60617. */
 const link = (p: Pen, a: number, b: number, y: number) => { for (const d of [-0.4, 0.4]) p.line("SIMBOL", [a - 1.1, y + d], [b - 1.1, y + d]); };
-const joint = (p: Pen, x: number, y: number) => p.circle("SIMBOL", x, y, 0.7, "solid");
+export const joint = (p: Pen, x: number, y: number) => p.circle("SIMBOL", x, y, 0.7, "solid");
 
 export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, site }: { rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; /** Name of the AC panel. */ panel: string; site: SiteData; /** The panel feeds a transformer of its own instead of the service panel. */ trafo: string | null }) {
   const three = rows[0].threePhase, names = conductors(three), phases = names.length - 1, shown = rows.slice(0, PER_THREE_LINE), step = (X1 - X0) / PER_THREE_LINE, inc = prot[rows[0].index];

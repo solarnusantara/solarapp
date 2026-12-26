@@ -155,7 +155,7 @@ const opt = (v: number | null, k: number, u = "") => (v === null ? "belum ada" :
 function scheduleSheets({ list }: MoreInput): MoreSheet[] {
   return paged({ id: "schedule", no: "EL-007", title: "Jadwal kabel", type: "Tabel" }, { title: "Jadwal kabel", widths: [0.07, 0.13, 0.11, 0.19, 0.06, 0.04, 0.08, 0.07, 0.07, 0.07, 0.11], head: ["Tag", "Dari", "Ke", "Jenis", "mm²", "Inti", "Panjang", "Arus", "KHA", "Drop", "Jalur"],
     rows: list.cables.map((c) => [c.tag, c.from, c.to, c.type, opt(c.sizeMm2, c.sizeMm2 && c.sizeMm2 % 1 ? 1 : 0), String(c.cores), opt(c.lengthM, 1, " m"), c.currentA === null ? "-" : `${num(c.currentA, 1)} A`, c.izA === null ? "-" : `${num(c.izA)} A`, c.dropPct === null ? "-" : `${num(c.dropPct, 2)} %`, c.route ? (c.route.use ? `Tray T${c.route.use.tray + 1}` : "Di luar tray") : "-"]) },
-    (p, y) => p.lines(FRAME.x0 + 4, y, 300, "KHA setelah faktor koreksi. Drop DC dihitung per string dari panjang rata-rata kabel plus dan minus."), 2);
+    (p, y) => p.lines(FRAME.x0 + 4, y, 300, list.strings.length ? "KHA setelah faktor koreksi. Drop DC dihitung per string dari panjang rata-rata kabel plus dan minus." : "KHA setelah faktor koreksi. Kabel trunk (WT) dari pabrik; kabel cabang (WA) dari unit pertama ke ACDB."), 2);
 }
 
 // Notes --------------------------------------------------------------------------------------------
@@ -221,12 +221,12 @@ export const equipmentCsv = (l: Equip[]): string => toCsv([["Kelompok", "Uraian"
 export interface DocRow { part: string; state: "Ada" | "Belum"; where: string; gap?: Gap }
 /** The parts of the hand-over file of IEC 62446-1, and where each is. */
 export function handover({ design: d, layout, rows }: Pick<MoreInput, "design" | "layout" | "rows">): DocRow[] {
-  const files = attachmentsOf(layout), of = (k: string) => files.filter((f) => f.kind === k).map((f) => f.name), have = rows.length > 0;
+  const files = attachmentsOf(layout), of = (k: string) => files.filter((f) => f.kind === k).map((f) => f.name), micro = !!d.micro, have = rows.length > 0 || micro;
   const row = (part: string, ok: boolean, where: string, need: string, to: Gap["to"] = "cad"): DocRow => (ok ? { part, state: "Ada", where } : { part, state: "Belum", where: need, gap: { text: `${part}: ${need}`, to } });
   return [
-    row("Data sistem", !!d.moduleChosen && d.inverterChosen, "GN-001", "Pilih tipe modul dan inverter", "components"),
+    row("Data sistem", !!d.moduleChosen && (d.inverterChosen || !!d.micro?.model), "GN-001", "Pilih tipe modul dan inverter", "components"),
     row("Diagram rangkaian", have, "EL-001, EL-005", "Belum ada inverter", "string"),
-    row("Tata letak string", have, "PV-002, EL-006", "Belum ada string", "string"),
+    row(micro ? "Tata letak cabang AC" : "Tata letak string", have, micro ? "PV-002" : "PV-002, EL-006", "Belum ada string", "string"),
     row("Datasheet komponen", of("datasheet").length > 0, of("datasheet").join(", "), "Lampirkan datasheet modul dan inverter"),
     row("Informasi mekanik", have, "PV-003, PV-005, ST-001", "Belum ada modul", "layout"),
     row("Keadaan darurat", !!noteOf(layout, "emergency").trim() && have, "GN-004, SG-001", "Isi teks keadaan darurat"),
@@ -248,5 +248,5 @@ function documentSheets(c: MoreInput): MoreSheet[] {
 
 export function moreSheets(c: MoreInput): MoreSheet[] {
   const s = !!c.design.solution && c.rows.length > 0;
-  return [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...signSheets(c)] : []), ...materialSheets(c), ...documentSheets(c)];
+  return [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...signSheets(c)] : c.design.micro ? scheduleSheets(c) : []), ...materialSheets(c), ...documentSheets(c)];
 }

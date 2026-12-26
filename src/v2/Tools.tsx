@@ -18,6 +18,7 @@ export default function Tools({ data }: { data: StudioData }) {
   const side = (
     <>
       {project?.[id] && <div><button type="button" className="s2-btn is-wide" onClick={() => { put(id, project[id]); setFilled(id); }}>Isi dari {data.project?.name ?? "proyek"}</button></div>}
+      {data.design.solution?.optimiser && (id === "string" || id === "inverter") && <p className="s2-note">Proyek ini memakai optimiser: tegangan string diatur optimiser, jadi hitungan ini tidak diisi dari proyek.</p>}
       {missing.length > 0 && <p className="s2-note">Tidak ada di data proyek, periksa sendiri: {missing.join(", ")}.</p>}
       {!touched.has(id) && <p className="s2-note">Angka di bawah ini contoh. Ganti dengan data Anda.</p>}
       {tool.groups.map((g) => (

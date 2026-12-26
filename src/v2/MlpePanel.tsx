@@ -29,7 +29,7 @@ export function MicroResult({ data }: { data: StudioData }) {
     <>
       <Section title="Pemeriksaan mikroinverter">
         <ul className="s2-checks">{m.checks.map((c) => <li key={c.id}><b>{c.status === "pass" ? "Lolos: " : c.status === "fail" ? "Tidak lolos: " : "Perlu dicek: "}{c.label}</b><small>{c.detail}</small></li>)}</ul>
-        <p className="s2-note">{num(m.units.length)} unit, {num(m.branches.length)} cabang, AC {v(m.acKw, 1, "kW")}. Laporan energi dan slide belum mendukung mikroinverter.</p>
+        <p className="s2-note">{num(m.units.length)} unit, {num(m.branches.length)} cabang, AC {v(m.acKw, 1, "kW")}. Energi dan proposal belum bisa dihitung untuk mikroinverter.</p>
       </Section>
       <Section title="Cabang AC">
         <Table label="Cabang AC mikroinverter" rows={m.branches} rowKey={(b) => String(b.no)} empty="Isi modul per unit dan unit per cabang."

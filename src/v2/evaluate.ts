@@ -29,7 +29,7 @@ export async function evaluate(project: Project, given?: SavedLayout): Promise<E
   const layout: SavedLayout | null = doc && Object.keys(doc).length ? doc : null;
   await loadUsedComponents(layout);
   const design = deriveDesign(layout, project), losses = lossesOf(layout, localLosses(id) ?? stored), load = loadOf(layout), aside = engineNote(engine, layout);
-  let raw = aside ? null : energyFromEngine(engine, losses.condition, losses.own), sim = null;
+  let raw = aside || design.micro ? null : energyFromEngine(engine, losses.condition, losses.own), sim = null;
   const usedEngine = !!raw;
   if (aside) notes.push("Hasil Hitung sudah usang, memakai simulasi per jam.");
   if (!raw) {

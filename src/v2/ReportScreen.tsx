@@ -5,6 +5,7 @@ import { PAPER_CSS, PlanDrawing } from "./DrawingsScreen";
 import { fitScale, planOf } from "./drawings";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
 import { inverterRows, type InverterRow } from "./electrical";
+import MicroReport from "./MicroReport";
 import { MONTHS, dateTime, isNum, num, rupiah, shortName, signedPct } from "./format";
 import { printDocument } from "./print";
 import { fileUrl } from "./files";
@@ -25,7 +26,7 @@ import { Empty, Screen, Section, Title, WarningList } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 /** One A4 sheet, the same on screen and in print. */
-const CSS = `
+export const CSS = `
 .rp{box-sizing:border-box;position:relative;width:210mm;height:296.5mm;padding:16mm 16mm 20mm;overflow:hidden;background:#fff;color:#17201b;font:9.5pt/1.45 Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 .rp *{box-sizing:border-box}.rp h1,.rp h2,.rp p,.rp dl,.rp dd,.rp ul{margin:0;padding:0;font-family:inherit;letter-spacing:0;color:inherit}
 .rp h1{font-size:22pt;line-height:1.15;font-weight:700}.rp h2{margin:7mm 0 2mm;font-size:11pt;line-height:1.3;font-weight:700}
@@ -108,6 +109,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     return () => o.disconnect();
   }, [shown]);
 
+  if (d.micro && plan && project) return <MicroReport data={data} plan={plan} />;
   if (!e || !s || !plan || !project) return (
     <Screen label="Laporan"><Title>Laporan</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan laporan" body="Menunggu energi dari simulasi." />
@@ -167,6 +169,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> });
   pages.push({ key: "energy", title: "Energi", body: <>
     <h1>Energi</h1><p className="sub">{e.engineLabel}, cuaca {e.weather}</p>
+    {s.optimiser && <p className="open">Rugi optimiser belum dihitung: angka energi di bawah seperti tanpa optimiser.</p>}
     <div className="two"><div><h2>Per bulan</h2><T head={["Bulan", "Energi, MWh", "Bagian"]} right={[1, 2]} rows={e.monthlyKwh.map((v, i) => [MONTHS[i], v === null ? "-" : num(v / 1000, 1), v === null ? "-" : `${num((v / e.p50Kwh) * 100, 1)} %`])} total={["Setahun", num(e.p50Kwh / 1000, 1), "100 %"]} /></div>
       <div><h2>Peluang tercapai</h2><T head={["Nilai", "Energi per tahun"]} right={[1]} rows={e.pValues.map((p) => [`P${p.p}`, mwh(p.kwh)])} />
         <p className="note">P90 berarti 9 dari 10 tahun menghasilkan paling sedikit angka ini.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>

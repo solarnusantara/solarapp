@@ -3,7 +3,11 @@ import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
 import { drawingSet } from "./cad/set";
 import { tagList } from "./cad/tags";
-import { deriveDesign } from "./design";
+import { fromProject } from "./toolsCalc";
+import { microCalc } from "./cad/microSheets";
+import { buildSimRequest, deriveDesign } from "./design";
+import { lossesOf } from "./losses";
+import { collectWarnings } from "./warnings";
 import { inverterRows, protection } from "./electrical";
 import { starterLayout } from "./quickStart";
 
@@ -72,4 +76,29 @@ describe("microinverters", () => {
     expect(deriveDesign(l, null).micro!.branches.length).toBeGreaterThan(100);
     expect(sheets(l).sheets.length).toBeGreaterThan(10);
   }, 30000);
+});
+
+describe("microinverter sheets and energy", () => {
+  it("draws three lines, calculation, branch test form and cable schedule, and never says string", () => {
+    const panel = { mdpPin: { x: 0, y: 0 } }, l = { ...layout(micro), electricalConfig: panel }, d = deriveDesign(l, null);
+    const sheets = drawingSet({ design: d, layout: l, project: null })!.sheets, nos = sheets.map((x) => x.no);
+    for (const no of ["EL-001", "EL-004", "EL-005", "EL-007", "PV-002", "TS-001", "TS-002"]) expect(nos).toContain(no);
+    expect(nos).not.toContain("EL-006");
+    const text = (no: string) => sheets.find((x) => x.no === no)!.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join("|");
+    expect(text("TS-001")).toContain("UJI CABANG AC MIKROINVERTER");
+    expect(text("EL-007")).toContain("WT1");
+    expect(microCalc(d).rows.find((r) => r[0] === "Voc per input, dingin")![5]).toBe("Lolos");
+    expect(buildSimRequest(d, lossesOf(l as any, null).condition, null)).toBeNull();
+    expect(collectWarnings({ design: d, energy: null, energyFailed: false, losses: lossesOf(l as any, null), shading: { state: "none" } as never }).map((w) => w.id)).toContain("micro-energy");
+  });
+});
+
+describe("calculator prefill with optimisers", () => {
+  it("fills no module sums, and empties what is not known", () => {
+    const l = layout({ mlpe: "Optimiser", optPer: 1 }), p = fromProject(deriveDesign(l, null))!;
+    expect(p.string).toBeUndefined();
+    expect(p.inverter).toBeUndefined();
+    expect(p.cable.dcVolt).toBeNaN();
+    expect(p.protection.voc).toBeNaN();
+  });
 });
