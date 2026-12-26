@@ -743,6 +743,7 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-roofmap i.is-cross{background-image:repeating-linear-gradient(45deg,transparent 0 3px,#0c100f 3px 4px),repeating-linear-gradient(-45deg,transparent 0 3px,#0c100f 3px 4px)}
 .s2-roofmap i.is-dot{background-image:radial-gradient(#0c100f 30%,transparent 34%);background-size:5px 5px}
 .s2-roofmap .s2-link{font-size:inherit}
+.s2-map-gaps ul{margin:4px 0 0;padding-left:16px}.s2-map-gaps li{margin-top:2px}
 .s2-map-one,.s2-map-wind,.s2-map-fixes{margin-top:8px}
 .s2-roofmap ol{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .s2-map-one small,.s2-map-fixes small,.s2-map-list small{display:block;color:var(--muted);font-size:12px;line-height:1.45}
