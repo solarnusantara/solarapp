@@ -19,7 +19,8 @@ export class Index {
   private cells = new Map<number, Entry[]>();
   /** Too long for the grid: always looked at. */
   private wide: Entry[] = [];
-  private texts: Array<{ ref: Ref; at: Pt; text: string; h: number }> = [];
+  /** `tall` is the letter height in roof mm, asked when picking since the sheet scale can change. */
+  private texts: Array<{ ref: Ref; at: Pt; text: string; tall: () => number }> = [];
   private tables: Array<{ ref: Ref; o: Extract<Obj, { t: "table" }> }> = [];
 
   under?: Under;
@@ -30,8 +31,8 @@ export class Index {
     for (const ref of allRefs(world)) {
       const o = ref.k === "o" ? world.drawObjects[ref.id] : null;
       if (o?.t === "table") this.tables.push({ ref, o });
-      if (o?.t === "text") this.texts.push({ ref, at: o.at, text: o.text, h: textHeight(o, world) });
-      else if (o?.t === "leader") this.texts.push({ ref, at: anchorAt(o.pts[o.pts.length - 1], world), text: o.text, h: textHeight(o, world) });
+      if (o?.t === "text") this.texts.push({ ref, at: o.at, text: o.text, tall: () => textHeight(o, world, this.anno) * this.anno });
+      else if (o?.t === "leader") this.texts.push({ ref, at: anchorAt(o.pts[o.pts.length - 1], world), text: o.text, tall: () => textHeight(o, world, this.anno) * this.anno });
       curvesOf(world, ref).forEach((c, i) => this.add({ c, ref, i }));
     }
     for (const m of world.modules) { const p = corners(m as TurnedBox); p.forEach((a, i) => this.add({ c: { k: "s", a, b: p[(i + 1) % 4] }, i })); }
@@ -104,7 +105,7 @@ export class Index {
   pick(p: Pt, px: number, o: { locked?: boolean; only?: (r: Ref) => boolean } = {}): Ref | null {
     const ok = (r: Ref) => (o.locked || !stateOf(this.world, r).locked) && (!o.only || o.only(r));
     for (let i = this.texts.length - 1; i >= 0; i--) {
-      const t = this.texts[i], h = Math.max(t.h * this.anno, 4 * px), lines = t.text.split("\n");
+      const t = this.texts[i], h = Math.max(t.tall(), 4 * px), lines = t.text.split("\n");
       if (ok(t.ref) && p.x >= t.at.x - 4 * px && p.x <= t.at.x + Math.max(...lines.map((l) => l.length), 1) * h * 0.6 && p.y >= t.at.y - h && p.y <= t.at.y + (lines.length - 1) * h * 1.3 + 4 * px) return t.ref;
     }
     for (let i = this.tables.length - 1; i >= 0; i--) {
@@ -135,7 +136,7 @@ export class Index {
     return allRefs(this.world).filter((r) => {
       if (stateOf(this.world, r).locked) return false;
       const o = r.k === "o" ? this.world.drawObjects[r.id] : null;
-      if (o?.t === "text") { const h = textHeight(o, this.world) * this.anno, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
+      if (o?.t === "text") { const h = textHeight(o, this.world, this.anno) * this.anno, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
       if (o?.t === "table") { const all = gridCorners(tableGrid(o, this.world, this.anno)); return crossing ? all.some(has) : all.every(has); }
       const curves = curvesOf(this.world, r);
       return curves.length > 0 && (crossing ? curves.some(touches) : curves.every(whole));

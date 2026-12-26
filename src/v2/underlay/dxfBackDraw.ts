@@ -76,7 +76,7 @@ function baseline(w: World): Array<{ o: Obj; layer: Layer; shapes: Shape[] }> {
 /** The object a new or reshaped line, circle or text becomes. */
 function objectFrom(s: Shape, id: string, layer: string, was?: Obj): Obj {
   const base = was ? { id: was.id, layer: was.layer, line: was.line, weight: was.weight, z: was.z } : { id, layer };
-  if (s.text !== undefined) return { ...base, t: "text", at: s.pts[0], text: s.text, h: was?.t === "text" ? was.h : Math.round((s.h ?? 250) / 10) / 10, ...(s.rot ? { rot: s.rot } : {}) };
+  if (s.text !== undefined) return { ...base, t: "text", at: s.pts[0], text: s.text, h: was?.t === "text" ? was.h : Math.round((s.h ?? 250) / 10) / 10, ...(was?.t === "text" && was.rh && { rh: was.rh }), ...(s.rot ? { rot: s.rot } : {}) };
   const closed = s.pts.length > 2 && near(s.pts[0], s.pts[s.pts.length - 1]);
   if (s.round) {
     const [cx, cy, r] = s.round, c = { x: cx, y: cy }, deg = (p: Pt) => (((Math.atan2(p.y - cy, p.x - cx) * 180) / Math.PI) + 360) % 360;

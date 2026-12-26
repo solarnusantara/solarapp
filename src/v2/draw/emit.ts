@@ -30,10 +30,10 @@ export function prims(o: Obj, w: World, u: number, depth = 0): Prim[] {
     }
     case "circle": return [{ k: "circle", c: o.c, r: o.r }];
     case "arc": return [{ k: "path", pts: circlePts(o.c, o.r, o.a0, o.sweep) }];
-    case "text": return [{ k: "text", at: o.at, text: o.text, h: textHeight(o, w), rot: o.rot }];
+    case "text": return [{ k: "text", at: o.at, text: o.text, h: textHeight(o, w, u), rot: o.rot }];
     case "leader": {
       const pts = o.pts.map((a) => anchorAt(a, w)), end = pts[pts.length - 1], left = end.x < pts[pts.length - 2].x, lines = o.text.split("\n");
-      const h = textHeight(o, w), wide = Math.max(...lines.map((l) => l.length), 1) * h * 0.8 * u;
+      const h = textHeight(o, w, u), wide = Math.max(...lines.map((l) => l.length), 1) * h * 0.8 * u;
       return [{ k: "path", pts }, arrow(pts[0], pts[1], 2.5 * u), { k: "text", at: { x: left ? end.x - wide - u : end.x + u, y: end.y + (h / 2) * u }, text: o.text, h }];
     }
     case "dim": {
