@@ -45,6 +45,7 @@ describe("hand-over sheets", () => {
     expect(s.fromBottom).toBeGreaterThanOrEqual(900);
     expect(s.pitchY).toBe(s.moduleH + 20);
   });
+  it("states both values on PV-001 when the edges differ", () => expect(text(setOf(layout), "PV-001")).toContain("500 sampai 900"));
   it("sets out a turned roof the same way", () => {
     const flat = seg(), turned = { ...flat, rotation: 25, edgeSetbacks: undefined, panels: [] as any } as unknown as FieldSegment;
     const spin = (p: { x: number; y: number }) => ({ x: p.x * Math.cos(0.4363323) - p.y * Math.sin(0.4363323), y: p.x * Math.sin(0.4363323) + p.y * Math.cos(0.4363323) });

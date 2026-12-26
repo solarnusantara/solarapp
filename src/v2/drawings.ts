@@ -2,7 +2,8 @@
 import { around, spin, type TurnedBox } from "../pv/turned";
 import { cablePath } from "../pv/cableRoute";
 import { firstPin, type NamedPin } from "./pins";
-import { grow, outlineOf, radiusOf, type Shaped } from "../pv/shape";
+import { grow, outlineOf, radiusOf, setbackOf, type Shaped } from "../pv/shape";
+const rangeOf = (s: number | number[]): [number, number] | undefined => (Array.isArray(s) && Math.min(...s) !== Math.max(...s) ? [Math.min(...s), Math.max(...s)] : undefined);
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
@@ -14,7 +15,7 @@ import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "
 export type Rect = TurnedBox;
 export interface Line { x1: number; y1: number; x2: number; y2: number }
 /** One segment: `x y w h` is around its modules, `outline` is the edge somebody drew. Sizes in mm on the roof itself. */
-export interface Block extends Rect { name: string; modules: number; outline: Array<{ x: number; y: number }>; kwp: number; tilt: number | null; azimuth: number | null; moduleW: number; moduleH: number; gap: number | null; setback: number | null; /** Rails run up and down the slope; false when they lie across it, null when it is flat or at an angle. */ railDown: boolean | null; turned: boolean }
+export interface Block extends Rect { name: string; modules: number; outline: Array<{ x: number; y: number }>; kwp: number; tilt: number | null; azimuth: number | null; moduleW: number; moduleH: number; gap: number | null; setback: number | null; /** Lowest and highest, when edges have their own. */ setbackRange?: [number, number]; /** Rails run up and down the slope; false when they lie across it, null when it is flat or at an angle. */ railDown: boolean | null; turned: boolean }
 export interface Plan {
   modules: Array<Rect & { inverter: number; /** Roof plane, as the solver counts them. */ side: number; block: number }>;
   blocks: Block[];
@@ -68,7 +69,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
     const along = runsOf(d.ground, [real])[0].along, off = azimuth === null || !tilt ? null : Math.abs(Math.sin(((azimuth + north - rot - (along === "x" ? 90 : 0)) * Math.PI) / 180));
     return {
       ...around(x.panels as Rect[]), name: letter(i), modules: x.panels.length, outline: x.polygon ?? [], kwp: d.segments.find((g) => g.id === x.id)?.dcKwp ?? 0, tilt, azimuth,
-      moduleW: real.w, moduleH: real.h, gap: fin(x.gap), setback: fin(x.setback), railDown: off === null ? null : off < 0.17 ? true : off > 0.985 ? false : null, turned: !!rot,
+      moduleW: real.w, moduleH: real.h, gap: fin(x.gap), setback: fin(x.setback), setbackRange: rangeOf(setbackOf(x)), railDown: off === null ? null : off < 0.17 ? true : off > 0.985 ? false : null, turned: !!rot,
     };
   });
   const shown = (x: { visible?: boolean }) => x.visible !== false;
