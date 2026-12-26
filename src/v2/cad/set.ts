@@ -23,7 +23,7 @@ import { ZONES_OPEN, purlinLine, zoneLines } from "../roof/zoneCheck";
 import { mapSheets } from "../roof/mapSheets";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
-import { gridStates } from "./gridSheets";
+import { gridStates, UNCHECKED } from "./gridSheets";
 import { paginate } from "./paginate";
 import { A3, FRAME, FULL_W, STRIP_X, TITLE, paperScale, saidScale, sheetScale, upScale, usePaper, useStrip, useRoom, useWidth, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
@@ -63,6 +63,9 @@ const LEGIBLE_MM = 2.4;
 /** Sheets that lay their drawing out to the room there is; the others are composed on A3 and cut into pages. */
 const RELAID = new Set(["Detail", "Potongan"]);
 const STATED = /skala (?:kira-kira )?1:([\d.]*\d(?:,\d+)?)/gi;
+
+/** mm kept free at the foot of a client's room for the unchecked stamp. */
+const STAMP_H = 6;
 
 export function drawingSet(given: Given): DrawingSet | null {
   const paper = paperOf((given.layout as any)?.paper);
@@ -375,10 +378,15 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   };
   /** The pages a sheet takes in the room it has, moved to where that room is, then written on by the drafter. */
   const pages = (q: Draft): Draft[] => {
-    const parts = room ? paginate(q.pen, { x0: FRAME.x0, y0: FRAME.y0, x1: FRAME.x0 + room.w, y1: FRAME.y0 + room.h }) : [q.pen];
+    // The line that says nobody has checked the result stands on every page, never alone on one.
+    const stamp = room && q.pen.ents.find((e) => e.k === "text" && e.t === UNCHECKED.toUpperCase());
+    let whole = q.pen;
+    if (stamp) { whole = new Pen(q.pen.view); for (const e of q.pen.ents) if (e !== stamp) whole.ents.push(e); }
+    const parts = room ? paginate(whole, { x0: FRAME.x0, y0: FRAME.y0, x1: FRAME.x0 + room.w, y1: FRAME.y0 + room.h - (stamp ? STAMP_H : 0) }) : [whole];
     return parts.map((part, i) => {
       let pen = part;
       if (room) { const at = resize(part.ents, part.view, 1, { x: FRAME.x0, y: FRAME.y0 }, room); pen = new Pen(at.view); for (const e of at.ents) pen.ents.push(e); }
+      if (room && stamp?.k === "text") pen.ents.push({ ...stamp, x: FRAME.x0 + 4, y: FRAME.y0 + room.h - 1.5 });
       const id = i ? pageId(q.id, i) : q.id;
       if (!q.own) written(id, pen);
       return i ? { ...q, id, no: `${q.no}-L${i}`, title: `${q.title}, lanjutan`, missing: [], scale: null, fit: undefined, pen } : { ...q, pen };

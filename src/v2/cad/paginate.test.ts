@@ -29,4 +29,17 @@ describe("cutting a sheet for a smaller room", () => {
     expect(words(pages[1])).toContain("CATATAN");
     expect(words(pages[1])).toContain("Catatan 6");
   });
+
+  it("takes every stroke of a sample and the heading above it along", () => {
+    const pen = new Pen();
+    pen.text(10, 10, "Denah");
+    pen.text(188, 14, "SIMBOL", { b: true });
+    pen.line("TEKS", [188, 20], [198, 20]);
+    pen.line("TEKS", [190, 17], [192, 18]);
+    pen.text(203, 21, "Sekring");
+    const pages = paginate(pen, PAGE);
+    expect(words(pages[0])).toEqual(["Denah"]);
+    expect(lines(pages[0])).toBe(0);
+    expect(lines(pages[1])).toBe(2);
+  });
 });

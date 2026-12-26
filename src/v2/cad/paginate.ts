@@ -9,7 +9,7 @@ interface Block { box: Box; ents: number[] }
 /** Blocks closer than this are one thing. */
 const GUTTER = 3, GAP = 5;
 /** mm: the largest a legend sample is, also how far its words stand, and how far under a heading its text starts. */
-const SAMPLE = 16, HEAD_GAP = 8;
+const SAMPLE = 16, HEAD_GAP = 10;
 
 function boxOf(e: Ent): Box | null {
   if (e.k === "text") return e.h > 0 ? textBox(e, textW) : null;
@@ -42,27 +42,35 @@ function cut(items: Array<{ box: Box; i: number }>, page: Box): Block[] {
   return [...cut(items.filter((q) => q.box[lo] < at), page), ...cut(items.filter((q) => q.box[lo] >= at), page)];
 }
 
-/** A legend sample follows its words to the next page, and a heading follows the text it heads. */
+/** A legend sample follows its words to the next page, the rest of the sample follows it, and a heading follows what it heads. */
 function follow(blocks: Block[], moved: Set<Block>, boxes: Map<number, Box>, ents: Ent[]) {
   const home = new Map(blocks.flatMap((b) => b.ents.map((i) => [i, b] as const)));
-  const texts = [...boxes].filter(([i]) => ents[i].k === "text");
-  for (const block of blocks) {
-    if (moved.has(block)) continue;
-    for (const i of [...block.ents]) {
-      const e = ents[i], a = boxes.get(i)!;
-      let to: Block | undefined;
-      if (e.k === "text" && e.b) {
-        const under = texts.filter(([j, b]) => j !== i && b.y0 - a.y1 >= -0.5 && b.y0 - a.y1 <= HEAD_GAP && b.x0 < a.x1 && b.x1 > a.x0).sort((p, q) => p[1].y0 - q[1].y0)[0];
-        to = under && home.get(under[0]);
-      } else if (e.k !== "text" && a.x1 - a.x0 <= SAMPLE && a.y1 - a.y0 <= SAMPLE) {
-        const words = texts.find(([, b]) => b.x0 - a.x1 >= -0.5 && b.x0 - a.x1 <= SAMPLE && b.y0 < a.y1 && b.y1 > a.y0);
-        to = words && home.get(words[0]);
-      }
-      if (!to || !moved.has(to)) continue;
-      block.ents.splice(block.ents.indexOf(i), 1);
-      to.ents.push(i);
-      to.box = around([to.box, a]);
-    }
+  const small = (i: number) => { const a = boxes.get(i)!; return ents[i].k !== "text" && a.x1 - a.x0 <= SAMPLE && a.y1 - a.y0 <= SAMPLE; };
+  const followed: number[] = [];
+  const send = (i: number, to: Block | undefined) => {
+    const block = home.get(i)!;
+    if (!to || !moved.has(to) || moved.has(block)) return;
+    block.ents.splice(block.ents.indexOf(i), 1);
+    to.ents.push(i);
+    to.box = around([to.box, boxes.get(i)!]);
+    home.set(i, to);
+    followed.push(i);
+  };
+  const all = [...boxes];
+  for (const [i, a] of all) if (small(i)) {
+    const words = all.find(([j, b]) => ents[j].k === "text" && b.x0 - a.x1 >= -0.5 && b.x0 - a.x1 <= SAMPLE && b.y0 < a.y1 && b.y1 > a.y0);
+    if (words) send(i, home.get(words[0]));
+  }
+  // The strokes of one sample that do not stand beside the words themselves.
+  for (let n = 0; n < followed.length; n++) {
+    const a = boxes.get(followed[n])!;
+    for (const [i, b] of all) if (small(i) && b.x0 - a.x1 < GUTTER && a.x0 - b.x1 < GUTTER && b.y0 - a.y1 < GUTTER && a.y0 - b.y1 < GUTTER) send(i, home.get(followed[n]));
+  }
+  for (const [i, a] of all) {
+    const e = ents[i];
+    if (e.k !== "text" || !e.b) continue;
+    const under = all.filter(([j, b]) => j !== i && (ents[j].k === "text" || small(j)) && b.y0 - a.y1 >= -0.5 && b.y0 - a.y1 <= HEAD_GAP && b.x0 < a.x1 && b.x1 > a.x0).sort((p, q) => p[1].y0 - q[1].y0)[0];
+    if (under) send(i, home.get(under[0]));
   }
 }
 
