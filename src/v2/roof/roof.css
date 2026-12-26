@@ -7,3 +7,5 @@
 .rv-compare{position:absolute;inset:56px 8px 8px;z-index:7;overflow:auto;padding:0 12px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel)}
 .rv-rename{display:flex;gap:4px;padding:4px}
 .s2-table tr.is-replaced td:not(:nth-child(3)){text-decoration:line-through;opacity:.65}
+/* Long names wrap, so every variant stays in view. */
+.rv-compare th,.rv-compare td{white-space:normal;overflow-wrap:anywhere}.rv-compare .s2-table{width:100%}

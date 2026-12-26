@@ -17,7 +17,7 @@ import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
-import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
+import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
@@ -362,8 +362,10 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   y = table(cover, x2, y + 4, 240, { title: "Pemeriksaan otomatis", widths: [0.3, 0.13, 0.57], head: ["Hal", "Hasil", "Keterangan"], rows: checks.map((v) => [v.label, verdict[v.status] ?? v.status, v.detail]) });
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
-  if (gaps.size) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, 24).map(([a, b]) => [a, b.join(", ")]) });
-  if (gaps.size > 24) cover.text(x2, y + 3.5, `${gaps.size - 24} data lain disebut di lembar masing-masing.`);
+  // The table ends above the line about GN-002 and the title block, whatever the checks above it took.
+  const room = Math.max(0, Math.min(24, Math.floor((226 - (y + 4) - 4.6) / ROW) - 1));
+  if (gaps.size && room) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, room).map(([a, b]) => [a, b.join(", ")]) });
+  if (gaps.size > room) cover.text(x2, y + 3.5, `${gaps.size - room} data ${room ? "lain " : "yang belum ada "}disebut di lembar masing-masing.`);
   // The list is drawn last: with issued revisions each row carries that sheet's own letter.
   const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigs.get(q.id) ?? sigOf(q.pen.ents))]));
   written("cover", cover);

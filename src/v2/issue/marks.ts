@@ -73,28 +73,40 @@ export function changedBoxes(ents: Ent[]): Box[] {
   const seen = new Uint8Array(NX * NY), boxes: Box[] = [];
   for (let s = 0; s < hit.length; s++) {
     if (!hit[s] || seen[s]) continue;
-    let x0 = NX, y0 = NY, x1 = 0, y1 = 0;
-    const todo = [s]; seen[s] = 1;
+    const todo = [s], cells: number[] = []; seen[s] = 1;
     while (todo.length) {
       const c = todo.pop()!, i = c % NX, j = (c - i) / NX;
-      x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j);
+      cells.push(c);
       // One empty cell between two changes still makes them one cloud.
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const u = i + dx, v = j + dy, k = v * NX + u;
         if (u >= 0 && u < NX && v >= 0 && v < NY && hit[k] && !seen[k]) { seen[k] = 1; todo.push(k); }
       }
     }
-    boxes.push([Math.max(6, x0 * CELL - 1), Math.max(6, y0 * CELL - 1), Math.min(PAPERS.A1.w - 6, (x1 + 1) * CELL + 1), Math.min(PAPERS.A1.h - 6, (y1 + 1) * CELL + 1)]);
+    cluster(cells, boxes);
   }
-  // Boxes that run into each other are one.
+  // Boxes that run into each other are one, unless the one around both would take in much that did not change.
+  const size = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
   for (let merged = true; merged; ) {
     merged = false;
     for (let i = 0; i < boxes.length; i++) for (let j = boxes.length - 1; j > i; j--) {
-      const a = boxes[i], b = boxes[j];
-      if (a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]) { boxes[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; boxes.splice(j, 1); merged = true; }
+      const a = boxes[i], b = boxes[j], both: Box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+      if (a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3] && size(both) <= 1.3 * (size(a) + size(b))) { boxes[i] = both; boxes.splice(j, 1); merged = true; }
     }
   }
   return boxes;
+}
+/** Changes joined by a long line, or lying around something unchanged, are clouded part by part. */
+function cluster(cells: number[], out: Box[]) {
+  let x0 = NX, y0 = NY, x1 = 0, y1 = 0;
+  for (const c of cells) { const i = c % NX, j = (c - i) / NX; x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j); }
+  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+  if (Math.max(w, h) > 12 && cells.length < 0.35 * w * h) {
+    const wide = w >= h, cut = wide ? x0 + (w >> 1) : y0 + (h >> 1), low: number[] = [], high: number[] = [];
+    for (const c of cells) ((wide ? c % NX : Math.floor(c / NX)) < cut ? low : high).push(c);
+    if (low.length && high.length) { cluster(low, out); cluster(high, out); return; }
+  }
+  out.push([Math.max(6, x0 * CELL - 1), Math.max(6, y0 * CELL - 1), Math.min(PAPERS.A1.w - 6, (x1 + 1) * CELL + 1), Math.min(PAPERS.A1.h - 6, (y1 + 1) * CELL + 1)]);
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
