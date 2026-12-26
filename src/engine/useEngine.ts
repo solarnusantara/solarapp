@@ -83,6 +83,17 @@ export function circuitRequest(inputs: Partial<EngineInputs>): CircuitAutoReques
 }
 
 /**
+ * With optimisers the design strings can be longer than the module voltage allows, because optimisers hold the string
+ * voltage down. The engine adds up module voltages and would clip such a string, so it gets lengths the voltage allows.
+ * `vocColdV` is one module at the coldest temperature.
+ */
+export function stringInputs(conv: Conversion, inputs: Partial<EngineInputs>, vocColdV?: number, maxDcV?: number): Partial<EngineInputs> {
+  const most = conv.kind === "optimiser" && vocColdV && maxDcV ? Math.floor(maxDcV / vocColdV) : 0, max = numOrNull(inputs.string_len_max), min = numOrNull(inputs.string_len_min);
+  if (inputs.string_length_method !== "manual" || !most || max === null || min === null || max <= most) return inputs;
+  return { ...inputs, string_len_max: most, string_len_min: Math.min(min, most) };
+}
+
+/**
  * The circuit with the module electronics in it. Microinverters replace it altogether. Optimisers keep the string circuit
  * and get one node for all of them, from which the engine takes their efficiency.
  */
@@ -210,9 +221,10 @@ export function useEngine(args: {
       const p = await prepare(ac.signal);
       if (!p) return false;
       const micro: MicroPlant | null = p.conv.kind === "micro" ? p.conv.plant : null;
-      const req = micro ? null : circuitRequest(p.inputs);
+      const req = micro ? null : circuitRequest(stringInputs(p.conv, p.inputs, p.design.solution?.vocColdPerMod, p.design.solution?.inverter.maxDcVoltageV));
       if (req && "error" in req) { setErrors([req.error]); setStatus("error"); setStep(""); return false; }
       const all = [...p.adapter.warnings.map(fmtAdapter)];
+      if (p.conv.kind === "optimiser") all.push("[OPTIMISER] Mesin hitung tidak memodelkan pengaturan tegangan oleh optimiser. Energi dihitung dengan string yang tidak melebihi batas tegangan modul, ditambah efisiensi optimiser. Susunan string di gambar tetap mengikuti optimiser.");
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
       // nothing is picked does the run fetch a PVGIS TMY at the project point, or NASA POWER at the same
@@ -263,7 +275,8 @@ export function useEngine(args: {
       if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
-      const drawn = p.design.solution?.manualStrings;
+      // Strings drawn for optimisers are as long as the optimisers allow, which the engine cannot model (stringInputs).
+      const drawn = p.conv.kind === "optimiser" ? undefined : p.design.solution?.manualStrings;
       if (!req && drawn) all.push("[MANUAL_STRINGS_SKIPPED] String yang disusun sendiri tidak ikut dihitung, karena modul atau inverter proyek ini belum ada di perpustakaan perhitungan. Pilih tipe yang ada di sana, atau unggah berkasnya.");
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
