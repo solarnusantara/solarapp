@@ -78,17 +78,26 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     row = tight ? (row === 1 ? 2 : 1) : 0;
     dimText(p, flat ? "x" : "y", Q(g.a), Q(g.b), flat ? bottom + 6 + row * 5 : left - 6 - row * 5, flat ? bottom : left, t);
   }
-  // Rails alike in start, length, supports and joints are one row.
-  const kinds = new Map<string, { n: string[]; start: number; len: number; sup: string; cut: string }>();
+  // Rails alike in start, length, supports and joints share one pattern, P1 onwards. Every pattern is printed, and every rail names its own.
+  const pola = new Map<string, string>(), kinds = new Map<string, { n: string[]; start: number; len: number; sup: string; cut: string }>();
   ordered.forEach((l, n) => {
     const from = (v: number) => Math.abs(along(l, v) - Math.min(along(l, l.r.s0), along(l, l.r.s1))), sorted = (v: number[]) => v.map(from).sort((a, c) => a - c);
     const start = Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1))), len = Math.round(l.r.s1 - l.r.s0);
     const sup = l.r.supports ? runsText([0, ...sorted(l.r.supports)]) : "belum ada", cut = sorted(l.r.splices).map((v) => Math.round(v)).join(", ") || "tanpa";
     const key = `${start}|${len}|${sup}|${cut}`, row = kinds.get(key) ?? { n: [], start, len, sup, cut };
     row.n.push(`R${n + 1}`); kinds.set(key, row);
+    pola.set(l.r.name!, `P${[...kinds.keys()].indexOf(key) + 1}`);
   });
-  const rows = [...kinds.values()], shown = rows.slice(0, 11);
-  table(p, 24, TITLE.y - 61, STRIP_X - 28, { title: "Rel dan dudukannya", widths: [0.17, 0.11, 0.09, 0.4, 0.23], head: ["Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: shown.map((r) => [r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]) });
+  const rows = [...kinds.values()].map((r, i) => [`P${i + 1}`, r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]), shown = rows.slice(0, FIRST_PATTERNS);
+  const patterns = (at: Pen, y: number, list: string[][], title: string) => table(at, 24, y, STRIP_X - 28, { title, widths: [0.05, 0.16, 0.1, 0.08, 0.39, 0.22], head: ["Pola", "Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: list });
+  patterns(p, TITLE.y - 61, shown, "Rel dan dudukannya");
+  const names = ordered.map((l) => [l.r.name!, pola.get(l.r.name!)!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]);
+  const lists = railTables(b.name, names, flat, !!roof);
+  const more = Array.from({ length: Math.ceil((rows.length - shown.length) / MORE_PATTERNS) }, (_, i) => {
+    const q = new Pen(), no = `PV-003-${b.name}-${lists.length + 2 + i}`, from = shown.length + i * MORE_PATTERNS;
+    patterns(q, 14, rows.slice(from, from + MORE_PATTERNS), `Pola dudukan blok ${b.name}, lanjutan`);
+    return sheet(`setout-${b.name}-pola-${i + 1}`, no, `Pola dudukan blok ${b.name}`, q, [], "Tabel");
+  });
   const missing: Gap[] = [
     ...(d.ground || inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]),
     ...needs(d.site, "Panjang rel lewat dari modul dan kantilever terpanjang, dari manual rel", ["endOverhangMm", "cantileverPct"], "railSource"),
@@ -97,23 +106,24 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   ];
   strip(p, [
     `Ukur jarak rel dari ${flat ? (roof ? "tepi bawah atap (lisplang)" : "sisi bawah array") : roof ? "tepi kiri atap, dilihat dari bawah" : "sisi kiri array"}. Tandai dulu di atap, baru pasang.`,
-    ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain tidak muat di tabel, dudukannya belum tercetak.`] : []),
+    ...(more.length ? [`Pola ${rows[shown.length][0]}${rows.length > shown.length + 1 ? ` sampai ${rows.at(-1)![0]}` : ""} ada di lembar ${more.map((x) => x.no).join(", ")}.`] : []),
     ...(purlins.length ? ["Garis putus-putus adalah gording atap."] : []),
     ...takeoffOf(d.ground, panels, inputs).issues.map((x) => x.text),
     `Jarak tiap rel ada di tabel lembar PV-003-${b.name}-2.`,
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
   p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
-  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"),
-    ...railTables(b.name, ordered.map((l) => [l.r.name!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]), flat, !!roof)];
+  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"), ...lists, ...more];
 }
 
-/** Every rail with its distances, four lists beside each other. */
+/** Support patterns that fit under the plan, and on a sheet of their own. */
+const FIRST_PATTERNS = 11, MORE_PATTERNS = 48;
+/** Every rail with its pattern and distances, four lists beside each other. */
 function railTables(block: string, rows: string[][], flat: boolean, roof: boolean): Draft[] {
-  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
+  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", "Pola", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
   for (let from = 0, page = 2; from < rows.length; from += per * lists, page++) {
     const p = new Pen();
-    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.16, 0.34, 0.26, 0.24], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
+    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.14, 0.12, 0.32, 0.22, 0.2], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
     out.push(sheet(`setout-${block}-${page}`, `PV-003-${block}-${page}`, `Jarak rel blok ${block}`, p, [], "Tabel"));
   }
   return out;

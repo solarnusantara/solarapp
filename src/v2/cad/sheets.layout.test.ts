@@ -48,3 +48,20 @@ describe("building views", () => {
     expect(view.ents.filter((e) => e.k === "line" && e.l === "PV_MODUL").length).toBeGreaterThan(10);
   }, 60000);
 });
+
+describe("setting out", () => {
+  it("prints the support pattern of every rail", () => {
+    for (const make of [rich, standard, () => plant(2)]) {
+      const layout = make(), sheets = drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets;
+      const all = sheets.filter((s) => s.id.startsWith("setout-")), texts = (list: typeof all) => list.flatMap((s) => s.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])));
+      // Named in a rail list, and printed as a row with its spacings.
+      for (const block of all.filter((s) => /^PV-003-\w+$/.test(s.no))) {
+        const own = all.filter((s) => s.no === block.no || s.no.startsWith(`${block.no}-`)), used = new Set(texts(own.slice(1)).filter((t) => /^P\d+$/.test(t)));
+        const printed = own.filter((s) => s.id === block.id || s.id.includes("-pola-")).flatMap((s) => texts([s]).filter((t) => /^P\d+$/.test(t)));
+        expect([...used].filter((t) => !printed.includes(t))).toEqual([]);
+        expect(used.size).toBeGreaterThan(0);
+      }
+      expect(texts(all).join()).not.toContain("tidak muat di tabel");
+    }
+  }, 60000);
+});
