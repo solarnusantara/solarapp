@@ -264,6 +264,7 @@ describe("what an independent check asked for", () => {
     expect(at(on).vMax).toBeGreaterThan(at(off).vMax);
     expect(at(on).vMin).toBeCloseTo(at(off).vMin, 6);
     expect(on.harm!.resonances.map((r) => r.kvar)).toEqual([40, 80, 120]);
+    expect(on.harm!.tddPct).toBeCloseTo(Math.max(on.tdd.loadPct!, on.tdd.pvPct!), 6);
     expect(verdicts(of(flat(360), { capKvar: 120 })).flow).not.toContain("lolos");
   });
   it("leaves one phase inverters to an expert", () => {

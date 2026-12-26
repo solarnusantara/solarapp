@@ -1,7 +1,7 @@
 // The network as a single line, left to right: a busbar is a vertical stroke, a feeder a horizontal one. Screen and
 // sheet place and word it from here, so they cannot tell different stories.
 import { num } from "../format";
-import { MV_CAP_MVA } from "./limits";
+import { MV_CAP_MVA, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { MV_VOLTS, type GridNode } from "./network";
 import { faultVerdict, voltVerdict, type Flow, type Range, type Study } from "./study";
 import { atMost, worstOf, type Verdict } from "./verdict";
@@ -29,7 +29,8 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
   const all = s.net.nodes, inv = all.filter((n) => n.kind === "inverter"), fold = inv.length > maxRows;
   const nodes: DNode[] = [], edges: DEdge[] = [];
   const flow = "flow" in show ? show.flow : null, fault = "fault" in show, range = "flow" in show ? show.range : null;
-  const pct = (v: number) => `${num(v, 1)} %`;
+  // One more decimal where rounding would put a failing figure on the limit itself.
+  const volt = (v: number) => num(v, (v > V_MAX_PCT && v < V_MAX_PCT + 0.05) || (v < V_MIN_PCT && v > V_MIN_PCT - 0.05) ? 2 : 1), pct = (v: number) => `${volt(v)} %`;
   let row = 0, cols = 1;
 
   /** `group`: the inverters of one panel shown as one. */
@@ -44,7 +45,7 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
     if (!v.length) return { value: UNKNOWN, verdict: "belum" };
     const lo = Math.min(...v), hi = Math.max(...v);
     const verdict = worstOf(ids.map((id) => { const x = flow!.buses.get(id)?.vPct; return voltVerdict(range?.get(id) ?? (x === undefined ? undefined : { vMin: x, vMax: x, loadingPct: null, busbarPct: null }), s.basis.flow); }));
-    return { value: hi - lo < 0.05 ? pct(hi) : `${num(lo, 1)} sampai ${pct(hi)}`, verdict };
+    return { value: hi - lo < 0.05 ? pct(hi) : `${volt(lo)} sampai ${pct(hi)}`, verdict };
   };
   const edge = (n: GridNode, ids: string[], at: number, col: number) => {
     const f = n.feed;

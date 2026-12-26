@@ -211,7 +211,8 @@ export function study(o: StudyInput): Study | null {
   const n = Math.max(1, Math.round(site.capSteps ?? 1)), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
   const harm = orders.size || extraH.length ? stepped({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: net.volts, z: known ? zPcc : null, capZ: site.capKvar && !net.many ? zTo(net, net.loadAt) : null }, steps) : null;
   const thdOnly = !orders.size && site.invThdPct !== undefined ? { thdPct: site.invThdPct, tddMaxPct: (site.invThdPct * plantA) / ilA } : null;
-  const amps = harm ? rss(harm.orders.map((x) => x.amps)) : null, tdd = { loadA, loadPct: amps !== null && loadA ? (amps / loadA) * 100 : null, pvA: plantA, pvPct: amps !== null ? (amps / plantA) * 100 : null };
+  // The same worst total, against each of the two currents.
+  const amps = harm?.tddPct != null ? (harm.tddPct * ilA) / 100 : null, tdd = { loadA, loadPct: amps !== null && loadA ? (amps / loadA) * 100 : null, pvA: plantA, pvPct: amps !== null ? (amps / plantA) * 100 : null };
   if (harm) {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");
     assumed.push(`Titik sambung: ${net.pcc === "mv" ? "sisi 20 kV" : "LVMDP"}. TDD dihitung terhadap arus beban puncak dan arus nominal PLTS, dinilai yang terburuk; aturan tidak menetapkan yang mana.`);
