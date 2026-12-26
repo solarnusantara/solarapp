@@ -7,7 +7,7 @@ import { billsOf, calculatorCsv, calculatorOf, emptyMonths, parseNumber, pastedV
 import { download } from "./download";
 import { dateTime, num } from "./format";
 import { NumberField } from "./LayoutFrame";
-import { Card, Cell, Empty, Row, Screen, Section, Title } from "./ui";
+import { Cell, Empty, Row, Screen, Section, Title, Fold } from "./ui";
 import type { ModuleId } from "./steps";
 import { SIZING_DEFAULTS, sizeSystems, sizingInputs, topologyOf, type SizingInputs, type Topology } from "./sizing";
 import type { StudioData } from "./useStudioData";
@@ -78,6 +78,7 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
   const field = (k: "customerName" | "address" | "plnId" | "tariffGroup", label: string) => (
     <label className="s2-field">{label}<input key={k + doc[k]} defaultValue={doc[k]} onBlur={(e) => { const v = e.target.value.trim(); if (v !== doc[k]) change({ ...doc, [k]: v }); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>
   );
+  const changed = ASSUMED.filter(([k]) => inputs[k] !== SIZING_DEFAULTS[k]).length + (inputs.daytimePct ? 1 : 0);
   const side = (
     <>
       <Section title="Hasil">
@@ -95,19 +96,19 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
         <button type="button" className="s2-btn is-wide" onClick={() => go("layout")}>Lanjut ke layout</button>
         <p className="s2-note">Mengisi kapasitas di info proyek. Kapasitas desain tetap dihitung dari modul di layout.</p>
       </Section>
-      <Section title="Jam pakai, semua bulan">
+      <Fold title="Jam pakai, semua bulan">
         <div className="s2-form-2">
           <NumberField label="Operasi" unit="jam" digits={1} min={0} max={24} value={same("opHoursPerDay")} onCommit={(v) => everyMonth({ opHoursPerDay: v })} />
           <NumberField label="LWBP" unit="jam" digits={1} min={0} max={24} value={same("lwbpHoursPerDay")} onCommit={(v) => everyMonth({ lwbpHoursPerDay: v })} />
         </div>
-      </Section>
-      <Section title="Asumsi">
+      </Fold>
+      <Fold title="Asumsi" state={changed ? `${changed} diubah` : "bawaan"}>
         <div className="s2-form-2">
           {ASSUMED.map(([k, label, unit, digits, min, max]) => <NumberField key={k} label={label} unit={unit} digits={digits} min={min} max={max} value={inputs[k]} onCommit={(v) => void assume({ [k]: v })} onClear={() => void assume({ [k]: SIZING_DEFAULTS[k] })} />)}
           <NumberField label="Beban siang tanpa LWBP" unit="%" digits={0} min={5} max={100} value={inputs.daytimePct || NaN} onCommit={(v) => void assume({ daytimePct: v })} onClear={() => void assume({ daytimePct: 0 })} />
         </div>
         <p className="s2-note">Kosongkan satu isian untuk kembali ke nilai bawaan.</p>
-      </Section>
+      </Fold>
       <button type="button" className="s2-btn is-wide" onClick={() => download(`Kalkulator daya ${project!.name}.csv`, calculatorCsv(doc, r))}><Download size={14} aria-hidden="true" />Unduh CSV</button>
       <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? (doc.updatedAt ? `Tersimpan ${dateTime(doc.updatedAt)}` : "Isian tersimpan otomatis di proyek.")}</p>
     </>
@@ -115,17 +116,6 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
   return (
     <Screen label="Kalkulator daya" side={side}>
       <Title sub="Perkiraan kapasitas dari tagihan listrik 12 bulan.">Kalkulator daya</Title>
-      <div className="s2-cards">
-        <Card label="Perkiraan kapasitas" value={best ? num(best.kwp, 1) : "-"} unit="kWp" note={r.basis ? `${TOPOLOGY[topology]}, dari ${r.basis}` : "Isi pemakaian bulanan"} />
-        <Card label="Pemakaian" value={bills.filled ? num(bills.kwhTotal) : "-"} unit="kWh" note={`${bills.filled} dari 12 bulan terisi`} />
-        <Card label="LWBP" value={bills.kwhLwbp ? num(bills.kwhLwbp) : "-"} unit="kWh" note="Luar waktu beban puncak" />
-      </div>
-      {r.systems && <Section title="Tiga pilihan sistem">
-        <div className="s2-table-wrap"><table className="s2-table" aria-label="Ukuran on-grid, hybrid dan off-grid">
-          <thead><tr><th>Sistem</th>{["PV, kWp", "Modul", "Inverter, kW", "Baterai, kWh", "Produksi, kWh/bulan"].map((h) => <th key={h} className="r">{h}</th>)}</tr></thead>
-          <tbody>{(["onGrid", "hybrid", "offGrid"] as const).map((k) => { const x = r.systems![k]; return <tr key={k}><td>{k === topology ? <b>{TOPOLOGY[k]}, proyek ini</b> : TOPOLOGY[k]}</td><td className="r">{num(x.kwp, 1)}</td><td className="r">{num(x.modules)}</td><td className="r">{num(x.inverterKw, 1)}</td><td className="r">{num(x.batteryKwh, 1)}</td><td className="r">{num(x.kwhPerMonth)}</td></tr>; })}</tbody>
-        </table></div>
-      </Section>}
       <Section title="Pelanggan">
         <div className="s2-form-3">{field("customerName", "Nama")}{field("address", "Alamat")}{field("plnId", "ID pelanggan PLN")}{field("tariffGroup", "Golongan tarif")}
           <NumberField label="Daya sambung" unit="kVA" digits={1} min={0} value={doc.installedKva || NaN} onCommit={(v) => change({ ...doc, installedKva: v })} onClear={() => change({ ...doc, installedKva: 0 })} />
@@ -156,6 +146,12 @@ export default function CalculatorScreen({ data, onProject, go }: { data: Studio
         </div>
         <p className="s2-note">Kapasitas on-grid = kWh siang x porsi dipakai sendiri / (jam puncak matahari x PR), paling besar sebatas daya sambung PLN. Tanpa LWBP, kWh siang diperkirakan dari jam operasi: 80 % untuk satu shift, 50 % dua shift, 40 % untuk 24 jam.</p>
       </Section>
+      {r.systems && <Section title="Tiga pilihan sistem">
+        <div className="s2-table-wrap"><table className="s2-table" aria-label="Ukuran on-grid, hybrid dan off-grid">
+          <thead><tr><th>Sistem</th>{["PV, kWp", "Modul", "Inverter, kW", "Baterai, kWh", "Produksi, kWh/bulan"].map((h) => <th key={h} className="r">{h}</th>)}</tr></thead>
+          <tbody>{(["onGrid", "hybrid", "offGrid"] as const).map((k) => { const x = r.systems![k]; return <tr key={k}><td>{k === topology ? <b>{TOPOLOGY[k]}, proyek ini</b> : TOPOLOGY[k]}</td><td className="r">{num(x.kwp, 1)}</td><td className="r">{num(x.modules)}</td><td className="r">{num(x.inverterKw, 1)}</td><td className="r">{num(x.batteryKwh, 1)}</td><td className="r">{num(x.kwhPerMonth)}</td></tr>; })}</tbody>
+        </table></div>
+      </Section>}
       <LoadUpload data={data} go={go} />
     </Screen>
   );
