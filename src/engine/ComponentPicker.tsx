@@ -1,6 +1,7 @@
 // Module / inverter picker over helio's component library, with upload flows for an empty org
 // library: PAN/OND/CEC file (preview -> confirm) and manual datasheet entry (every field required,
 // no defaults). Visibility is always "org". helio errors are shown verbatim.
+import { sourceText } from "../source";
 import { useCallback, useEffect, useState } from "react";
 import {
   COMPONENT_FILE_MAX_BYTES, createDatasheet, previewComponentFile, searchComponents, uploadComponentFile,
@@ -162,7 +163,7 @@ function DatasheetForm({ kind, onDone }: { kind: "module" | "inverter"; onDone: 
   const [err, setErr] = useState<string | null>(null);
   const fields = DS_FIELDS.filter((f) => (kind === "module" ? !f.inverters : !f.modules));
   const missing = fields.filter((f) => !(vals[f.key as string] ?? "").trim()).map((f) => f.label);
-  if (!source.trim()) missing.push("Sumber lembar data");
+  if (!sourceText(source)) missing.push("Sumber lembar data");
 
   const submit = async () => {
     setBusy(true); setErr(null);

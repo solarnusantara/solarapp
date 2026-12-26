@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const simulate = vi.fn();
-vi.mock("../engine/client", () => ({ simulate: (...a: unknown[]) => simulate(...a) }));
+const schedules = [{ id: "i3", golongan: "I-3", lwbp_rate_idr_per_kwh: 1035.78, k_factor_wbp: 1.5, wbp_rate_idr_per_kwh: 1553.67, components: [{ field: "k_factor_wbp" }] }];
+vi.mock("../engine/client", () => ({ simulate: (...a: unknown[]) => simulate(...a), engineFetch: async () => ({ json: async () => schedules }) }));
 vi.mock("../engine/sceneAdapter", () => ({ layoutToScene: () => ({ scene: null }) }));
 
 import { newBattery, savingOf, type BatteryDesign } from "./battery";
@@ -16,7 +17,7 @@ const answer = (input: Sent) => {
     battery: input.battery && { usable_kwh: 90, annual_charge_kwh: 10, annual_discharge_kwh: 9, annual_unserved_load_kwh: dark * 70, annual_backup_avoided_unserved_kwh: dark ? 45 : 0 } } });
 };
 const job = (d: BatteryDesign, p: Partial<StudyJob> = {}): StudyJob => ({
-  design: d, result: { simulation_id: "r", input: {} } as StudyJob["result"], layout: {} as StudyJob["layout"], load: { name: "l", stepMin: 60, utcOffsetH: 7, hourly: [1] }, loadId: "l", bill: { tariff: "I-3", kva: 400 }, year: 2025,
+  design: d, result: { simulation_id: "r", input: {} } as StudyJob["result"], layout: {} as StudyJob["layout"], load: { name: "l", stepMin: 60, utcOffsetH: 7, hourly: [1] }, loadId: "l", bill: { tariff: "B-2", kva: 150 }, year: 2025,
   counts: [1], prior: null, onStep: () => {}, signal: new AbortController().signal, ...p,
 });
 
@@ -37,5 +38,14 @@ describe("battery runs", () => {
     const first = await runStudy(job(design()));
     const next = await runStudy(job(design(), { counts: [2], prior: { ...first, engine: "old" } }));
     expect([next.engine, next.rows.map((r) => r.count)]).toEqual(["e1", [1, 2]]);
+  });
+  it("sends the customer's own K to the engine, and runs both ends of the range when there is none", async () => {
+    const i3 = { ...job(design()), bill: { tariff: "I-3", kva: 400 } };
+    const assumed = await runStudy(i3);
+    expect(simulate.mock.calls.map((c) => (c[0] as any).tariff?.schedules[0].wbp_rate_idr_per_kwh ?? 0).map(Math.round)).toEqual([0, 0, 1450, 1450, 2072, 2072]);
+    expect(assumed.rows[0].kEnds!.map((e) => e.k)).toEqual([1.4, 2]);
+    simulate.mockClear();
+    await runStudy({ ...i3, design: design({ kFactor: 1.6, kSource: "tagihan Oktober" }) });
+    expect(simulate.mock.calls.map((c) => (c[0] as any).tariff.schedules[0].k_factor_wbp)).toEqual([1.6, 1.6]);
   });
 });

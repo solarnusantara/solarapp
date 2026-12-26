@@ -23,6 +23,12 @@ describe("tambah daya with the load's kVAr", () => {
     expect(u.state).toBe("potential");
     expect(upgradeText(u)).toMatch(/sudah dikurangi PLTS.*474 kVA tanpa matahari/);
   });
+  it("does not call it a potential when only the upper estimate is above the connection", () => {
+    // 300 kW at pf 0.75 is 400 kVA if kVAr peaks in the same step; with the sun it may be less.
+    const u = upgrade(0.75, 400, 290, 150, Array(12).fill(320));
+    expect(u.state).toBe("data");
+    expect(upgradeText(u)).toMatch(/antara 387 dan \d+ kVA/);
+  });
   it("needs the load's own monthly peaks", () => expect(upgradeOf(design(0.8), row(319, 100), 400, { hours: 8760, minutes: 15 }).state).toBe("data"));
 });
 

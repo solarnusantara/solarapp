@@ -1,4 +1,5 @@
 // From the hourly simulation to the yield the PDF report prints: calendar, losses entered by hand, and the PR decision.
+import { sourceText } from "../source";
 import type { HourlySimResponse } from "../api";
 import type { SolarYieldResult } from "../gisSolarService";
 
@@ -120,7 +121,7 @@ export const AUTO_PR: ReportPr = { mode: "auto", pct: null, basis: "" };
 export function reportPrError(p: ReportPr): string | null {
   if (p.mode !== "manual") return null;
   if (p.pct === null || !Number.isFinite(p.pct) || p.pct < 50 || p.pct > 95) return "Isi PR antara 50 dan 95%.";
-  return p.basis.trim() ? null : "Isi dasar penetapan PR, misalnya nama engineer dan alasannya.";
+  return sourceText(p.basis) ? null : "Isi dasar penetapan PR, misalnya nama engineer dan alasannya.";
 }
 
 /** Anything unreadable or incomplete falls back to the simulated PR. */

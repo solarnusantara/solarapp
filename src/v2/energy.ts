@@ -1,5 +1,6 @@
 // Energy as the screens show it, from either source: the linked engine run when a project has one,
 // otherwise the 8,760-hour simulation. `source` travels with the numbers so the screen can say which.
+import { sourceText } from "../source";
 import type { HourlySimResponse } from "../api";
 import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
@@ -148,7 +149,7 @@ export function withOverrides(e: Energy, overrides: LossOverrides | null): Energ
   if (!overrides || e.source === "engine") return e;
   const { factor, used } = lossFactor(overrides, (k) => { const l = e.losses.find((x) => x.key === k); return l && -l.deltaPct; });
   if (factor === 1 && !used.length) return e;
-  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: overrides[key]?.evidence?.trim() || "Diisi untuk proyek", assumed: false });
+  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: sourceText(overrides[key]?.evidence) || "Diisi untuk proyek", assumed: false });
   return {
     ...scaled(e, factor),
     losses: [
