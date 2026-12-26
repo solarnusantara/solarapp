@@ -1,5 +1,6 @@
 // Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
 import { around, spin, type TurnedBox } from "../pv/turned";
+import { grow, outlineOf, radiusOf, type Shaped } from "../pv/shape";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
@@ -17,7 +18,7 @@ export interface Plan {
   blocks: Block[];
   /** The site as drawn on the map, when somebody drew it. */
   site: Array<{ x: number; y: number }> | null;
-  keepouts: Array<Rect & { label: string; path: boolean; heightM: number | null }>;
+  keepouts: Array<Rect & Pick<Shaped, "shape" | "pts" | "clearMm"> & { label: string; path: boolean; heightM: number | null }>;
   /** Obstacles and paths too far off to draw. */
   away: number;
   rails: Line[];
@@ -66,7 +67,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   });
   const shown = (x: { visible?: boolean }) => x.visible !== false;
   const everything = [
-    ...(layout?.obstacles ?? []).filter(shown).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, label: o.label || "Penghalang", path: false, heightM: fin((o as any).heightM) })),
+    ...(layout?.obstacles ?? []).filter(shown).map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, label: o.label || "Penghalang", shape: o.shape, pts: o.pts, clearMm: o.clearMm, path: false, heightM: fin((o as any).heightM) })),
     ...((layout?.walkways ?? []) as any[]).filter((w) => shown(w) && [w.x, w.y, w.w, w.h].every(Number.isFinite)).map((w) => ({ x: w.x, y: w.y, w: w.w, h: w.h, label: w.label || "Jalur jalan", path: true, heightM: null })),
   ];
   // Leftovers far from the array would only shrink the drawing; the sheet says how many were left out.
@@ -105,19 +106,30 @@ export interface LayoutParts {
   modules: Rect[];
   areas: Array<{ name: string; pts: Array<{ x: number; y: number }>; modules: number }>;
   site: Array<{ x: number; y: number }> | null;
-  obstacles: Array<Rect & { label?: string; heightM?: number; visible?: boolean }>;
+  obstacles: Array<Rect & Pick<Shaped, "shape" | "pts" | "clearMm"> & { label?: string; heightM?: number; visible?: boolean }>;
   walkways: Array<Rect & { label?: string; visible?: boolean }>;
   lines?: RoofLine[];
 }
 /** Drawing layer of each kind of line. */
 export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL" } as const satisfies Record<LineKind, Layer>;
+/** An obstacle in its real shape, with its free strip as a dashed line around it. */
+export function obstacleShape(p: Pen, l: Layer, k: Shaped) {
+  if (k.shape === "circle") {
+    const x = k.x + k.w / 2, y = k.y + k.h / 2;
+    p.circle(l, p.X(x), p.Y(y), radiusOf(k) / p.view.scale);
+    if (k.clearMm) p.circle("JALUR_JALAN", p.X(x), p.Y(y), (radiusOf(k) + k.clearMm) / p.view.scale);
+    return;
+  }
+  p.mLine(l, outlineOf(k), true);
+  if (k.clearMm) p.mLine("JALUR_JALAN", grow(outlineOf(k), k.clearMm), true);
+}
 /** The whole roof plan as drawn: 1:1 in millimetres, north side up as on screen. */
 export function layoutDxf(p: LayoutParts): string {
   const o = new Pen(), shown = (x: { visible?: boolean }) => x.visible !== false;
   if (p.site && p.site.length > 2) o.shape("BATAS_AREA", p.site);
   for (const a of p.areas) { o.shape("SEGMEN", a.pts); o.text(Math.min(...a.pts.map((q) => q.x)), Math.min(...a.pts.map((q) => q.y)) - 300, `${a.name}, ${a.modules} modul`, { h: 600, l: "SEGMEN" }); }
   for (const m of p.modules) o.mBox("PV_MODUL", m);
-  for (const k of p.obstacles.filter(shown)) { o.mBox("PENGHALANG", k); o.text(k.x, k.y - 150, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, { h: 300, l: "PENGHALANG" }); }
+  for (const k of p.obstacles.filter(shown)) { obstacleShape(o, "PENGHALANG", k); o.text(k.x, k.y - 150, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, { h: 300, l: "PENGHALANG" }); }
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
   for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }
   const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...(p.lines ?? []).flatMap((l) => l.points), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];

@@ -2,6 +2,7 @@
 // aside, shrunk or dropped to make it fit.
 import { computeInsetPolygon, isPanelInsidePolygon, type FieldSegment, type Obstacle, type Panel, type Walkway } from "../PVLayout";
 import { roomFor, type Pt } from "../v2/draft";
+import { blocks, setbackOf } from "./shape";
 import { planScale } from "./slope";
 import { around, levelled, overlap, placed, spin } from "./turned";
 
@@ -22,14 +23,14 @@ const beside = (from: number, to: number, step: number, extra: number) => [0, st
 /** Why these modules cannot stand where they are, or null. `moving` are the modules' own ids, so they do not block themselves. */
 export function blockedBy(list: Panel[], seg: FieldSegment, segments: FieldSegment[], k: Keepouts, moving: ReadonlySet<number> = new Set()): string | null {
   const box = around(list), near = <T extends { x: number; y: number; w: number; h: number; rot?: number }>(x: T) => overlap(x, box, 1);
-  const rot = seg.rotation || 0, inset = computeInsetPolygon(rot ? seg.polygon.map((p) => spin(p, -rot)) : seg.polygon, seg.setback);
+  const rot = seg.rotation || 0, inset = computeInsetPolygon(rot ? seg.polygon.map((p) => spin(p, -rot)) : seg.polygon, setbackOf(seg));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   if (!list.every((p) => isPanelInsidePolygon(levelled({ ...p, rot: p.rot || rot || undefined }), inset, rot ? 2 : 0.5))) return `Keluar dari ${short(seg.name)}, termasuk setback ${(seg.setback / 1000).toLocaleString("id-ID")} m.`;
   for (const s of segments) if (s.id === seg.id || s.visible !== false) {
     const there = s.panels.filter((p) => !moving.has(p.id) && near(p));
     if (list.some((p) => there.some((q) => overlap(p, q, 1)))) return s.id === seg.id ? "Menimpa modul lain." : `Menimpa modul di ${short(s.name)}.`;
   }
-  for (const o of [...k.obstacles, ...k.walkways]) if (near(o) && list.some((p) => overlap(p, o, 1))) return `Menimpa ${o.label || "penghalang"}.`;
+  for (const o of [...k.obstacles, ...k.walkways]) if (list.some((p) => blocks(o, p, 1))) return `Menimpa ${o.label || "penghalang"}.`;
   return null;
 }
 

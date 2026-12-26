@@ -1,5 +1,5 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
@@ -27,8 +27,8 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   // After the modules: an outline under them would seem to stop where two areas meet.
   for (const b of plan.blocks) if (b.outline.length > 2) p.mLine("SEGMEN", b.outline, true);
   for (const k of plan.keepouts) {
-    p.mBox(k.path ? "JALUR_JALAN" : "PENGHALANG", k);
-    if (!k.path) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
+    if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
+    if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
   if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
@@ -81,7 +81,7 @@ function keepoutNames(p: Pen, plan: Plan, north: number) {
     return { x: Math.min(x, ex) - 4, y: Math.min(y, ey) - 4, w: Math.abs(ex - x) + 8, h: Math.abs(ey - y) + 8 };
   });
   for (const k of plan.keepouts) {
-    const f = fitText(`${k.label} ${Math.round(k.w)} × ${Math.round(k.h)}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
+    const f = fitText(`${k.label} ${k.shape === "circle" ? `Ø ${Math.round(Math.max(k.w, k.h))}` : `${Math.round(k.w)} × ${Math.round(k.h)}`}${k.clearMm ? `, bebas ${Math.round(k.clearMm)}` : ""}${k.heightM ? `, t ${num(k.heightM, 1)} m` : ""}`, 44, 1.8), w = textW(f.t, f.h), h = f.h + 0.6;
     const x0 = p.X(k.x), x1 = p.X(k.x + k.w), y0 = p.Y(k.y), y1 = p.Y(k.y + k.h), mid = (x0 + x1 - w) / 2;
     const spots = [[mid, y0 - 1 - h], [mid, y1 + 1], [x1 + 1, (y0 + y1 - h) / 2], [x0 - 1 - w, (y0 + y1 - h) / 2], [x0, y0 - 1 - h], [x1 - w, y0 - 1 - h], [x0, y1 + 1], [x1 - w, y1 + 1]].map(([x, y]) => ({ x, y, w, h }));
     const r = spots.find((s) => free(s, taken)) ?? spots[0];
