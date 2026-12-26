@@ -7,7 +7,7 @@ import { num } from "../format";
 import { mountingFor, mountingInputs, pointOn, railLayout, railRuns, toPlan, zoneAt, type Zone } from "../mounting";
 import { zoneInputs } from "../roofZones.data";
 import { moduleKg } from "../sheets";
-import { DEFAULT_MEMBER, G, roofLoads, type MemberInputs } from "../structure";
+import { DEFAULT_MEMBER, G, type MemberInputs } from "../structure";
 import { surveyOf } from "../survey";
 import { purlinPitch, roofSlope } from "./facts";
 import type { ModuleId } from "../steps";
@@ -143,8 +143,18 @@ const item = (check: CheckKind, demand: number, limit: number, unit: string, for
 const worse = (a: Item | undefined, b: Item) => (!a || b.ratio > a.ratio ? b : a);
 const RANK: Record<Zone, number> = { interior: 0, edge: 1, corner: 2 };
 
+// The panel, the sheets and the server request ask in one go; the design is derived anew for every change.
+const seen = new WeakMap<StudioDesign, { layout: SavedLayout | null; result: Strength }>();
 /** `speed` tries another wind speed: pressures follow its square, the dead load stays. */
 export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: number): Strength {
+  if (speed !== undefined) return work(d, layout, speed);
+  const had = seen.get(d);
+  if (had?.layout === layout) return had.result;
+  const result = work(d, layout);
+  seen.set(d, { layout, result });
+  return result;
+}
+function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Strength {
   // Only the structural view of the document is read, the same object the sign-off key is made from.
   const view = structuralView(layout);
   const m = mountingInputs(view), z = zoneInputs(view), load = deadLoad(d, view), kg = moduleKg(view, d).kg;
@@ -247,7 +257,8 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${shaken !== null && shaken > blown ? `gempa: ${num(combo.quake, 1)} × Cs ${n2(wind.cs!)} × berat array ${n0(flat)} N${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(shaken)} N, kombinasi ${combo.quakeName}` : `angin: ${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(blown)} N`} ${tail}`, foot.zone);
         // Speed at which this support reaches its clamp: pressure grows with the square of the speed, weight stays.
         if (at && capUp !== null && capSh !== null) {
-          const factor = Math.min((capUp + combo.hold * hung * cos) / (combo.wind * lift), Math.max(0, capSh - slide) / (combo.wind * side));
+          // Over under earthquake alone: over at every wind speed.
+          const factor = shaken !== null && shaken > capSh ? 0 : Math.min((capUp + combo.hold * hung * cos) / (combo.wind * lift), Math.max(0, capSh - slide) / (combo.wind * side));
           if (Number.isFinite(factor)) critical.push(at * Math.sqrt(factor));
         }
       }

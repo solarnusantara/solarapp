@@ -78,7 +78,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
       {!d.ground && <Section title="Gording di bawah rel">
         {d.ground ? optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)
           : <NumberField label="Jarak antar gording" unit="m" digits={3} min={0.2} max={12} value={pitch.mm === null ? NaN : pitch.mm / 1000} onCommit={(v) => putPitch(Math.round(v * 1000))} onClear={() => putPitch(undefined)} />}
-        {!d.ground && pitch.conflict && <p className="s2-note is-warn">Tersimpan dua kali dan berbeda. {pitch.conflict.map((mm, i) => <button key={mm} type="button" className="s2-link" onClick={() => putPitch(mm)}>Pakai {num(mm / 1000, 3)} m ({i ? "isian lama" : "Data lapangan"}) </button>)}</p>}
+        {!d.ground && pitch.conflict && <p className="s2-note is-warn">Tersimpan dua kali dan berbeda. {pitch.conflict.map((mm, i) => <button key={mm} type="button" className="s2-link" onClick={() => putPitch(mm)}>Pakai {num(mm / 1000, 2)} m ({i ? "isian lama" : "Data lapangan"}) </button>)}</p>}
         {optional(setMember, "purlinSpanM", "Bentang gording", "m", 2, 0.5, 20, member.purlinSpanM)}
         <div className="s2-form-2">
           {optional(setMember, "wCm3", "Modulus W", "cm³", 1, 0.1, 5000, member.wCm3)}
