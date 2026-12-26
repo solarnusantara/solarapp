@@ -11,7 +11,7 @@ const ACCEPT = "image/*,application/pdf,.pdf,.dxf,.dwg";
 /** A file from CAD can carry thousands of layers; the list shows this many. */
 const MAX_LAYERS = 300;
 
-export function UnderlayPanel({ list, geoms, loading, failed, active, busy, pages, onPick, onFile, onChange, onDraftChange, onSettle, onRemove, onMove, onScale, onTake, onPage }: {
+export function UnderlayPanel({ list, geoms, loading, failed, active, busy, pages, onPick, onFile, onChange, onDraftChange, onSettle, onRemove, onMove, onScale, onTake, onPage, onReload }: {
   /** In drawing order: the last one lies on top. */
   list: Overlay[]; geoms: Map<string, Geom>; loading: Set<string>; failed: Set<string>;
   active: string | null;
@@ -23,7 +23,7 @@ export function UnderlayPanel({ list, geoms, loading, failed, active, busy, page
   onChange: (next: Overlay[]) => void;
   /** A change still being made, as a slider is dragged; `onSettle` ends it. */
   onDraftChange: (next: Overlay[]) => void; onSettle: () => void;
-  onRemove: (o: Overlay) => void; onMove: (id: string) => void; onScale: (id: string) => void; onTake: (id: string) => void; onPage: (page: number) => void;
+  onRemove: (o: Overlay) => void; onMove: (id: string) => void; onScale: (id: string) => void; onTake: (id: string) => void; onPage: (page: number) => void; onReload: (id: string) => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [turning, setTurning] = useState<string | null>(null);
@@ -74,11 +74,13 @@ export function UnderlayPanel({ list, geoms, loading, failed, active, busy, page
                   <button type="button" disabled={o.locked} onClick={() => { onPick(o.id); setTurning(o.id); }}>Putar</button>
                   <button type="button" disabled={!g} title={g ? undefined : "Gambar ini tidak punya garis untuk diambil"} onClick={() => onTake(o.id)}>Ambil garis ke gambar</button>
                   <hr />
+                  <button type="button" onClick={() => onReload(o.id)}>Muat ulang dari berkas</button>
                   <button type="button" disabled={at === list.length - 1} onClick={() => place(o.id, at + 1)}>Naikkan</button>
                   <button type="button" disabled={at === 0} onClick={() => place(o.id, at - 1)}>Turunkan</button>
-                  <button type="button" disabled={o.locked} onClick={() => onRemove(o)}>Hapus</button>
+                  <button type="button" disabled={o.locked} onClick={() => onRemove(o)}>Lepas (hapus)</button>
                 </Menu>
               </div>
+              {o.changed && <p className="s2-note s2-under-changed">{o.changed} <button type="button" className="s2-link" onClick={() => set(o.id, { changed: undefined })}>Mengerti</button></p>}
               {loading.has(o.id) && <div className="s2-under-busy" role="status">Memuat garis<progress /></div>}
               {failed.has(o.id) && <p className="s2-note">Garisnya tidak termuat, jadi yang tampil gambarnya saja. Muat ulang halaman untuk mencoba lagi.</p>}
               {on && <div className="s2-under-more">

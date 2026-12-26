@@ -56,6 +56,8 @@ export function fromPdf({ ops, fnArray, argsArray, view, text = [] }: PdfPage): 
   let m = [...view.transform] as M, total = 0;
   const stack: M[] = [];
   let pending: number[][] = [];
+  // One path may arrive in several pieces, so where the pen stands outlives each piece.
+  let start: [number, number] = [0, 0], cur: [number, number] = [0, 0];
   const painting = new Set([ops.stroke, ops.closeStroke, ops.fill, ops.eoFill, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
   const at = (x: number, y: number): [number, number] => [Math.round((m[0] * x + m[2] * y + m[4]) * k), Math.round((m[1] * x + m[3] * y + m[5]) * k)];
   for (let i = 0; i < fnArray.length && total < MAX_SEGMENTS; i++) {
@@ -67,7 +69,7 @@ export function fromPdf({ ops, fnArray, argsArray, view, text = [] }: PdfPage): 
     else if (fn === ops.paintFormXObjectEnd) m = stack.pop() ?? m;
     else if (fn === ops.constructPath) {
       const [codes, c] = args as [ArrayLike<number>, ArrayLike<number>];
-      let j = 0, run: number[] = [], start: [number, number] = [0, 0], cur: [number, number] = [0, 0];
+      let j = 0, run: number[] = [];
       const done = () => { if (run.length >= 4) pending.push(run); run = []; };
       const to = (x: number, y: number) => { if (!run.length) run.push(...at(...cur)); cur = [x, y]; run.push(...at(x, y)); };
       for (let n = 0; n < codes.length; n++) {

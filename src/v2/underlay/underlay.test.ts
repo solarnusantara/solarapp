@@ -80,5 +80,10 @@ describe("the lines of a PDF page", () => {
     expect(pg.paths.map((p) => [...p.p])).toEqual([[10 * k, 90 * k, 20 * k, 90 * k]]);
     expect(pg.texts[0]).toMatchObject({ t: "A1", x: 20 * k, y: 80 * k, h: 7 * k, rot: 0 });
   });
+  it("carries the pen across a path that arrives in pieces", () => {
+    const pg = fromPdf({ ops, view, fnArray: [4, 4, 5], argsArray: [[[10], [50, 50]], [[11], [70, 50]], null] });
+    const half = [...pg.paths[0].p].map((v) => v / (GRID / 200));
+    expect(half).toEqual([50, 50, 70, 50]);
+  });
   it("has nothing for a scanned page", () => expect(fromPdf({ ops, view, fnArray: [1, 3, 85, 2], argsArray: [null, [200, 0, 0, 100, 0, 0], ["img"], null] }).paths).toEqual([]));
 });

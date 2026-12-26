@@ -31,7 +31,7 @@ import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPa
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
 import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched, middles, moveBy, moveTogether, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
-import { readDraft } from "./v2/draftImage";
+import { readDraft, drawingText } from "./v2/draftImage";
 import { saveGeom, useGeoms } from "./v2/underlay/useGeoms";
 import { UnderlayCanvas } from "./v2/underlay/UnderlayCanvas";
 import { UnderlayPanel } from "./v2/underlay/UnderlayPanel";
@@ -39,6 +39,9 @@ import { UnderlayTool } from "./v2/underlay/UnderlayTool";
 import { placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
+import { parseDxf } from "./v2/dxf";
+import { applyChanges, compare, type Change } from "./v2/underlay/dxfBack";
+import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPanel";
 import { moduleShade, shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
@@ -885,6 +888,8 @@ export default function PVLayout({
   const [activeUnder, setActiveUnder] = useState<string | null>(null);
   const [underMode, setUnderMode] = useState<"move" | "take" | null>(null);
   const [underBusy, setUnderBusy] = useState("");
+  const [dxfReview, setDxfReview] = useState<Review | null>(null);
+  const dxfInput = useRef<HTMLInputElement>(null), reloadInput = useRef<HTMLInputElement>(null), reloading = useRef("");
   const [notice, setNotice] = useState("");
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -1373,6 +1378,9 @@ export default function PVLayout({
       set("Kemiringan segmen", "tilt", 0, 60, "10", "tilt", "miring"), set("Azimut segmen", "azimuth", 0, 360, "180", "az", "azimut"),
       { label: "Isi dengan modul", names: ["h", "hatch", "isi"], run: () => { const list = chosen(); if (!list.length) return none; fillSegments(list); } },
       { label: "Sejajarkan modul ke sisi atap", names: ["al", "align", "sejajar"], run: () => { const list = chosen(); if (!list.length) return none; if (list.length > 1) return "Pilih satu segmen saja."; alignBest(list[0]); } },
+      { label: "Masukkan DXF yang sudah diedit, lihat perubahannya", names: ["dxfin", "masukkandxf", "compare"], run: () => dxfInput.current?.click() },
+      ...(draft ? [{ label: "Muat ulang gambar acuan (XREF reload)", names: ["reload", "muatulang"], run: () => reloadUnder(draft.id) },
+        { label: "Lepas gambar acuan (XREF detach)", names: ["detach", "lepas"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; removeUnder(draft); } }] : []),
       { label: "Gambar acuan: tambah dan atur (XREF)", names: ["xr", "xref", "xa", "xattach", "acuan"], run: () => { pickTool("select"); setActiveStep(1); } },
       ...(draft ? [tool("Atur skala gambar acuan", "scale", "sc", "scale", "skala"),
         { label: "Ambil garis gambar acuan ke gambar", names: ["ambil", "pdfimport"], run: () => startUnder(draft.id, "take") },
@@ -1433,16 +1441,35 @@ export default function PVLayout({
   const addDraft = async (file: File, page = 1, replace?: string) => {
     setNotice("Membuka gambar acuan."); setActiveStep(1); setUnderBusy("Membuka berkas");
     try {
+      const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const before = latest.current.overlays.find((x) => x.id === replace), another = before && draftFile.current.get(before.id)?.file !== file;
+      if (another && before.src === sum) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
       const pic = await readDraft(file, page, setUnderBusy), id = `photo-${crypto.randomUUID()}`;
       setUnderBusy("Menyimpan");
       let src = "";
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
       const vec = pic.geom ? await saveGeom(projectId ?? undefined, pic.geom) : undefined;
-      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
+      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
       draftFile.current.set(`draft-${id}`, { file, page: pic.page, pages: pic.pages });
     } catch (e) { setNotice((e as Error).message); }
     setUnderBusy("");
+  };
+  const changedNote = (was?: number, now?: number) => `Berkas berubah${was !== undefined && now !== undefined ? `: ${was.toLocaleString("id-ID")} garis menjadi ${now.toLocaleString("id-ID")}` : ""}`;
+  const reloadUnder = (id: string) => { reloading.current = id; reloadInput.current?.click(); };
+  const readBack = async (file: File) => {
+    pickTool("select"); setActiveStep(1); setUnderBusy("Membandingkan DXF");
+    try {
+      setDxfReview({ ...compare(parseDxf(await drawingText(file)), { obstacles, walkways, segments: starter ? [] : segments }), file: file.name, off: new Set() });
+    } catch (e) { setNotice((e as Error).message); }
+    setUnderBusy("");
+  };
+  const applyBack = (chosen: Change[]) => {
+    const r = applyChanges({ obstacles, walkways, segments }, chosen), o = r.obstacles as Obstacle[], w = r.walkways as Walkway[];
+    setNotice(`${chosen.length} perubahan dari DXF diterapkan. Ctrl+Z mengembalikannya.`);
+    const next = refit(r.segments as FieldSegment[], { obstacles: o, walkways: w });
+    setSegments(next); setObstacles(o); setWalkways(w); pushHistory(next, o, w); void saveDraft(next, o, w);
+    setDxfReview(null);
   };
   /** Nothing is drawn yet: the canvas becomes as large as the underlay. */
   const canvasAsDraft = (o: Overlay) => {
@@ -1461,9 +1488,12 @@ export default function PVLayout({
   };
   const addUnder = (o: Overlay, pic: Awaited<ReturnType<typeof readDraft>>, replace?: string) => {
     const old = overlays.find((x) => x.id === replace), rest = overlays.filter((x) => x !== old);
-    // A second CAD file of the same set lies where its own coordinates put it over the first.
-    const mate = pic.org && rest.find((x) => x.org);
-    if (old) o = { ...o, name: old.name, x: old.x, y: old.y, w: old.w, h: Math.round((old.w * pic.h) / pic.w), rot: old.rot, opacity: old.opacity, tint: old.tint };
+    // A second CAD file of the same set lies where its own coordinates put it over the first; so does a
+    // newer version of one file, whose outer lines may have moved.
+    const mate = pic.org && (old?.org ? old : rest.find((x) => x.org));
+    const kept = old && { name: old.name, opacity: old.opacity, tint: old.tint, visible: old.visible, locked: old.locked, off: old.off,
+      changed: old.src && old.src !== o.src ? changedNote(geoms.get(old.id)?.paths.length, pic.geom?.paths.length) : old.changed };
+    if (old && !mate) o = { ...o, x: old.x, y: old.y, w: old.w, h: Math.round((old.w * pic.h) / pic.w), rot: old.rot };
     else if (mate && pic.org) {
       const k = mate.w / mate.org![2], w = pic.org[2] * k, h = (w * pic.h) / pic.w;
       // Its centre, in the millimetres of the first file, then on the canvas.
@@ -1474,13 +1504,14 @@ export default function PVLayout({
       const k = Math.min(settings.areaWidth / pic.w, settings.areaHeight / pic.h), w = Math.round(pic.w * k), h = Math.round(pic.h * k);
       o = { ...o, x: Math.round((settings.areaWidth - w) / 2), y: Math.round((settings.areaHeight - h) / 2), w, h };
     }
-    if (!old && rest.length) o.tint = rest.length % 5 || undefined;
+    if (kept) o = { ...o, ...kept };
+    else if (rest.length) o.tint = rest.length % 5 || undefined;
     if (old) dropFiles(old);
     const all = old ? overlays.map((x) => (x === old ? o : x)) : [...overlays, o];
     setActiveUnder(o.id);
     if (pic.mm && canvasIsFree && !rest.length) { const c = canvasAsDraft(o); storeFirst([c.o], c.next, c.nextSettings); }
     else applyOverlays(all);
-    if (old) { setNotice(pic.note ?? ""); return; }
+    if (old) { setNotice(o.changed && o.changed !== old.changed ? `${o.name} dimuat ulang. ${o.changed}. Ctrl+Z mengembalikan yang lama.` : pic.note ?? ""); return; }
     setZoom(1); setPan({ x: 0, y: 0 });
     setActiveStep(1);
     const m = (v: number) => (v / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 });
@@ -2978,6 +3009,7 @@ export default function PVLayout({
                 )}
                 {v2 && <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
                   idle={!underMode && toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />}
+                {v2 && dxfReview && <DxfBackMarks review={dxfReview} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} />}
                 {v2 && underMode && draft && <UnderlayTool key={`${underMode}:${draft.id}`} mode={underMode} target={{ o: draft, g: geoms.get(draft.id) }} others={placedUnder.filter((u) => u.o.id !== draft.id && u.o.visible)} targets={cornersOf(null).filter((p) => !draftCorners(draft).some((q) => q.x === p.x && q.y === p.y))}
                   X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} locate={locateRef.current.fn} mmPerPx={mmPerPx} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
                   onMove={(dx, dy) => { applyOverlays(overlays.map((o) => (o.id === draft.id ? { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : o))); setUnderMode(null); }} onTake={takeUnder} onLeave={() => setUnderMode(null)} />}
@@ -3098,9 +3130,12 @@ export default function PVLayout({
     };
     const imagePane = (
       <>
+        <Section title="Ubahan dari CAD">
+          <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
+        </Section>
         <Section title="Gambar acuan">
           <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null}
-            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)}
+            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder}
             onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
             onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
             onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />
@@ -3188,8 +3223,10 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
+          overlay={<><input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+            <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
+          onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
           onCsv={handleExportCsv}
         />
         {mapModal}

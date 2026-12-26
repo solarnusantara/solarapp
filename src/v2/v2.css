@@ -587,3 +587,22 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-under-busy progress{width:100%;height:4px;accent-color:var(--green)}
 @keyframes s2-under-late{from{visibility:hidden}to{visibility:visible}}
 .sv2 .s2-under-bar{display:flex;align-items:center;gap:10px;pointer-events:auto}
+.s2-back ul { list-style: none; margin: 0 0 8px; padding: 0; max-height: 280px; overflow: auto; }
+.s2-back li label { align-items: flex-start; padding: 6px 0; min-height: 32px; }
+.s2-back li span { display: flex; flex-direction: column; min-width: 0; }
+.s2-back li small { color: var(--muted); }
+.s2-back .s2-btn + .s2-btn { margin-top: 6px; }
+.s2-back .s2-check { white-space: normal; display: flex; }
+.s2-under-changed { margin: 0 8px 6px; color: var(--warn); }
+
+/* Comparing two PDFs */
+.s2-compare { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.s2-compare-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.s2-compare-bar .s2-btn { min-height: 32px; min-width: 32px; }
+.s2-compare-key, .s2-compare-fit, .s2-compare-fit label { display: inline-flex; align-items: center; gap: 6px; }
+.s2-compare-key i { width: 12px; height: 12px; border-radius: 2px; }
+.s2-compare-fit .s2-input { width: 72px; }
+.s2-compare > p, .s2-compare > .s2-under-busy { margin: 8px 16px 0; }
+.s2-compare-page { flex: 1; min-height: 0; overflow: auto; padding: 16px; text-align: center; }
+.s2-compare-page canvas { max-width: 100%; max-height: 100%; }
+.s2-compare-page canvas.is-big { max-width: none; max-height: none; }

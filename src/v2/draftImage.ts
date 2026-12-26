@@ -71,14 +71,22 @@ function paintDxf(text: string): { geom: Geom; org?: [number, number, number]; c
   };
 }
 
+/** The DXF text of a drawing file; DWG is translated by the server first. */
+export const drawingText = async (file: File): Promise<string> => (/\.dwg$/i.test(file.name) ? dwgToDxf(file) : dxfFrom(await file.arrayBuffer()));
+
+/** pdf.js with one document open. It is loaded only when somebody opens a PDF. */
+export async function openPdf(file: Blob) {
+  const [pdf, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
+  pdf.GlobalWorkerOptions.workerSrc = worker.default;
+  const task = pdf.getDocument({ data: await file.arrayBuffer() });
+  return { pdf, task, doc: await task.promise };
+}
+
 async function paint(file: File, page: number): Promise<{ c: HTMLCanvasElement; pages: number; geom?: Geom }> {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
   const size = (w: number, h: number) => { c.width = Math.round(w); c.height = Math.round(h); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); };
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-    // Loaded only when somebody opens a PDF.
-    const [pdf, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
-    pdf.GlobalWorkerOptions.workerSrc = worker.default;
-    const task = pdf.getDocument({ data: await file.arrayBuffer() }), doc = await task.promise;
+    const { pdf, task, doc } = await openPdf(file);
     try {
       const p = await doc.getPage(Math.min(Math.max(1, page), doc.numPages)), base = p.getViewport({ scale: 1 });
       const viewport = p.getViewport({ scale: LONG_SIDE_PX / Math.max(base.width, base.height) });
@@ -111,7 +119,7 @@ const breathe = () => new Promise<void>((ok) => setTimeout(ok, 30));
 
 export async function readDraft(file: File, page = 1, stage: (text: string) => void = () => undefined): Promise<DraftPicture> {
   if (/\.dwg$/i.test(file.name)) stage("Mengubah DWG di server");
-  const text = /\.dwg$/i.test(file.name) ? await dwgToDxf(file) : /\.dxf$/i.test(file.name) ? dxfFrom(await file.arrayBuffer()) : null;
+  const text = /\.(dwg|dxf)$/i.test(file.name) ? await drawingText(file) : null;
   stage(text === null ? "Membaca berkas" : "Membaca garis");
   await breathe();
   let r: Awaited<ReturnType<typeof paint>>;

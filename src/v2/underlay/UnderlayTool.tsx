@@ -106,6 +106,7 @@ export function UnderlayTool({ mode, target, others, targets, X, Y, px, locate, 
         <div className="s2-draft" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
           <div className="s2-prompt s2-under-bar" role="status">
             <span>{prompt}</span>
+            {mode === "take" && own && <button type="button" className="s2-btn" onClick={() => setKeys(new Set(pickBox(own, { x: -1e9, y: -1e9 }, { x: 1e9, y: 1e9 })))}>Pilih semua</button>}
             {mode === "take" && <button type="button" className="s2-btn is-primary" disabled={!keys.size || keys.size > MAX_TAKE} onClick={take}>Ambil ke gambar</button>}
             <button type="button" className="s2-btn" onClick={onLeave}>Selesai</button>
           </div>
