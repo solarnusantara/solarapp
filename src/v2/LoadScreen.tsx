@@ -7,6 +7,7 @@ import { mountingInputs, velocityPressure, type MountingInputs } from "./mountin
 import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
+import RoofZones from "./RoofZones";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -87,6 +88,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
       ]} />
         <p className="s2-note">Gording dianggap tertumpu sederhana dan hanya memikul tambahan dari PLTS. Beban atap yang sudah ada, beban hidup, angin dan gempa belum masuk. Kekuatan atap tetap harus dibuktikan ahli struktur.</p>
       </Section>}
+      {!d.ground && <RoofZones data={data} go={go} />}
     </Screen>
   );
 }
