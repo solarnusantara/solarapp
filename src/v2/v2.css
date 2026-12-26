@@ -741,3 +741,4 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-sun.s2-map .s2-map-list i{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;color:#fff;background:#2b6cb0}
 .s2-map .s2-map-list li.is-fail i{background:#d9363e}.s2-map .s2-map-list li.is-missing i{background:#6b7280}
 .s2-map-pick.is-on .s2-menu-btn{color:var(--green)}.s2-map-pick [aria-pressed=true]{font-weight:700;color:var(--green)}
+.s2-map3d{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}.s2-map3d li{display:flex;align-items:center;gap:8px}.s2-map3d i{width:12px;height:12px;border-radius:3px;flex:none}.s2-map3d b{margin-left:auto;font-variant-numeric:tabular-nums}

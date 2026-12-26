@@ -1,0 +1,62 @@
+// Which map the 3D modules show, and its key.
+import { useEffect, useMemo, useState } from "react";
+import type { Project } from "../../api";
+import type { SavedLayout } from "../../engine/layoutStore";
+import { deriveDesign } from "../design";
+import { num } from "../format";
+import { shadeSources } from "../shading";
+import { Section } from "../ui";
+import { NOT_APPROVAL, fireReport } from "./fire";
+import type { Paint } from "./model3d";
+import { STRENGTH_CLASSES, strengthClass } from "./mapClass";
+import { MAPS, openMap, takeMap, type MapKind } from "./mapState";
+import { moduleLoss } from "./shade";
+import { SHADE_CLASSES, shadeClass } from "./shadeClass";
+import { strength } from "./strength";
+import { roofWind } from "./wind";
+
+interface Item { color: string; label: string; count: number; hatch?: string }
+
+export function useMap3D(doc: any, project: Project | null, go?: (m: "layout") => void): { paint: Paint | null; section: React.ReactNode; on: boolean } {
+  const [kind, setKind] = useState<MapKind | null>(takeMap);
+  useEffect(() => { const on = (e: Event) => setKind((e as CustomEvent<MapKind>).detail); window.addEventListener("s2-map", on); return () => window.removeEventListener("s2-map", on); }, []);
+  const made = useMemo(() => {
+    if (!kind || !doc?.segments) return null;
+    const layout = doc as SavedLayout, segments = doc.segments.filter((s: any) => s.visible !== false), panels = segments.flatMap((s: any) => s.panels ?? []);
+    if (kind === "sun") {
+      const ground = doc.settings?.system === "Ground-mounted", here = { segments: doc.segments, obstacles: doc.obstacles ?? [], settings: doc.settings, site: doc.site } as any;
+      const { missing, obstacles } = shadeSources(here, ground);
+      if (missing.length || !doc.site?.coordinates) return { paint: null, items: [] as Item[], note: missing.length ? `Tinggi belum diisi: ${missing.slice(0, 4).join(", ")}.` : "Isi lokasi dulu." };
+      const lost = moduleLoss(here, ground, panels, obstacles, doc.site.coordinates.lat, Number(doc.site.rotationDeg) || 0), count = SHADE_CLASSES.map(() => 0);
+      const colors = new Map<number, string>(panels.map((p: any, i: number) => { const c = shadeClass(lost[i]); count[c]++; return [p.id, SHADE_CLASSES[c].color]; }));
+      return { paint: { colors, arrows: null }, items: SHADE_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: "Sinar langsung yang hilang setahun." };
+    }
+    const design = deriveDesign(layout, project);
+    if (kind === "strength") {
+      const s = strength(design, layout), count = STRENGTH_CLASSES.map(() => 0), air = roofWind(layout, design).zones, arrows = new Map<number, number>();
+      const colors = new Map<number, string>(s.modules.map((m) => {
+        const c = strengthClass(m); count[c]++;
+        if (air && m.zone !== "interior") arrows.set(m.id, air[m.zone].uplift / Math.max(air.edge.uplift, air.corner.uplift));
+        return [m.id, STRENGTH_CLASSES[c].color];
+      }));
+      return { paint: { colors, arrows }, items: STRENGTH_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: air ? "Panah: arah hisap angin di modul tepi dan sudut; panjangnya sebanding tekanan zona." : "Panah muncul setelah data angin lengkap." };
+    }
+    const findings = fireReport(layout, design).filter((f) => f.level === "fail");
+    const hit = new Set(findings.flatMap((f) => f.boxes.map((b) => (b as { id?: number }).id)));
+    const colors = new Map<number, string>(panels.map((p: any) => [p.id, hit.has(p.id) ? "#d9363e" : "#94a3b8"]));
+    return { paint: { colors, arrows: null }, items: [{ color: "#d9363e", label: "ada temuan", count: panels.filter((p: any) => hit.has(p.id)).length }, { color: "#94a3b8", label: "tanpa temuan dari data yang ada", count: panels.filter((p: any) => !hit.has(p.id)).length }], note: NOT_APPROVAL };
+  }, [kind, doc, project?.id]);
+  const section = (
+    <Section title="Peta di modul">
+      <select className="s2-select" aria-label="Peta di modul" value={kind ?? ""} onChange={(e) => setKind((e.target.value || null) as MapKind | null)}>
+        <option value="">Tanpa peta</option>{MAPS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </select>
+      {made && <>
+        <ul className="s2-map3d">{made.items.map((c) => <li key={c.label}><i style={{ background: c.color }} />{c.label}<b>{num(c.count)}</b></li>)}</ul>
+        <p className="s2-note">{made.note}</p>
+        <button type="button" className="s2-link" onClick={() => { openMap(kind!); go?.("layout"); }}>Rincian di Layout</button>
+      </>}
+    </Section>
+  );
+  return { paint: made?.paint ?? null, section, on: !!kind };
+}

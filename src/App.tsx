@@ -987,6 +987,7 @@ export default function App() {
               projectId={activeProject?.id ?? null}
               projectName={activeProject?.name ?? null}
               place={place}
+              go={openModule}
             />
           ) : active === "electrical" ? (
             <>
