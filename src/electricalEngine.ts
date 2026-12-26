@@ -72,6 +72,13 @@ export interface EquipmentPin {
 /** One string somebody drew: modules by their number in the layout, inverter counted from 0, MPPT from 1. */
 export interface ManualString { inverter: number; mppt: number; modules: number[] }
 
+/**
+ * What a project uses until somebody sets it. The only copy: the layout editor saves the whole setup,
+ * so a second default there would change the string voltage and the cable of a project nobody touched.
+ * 15 °C is the cautious side for the voltage limit of the inverter.
+ */
+export const ELECTRICAL_DEFAULTS = { stringCableId: "6-Cu", tMinC: 15, tMaxCellC: 65 } as const;
+
 export interface ElectricalDesignConfig {
   inverterId: string;
   inverterCount: number;
@@ -511,8 +518,8 @@ export function solveElectricalDesign(
   );
 
   // Temperature-corrected voltages
-  const tMinC = Number.isFinite(config.tMinC) ? config.tMinC : 15;
-  const tMaxCellC = Number.isFinite(config.tMaxCellC) ? config.tMaxCellC : 65;
+  const tMinC = Number.isFinite(config.tMinC) ? config.tMinC : ELECTRICAL_DEFAULTS.tMinC;
+  const tMaxCellC = Number.isFinite(config.tMaxCellC) ? config.tMaxCellC : ELECTRICAL_DEFAULTS.tMaxCellC;
   const vocColdPerMod = moduleSpec.voc * (1 + (moduleSpec.tempCoeffVoc / 100) * (tMinC - 25));
   const vmpHotPerMod = moduleSpec.vmp * (1 + (moduleSpec.tempCoeffPmax / 100) * (tMaxCellC - 25));
 

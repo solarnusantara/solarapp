@@ -2,7 +2,7 @@
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
-import { rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
+import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
 import { acVoltage } from "./electrical";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -58,8 +58,8 @@ function samePlane(a: Pick<Plane, "tilt" | "azimuth">, b: Pick<Plane, "tilt" | "
 
 /** What a project uses until somebody picks an inverter. The layout editor and the Listrik screens must agree on it. */
 const BASE_CONFIG = {
-  secondaryInverterId: null, secondaryInverterCount: 0, stringCableId: "6-Cu", acCableId: "", manualModulesPerString: null,
-  tMinC: 20, tMaxCellC: 65, inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
+  secondaryInverterId: null, secondaryInverterCount: 0, ...ELECTRICAL_DEFAULTS, acCableId: "", manualModulesPerString: null,
+  inverterPins: [], mdpPin: null, inverterId: "", inverterCount: 1,
 } satisfies ElectricalDesignConfig;
 
 export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number; perString?: number | null; keepouts?: TurnedBox[] }): { config: ElectricalDesignConfig; fits: boolean } {

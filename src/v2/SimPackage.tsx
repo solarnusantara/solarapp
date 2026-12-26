@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PackageOpen } from "lucide-react";
+import { getCurrentUser } from "../api";
 import { designFileUrl } from "../engine/client";
 import { designKey } from "../engine/designKey";
 import type { ModuleId } from "./steps";
@@ -25,6 +26,8 @@ export default function SimPackage({ data, go }: { data: StudioData; go: (m: Mod
     } catch (e) { setNote({ text: (e as Error).message, bad: true }); }
     setBusy(false);
   };
+  // The package comes from the full engine, which an account from outside cannot run.
+  if (!id && getCurrentUser().accountType === "external") return null;
   return (
     <Section title="Untuk software simulasi lain">
       {id ? <button type="button" className="s2-btn is-wide" disabled={busy} onClick={() => void get()}><PackageOpen size={14} aria-hidden="true" />{busy ? "Menyiapkan" : "Geometri 3D dan cuaca, ZIP"}</button>

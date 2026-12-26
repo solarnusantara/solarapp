@@ -37,7 +37,20 @@ function useParts(module: [string, number] | null, inverter: [string, number] | 
   return found;
 }
 
-export default function CalcScreen({ data: d, go }: { data: StudioData; go: (m: ModuleId) => void }) {
+type Props = { data: StudioData; go: (m: ModuleId) => void };
+
+/** The full engine keeps the runs of every client in one place, so the server refuses it to accounts from outside. */
+export default function CalcScreen(p: Props) {
+  if (api.getCurrentUser().accountType !== "external") return <Full {...p} />;
+  return (
+    <Screen label="Perhitungan"><Title>Perhitungan</Title>
+      <Empty title="Belum dibuka untuk akun perusahaan luar" body="Laporan produksi dan perhitungan teknik lengkap baru tersedia untuk tim Sonus. Energi per jam, rugi-rugi, nilai P dan pemeriksaan string proyek ini sudah ada di Energi, Listrik dan Laporan."
+        action={<button type="button" className="s2-btn is-primary" onClick={() => p.go("energy")}>Buka Energi</button>} />
+    </Screen>
+  );
+}
+
+function Full({ data: d, go }: Props) {
   const { project, layout, session, design } = d, id = project?.id ?? null;
   const [view, setView] = useState<View>("production");
   const calc = view === "calc";
@@ -81,7 +94,7 @@ export default function CalcScreen({ data: d, go }: { data: StudioData; go: (m: 
   return (
     <Screen label="Perhitungan">
       <div className="s2-calc-bar no-print">
-        <Title sub="Dari simulasi 8.760 jam dengan modul, inverter, dan string proyek ini.">Perhitungan</Title>
+        <Title sub="Dari simulasi per jam setahun penuh dengan modul, inverter, dan string proyek ini.">Perhitungan</Title>
         <div className="s2-toggle" role="group" aria-label="Tampilan">{VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => open(k)}>{label}</button>)}</div>
         {view !== "run" && data.result && <button type="button" className="s2-btn is-primary" disabled={busy} onClick={print}><Printer size={15} aria-hidden="true" />{busy ? "Memuat data" : "Simpan PDF"}</button>}
       </div>

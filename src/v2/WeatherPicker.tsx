@@ -48,7 +48,7 @@ export default function WeatherPicker({ data }: { data: StudioData }) {
     <button type="button" role="radio" aria-checked={on} className={`s2-choice ${on ? "is-on" : ""}`} disabled={!ready || !!busy || disabled} onClick={act}><i aria-hidden="true" /><span><b>{title}</b><small>{body}</small></span></button>
   );
   return (
-    <Section title="Cuaca" end={<span className="s2-note">8.760 jam untuk simulasi</span>}>
+    <Section title="Cuaca" end={<span className="s2-note">per jam, setahun penuh</span>}>
       <div className="s2-choices" role="radiogroup" aria-label="Sumber cuaca">
         {option(ready && !now, "NASA POWER 2024", "Satu tahun nyata, data satelit di titik site.", () => { if (now) void run("pvgis", () => keep(null, "Cuaca NASA POWER dipakai. Energi dihitung ulang.")); })}
         {option(now?.kind === "pvgis", busy === "pvgis" ? "Mengambil dari PVGIS..." : "PVGIS untuk titik ini", now?.kind === "pvgis" ? `${now.name}. ${where}` : d.coords ? "Tahun tipikal dari data bertahun-tahun." : "Pilih titik di peta lebih dulu.", () => { if (now?.kind !== "pvgis" || moved) void pvgis(); }, !d.coords)}
