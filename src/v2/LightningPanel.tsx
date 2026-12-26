@@ -13,7 +13,7 @@ export default function LightningPanel({ data }: { data: StudioData }) {
   return (
     <Section title="Penangkal petir" end={<span className="s2-unit">{WORD[a.state]}</span>}>
       <SiteFields data={data} fields={fields} />
-      {site.lpsExists === LPS_HAS && <><Row label="Jarak pisah minimal (sementara)" value={a.needM === null ? "Perlu data" : `${num(a.needM, 2)} m`} tone={a.state === "close" ? "error" : undefined} /><Row label="SPD yang dipakai" value={`Tipe ${a.spd}`} /></>}
+      {site.lpsExists === LPS_HAS && <><Row label="Jarak pisah, perkiraan awal" value={a.needM === null ? "Perlu data" : `${num(a.needM, 2)} m`} tone={a.state === "close" ? "error" : undefined} /><Row label="SPD yang dipakai" value={`Tipe ${a.spd}`} /></>}
       {a.notes.slice(site.lpsExists === LPS_HAS ? 1 : 0).map((n) => <p key={n} className={`s2-note ${a.state === "close" ? "is-warn" : ""}`}>{n}</p>)}
       {a.state === "unknown" && <p className="s2-note">Catat dari survey. Jawabannya tercetak di lembar pembumian EL-003; tandai juga terminal udaranya di Gambar.</p>}
       {site.lpsExists === LPS_HAS && <p className="s2-note">{LPS_SOURCE}</p>}

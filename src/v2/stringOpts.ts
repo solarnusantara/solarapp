@@ -70,3 +70,11 @@ export const routeNote = (o: StringOpts | undefined): string => {
   if (!r) return "Urutan string adalah usulan dari letak modul, disusun baris demi baris.";
   return `Jalur dalam string: ${r.pattern === "snake" ? "berkelok" : "lompat satu (leapfrog)"}, per ${r.along === "row" ? "baris" : "kolom"}, ujung plus mulai ${STARTS[r.start].toLowerCase()}.`;
 };
+
+/** The largest letter height from `big` down to `small` at which no two centred labels cover each other. */
+export function nameSize(names: Array<{ x: number; y: number; t: string }>, big: number, small: number): number {
+  const clash = (h: number) => names.some((a, i) => names.slice(i + 1).some((b) => Math.abs(a.x - b.x) < ((a.t.length + b.t.length) * 0.6 * h) / 2 && Math.abs(a.y - b.y) < h));
+  let h = big;
+  while (h > small && clash(h)) h = Math.max(small, h * 0.85);
+  return h;
+}

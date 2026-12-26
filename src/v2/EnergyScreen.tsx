@@ -39,6 +39,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
       <Title>Energi</Title>
       {energyStatus === "loading" ? <Empty title="Menghitung energi" body="Simulasi per jam selama satu tahun sedang berjalan." />
         : energyStatus === "error" ? <Empty title="Simulasi tidak selesai" body="Server simulasi atau data cuaca tidak menjawab. Desain Anda tetap tersimpan." action={<button type="button" className="s2-btn" onClick={data.retry}>Coba lagi</button>} />
+        : design.micro ? <Empty title="Energi belum bisa dihitung" body="Simulasi belum bisa memodelkan mikroinverter. Angka inverter string tidak dipakai sebagai pengganti." action={<button type="button" className="s2-btn" onClick={() => go("string")}>Lihat cabang AC</button>} />
         : <Empty title="Energi belum bisa dihitung" body={!design.modules ? "Gambar modul di layout lebih dulu." : "Isi lokasi proyek lebih dulu."} action={<button type="button" className="s2-btn is-primary" onClick={() => go(design.modules ? "location" : "layout")}>{design.modules ? "Isi lokasi" : "Buka Layout"}</button>} />}
     </Screen>
   );
@@ -56,6 +57,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
             <Metric label="PR" value={num(e.prPct, 1)} unit="%" />
             <Metric label="POA" value={num(e.poa, 0)} unit="kWh/m²" />
           </div>
+          {design.solution?.optimiser && <p className="s2-note is-warn">Rugi optimiser belum dihitung: angka ini seperti tanpa optimiser.</p>}
           {data.forReport && data.forReport !== e && <p className="s2-note">Layar ini hasil simulasi. Laporan dan Ekonomi memakai PR manual {num(data.forReport.prPct, 1)} %, yaitu {num(data.forReport.p50Kwh / 1000, 1)} MWh per tahun.</p>}
           <Section title="Energi per bulan" end={<span className="s2-unit">MWh</span>}>
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />

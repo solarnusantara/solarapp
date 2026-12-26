@@ -35,7 +35,7 @@ export const CheckMark = ({ v }: { v: Check }) => (
 );
 
 const NoLayout = ({ go, title, data }: { go: Props["go"]; title: string; data: Props["data"] }) => (data.design.micro ? (
-  <Screen label={title} side={<><MlpePanel data={data} /><LightningPanel data={data} /></>}><Title>{title}</Title><MicroResult data={data} /><p className="s2-note">Jadwal kabel, label dan BoQ sudah mengikuti cabang AC. Gambarnya di lembar EL-001 dan PV-002.</p></Screen>
+  <Screen label={title} side={<><MlpePanel data={data} /><LightningPanel data={data} /></>}><Title>{title}</Title><MicroResult data={data} /><p className="s2-note">Jadwal kabel, label dan BoQ sudah mengikuti cabang AC. Diagram, hitungan dan formulir uji ada di lembar EL-001, EL-004, EL-005, TS-001 dan PV-002.</p></Screen>
 ) : (
   <Screen label={title}><Title>{title}</Title>
     <Empty title="Belum ada modul" body="String, kabel dan proteksi dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
@@ -165,6 +165,8 @@ function InverterForm({ data }: { data: StudioData }) {
   );
 }
 
+const RANK = { fail: 0, warn: 1, pass: 2 } as const;
+
 export function StringScreen({ data, go }: Props) {
   const { rows, at, pick, row } = useInverter(data);
   const s = data.design.solution;
@@ -182,9 +184,6 @@ export function StringScreen({ data, go }: Props) {
       </InverterList>
       <Screen label="String" side={<>
         <InverterForm data={data} />
-        <MlpePanel data={data} />
-        <StringRoutePanel data={data} />
-        <InverterSpacing data={data} go={go} />
         <Section title={`${inv.manufacturer} ${inv.model}`}>
           <Row label="Daya AC" value={`${num(inv.ratedPowerKw)} kW`} />
           <Row label="Jendela MPPT" value={`${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V`} />
@@ -193,8 +192,11 @@ export function StringScreen({ data, go }: Props) {
           <Row label="MPPT, input DC" value={`${num(inv.mpptCount)}, ${num(inv.totalDcInputs)}`} />
         </Section>
         <Section title={`Pemeriksaan string, ${s.chosenModulesPerString} modul seri`}>
-          <ul className="s2-checks">{s.validations.map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
+          <ul className="s2-checks">{[...s.validations].sort((a, b) => RANK[a.status] - RANK[b.status]).map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
         </Section>
+        <StringRoutePanel data={data} />
+        <MlpePanel data={data} fold />
+        <InverterSpacing data={data} go={go} />
       </>}>
         {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <><Plan data={data} at={at} pick={pick} /><p className="s2-legend"><span>■ ujung plus</span><span>○ ujung minus</span><span>Garis: urutan modul dalam string</span></p></>}
         <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>

@@ -21,7 +21,7 @@ export const LPS_GROUP: Group = { id: "lps", title: "Penangkal petir", from: "su
 const KI: Record<string, number> = { I: 0.08, II: 0.06, III: 0.04, IV: 0.04 };
 const kc = (n: number) => (n <= 1 ? 1 : n === 2 ? 0.66 : 0.44);
 /** Where the numbers come from, said wherever the distance is shown. The standard itself was not opened. */
-export const LPS_SOURCE = "Nilai sementara. Rumus sederhana IEC 62305-3:2010; ki (Tabel 10) dan kc 1, 0,66, 0,44 untuk 1, 2, 3 atau lebih penghantar turun (Tabel 12) disalin dari berkas aturan petir mesin Helio, belum dicocokkan dengan naskah standar. Sumber lain (IET) memakai kc 0,5 untuk dua penghantar. Ahli penangkal petir harus memastikan, dan boleh mengganti kc.";
+export const LPS_SOURCE = "Perkiraan awal. Sumber angka: berkas aturan petir mesin hitung Helio (lightning_ruleset, versi 2026-11-03), yang menyalin rumus sederhana IEC 62305-3:2010, ki Tabel 10 dan kc Tabel 12 (1, 0,66, 0,44 untuk 1, 2, 3 atau lebih penghantar turun). Belum dicocokkan dengan naskah standar. Sumber lain (IET) memakai kc 0,5 untuk dua penghantar. Ahli penangkal petir harus memastikan, dan boleh mengganti kc.";
 
 export interface Lightning {
   state: "unknown" | "none" | "apart" | "close" | "unproven";
@@ -37,11 +37,11 @@ export function lightning(s: SiteData): Lightning {
   const missing: Gap[] = ([["lpsClass", "Kelas penangkal petir"], ["lpsDown", "Jumlah penghantar turun"], ["lpsLengthM", "Panjang penghantar turun ke pembumian"], ["lpsGap", "Pemisah antara array dan penghantar"], ["lpsDistM", "Jarak array ke penangkal petir"]] as const)
     .filter(([k]) => s[k] === undefined || s[k] === "").map(([key, text]) => ({ key, text }));
   const state = needM === null || s.lpsDistM === undefined ? "unproven" : s.lpsDistM + 1e-9 >= needM ? "apart" : "close";
-  const need = needM === null ? "belum bisa dihitung" : `${num(needM, 2)} m, nilai sementara (kelas ${s.lpsClass}, kc ${num(s.lpsKc ?? kc(s.lpsDown!), 2)} ${s.lpsKc ? "dari ahli" : `untuk ${num(s.lpsDown!)} penghantar turun`}, l ${num(s.lpsLengthM!, 1)} m, km ${num(km!, 1)})`;
+  const need = needM === null ? "belum bisa dihitung" : `${num(needM, 2)} m, perkiraan awal (kelas ${s.lpsClass}, kc ${num(s.lpsKc ?? kc(s.lpsDown!), 2)} ${s.lpsKc ? "dari ahli" : `untuk ${num(s.lpsDown!)} penghantar turun`}, l ${num(s.lpsLengthM!, 1)} m, km ${num(km!, 1)})`;
   return { state, needM, missing, spd: state === "apart" ? "II" : "I+II", notes: [
     `Gedung punya penangkal petir. Jarak pisah paling sedikit ${need}.`,
     state === "apart" ? `Jarak di lapangan ${num(s.lpsDistM!, 2)} m, cukup. Rangka tidak disambung ke penghantar penangkal petir di atap; jarak ini dijaga saat pemasangan.`
       : state === "close" ? `Jarak di lapangan ${num(s.lpsDistM!, 2)} m, kurang. Sambung rangka ke penangkal petir lewat jalur terpendek dan pakai SPD tipe I+II di DC dan AC, atau geser modul.`
         : "Jarak pisah belum terbukti, jadi SPD tipe I+II dipakai sampai terbukti.",
-    `Sumber hitungan: IEC 62305-3:2010, ki Tabel 10, ${s.lpsKc ? "kc dari ahli" : "kc Tabel 12 seperti di mesin Helio"}; belum dicocokkan dengan naskah standar${s.lpsSource ? `; data lapangan: ${s.lpsSource}` : ""}.`] };
+    `Sumber hitungan, perkiraan awal: berkas aturan petir mesin Helio versi 2026-11-03 (IEC 62305-3:2010, ki Tabel 10, ${s.lpsKc ? "kc dari ahli" : "kc Tabel 12"}); belum dicocokkan dengan naskah standar${s.lpsSource ? `; data lapangan: ${s.lpsSource}` : ""}.`] };
 }

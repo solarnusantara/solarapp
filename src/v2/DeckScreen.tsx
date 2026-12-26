@@ -80,6 +80,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
     return () => o.disconnect();
   }, [shown]);
 
+  if (d.micro) return <Screen label="Proposal"><Title>Proposal indikatif</Title><Empty title="Proposal belum bisa dibuat untuk mikroinverter" body="Proposal butuh angka energi, dan simulasi belum bisa memodelkan mikroinverter. Cabang AC ada di Laporan." action={<button type="button" className="s2-btn" onClick={() => go("report")}>Buka Laporan</button>} /></Screen>;
   if (!e || !d.solution || !plan || !project || !layout) return (
     <Screen label="Proposal"><Title>Proposal indikatif</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan proposal" body="Menunggu energi dari simulasi." />

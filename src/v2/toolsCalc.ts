@@ -186,6 +186,13 @@ export function fromProject(d: StudioDesign): Record<string, Values> | null {
   const m = s.moduleSpec as any, i = s.inverter as any, keep = (o: Record<string, unknown>): Values => Object.fromEntries(Object.entries(o).filter(([, x]) => typeof x === "number" && Number.isFinite(x))) as Values;
   const limits = { maxDc: i.maxDcVoltageV, mpptMin: i.mpptVoltageRangeV[0], mpptMax: i.mpptVoltageRangeV[1], maxA: i.maxDcCurrentA / i.mpptCount, mppt: i.mpptCount };
   const ac = { volt: r.vac, phases: r.threePhase ? 3 : 1, kw: i.ratedPowerKw }, most = Math.max(1, ...r.mppt.map((x) => x.strings));
+  const o = s.optimiser;
+  // Behind optimisers the module sums say nothing: no string or inverter fill, and what is not known is emptied so no example value stands in.
+  if (o) return {
+    cable: { ...keep({ kw: i.ratedPowerKw, acVolt: r.vac, phases: ac.phases, length: r.dcLengthM }), dcVolt: o.vString ?? NaN, amps: o.iOut ?? NaN },
+    breaker: keep({ ...ac, cable: s.acCable.ampacityA }),
+    protection: { ...keep({ ...ac, parallel: most, phase: s.acCable.sizeMm2 }), voc: NaN, isc: NaN, maxFuse: NaN },
+  };
   return {
     // The catalogue has no short-circuit limit per MPPT; the example's value must not stand in for it.
     string: { maxIsc: NaN, ...keep({ watts: m.powerWp, vmp: m.vmp, voc: m.voc, imp: m.imp, isc: m.isc, betaVoc: m.tempCoeffVoc, betaVmp: m.tempCoeffVmp ?? m.tempCoeffPmax, modules: r.modules, ...limits, tMin: d.config?.tMinC, tMax: d.config?.tMaxCellC }) },
