@@ -52,7 +52,7 @@ export default function Home({ projects, loading, open, start, added, create, ed
         <Card label="Kapasitas" value={loading ? "-" : num(projects.reduce((a, p) => a + p.capacity, 0), 1)} unit="kWp" note="Jumlah kapasitas di info proyek" />
         <Card label="Perencanaan" value={loading ? "-" : num(by("Planning"))} note="Belum mulai dikerjakan" />
       </div>
-      {canWrite && <QuickForm done={start} />}
+      {canWrite && !loading && <QuickForm done={start} open={!projects.length} />}
       <div className="s2-panel">
         <div className="s2-toolbar">
           <label className="s2-search"><Search size={14} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari proyek, klien, kota" aria-label="Cari proyek" /></label>

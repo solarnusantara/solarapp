@@ -321,7 +321,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-capex label{flex:1;min-width:0}.s2-capex .s2-unit-input input{padding-right:64px!important}
 .s2-form-2 .s2-unit-input input{padding-right:58px!important}.s2-cad .s2-form-2 .s2-unit-input input{padding-right:34px!important}
 .s2-note.is-error{color:var(--error)}
-.s2-boq td{vertical-align:top}.s2-boq small{display:block;color:var(--muted);font-size:12px}
+.s2-boq{table-layout:fixed}.s2-boq td{vertical-align:top;white-space:normal;overflow-wrap:anywhere}.s2-boq small{display:block;color:var(--muted);font-size:12px}
 .s2-boq .is-soft{color:var(--text-2)}.s2-boq .is-need{color:var(--warn)}
 .sv2 .s2-cell{width:100%;min-width:0;height:24px;margin:-3px 0;padding:0 6px;border:1px solid transparent;border-radius:4px;background:none;color:inherit;font:inherit}
 .sv2 .s2-cell.r{text-align:right}
@@ -331,6 +331,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(prefers-reduced-motion:no-preference){.s2-swap-in{animation:s2-in .28s cubic-bezier(.65,0,.35,1)}}
 .sv2 .s2-boq .s2-cell{display:block;max-width:100%;box-sizing:border-box}
+.sv2 .s2-boq input.s2-cell:placeholder-shown{border-color:var(--border);background:var(--input)}
 
 /* location, survey and drawings */
 .s2-place{display:grid;grid-template-columns:264px minmax(0,1fr) 288px;height:100%;min-height:520px}
@@ -383,9 +384,12 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-report{display:grid;gap:16px;justify-content:center;min-width:0}
 .s2-report .rp,.s2-report .dk{box-shadow:0 0 0 1px var(--border)}
 .s2-panel-note{margin:0;padding:0 12px 10px}.sv2 input.s2-check{width:16px;height:16px;margin:0;accent-color:var(--text-2)}.s2-compare-notes{padding:10px 12px}
-.s2-quick{padding:16px;display:grid;gap:14px}
-.s2-quick h2{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:600}
-.s2-quick>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.s2-quick summary{display:flex;align-items:center;gap:8px;padding:14px 16px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
+.s2-quick summary::-webkit-details-marker{display:none}
+.s2-quick summary span{flex:1;font-size:13px;font-weight:400;color:var(--text-2)}
+.s2-quick[open] summary svg:last-child{transform:rotate(180deg)}
+.s2-quick form{padding:2px 16px 16px;display:grid;gap:14px}
+.s2-quick form>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .s2-quick footer{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;color:var(--text-2)}
 .s2-quick footer .is-error{color:var(--red,#ff8f8f)}
 .s2-deck-stage{position:relative;box-shadow:none}

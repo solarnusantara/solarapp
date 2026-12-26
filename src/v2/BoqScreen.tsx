@@ -114,7 +114,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
         }>Bill of Quantities</Title>
         <div className="s2-table-wrap">
           <table className="s2-table s2-boq" aria-label="Bill of Quantities">
-            <colgroup><col style={{ width: "26%" }} /><col style={{ width: "8%" }} /><col style={{ width: "19%" }} /><col style={{ width: "28%" }} /><col style={{ width: "14%" }} /><col style={{ width: "5%" }} /></colgroup>
+            <colgroup><col style={{ width: "30%" }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "19%" }} /><col style={{ width: "15%" }} /><col style={{ width: "5%" }} /></colgroup>
             <thead><tr><th scope="col">Uraian</th><th scope="col" className="r">Qty</th><th scope="col">Asal kuantitas</th><th scope="col" className="r">Harga satuan (Rp)</th><th scope="col" className="r">Jumlah</th><th scope="col"><span className="s2-sr">Hapus</span></th></tr></thead>
             <tbody>
               {shown.map((r) => (
