@@ -55,10 +55,10 @@ export function elevationSheet(d: StudioDesign, layout: SavedLayout | null): Dra
   ];
   views.forEach(({ title, u, near, toward }, view) => {
     const all = solids.flatMap((s) => s.poly.map(u)), lo = Math.min(...all), W = Math.max(...all) - lo;
-    const det = new Detail(p, { x: 21, y: 11 + view * 115, w: 279, h: 113 }, title, { x: -W * 0.08, y: -600, w: W * 1.16, h: top + 1200 },
+    const det = new Detail(p, { x: 21, y: 11 + view * 115, w: 279, h: 113 }, title, { x: -W * 0.03, y: -400, w: W * 1.06, h: top + 700 },
       ["Dinding bangunan", sloped ? "Atap" : "Atap datar", "Modul surya", ...(hasParapet ? ["Parapet"] : []), ...(ladders.length ? ["Tangga akses"] : [])], { dimsBelow: 2 });
     const at = (q: Pt, z: number): [number, number] => [u(q) - lo, z];
-    det.line("TANAH", [-W * 0.08, 0], [W * 1.08, 0]);
+    det.line("TANAH", [-W * 0.03, 0], [W * 1.03, 0]);
     // Far areas first, so a near building covers what stands behind it.
     const depth = (s: Solid) => s.poly.reduce((a, q) => a + near(q), 0) / s.poly.length;
     for (const s of [...solids].sort((a, b) => depth(a) - depth(b))) {

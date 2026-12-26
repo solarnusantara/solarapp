@@ -7,7 +7,7 @@ import { roofTables, tableWarnings, tiltedOnFlat, type RoofTable } from "../roof
 import type { SavedLayout } from "../../engine/layoutStore";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
-import { fitScale, type Plan } from "../drawings";
+import { type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
 import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
@@ -17,7 +17,7 @@ import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
 import { APPROVAL, attachSheet, inverterSheets, sheet, source, strip, supportSheets, type Draft } from "./details";
 import { Detail, dimText, mmText, runsText } from "./detailKit";
-import { STRIP_X, TITLE, scaleBar, table } from "./frame";
+import { STRIP_X, TITLE, scaleBar, sheetScale, table } from "./frame";
 import { Pen, textW, type Pt, type View } from "./pen";
 
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
@@ -28,6 +28,9 @@ function blockPanels(d: StudioDesign, plan: Plan, block: number) {
   for (let i = 0; i < block; i++) from += plan.blocks[i].modules;
   return d.roofPanels.slice(from, from + plan.blocks[block].modules);
 }
+
+/** A rail's name stands this far above its line, clear of the supports on it, and needs this much to the next rail. */
+const RAIL_NAME_LIFT = 1.1, RAIL_NAME_PITCH = 3.2;
 
 /** Where to put a screw on the roof: every rail from the roof edge, every support from the start of its rail. */
 function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft[] {
@@ -40,7 +43,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   const flat = lines[0].flat, edges = roof ?? mods.flatMap((m) => [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y + m.h }]);
   const x0 = Math.min(...edges.map((q) => q.x)), y1 = Math.max(...edges.map((q) => q.y));
   const all = around([...mods, ...edges.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]);
-  const area = { x: 44, y: 14, w: STRIP_X - 54, h: TITLE.y - 97 }, scale = fitScale(all, area);
+  const area = { x: 44, y: 14, w: STRIP_X - 54, h: TITLE.y - 97 }, scale = sheetScale(all, area);
   const view: View = { scale, px: area.x + (area.w - all.w / scale) / 2, py: area.y + (area.h - all.h / scale) / 2, mx: all.x, my: all.y }, p = new Pen(view);
   if (roof) p.mLine("SEGMEN", roof, true);
   for (const m of mods) p.mBox("PV_MODUL", m);
@@ -51,13 +54,22 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   /** Distance along a rail, same references. */
   const along = (l: (typeof lines)[number], v: number) => { const q = turn(pointOn(l.r, v)); return flat ? q.x - x0 : y1 - q.y; };
   const ordered = [...lines].sort((a, c) => across(a) - across(c) || along(a, a.r.s0) - along(c, c.r.s0));
+  const named: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
   ordered.forEach((l, n) => {
     p.mLine("REL", [l.a, l.z]);
     for (const v of l.r.splices) { const q = p.at(turn(pointOn(l.r, v))); p.line("REL", [q.x - (flat ? 0 : 1), q.y - (flat ? 1 : 0)], [q.x + (flat ? 0 : 1), q.y + (flat ? 1 : 0)]); }
     for (const v of l.r.supports ?? []) { const q = p.at(turn(pointOn(l.r, v))); p.circle("DUDUKAN", q.x, q.y, 0.6, "#fff"); }
     // A name on every rail while they stand far enough apart to be read.
     const prev = n ? Math.abs(across(l) - across(ordered[n - 1])) / scale : 9;
-    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), l.r.name!, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
+    if (prev > RAIL_NAME_PITCH || prev < 0.01) {
+      const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }), name = l.r.name!;
+      // Above the rail, or under it where an earlier name is in the way; a rail left without one is still in the list.
+      for (const dy of flat ? [-RAIL_NAME_LIFT, RAIL_NAME_LIFT + 1.8] : [-1.2]) {
+        const x = q.x + (flat ? 0.6 : 0), y = q.y + dy, w = textW(name, 1.8) + 1, box = { x0: flat ? x - w : x - w / 2, x1: flat ? x : x + w / 2, y0: y - 1.8, y1: y };
+        if (named.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1)) continue;
+        named.push(box); p.text(x, y, name, { h: 1.8, a: flat ? "e" : "m", clear: true }); break;
+      }
+    }
   });
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
   const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at, rest = new Set(some.slice(2).map((v, i) => v - some[i + 1]));
@@ -134,7 +146,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   const frames = [...new Set(inputs.roofs?.values() ?? [])].filter((f) => f.zones && f.plan.length);
   const t = frames.length ? takeoffOf(false, d.roofPanels, inputs) : null;
   if (!t?.zones) return null;
-  const area = { x: 28, y: 16, w: STRIP_X - 42, h: TITLE.y - 73 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = fitScale(view0, area);
+  const area = { x: 28, y: 16, w: STRIP_X - 42, h: TITLE.y - 73 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = sheetScale(view0, area);
   const view: View = { scale, px: area.x + (area.w - view0.w / scale) / 2, py: area.y + (area.h - view0.h / scale) / 2, mx: view0.x, my: view0.y }, p = new Pen(view);
   for (const m of plan.modules) p.mBox("PV_MODUL", m);
   for (const f of frames) {

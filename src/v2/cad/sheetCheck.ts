@@ -26,3 +26,23 @@ export function outside(ents: Ent[], measure: Measure, page: { w: number; h: num
   const k = Math.min(1, page.w / 420), x0 = 20 * k, m = 10 * k;
   return boxesOf(ents, measure).filter((b) => b.t.length > 2 && (b.x0 < x0 - 0.3 || b.y0 < m - 0.3 || b.x1 > page.w - m + 0.3 || b.y1 > page.h - m + 0.3)).map((b) => `"${b.t}" @${b.x0.toFixed(0)},${b.y0.toFixed(0)} to ${b.x1.toFixed(0)},${b.y1.toFixed(0)}`);
 }
+/** Lettering smaller than `min` mm of the printed sheet. */
+export const tooSmall = (ents: Ent[], min: number): string[] => ents.flatMap((e) => (e.k === "text" && e.h > 0 && e.h < min - 0.01 ? [`"${e.t}" is ${e.h.toFixed(2)} mm`] : []));
+/** Texts under a name tag drawn after them. */
+export function hidden(ents: Ent[], measure: Measure, tol = 0.35): string[] {
+  return ents.flatMap((e, i) => {
+    if (e.k !== "text" || !e.h) return [];
+    const t = textBox(e, measure), under = ents.slice(i + 1).some((b) => b.k === "line" && b.l === "INVERTER" && b.close && b.fill && Math.max(...b.pts.map((q) => q.x)) > t.x0 + tol && Math.min(...b.pts.map((q) => q.x)) < t.x1 - tol && Math.max(...b.pts.map((q) => q.y)) > t.y0 + tol && Math.min(...b.pts.map((q) => q.y)) < t.y1 - tol);
+    return under ? [`a tag over "${t.t}" @${t.x0.toFixed(0)},${t.y0.toFixed(0)}`] : [];
+  });
+}
+/** Texts struck through by a line of a table, a cell or a frame. Lettering on a mask of its own hides the line under it. */
+export function crossed(ents: Ent[], measure: Measure, tol = 0.25): string[] {
+  const rules = ents.flatMap((e) => (e.k === "line" && (e.l === "KOP" || e.l === "KOP_TIPIS" || e.l === "BINGKAI") ? (e.close ? [...e.pts, e.pts[0]] : e.pts).slice(1).map((b, i) => [e.pts[i], b] as const) : []))
+    .filter(([a, b]) => Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01);
+  return ents.flatMap((e) => {
+    if (e.k !== "text" || !e.h || e.clear) return [];
+    const t = textBox(e, measure), hit = rules.some(([a, b]) => Math.max(a.x, b.x) > t.x0 + tol && Math.min(a.x, b.x) < t.x1 - tol && Math.max(a.y, b.y) > t.y0 + tol && Math.min(a.y, b.y) < t.y1 - tol);
+    return hit ? [`line through "${t.t}" @${t.x0.toFixed(0)},${t.y0.toFixed(0)}`] : [];
+  });
+}

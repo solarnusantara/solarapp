@@ -54,9 +54,7 @@ function dragged(d: Drag): Item {
   if (d.handle && (i.t === "dim" || i.t === "arrow")) return { ...i, [d.handle]: d.to };
   return moved(i, dx, dy);
 }
-export default function OwnEditor({ colour, data, set, sheet: shown, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
-  // Where a client's frame takes the sheet, writing is done on the layout before it was fitted into the frame.
-  const sheet = shown.unfitted ? { ...shown, ...shown.unfitted } : shown;
+export default function OwnEditor({ colour, data, set, sheet, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
   const page = PAPERS[sheet.paper ?? "A3"], items = itemsOf(data.layout, sheet.id, page.w), chosen = items.find((i) => i.id === selected) ?? null;
   const [tool, setTool] = useState<Tool>("select"), [drag, setDrag] = useState<Drag | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const [pts, setPts] = useState<Pt[]>([]), [hover, setHover] = useState<Pt | null>(null), [ask, setAsk] = useState<{ tool: "text" | "arrow" | "table"; typed: string } | null>(null), [grid, setGrid] = useState<string[][] | null>(null);
@@ -166,7 +164,6 @@ export default function OwnEditor({ colour, data, set, sheet: shown, edits, sele
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/svg+xml" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void picture(f); }} />
       </div>
       <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : ask ? (ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris, misalnya 3x4, lalu Enter") : pointing ? `${promptOf(tool as PointTool, pts.length)}. Esc batal.` : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
-      {shown.unfitted && <p className="s2-note">Bingkai klien tidak tampil saat menulis. Isi lembar dipasang ke dalamnya otomatis.</p>}
       {ask && <form className="gb-ask" onSubmit={(e) => { e.preventDefault(); typedIn(); }}>
         <input className="s2-input" autoFocus maxLength={500} aria-label={ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris"} placeholder={ask.tool === "table" ? "3x3" : ""} value={ask.typed} onChange={(e) => setAsk({ ...ask, typed: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { stop(); setTool("select"); } }} />
         <button type="submit" className="s2-btn">Pakai</button>

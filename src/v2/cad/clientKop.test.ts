@@ -26,13 +26,14 @@ describe("kop milik klien", () => {
   });
   it("menggantikan kotak judul, diisi nilai lembar, di sudut kanan bawah tiap ukuran", () => {
     for (const paper of ["A3", "A1"] as const) {
+      // Composed at A3 whatever the paper; the finished sheet is what gets enlarged.
       usePaper(paper);
       const p = new Pen();
       frame(p, data(own));
       usePaper("A3");
       expect(texts(p.ents)).toEqual(expect.arrayContaining(["PT KLIEN CONTOH", "PV-001", "2 / 9", "Tata letak modul"]));
       expect(texts(p.ents)).not.toContain("Pemilik dokumen");
-      const at = p.ents.find((e) => e.k === "text" && e.t === "PV-001")!, edge = paper === "A3" ? [410, 287] : [831, 584];
+      const at = p.ents.find((e) => e.k === "text" && e.t === "PV-001")!, edge = [410, 287];
       expect(at.k === "text" && at.x < edge[0] && at.x > edge[0] - 180 && at.y < edge[1] && at.y > edge[1] - 46).toBe(true);
       expect(toDxf(p.ents, PAPER_VIEW, 1, paper)).toContain("PT KLIEN CONTOH");
     }

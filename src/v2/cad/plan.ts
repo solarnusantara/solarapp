@@ -1,11 +1,11 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, hatched, obstacleShape, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, hatched, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { extentOf } from "../draw/emit";
 import { emitCad } from "./emitCad";
 import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
-import { STRIP_X, heading } from "./frame";
+import { STRIP_X, heading, sheetScale } from "./frame";
 import type { StringPlan } from "./strings";
 
 export type PlanKind = "layout" | "string" | "mounting" | "cable" | "earth" | "load";
@@ -24,7 +24,7 @@ function extent(plan: Plan, kind: PlanKind) {
 }
 
 export function planView(plan: Plan, kind: PlanKind, area: Area, scale?: number): View {
-  const v = extent(plan, kind), s = scale ?? fitScale(v, area);
+  const v = extent(plan, kind), s = scale ?? sheetScale(v, area);
   return { scale: s, px: area.x + (area.w - v.w / s) / 2, py: area.y + (area.h - v.h / s) / 2, mx: v.x, my: v.y };
 }
 
@@ -39,7 +39,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
     if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
-  if (kind === "layout") keepoutNames(p, plan, o.north);
+  const obstacles = kind === "layout" ? keepoutNames(p, plan, o.north) : [];
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
   if (kind === "mounting") for (const l of plan.purlins) p.mLine("FONDASI", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
@@ -53,6 +53,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "string" && o.strings) drawStrings(p, plan, o.strings);
   // Block letters keep their place, equipment looks for room around them. A cable carries the number of its inverter, so a full plan leaves its label out.
   const crowded = plan.cables.length > MANY_CABLES, taken: Room[] = kind === "string" ? [] : plan.blocks.map((b) => ({ x: p.X(b.x + b.w / 2) - 3.8, y: p.Y(b.y + b.h / 2) - 3.8, w: 7.6, h: 7.6 }));
+  taken.push(...obstacles);
   // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
   const same = plan.blocks.every((b) => b.tilt === plan.blocks[0]?.tilt && b.azimuth === plan.blocks[0]?.azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
   const angled = (b: Block) => (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24);
@@ -72,7 +73,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
     // The number stands at the longest leg with room for it. A cable with none goes unnamed here: it carries the number of its inverter.
-    const pts = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`, w = textW(t, 2.2);
+    const pts = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`, w = textW(t, 2.2) + 1;
     const legs = pts.slice(1).map((b, i) => ({ a: pts[i], b })).sort((u, v) => Math.hypot(v.b.x - v.a.x, v.b.y - v.a.y) - Math.hypot(u.b.x - u.a.x, u.b.y - u.a.y));
     const spot = place(legs.flatMap(({ a, b }) => { const flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y); return [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6, w, h: 2.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2, w, h: 2.6 })); }), taken);
     if (spot) p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
@@ -105,8 +106,8 @@ export function place(spots: Room[], taken: Room[]): Room | null {
 export const around8 = (x: number, y: number, w: number, h: number, reach = 4): Room[] => Array.from({ length: reach + 1 }, (_, k) => k).flatMap((k) => (k ? [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]] : [[0, 0]]).map(([i, j]) => ({ x: x - w / 2 + i * k * (w / 2 + 1), y: y - h / 2 + j * k * (h + 0.4), w, h })));
 
 /** Obstacle names, clear of the block letters with their arrows and of each other. */
-function keepoutNames(p: Pen, plan: Plan, north: number) {
-  const taken: Room[] = plan.blocks.map((b) => {
+function keepoutNames(p: Pen, plan: Plan, north: number): Room[] {
+  const names: Room[] = [], taken: Room[] = plan.blocks.map((b) => {
     const x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2), a = (((b.azimuth ?? 0) + north) * Math.PI) / 180, slope = b.tilt && b.azimuth !== null ? 20 : 0, ex = x + Math.sin(a) * slope, ey = y - Math.cos(a) * slope;
     return { x: Math.min(x, ex) - 4, y: Math.min(y, ey) - 4, w: Math.abs(ex - x) + 8, h: Math.abs(ey - y) + 8 };
   });
@@ -116,15 +117,19 @@ function keepoutNames(p: Pen, plan: Plan, north: number) {
     const spots = [[mid, y0 - 1 - h], [mid, y1 + 1], [x1 + 1, (y0 + y1 - h) / 2], [x0 - 1 - w, (y0 + y1 - h) / 2], [x0, y0 - 1 - h], [x1 - w, y0 - 1 - h], [x0, y1 + 1], [x1 - w, y1 + 1]].map(([x, y]) => ({ x, y, w, h }));
     const r = spots.find((s) => free(s, taken)) ?? spots[0];
     taken.push(r);
+    names.push(r);
     p.text(r.x + w / 2, r.y + f.h, f.t, { h: f.h, a: "m", clear: true });
   }
+  return names;
 }
 
 /** A mark at the true place; the name stands on it when there is room, or beside it on a leader. */
-function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>, taken: Room[], th = 2.5) {
-  for (const e of list) {
+export function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>, taken: Room[], th = 2.5) {
+  // No name stands where the mark of another may have to show.
+  const marks = list.map((e) => ({ x: p.X(e.x) - 1.2, y: p.Y(e.y) - 0.8, w: 2.4, h: 1.6 }));
+  for (const [n, e] of list.entries()) {
     const x = p.X(e.x), y = p.Y(e.y), w = textW(e.label, th) + 2 + th * 0.4, h = th + 2.7, spots = [0, -8, 8, -14, 14, -20, 20].flatMap((dy) => (dy ? [0, -w - 1, w + 1] : [0]).map((dx) => ({ x: x - w / 2 + dx, y: y - h / 2 + dy, w, h })));
-    const r = spots.find((s) => free(s, taken)) ?? spots[0], moved = r !== spots[0];
+    const others = [...taken, ...marks.filter((_, k) => k !== n)], r = spots.find((s) => free(s, others)) ?? spots.find((s) => free(s, taken)) ?? spots[0], moved = r !== spots[0];
     taken.push(r);
     if (moved) { p.line("UKURAN", [x, y], [r.x + w / 2, r.y + (r.y < y ? h : 0)]); p.box("INVERTER", x - 1.2, y - 0.8, 2.4, 1.6, "#fff"); }
     p.box("INVERTER", r.x, r.y, w, h, "#fff");
@@ -179,7 +184,7 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
 /** Four modules at a larger scale: module size, joint, and on the mounting sheet the rails. */
 export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string; offset?: number | null }): number {
   const gap = b.gap ?? 0, W = 2 * b.moduleW + gap, H = 2 * b.moduleH + gap, scale = [25, 50, 75, 100, 125, 150].find((s) => W / s <= 74 && H / s <= 42) ?? 200;
-  y = heading(p, y, `${o.title}, skala 1:${scale}`);
+  y = heading(p, y, `${o.title}, skala 1:${num(scale)}`);
   const x0 = STRIP_X + 14, y0 = y + 8, w = b.moduleW / scale, h = b.moduleH / scale, g = gap / scale;
   for (const i of [0, 1]) for (const j of [0, 1]) p.box("PV_MODUL", x0 + i * (w + g), y0 + j * (h + g), w, h, "#fff");
   dimension(p, "x", x0, x0 + w, y0 - 4, y0, b.moduleW); dimension(p, "x", x0 + w + g, x0 + 2 * w + g, y0 - 4, y0, b.moduleW);

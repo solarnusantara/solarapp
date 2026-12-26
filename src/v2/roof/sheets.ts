@@ -3,6 +3,7 @@ import type { SavedLayout } from "../../engine/layoutStore";
 import { sheet, source, strip, APPROVAL, type Draft } from "../cad/details";
 import { Detail, dimText, mmText } from "../cad/detailKit";
 import { Pen, textW } from "../cad/pen";
+import { FRAME } from "../cad/frame";
 import type { StudioDesign } from "../design";
 import type { Plan } from "../drawings";
 import { around } from "../../pv/turned";
@@ -77,6 +78,16 @@ function baseChain(p: Pen, bases: BallastPlan["bases"], w: Window, k: number, ar
   }
 }
 
+/** Inside the top left corner of its part where the part is large enough; else outside it, joined by a leader. */
+export function partName(p: Pen, name: string, part: { x: number; y: number; w: number; h: number }, plan: { x: number; y: number; w: number; h: number }) {
+  const h = 2.2, w = textW(name, h, true) + 1;
+  if (part.w >= w + 2 && part.h >= h + 2) return p.text(part.x + 1, part.y + h + 1, name, { h, b: true, clear: true });
+  // Above the plan, or on a second row of names where the plan starts at the top of the sheet.
+  const x = Math.min(part.x - (plan.y - 6 < FRAME.y0 + 4 ? w + 2 : 0), plan.x + plan.w - w), y = plan.y - 6 < FRAME.y0 + 4 ? plan.y + 9 : plan.y - 6;
+  p.text(x, y, name, { h, b: true, clear: true });
+  p.line("UKURAN", [Math.max(x, Math.min(part.x + part.w / 2, x + w)), y + 0.8], [part.x + part.w / 2, part.y + part.h / 2]);
+}
+
 /** The plan of the ballast; where the counts do not all fit on one sheet, enlarged parts follow it. */
 function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] {
   // With a mat, the plan gives up the bottom of the sheet to the section through one base.
@@ -95,7 +106,7 @@ function ballastSheets(plan: Plan, b: BallastPlan, warnings: string[]): Draft[] 
     .filter((w) => b.bases.some((q) => q.x >= w.x && q.x < w.x + w.w && q.y >= w.y && q.y < w.y + w.h));
   const pages = windows.length <= MAX_PAGES ? windows : [];
   const none = drawBases(p, plan, b.bases, whole, k, area, fits);
-  pages.forEach((w, i) => { const x = area.x + (w.x - view.x) * k, y = area.y + (w.y - view.y) * k, ww = Math.min(w.w, view.x + view.w - w.x) * k, hh = Math.min(w.h, view.y + view.h - w.y) * k; p.box("UKURAN", x, y, ww, hh); p.text(Math.min(x + 1, area.x + view.w * k - textW(`PV-008-${i + 2}`, 2.2, true)), y + 3, `PV-008-${i + 2}`, { h: 2.2, b: true }); });
+  pages.forEach((w, i) => { const x = area.x + (w.x - view.x) * k, y = area.y + (w.y - view.y) * k, ww = Math.min(w.w, view.x + view.w - w.x) * k, hh = Math.min(w.h, view.y + view.h - w.y) * k; p.box("UKURAN", x, y, ww, hh); partName(p, `PV-008-${i + 2}`, { x, y, w: ww, h: hh }, { x: area.x, y: area.y, w: view.w * k, h: view.h * k }); });
   if (b.pad) {
     const det = new Detail(p, { x: 21, y: 170, w: 200, h: 70 }, "Potongan satu alas pemberat", { x: -150, y: -80, w: 800, h: 320 }, [`Alas pelindung membran: ${b.pad}`, "Alas dudukan", "Blok pemberat", "Membran atap"], { dimsBelow: 0 });
     det.line("SEGMEN", [-150, 0], [650, 0]); det.hatch("concrete", -150, -60, 800, 60);

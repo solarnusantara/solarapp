@@ -3,7 +3,7 @@ import { deriveDesign } from "./design";
 import { drawingSet } from "./cad/set";
 import { rich } from "./cad/layout.fixtures";
 import { overlaps } from "./cad/sheetCheck";
-import { textW } from "./cad/pen";
+import { tightW } from "./cad/pen";
 import { roofOnMap } from "./roofMap";
 import { ATTRIBUTION, SITE_LAYERS, clipLine, mapFrame, osmObjects, osmQuery, withSite } from "./siteMap";
 
@@ -43,7 +43,7 @@ describe("what stands around the site", () => {
     expect(gn.missing.map((m) => m.text).join()).not.toMatch(/Jalan di sekitar|akses/);
     for (const s of sheets.filter((s) => s.no !== "GN-003")) expect(text(s)).not.toContain("Jalan Contoh");
     expect(sheets.find((s) => s.no === "PV-001")!.scale).toBe(site(located()).find((s) => s.no === "PV-001")!.scale);
-    expect(overlaps(gn.ents, textW)).toEqual([]);
+    expect(overlaps(gn.ents, tightW)).toEqual([]);
   }, 60000);
   it("takes what was drawn by hand on a layer of that name, without attribution", () => {
     const layout: any = { ...located(), drawLayers: { s: { ...SITE_LAYERS.road, id: "s", name: "JALAN" } }, drawObjects: { r: { id: "r", layer: "s", t: "line", pts: [{ x: -5000, y: 40000 }, { x: 70000, y: 40000 }] } } };

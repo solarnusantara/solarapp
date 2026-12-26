@@ -28,11 +28,14 @@ export function zoneFails(r: ZonesReport, label: (segmentId: string) => string):
 
 export const blockLabel = (d: StudioDesign, layout: SavedLayout | null) => { const by = new Map(deadLoad(d, layout).parts.map((p) => [p.id, p.label])); return (id: string) => by.get(id) ?? id; };
 
+/** Printed while the server was never asked about the latest data: not computed, which is neither a pass nor a fail. */
+export const ZONES_NOT_RUN = "Cek angin, klem dan pemberat belum dijalankan untuk data terakhir. Buka Beban struktur.";
+
 /** The lines a sheet prints about the server's check. Empty while nothing was ever set up for it, or all passed. */
 export function zoneLines(d: StudioDesign, layout: SavedLayout | null): string[] {
   const set = (layout?.settings ?? {}) as any, saved = set.zoneCheck as ZoneCheck | undefined, request = zonesRequest(layout, d);
   if (!request) return [];
   if (saved && Array.isArray(saved.fails) && saved.key === fingerprint(JSON.stringify(request))) return saved.fails.filter((x) => typeof x === "string");
   const z = zoneInputs(layout);
-  return set.roofZones && (z.ballastKg || z.clampUpliftN || Object.keys(z.coef).length) ? ["Cek angin, klem dan pemberat belum dijalankan untuk data terakhir. Buka Beban struktur."] : [];
+  return set.roofZones && (z.ballastKg || z.clampUpliftN || Object.keys(z.coef).length) ? [ZONES_NOT_RUN] : [];
 }

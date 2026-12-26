@@ -63,15 +63,18 @@ function weigh(d: StudioDesign, layout: SavedLayout | null): DeadLoad {
 export const worstPart = (l: DeadLoad): LoadPart | null => l.parts.reduce<LoadPart | null>((a, p) => (!a || p.knownKnM2 > a.knownKnM2 ? p : a), null);
 
 const names = (parts: LoadPart[]) => `blok ${parts.slice(0, 6).map((p) => p.label).join(", ")}${parts.length > 6 ? ` dan ${parts.length - 6} lainnya` : ""}`;
+/** `todo`: it could not be computed, which is neither a pass nor a fail. */
+export interface LoadFinding { status: "fail" | "warn" | "todo"; detail: string }
 /** What must be said wherever the dead load is shown. Empty when nothing is wrong or nothing can be compared. */
-export function loadWarnings(l: DeadLoad): string[] {
-  const out: string[] = [], over = l.parts.filter((p) => p.over);
+export const loadWarnings = (l: DeadLoad): string[] => loadFindings(l).map((f) => f.detail);
+export function loadFindings(l: DeadLoad): LoadFinding[] {
+  const out: LoadFinding[] = [], over = l.parts.filter((p) => p.over);
   if (over.length) {
     const worst = over.reduce((a, p) => (p.knownKnM2 > a.knownKnM2 ? p : a));
-    out.push(`Beban mati ${names(over)} melebihi kapasitas atap ${num(l.capacityKnM2!, 2)} kN/m²: ${worst.knM2 === null ? "sudah " : ""}${num(worst.knownKnM2, 3)} kN/m²${worst.knM2 === null ? " sebelum dihitung lengkap" : ""}. Jangan dipasang sebelum ahli struktur memutuskan.`);
+    out.push({ status: "fail", detail: `Beban mati ${names(over)} melebihi kapasitas atap ${num(l.capacityKnM2!, 2)} kN/m²: ${worst.knM2 === null ? "sudah " : ""}${num(worst.knownKnM2, 3)} kN/m²${worst.knM2 === null ? " sebelum dihitung lengkap" : ""}. Jangan dipasang sebelum ahli struktur memutuskan.` });
   }
   const open = l.parts.filter((p) => p.ballast && p.ballast.kg === null);
-  if (open.length) out.push(`Berat pemberat ${names(open)} belum lengkap (${open.some((p) => p.ballast!.blocks === null) ? "jumlah blok" : "berat per blok"}), jadi beban atap belum bisa dinyatakan aman.`);
-  if (l.slippery) out.push("Pemberat dipakai di atap miring atau beratap metal/genteng: blok bisa meluncur dan lembar atap bisa penyok. Minta ahli struktur memastikan, atau pakai dudukan yang disekrup.");
+  if (open.length) out.push({ status: "todo", detail: `Berat pemberat ${names(open)} belum lengkap (${open.some((p) => p.ballast!.blocks === null) ? "jumlah blok" : "berat per blok"}), jadi beban atap belum bisa dinyatakan aman.` });
+  if (l.slippery) out.push({ status: "warn", detail: "Pemberat dipakai di atap miring atau beratap metal/genteng: blok bisa meluncur dan lembar atap bisa penyok. Minta ahli struktur memastikan, atau pakai dudukan yang disekrup." });
   return out;
 }

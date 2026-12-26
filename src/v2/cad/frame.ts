@@ -1,8 +1,10 @@
 // A3 frame after ISO 5457, title block after ISO 7200, and the strip beside the drawing for legend, detail and notes.
+import { fitScale } from "../drawings";
+import { num } from "../format";
 import type { ReportMeta } from "../report";
 import type { SheetTable } from "../sheets";
 import { LOGO, LOGO_H } from "./logo";
-import { fitText, textW, wrapText, type Layer, type Pen } from "./pen";
+import { MIN_TEXT, fitText, textW, tightW, wrapCell, wrapText, type Layer, type Pen } from "./pen";
 import type { HistoryRow } from "../issue/model";
 import { dateText, type Kop } from "./kop";
 import { drawClientKop, placeOf, type ClientKop } from "./clientKop";
@@ -14,12 +16,23 @@ export const A3 = PAPERS.A3;
 export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 };
 export let STRIP_X = 304;
 export const TITLE = { x: 230, y: 241, w: 180, h: 46 };
+/** Room for one wide table. */
+export let FULL_W = 382;
+/** How much larger a sheet is printed than it is composed: every sheet is composed at A3 and printed to fill its paper. */
+export let K = 1;
 let paper: PaperName = "A3";
-/** Moves the frame, the strip and the title block to a sheet of this size. Whoever changes it puts A3 back. */
-export function usePaper(name: PaperName) {
-  const { w, h } = PAPERS[name];
-  paper = name; FRAME.x1 = w - 10; FRAME.y1 = h - 10; STRIP_X = w - 116; TITLE.x = w - 190; TITLE.y = h - 56;
+export const paperScale = (name: PaperName) => Math.min(PAPERS[name].w / A3.w, PAPERS[name].h / A3.h);
+/** The paper the sheets will be printed on. Whoever changes it puts A3 back. */
+// A4 is a plain reduction of the A3 sheet; only larger paper chooses its scales for itself.
+export function usePaper(name: PaperName) { paper = name; K = Math.max(1, paperScale(name)); }
+export interface Room { x: number; y: number; w: number; h: number }
+/** Composes inside a room of this size, what a client's frame leaves free; nothing is kept in it for a title block. */
+export function useRoom(room: Room | null) {
+  FRAME.x1 = room ? FRAME.x0 + room.w : A3.w - 10; FRAME.y1 = room ? FRAME.y0 + room.h : A3.h - 10;
+  STRIP_X = FRAME.x1 - 106; TITLE.x = FRAME.x1 - TITLE.w; TITLE.y = room ? FRAME.y1 : FRAME.y1 - TITLE.h;
 }
+/** Holds for every composition of a set with a client's frame, also the ones laid out on A3 and then cut into pages. */
+export function useWidth(room: Room | null) { FULL_W = room ? Math.min(382, room.w - 8) : 382; }
 const OWNER = "PT Tripower Solar Nusantara";
 
 export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string; /** Issued revisions of this sheet; the latest three are listed under the signatures. */ history?: HistoryRow[]; /** What the drafter set in the title block. */ kop?: Kop }
@@ -27,7 +40,7 @@ export interface TitleData { project: string; address: string; client: string; t
 /** The values of this sheet on a client's title block. */
 function onClient(p: Pen, k: ClientKop, t: TitleData) {
   const { meta: m, kop } = t, signer = (s: { name: string } | undefined, fallback: string) => s?.name || fallback;
-  drawClientKop(p, k, placeOf(k, PAPERS[paper], TITLE), { project: t.project, client: t.client, address: t.address, title: t.title, no: t.no, sheet: t.sheet ? `${t.sheet} / ${t.sheets}` : "-", scale: t.scale, rev: m.rev || "0", date: t.date, status: m.status, made: m.prepared, checked: signer(kop?.checked, m.checked), approved: signer(kop?.approved, m.approved), capacity: t.capacity }, t.history?.slice(-3));
+  drawClientKop(p, k, placeOf(k, A3, TITLE), { project: t.project, client: t.client, address: t.address, title: t.title, no: t.no, sheet: t.sheet ? `${t.sheet} / ${t.sheets}` : "-", scale: t.scale, rev: m.rev || "0", date: t.date, status: m.status, made: m.prepared, checked: signer(kop?.checked, m.checked), approved: signer(kop?.approved, m.approved), capacity: t.capacity }, t.history?.slice(-3));
 }
 
 export function frame(p: Pen, t: TitleData) {
@@ -37,7 +50,7 @@ export function frame(p: Pen, t: TitleData) {
   p.box("BINGKAI", x0, y0, x1 - x0, y1 - y0);
   // Grid reference: fields of 50 mm counted from the axes of the sheet, letters without I and O.
   p.box("KOP", x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
-  const { w, h } = PAPERS[paper], cx = w / 2, cy = h / 2;
+  const { w, h } = A3, cx = w / 2, cy = h / 2;
   const marks = (from: number, to: number, c: number) => { const out: number[] = []; for (let v = c - 50 * Math.floor((c - from) / 50); v < to; v += 50) if (v > from) out.push(v); return [from, ...out, to]; };
   const xs = marks(x0, x1, cx), ys = marks(y0, y1, cy);
   xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== cx) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
@@ -53,24 +66,32 @@ export function titleBlock(p: Pen, t: TitleData) {
   const { x, y, w, h } = TITLE, v = (dx: number, a: number, b: number) => p.line("KOP", [x + dx, y + a], [x + dx, y + b]), hz = (dy: number, a = 0, b: number = w) => p.line("KOP", [x + a, y + dy], [x + b, y + dy]);
   p.box("KOP", x, y, w, h);
   const cell = (dx: number, dy: number, cw: number, label: string, value: string, vh = 2.5, bold = false) => {
-    p.text(x + dx + 1.2, y + dy + 2.5, label, { h: 1.4, l: "KOP_TIPIS", w: cw - 2 });
+    p.text(x + dx + 1.2, y + dy + 2.4, label, { h: MIN_TEXT, l: "KOP_TIPIS", w: cw - 2 });
     p.text(x + dx + 1.2, y + dy + 3.7 + vh, value, { h: vh, b: bold, w: cw - 2.4 });
   };
   v(80, 0, h); hz(12, 0, 80); hz(21, 0, 80); hz(28); hz(37, 80, w);
   const lw = 36, k = lw / 100, lx = x + 1.5, ly = y + (12 - LOGO_H * k) / 2;
-  const custom = t.kop?.logo, company = t.kop?.company || t.owner, own = !custom && company === undefined, ox = own || custom ? 40 : 1.2;
+  const custom = t.kop?.logo, company = t.kop?.company || t.owner, own = !custom && company === undefined, ox = own || custom ? 39 : 1.2;
   if (custom) {
     const s = Math.min(36 / custom.w, 9.6 / custom.h), cw = custom.w * s, ch = custom.h * s;
     p.ents.push({ k: "image", l: "LOGO", x: lx + (36 - cw) / 2, y: y + (12 - ch) / 2, w: cw, h: ch, data: custom.data, name: "logo", ...(custom.rings && { rings: custom.rings }) });
   }
   if (own) for (const { ink, rings } of LOGO) p.ents.push({ k: "area", l: "LOGO", fill: ink, rings: rings.map((r) => Array.from({ length: r.length / 2 }, (_, i) => ({ x: lx + r[2 * i] * k, y: ly + r[2 * i + 1] * k }))) });
   // A long address takes a second line before anything is cut off it; the lines above make room.
-  const [head, ...tail] = t.kop?.address ? wrapText(t.kop.address, 79 - ox, 1.4) : [], lines = [head, tail.join(" ")].filter(Boolean), up = lines.length > 1 ? 0.7 : 0;
-  p.text(x + ox, y + 4.4 - up, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
-  p.text(x + ox, y + 8.6 - up, company ?? OWNER, { h: 2, b: true, w: 79 - ox });
-  lines.forEach((l, i) => p.text(x + ox, y + 11.1 - up + i * 1.45, l, { h: 1.4, w: 79 - ox }));
-  cell(0, 12, 80, "Proyek", t.project, 2.2, true);
-  p.text(x + 1.2, y + 20.2, t.address, { h: 1.5, w: 77 });
+  const [head, ...tail] = t.kop?.address ? wrapCell(t.kop.address, 79.5 - ox, MIN_TEXT) : [], lines = [head, tail.join(" ")].filter(Boolean), up = lines.length > 1 ? 1.2 : 0;
+  p.text(x + ox, y + 4 - up, "Pemilik dokumen", { h: MIN_TEXT, l: "KOP_TIPIS" });
+  p.text(x + ox, y + 7 - up, company ?? OWNER, { h: 2, b: true, w: 79.5 - ox });
+  lines.forEach((l, i) => p.text(x + ox, y + 9.4 - up + i * 2.2, l, { h: MIN_TEXT, w: 79.5 - ox }));
+  // Four lines between them: the name takes up to two, the address the rest, and the label gives up its line when they need it.
+  const some = (s: string, max: number, bold?: boolean) => { const all = wrapCell(s, 77.6, MIN_TEXT, bold); return [...all.slice(0, max - 1), all.slice(max - 1).join(" ")].filter(Boolean).map((l) => ({ l, b: !!bold })); };
+  if (tightW(t.project, 2.2, true) <= 77.6 && tightW(t.address, MIN_TEXT) <= 77) {
+    cell(0, 12, 80, "Proyek", t.project, 2.2, true);
+    p.text(x + 1.2, y + 20.6, t.address, { h: MIN_TEXT });
+  } else {
+    const name = some(t.project, 2, true), said = [...name, ...some(t.address, 4 - name.length)];
+    if (said.length < 4) p.text(x + 1.2, y + 14.2, "Proyek", { h: MIN_TEXT, l: "KOP_TIPIS" });
+    said.forEach((s, i) => p.text(x + 1.2, y + 20.7 - (said.length - 1 - i) * 2.15, s.l, { h: MIN_TEXT, b: s.b, w: 77.6 }));
+  }
   cell(0, 21, 80, "Klien", t.client, 2.2);
   cell(0, 28, 80, `Jenis dokumen: ${t.type}`, t.title, 3.5, true);
   p.text(x + 1.2, y + 44, t.capacity, { h: 1.8, w: 77 });
@@ -103,23 +124,36 @@ export function titleBlock(p: Pen, t: TitleData) {
 /** Lines that part the drawing from its strip and its tables. */
 export function panes(p: Pen, bottom: number) {
   if (p.view.scale !== 1) p.view = { ...p.view, pane: { x0: FRAME.x0, y0: FRAME.y0, x1: STRIP_X - 4, y1: bottom } };
+  const from = p.ents.length;
   p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
   if (bottom < TITLE.y) p.line("KOP", [FRAME.x0, bottom], [STRIP_X - 4, bottom]);
   p.line("KOP", [FRAME.x0, TITLE.y], [bottom < TITLE.y ? FRAME.x0 : TITLE.x, TITLE.y]);
+  for (const e of p.ents.slice(from)) if (e.k === "line") e.divider = true;
 }
 
 export const ROW = 4;
-export const tableH = (t: SheetTable) => 7 + (t.rows.length + 1) * ROW + 2;
-export function table(p: Pen, x: number, y: number, w: number, t: Pick<SheetTable, "title" | "head" | "widths" | "rows">, row: number = ROW): number {
-  const cols = t.widths.map((_, i) => x + t.widths.slice(0, i).reduce((a, b) => a + b, 0) * w), top = y + 4.6, end = top + (t.rows.length + 1) * row;
+type Table = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
+/** A cell that does not fit its column takes more lines, and its row grows with it: nothing in a table is cut. */
+const cells = (t: Table, r: string[], w: number, head: boolean) => r.map((c, j) => wrapCell(c, t.widths[j] * w - 1.6, MIN_TEXT, head));
+const LINE = 2.7;
+export const rowHeight = (t: Table, r: string[], w: number, row: number = ROW, head = false) => row + (Math.max(1, ...cells(t, r, w, head).map((l) => l.length)) - 1) * LINE;
+/** From the top of the title to the foot of the table. */
+export const tableH = (t: Table, w: number, row: number = ROW) => 4.6 + rowHeight(t, t.head, w, row, true) + t.rows.reduce((a, r) => a + rowHeight(t, r, w, row), 0);
+export function table(p: Pen, x: number, y: number, w: number, t: Table, row: number = ROW): number {
+  const cols = t.widths.map((_, i) => x + t.widths.slice(0, i).reduce((a, b) => a + b, 0) * w), top = y + 4.6;
+  const rows = [t.head, ...t.rows], tops = [top];
+  rows.forEach((r, i) => tops.push(tops[i] + rowHeight(t, r, w, row, !i)));
+  const end = tops[rows.length];
   p.text(x, y + 2.8, t.title.toUpperCase(), { h: 2.2, b: true });
   p.box("KOP", x, top, w, end - top);
-  p.line("KOP", [x, top + row], [x + w, top + row]);
-  for (let i = 2; i <= t.rows.length; i++) p.line("KOP_TIPIS", [x, top + i * row], [x + w, top + i * row]);
+  p.line("KOP", [x, tops[1]], [x + w, tops[1]]);
+  for (let i = 2; i < rows.length; i++) p.line("KOP_TIPIS", [x, tops[i]], [x + w, tops[i]]);
   for (const c of cols.slice(1)) p.line("KOP_TIPIS", [c, top], [c, end]);
-  [t.head, ...t.rows].forEach((r, i) => r.forEach((c, j) => p.text(cols[j] + 1, top + i * row + row / 2 + 0.8, c, { h: 1.8, b: !i, w: t.widths[j] * w - 1.6 })));
+  rows.forEach((r, i) => cells(t, r, w, !i).forEach((lines, j) => lines.forEach((l, n) => p.text(cols[j] + 0.8, tops[i] + row / 2 + 0.8 + n * LINE, l, { h: 1.8, b: !i }))));
   return end;
 }
+
+export const sheetScale = (box: Parameters<typeof fitScale>[0], area: { w: number; h: number }) => fitScale(box, { w: area.w * K, h: area.h * K }) * K;
 
 export const heading = (p: Pen, y: number, t: string): number => { p.text(STRIP_X, y + 2.2, t.toUpperCase(), { h: 2.2, b: true }); return y + 6; };
 export function notes(p: Pen, y: number, title: string, list: string[]): number {
@@ -159,6 +193,6 @@ export function scaleBar(p: Pen, x: number, y: number, scale: number) {
   const step = [0.5, 1, 2, 5, 10, 20, 50, 100].find((m) => (m * 1000) / scale >= 8) ?? 200, w = (step * 1000) / scale;
   for (let i = 0; i < 4; i++) { p.box("KOP_TIPIS", x + i * w, y, w, 1.4, i % 2 ? undefined : "solid"); }
   for (let i = 0; i <= 4; i += 2) p.text(x + i * w, y - 1, String(step * i).replace(".", ","), { a: "m" });
-  p.text(x + 4 * w + textW("00", 1.8), y + 1.4, `m, skala 1:${scale}`);
+  p.text(x + 4 * w + textW("00", 1.8), y + 1.4, `m, skala 1:${num(scale)}`);
 }
 export { fitText };

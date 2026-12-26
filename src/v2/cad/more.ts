@@ -7,7 +7,7 @@ import { corners, spin } from "../../pv/turned";
 import { counted, designLines, CATEGORY } from "../boq";
 import type { StudioDesign } from "../design";
 import { ATTACH_KINDS, attachmentsOf, equipmentOf, noteOf, NOTE_KEYS, type NoteKey } from "../docsData";
-import { fitScale, type Plan } from "../drawings";
+import { type Plan } from "../drawings";
 import type { InverterRow } from "../electrical";
 import { num } from "../format";
 import { PIN_KINDS } from "../pins";
@@ -15,9 +15,9 @@ import type { Gap } from "../siteData";
 import type { SheetTable } from "../sheets";
 import { SIGN_NOTE, UNPROPOSED, shutdownSteps, signList, signWording, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
-import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
+import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table, FULL_W, sheetScale } from "./frame";
 import { Pen, dimension, textW, wrapText, type View } from "./pen";
-import { around8, place, type Room } from "./plan";
+import { around8, equipment, place, type Room } from "./plan";
 import { boxesOf } from "./sheetCheck";
 import { emitCad } from "./emitCad";
 import { extentOf } from "../draw/emit";
@@ -29,7 +29,7 @@ export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; p
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
 type Pt = { x: number; y: number };
 
-const PAGE_ROWS = 52, FULL_W = 382;
+const PAGE_ROWS = 52;
 /** A table over as many sheets as it needs. `lead` rows of the first page are left for what stands above it. */
 function paged(o: { id: string; no: string; title: string; type: string; missing?: Gap[] }, t: T, after?: (p: Pen, y: number) => void, afterRows = 0): MoreSheet[] {
   const out: MoreSheet[] = [];
@@ -48,7 +48,7 @@ function paged(o: { id: string; no: string; title: string; type: string; missing
 
 const boxAround = (pts: Pt[]) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); } return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
 const fit = (pts: Pt[], area: { x: number; y: number; w: number; h: number }): View => {
-  const b = boxAround(pts), v = { x: b.x, y: b.y, w: Math.max(1000, b.w), h: Math.max(1000, b.h) }, scale = fitScale(v, area);
+  const b = boxAround(pts), v = { x: b.x, y: b.y, w: Math.max(1000, b.w), h: Math.max(1000, b.h) }, scale = sheetScale(v, area);
   return { scale, px: area.x + (area.w - v.w / scale) / 2, py: area.y + (area.h - v.h / scale) / 2, mx: v.x, my: v.y };
 };
 const cornersOf = (m: Plan["modules"][number]) => corners(m);
@@ -152,7 +152,7 @@ function setoutSheets({ plan }: MoreInput): MoreSheet[] {
       q.text(FRAME.x0 + 4, FRAME.y0 + 7 + k * h, `Blok ${s.block}${s.rot ? `, diluruskan dari putaran ${num(s.rot, 1)}°` : ""}`, { h: 3, b: true });
       p.ents.push(...q.ents);
     });
-    const end = table(p, FRAME.x0 + 4, TITLE.y - 41, 272, { title: "Ukuran pasang", widths: [0.07, 0.09, 0.19, 0.11, 0.11, 0.13, 0.15, 0.15], head: ["Blok", "Modul", "Ukuran modul (mm)", "Celah kolom", "Celah baris", "Jarak baris", "Dari tepi kiri", "Dari tepi bawah"],
+    const end = table(p, FRAME.x0 + 4, TITLE.y - 41, Math.min(272, STRIP_X - FRAME.x0 - 8), { title: "Ukuran pasang", widths: [0.07, 0.09, 0.19, 0.11, 0.11, 0.13, 0.15, 0.15], head: ["Blok", "Modul", "Ukuran modul (mm)", "Celah kolom", "Celah baris", "Jarak baris", "Dari tepi kiri", "Dari tepi bawah"],
       rows: part.map((s) => [s.block, num(s.modules.length), `${num(s.moduleW)} × ${num(s.moduleH)}`, s.gapX === null ? "-" : num(s.gapX), s.gapY === null ? "-" : num(s.gapY), s.pitchY === null ? "-" : num(s.pitchY), num(s.fromLeft), num(s.fromBottom)]) });
     p.text(FRAME.x0 + 4, end + 4, "Tepi kiri dan bawah menurut gambar ini. Ukuran pada bidang miring tampak datar, ukur sepanjang atap sesuai datasheet.", { h: 1.8 });
     p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
@@ -175,13 +175,13 @@ function routeSheets({ design: d, plan, list, legs, turn }: MoreInput): MoreShee
   for (const t of trays) p.mLine("TRAY_KABEL", t);
   for (const t of legs) if (t.dc + t.ac + t.pe > 0) p.text(p.X((t.a.x + t.b.x) / 2), p.Y((t.a.y + t.b.y) / 2) - 0.8, trayName(t), { h: 2, a: "m", b: true, clear: true });
   // Each string is named at its plus end, or beside it on a short leader where another name or an inverter stands.
-  const taken: Room[] = [...plan.inverters.map((i) => ({ x: p.X(i.x) - 6, y: p.Y(i.y) - 2.2, w: 12, h: 4.4 })), ...legs.filter((t) => t.dc + t.ac + t.pe > 0).map((t) => { const w = textW(trayName(t), 2, true); return { x: p.X((t.a.x + t.b.x) / 2) - w / 2, y: p.Y((t.a.y + t.b.y) / 2) - 2.8, w, h: 2 }; })];
+  const taken: Room[] = [...legs.filter((t) => t.dc + t.ac + t.pe > 0).map((t) => { const w = textW(trayName(t), 2, true); return { x: p.X((t.a.x + t.b.x) / 2) - w / 2, y: p.Y((t.a.y + t.b.y) / 2) - 2.8, w, h: 2 }; })];
+  equipment(p, plan.inverters, taken, 2);
   for (const x of list.strings) {
     const at = p.at(x.plus.pts[0]), w = textW(x.name, 1.4), spots = around8(at.x, at.y, w, 1.4, 8), r = place(spots, taken) ?? spots[0];
     if (Math.hypot(r.x - spots[0].x, r.y - spots[0].y) > 3) p.line("UKURAN", [at.x, at.y], [r.x + w / 2, r.y + (r.y < at.y ? 1.4 : 0)]);
     p.text(r.x + w / 2, r.y + 1.4, x.name, { h: 1.4, a: "m", clear: true });
   }
-  for (const i of plan.inverters) { p.box("INVERTER", p.X(i.x) - 6, p.Y(i.y) - 2.2, 12, 4.4, "#fff"); p.text(p.X(i.x), p.Y(i.y) + 1, i.label, { h: 2, a: "m", b: true }); }
   panes(p, TITLE.y); scaleBar(p, FRAME.x0 + 6, TITLE.y - 4, view.scale); north(p, FRAME.x1 - 13, 27, turn);
   let y = legend(p, 40, [{ l: "KABEL_DC", t: "Kabel DC, dari ujung string ke inverter" }, { l: "TRAY_KABEL", t: "Tray kabel, nama ruas T" }, { l: "INVERTER", as: "box", t: "Inverter" }]);
   y = notes(p, y, "Catatan", ["Angka pada modul adalah nomor string, di ujung plus.", "Kabel di luar tray digambar siku mengikuti sumbu gambar.", `Panjang tiap kabel termasuk ${num(d.site.dcExtraM ?? 4)} m naik turun di kedua ujung.`, ...(legs.length ? [OD_SOURCES] : ["Belum ada tray di gambar. Gambar tray di Layout."])]);
@@ -252,7 +252,7 @@ function signSheets(c: MoreInput): MoreSheet[] {
   }
   for (const q of things) { const at = p.at(q), r = beside(at.x, at.y + 4, at, textW(q.tag, 2, true), 2); p.text(r.x + r.w / 2, r.y + 2, q.tag, { h: 2, a: "m", b: true, clear: true }); }
   panes(p, TITLE.y);
-  const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), signWording(x), x.where, num(x.count)]) });
+  const end = table(p, FRAME.x0 + 4, TITLE.y - 95, Math.min(272, STRIP_X - FRAME.x0 - 8), { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), signWording(x), x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);
   let y = notes(p, 14, "Urutan pemutusan darurat (usulan)", d.micro ? microShutdown(d.micro.branches.length) : shutdownSteps(c.rows, d.solution!.acPanels.length));
   const unplaced = signs.filter((x) => x.at.some((q) => !q)).map((x) => x.where);

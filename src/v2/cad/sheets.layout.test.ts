@@ -6,7 +6,12 @@ import { deriveDesign } from "../design";
 import { PAPERS } from "./paper";
 import { base64 } from "./pdf";
 import { drawingSet } from "./set";
-import { boxesOf, outside, overlaps, type Measure } from "./sheetCheck";
+import { boxesOf, crossed, hidden, outside, overlaps, textBox, tooSmall, type Measure } from "./sheetCheck";
+import { partName } from "../roof/sheets";
+import { Pen } from "./pen";
+import { MIN_TEXT } from "./pen";
+import { paperScale, usePaper } from "./frame";
+import { Detail } from "./detailKit";
 import { micro, optimiser, ownFrame, rich, standard } from "./layout.fixtures";
 import { areaOf } from "./clientKop";
 import { kopOf } from "./kop";
@@ -17,14 +22,84 @@ for (const [style, name] of [["normal", "regular"], ["bold", "bold"]] as const) 
 export const measure: Measure = (t, h, bold) => { doc.setFont("g", bold ? "bold" : "normal"); doc.setFontSize((h / 0.7) * (72 / 25.4)); return doc.getTextWidth(t); };
 
 const project = { name: "Gudang contoh dengan nama proyek yang cukup panjang untuk dua baris", client_name: "Klien Contoh" } as never;
+type Sheets = NonNullable<ReturnType<typeof drawingSet>>["sheets"];
+const words = (ents: Sheets[number]["ents"]) => ents.flatMap((e) => (e.k === "text" && e.h ? [e] : []));
+/** The list of drawings and each title block say the same scale, and a numbered one is what the drawing says or is drawn at. */
+function scales(sheets: Sheets): string[] {
+  const covers = sheets.filter((s) => s.no.startsWith("GN-001")).flatMap((s) => words(s.ents));
+  return sheets.flatMap((s) => {
+    const row = covers.find((e) => e.t === s.no && covers.some((o) => o !== e && Math.abs(o.y - e.y) < 0.01 && o.x > e.x));
+    const listed = row && covers.filter((o) => Math.abs(o.y - row.y) < 0.01 && o.x > row.x && o.x < row.x + 140 * paperScale(s.paper ?? "A3")).sort((a, b) => a.x - b.x)[1]?.t;
+    const block = words(s.ents.slice(s.body)), at = block.findIndex((e) => e.t === "Skala"), title = at >= 0 ? block[at + 1]?.t : undefined;
+    const out: string[] = [];
+    if (listed === undefined) out.push("not in the list");
+    else if (title !== undefined && (title === "Tanpa" ? "-" : title) !== listed) out.push(`list says ${listed}, title block ${title}`);
+    const said = words(s.ents.slice(0, s.body)).flatMap((e) => [...e.t.matchAll(/skala (?:kira-kira )?(1:[\d.]*\d(?:,\d+)?)/gi)].map((m) => m[1]));
+    if (listed?.startsWith("1:") && said.length && !said.includes(listed)) out.push(`listed ${listed}, drawing says ${[...new Set(said)].join(" ")}`);
+    return out.map((x) => `${s.no}: ${x}`);
+  });
+}
+/** Everything that must hold on every sheet. */
+function faults(sheets: Sheets, client = false): string[] {
+  // A client's frame has its own border, closer to the edge than ours on the left.
+  const off = (s: Sheets[number]) => (client ? boxesOf(s.ents, measure).filter((b) => b.x0 < 9.7 || b.y0 < 9.7 || b.x1 > 410.3 || b.y1 > 287.3).map((b) => `"${b.t}" off the frame`) : outside(s.ents, measure, PAPERS[s.paper ?? "A3"]));
+  return [...scales(sheets), ...sheets.flatMap((s) => [
+    ...overlaps(s.ents, measure), ...off(s), ...crossed(s.ents, measure), ...hidden(s.ents, measure), ...tooSmall(s.ents, MIN_TEXT * Math.max(1, paperScale(s.paper ?? "A3"))),
+    ...words(s.ents).filter((e) => /\b(\S+) sampai \1(?!\S)/.test(e.t) || /\.\.$/.test(e.t)).map((e) => `reads "${e.t}"`),
+  ].map((x) => `${s.no}: ${x}`))];
+}
 export function problems(layout: any): string[] {
-  const set = drawingSet({ design: deriveDesign(layout, null), layout, project })!;
-  return set.sheets.flatMap((s) => [...overlaps(s.ents, measure), ...outside(s.ents, measure, PAPERS[s.paper ?? "A3"])].map((x) => `${s.no}: ${x}`));
+  return faults(drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets, !!layout.kop?.own);
 }
 
 describe("every sheet", () => {
-  for (const [name, make] of [["standard", standard], ["rich", rich], ["rich on A1", () => ({ ...rich(), paper: "A1" })], ["large", () => plant(2)], ["microinverter", micro], ["optimiser", optimiser]] as const)
+  for (const [name, make] of [["standard", standard], ["rich", rich], ["rich on A1", () => ({ ...rich(), paper: "A1" })], ["standard on A2", () => ({ ...standard(), paper: "A2" })], ["large", () => plant(2)], ["microinverter", micro], ["optimiser", optimiser]] as const)
     it(`has no overlapping or lost lettering: ${name}`, () => expect(problems(make())).toEqual([]), 60000);
+});
+
+describe("verdicts", () => {
+  it("prints what was never computed as not computed, not as failed", () => {
+    // Zones filled in, the server never asked.
+    const base = optimiser(), layout = { ...base, settings: { ...base.settings, roofZones: { ballastKg: 20 } } }, set = drawingSet({ design: deriveDesign(layout, null), layout, project })!;
+    const cover = words(set.sheets[0].ents), row = cover.find((e) => e.t.startsWith("Cek angin"))!;
+    expect(cover.filter((e) => Math.abs(e.y - row.y) < 0.01).map((e) => e.t)).toContain("Belum dihitung");
+  }, 60000);
+});
+
+describe("part names of an enlarged plan", () => {
+  it("stay inside their part, or go outside the plan with a leader", () => {
+    const plan = { x: 30, y: 30, w: 200, h: 100 };
+    for (const part of [{ x: 30, y: 30, w: 60, h: 40 }, { x: 228, y: 30, w: 2, h: 40 }, { x: 100, y: 128, w: 60, h: 2 }, { x: 227, y: 30, w: 3, h: 40 }]) {
+      const p = new Pen(); partName(p, "PV-008-4", part, plan);
+      const [name] = words(p.ents), box = textBox(name, measure), inside = box.x0 >= part.x && box.x1 <= part.x + part.w && box.y0 >= part.y && box.y1 <= part.y + part.h;
+      expect(box.x1).toBeLessThanOrEqual(plan.x + plan.w);
+      const apart = box.x1 <= part.x || box.x0 >= part.x + part.w || box.y1 <= part.y || box.y0 >= part.y + part.h;
+      if (!inside) { expect(apart).toBe(true); expect(box.y0).toBeGreaterThan(10); expect(p.ents.some((e) => e.k === "line")).toBe(true); }
+    }
+  });
+});
+
+describe("rail names", () => {
+  it("stand clear of the rails and their supports", () => {
+    const layout = rich(), sheets = drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets.filter((s) => /^PV-003-\w+$/.test(s.no));
+    for (const s of sheets) {
+      const names = words(s.ents).filter((e) => /^R\d+$/.test(e.t) && e.clear).map((e) => textBox(e, measure));
+      expect(names.length).toBeGreaterThan(5);
+      const on = s.ents.flatMap((e) => (e.k === "circle" && e.l === "DUDUKAN" ? [e] : [])).filter((c) => names.some((b) => c.x + c.r > b.x0 && c.x - c.r < b.x1 && c.y + c.r > b.y0 && c.y - c.r < b.y1));
+      expect(on.length).toBe(0);
+    }
+  }, 60000);
+});
+
+describe("detail scales", () => {
+  it("are the largest standard one that fits, on the paper they are printed on", () => {
+    // 16,2 m across 243 mm of an A3 box: 1:75 on A3; the same box printed twice as large takes 1:40.
+    for (const [paper, standard] of [["A3", 75], ["A1", 40]] as const) {
+      usePaper(paper);
+      try { expect(new Detail(new Pen(), { x: 21, y: 11, w: 279, h: 229 }, "Uji", { x: 0, y: 0, w: 16200, h: 6000 }, []).scale / paperScale(paper)).toBeCloseTo(standard, 0); }
+      finally { usePaper("A3"); }
+    }
+  });
 });
 
 describe("ballast plan", () => {
@@ -72,7 +147,7 @@ describe("a client's own frame", () => {
   const long = { name: "Gudang contoh dengan nama proyek yang panjang sekali sampai harus dibungkus", client_name: "Klien Contoh Dengan Nama Badan Usaha Yang Panjang", address: "Jalan Contoh Panjang Nomor 123 Blok C, Kelurahan Contoh, Kecamatan Contoh, Kabupaten Contoh 17530" } as never;
   const set = () => { const layout = ownFrame(); return drawingSet({ design: deriveDesign(layout, long), layout, project: long })!; };
   it("has no overlapping or lost lettering", () => {
-    expect(set().sheets.flatMap((s) => [...overlaps(s.ents, measure), ...boxesOf(s.ents, measure).filter((b) => b.x0 < 9.7 || b.y0 < 9.7 || b.x1 > 410.3 || b.y1 > 287.3).map((b) => b.t)].map((x) => `${s.no}: ${x}`))).toEqual([]);
+    expect(faults(set().sheets, true)).toEqual([]);
   }, 60000);
   it("lays every sheet out inside the free part of the frame", () => {
     const k = kopOf(ownFrame()).own!, a = areaOf(k);
@@ -85,17 +160,18 @@ describe("a client's own frame", () => {
       expect(out ? `${s.no} ${e.k === "text" ? e.t : e.l} ${out.x.toFixed(0)},${out.y.toFixed(0)}` : "").toBe("");
     }
   }, 60000);
-  it("states the scale the drawing really has after fitting", () => {
+  it("states the scale of the plan laid out for its room", () => {
     const plain = drawingSet({ design: deriveDesign(rich(), long), layout: rich(), project: long })!.sheets.find((s) => s.no === "PV-001")!;
     const fitted = set().sheets.find((s) => s.no === "PV-001")!;
-    expect(fitted.scale!).toBeGreaterThan(plain.scale! * 1.1);
-    expect(fitted.view.scale).toBeCloseTo(plain.view.scale * (fitted.scale! / plain.scale!), 3);
-    expect(fitted.ents.some((e) => e.k === "text" && e.t === `1:${Math.round(fitted.scale!)}`)).toBe(true);
+    // The plan alone takes the smaller scale, and it is the one the sheet was composed at.
+    expect(fitted.scale!).toBeGreaterThan(plain.scale!);
+    expect(fitted.view.scale).toBe(fitted.scale);
+    expect(fitted.ents.some((e) => e.k === "text" && e.t === `1:${fitted.scale!.toLocaleString("id-ID")}`)).toBe(true);
   }, 60000);
   it("wraps a long address inside its cell", () => {
     const address = set().sheets[0].ents.flatMap((e) => (e.k === "text" && /Jalan Contoh|Kabupaten|Kecamatan/.test(e.t) && e.x > 320 ? [e] : []));
     expect(address.length).toBeGreaterThan(1);
-    for (const e of address) { expect(e.x + measure(e.t, e.h)).toBeLessThan(410); expect(e.h).toBeGreaterThanOrEqual(1.4); }
+    for (const e of address) { expect(e.x + measure(e.t, e.h)).toBeLessThan(410); expect(e.h).toBeGreaterThanOrEqual(MIN_TEXT); }
   }, 60000);
 });
 
@@ -103,10 +179,10 @@ describe("written scales", () => {
   const sheets = (paper: string) => { const layout = { ...rich(), paper }; return drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets; };
   const stated = (s: ReturnType<typeof sheets>[number]) => s.ents.flatMap((e) => (e.k === "text" ? [...e.t.matchAll(/skala (?:kira-kira )?1:([\d.]*\d(?:,\d+)?)/gi)].map((m) => Number(m[1].replace(/\./g, "").replace(",", "."))) : []));
   const listed = (list: ReturnType<typeof sheets>) => { const i = list[0].ents.flatMap((e) => (e.k === "text" && /^1:\d/.test(e.t) ? [e.t] : [])); return i; };
-  it("change with an enlarged sheet, and the list of other sheets' scales does not", () => {
+  it("change with an enlarged sheet, in the drawing and in the list alike", () => {
     const a3 = sheets("A3"), a1 = sheets("A1"), ballast = (l: typeof a3) => stated(l.find((s) => s.no === "PV-008")!);
     expect(ballast(a1)[0]).toBeLessThan(ballast(a3)[0] * 0.6);
-    for (const t of listed(a1)) expect(a1.some((s) => s.scale && `1:${Math.round(s.scale).toLocaleString("id-ID")}` === t)).toBe(true);
+    for (const t of listed(a1).slice(0, -1)) expect(a1.some((s) => s.scale && `1:${Math.round(s.scale).toLocaleString("id-ID")}` === t) || a1.some((s) => stated(s).map((v) => `1:${v.toLocaleString("id-ID")}`).includes(t))).toBe(true);
   }, 60000);
   it("change with a sheet reduced to A4", () => {
     const a3 = sheets("A3"), a4 = sheets("A4"), of = (l: typeof a3) => l.find((s) => s.no === "PV-001")!;

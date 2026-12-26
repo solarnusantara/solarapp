@@ -2,7 +2,7 @@
 // drafter says where the values of each sheet stand on it.
 import { parseDxf } from "../dxf";
 import { PAPERS } from "./paper";
-import { fitText, textW, wrapText, type Pen } from "./pen";
+import { MIN_TEXT, fitText, textW, wrapCell, type Pen } from "./pen";
 
 export const CLIENT_FIELDS = { project: "Proyek", client: "Klien", address: "Alamat proyek", title: "Judul gambar", no: "Nomor gambar", sheet: "Lembar ke", scale: "Skala", rev: "Revisi", date: "Tanggal terbit", status: "Status", made: "Dibuat oleh", checked: "Diperiksa oleh", approved: "Disetujui oleh", capacity: "Kapasitas", history: "Tabel revisi" } as const;
 export type ClientField = keyof typeof CLIENT_FIELDS;
@@ -103,26 +103,30 @@ function cellOf(k: ClientKop, x: number, y: number): { right: number; below: num
   }
   return { right, below };
 }
+/** Clear space kept between the lowest baseline of a value and the line under its cell, mm. */
+const PADDING = 1.6;
 /** A value inside its cell: on more lines where there is room under it, else smaller, down to what can still be read. */
 function inCell(t: string, w: number, room: number, h: number): { lines: string[]; h: number } {
-  for (let size = h; size >= 1.4; size -= 0.1) {
-    const lines = wrapText(t, w, size);
+  for (let size = h; size >= MIN_TEXT; size -= 0.1) {
+    const lines = wrapCell(t, w, size);
     // Under the last baseline its descenders still need a quarter of a letter.
-    if ((lines.length - 1) * size * 1.3 + size * 0.3 <= room && lines.every((l) => textW(l, size) <= w)) return { lines, h: size };
+    if ((lines.length - 1) * size * 1.3 + size * 0.3 <= room) return { lines, h: size };
   }
-  const f = fitText(t, w, 1.4);
-  return { lines: [f.t], h: f.h };
+  // As many lines as the cell holds; the last takes what is left, cut visibly.
+  const all = wrapCell(t, w, MIN_TEXT), n = Math.max(1, 1 + Math.floor((room - MIN_TEXT * 0.3) / (MIN_TEXT * 1.3)));
+  return { lines: [...all.slice(0, n - 1), fitText(all.slice(n - 1).join(" "), w, MIN_TEXT).t], h: MIN_TEXT };
 }
 
 export function drawClientKop(p: Pen, k: ClientKop, at: Box, values: Partial<Record<ClientField, string>>, history: string[][] = []) {
   const X = (v: number) => at.x + (v / F) * at.w, Y = (v: number) => at.y + (v / F) * at.h;
   for (const l of k.lines) p.ents.push({ k: "line", l: "KOP", pts: Array.from({ length: l.length / 2 }, (_, i) => ({ x: X(l[2 * i]), y: Y(l[2 * i + 1]) })) });
-  for (const t of k.texts) p.text(X(t.x), Y(t.y), t.t, { h: (t.h / F) * at.h, a: t.a, rot: t.rot });
+  // The client's own lettering is artwork: it keeps the size it has in the file.
+  for (const t of k.texts) p.ents.push({ k: "text", l: "TEKS", x: X(t.x), y: Y(t.y), t: t.t, h: (t.h / F) * at.h, a: t.a, rot: t.rot });
   // Letter heights were chosen on A3; a larger frame takes them along.
   const grow = k.mode === "sheet" ? at.w / PAPERS.A3.w : 1;
   for (const [key, m] of Object.entries(k.marks) as Array<[ClientField, Mark]>) {
     const x = at.x + m.x * at.w, y = at.y + m.y * at.h, h = m.h * grow;
-    const c = cellOf(k, m.x * F, m.y * F - 1), w = Math.max(4, (c.right / F - m.x) * at.w - 1), room = Math.max(0, (c.below / F - m.y) * at.h - 0.8);
+    const c = cellOf(k, m.x * F, m.y * F - 1), w = Math.max(4, (c.right / F - m.x) * at.w - 1), room = Math.max(0, (c.below / F - m.y) * at.h - PADDING);
     if (key === "history") history.forEach((r, i) => p.text(x, y + i * h * 1.65, r.filter(Boolean).join("  "), { h, w }));
     else if (values[key]) { const f = inCell(values[key]!, w, room, h); f.lines.forEach((l, i) => p.text(x, y + i * f.h * 1.3, l, { h: f.h })); }
   }
