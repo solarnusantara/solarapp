@@ -295,7 +295,7 @@ const ProtectionTable = ({ title, rows }: { title: string; rows: ProtectionRow[]
       { head: "Komponen", width: "18%", cell: (r) => r.item }, { head: "Syarat", width: "24%", cell: (r) => <span className="s2-dim">{r.rule}</span> },
       { head: "Hitungan", width: "12%", right: true, cell: (r) => (r.value === null ? "-" : `${num(r.value, r.digits)} ${r.unit}`) },
       { head: "Dipilih", width: "14%", cell: (r) => r.picked ?? "-" }, { head: "Status", width: "13%", cell: (r) => <CheckMark v={r.check} /> },
-      { head: "Sumber", cell: (r) => <small className="s2-dim">{r.source}</small> },
+      { head: "Sumber", width: "30%", cell: (r) => <small className="s2-dim is-wrap">{r.source}</small> },
     ]} />
   </Section>
 );

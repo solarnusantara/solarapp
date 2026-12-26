@@ -638,3 +638,5 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-find-miss{position:fixed;z-index:50;top:104px;left:50%;transform:translateX(-50%);max-width:480px;margin:0;padding:10px 14px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px}
 .s2-found{border-radius:6px;outline:2px solid var(--green);outline-offset:6px}
 @media(max-width:1180px){.s2-find span,.s2-find kbd{display:none}}
+.sv2 .s2-table small.is-wrap{white-space:normal}
+@media(max-width:1320px){.sv2 .s2-table td,.sv2 .s2-table th{padding-left:8px;padding-right:8px}}

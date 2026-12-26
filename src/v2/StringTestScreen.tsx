@@ -7,6 +7,7 @@ import { printDocument } from "./print";
 import type { ModuleId } from "./steps";
 import { DEFAULT_TOL, MAX_EARTH_OHM, countStates, earthsOf, evaluate, isMeasured, orphans, projectStrings, readingsOf, testInfoOf, type Reading, type Result, type TestInfo } from "./stringTest";
 import { LABEL_CSS, REPORT_CSS, documentHtml, earthReportHtml, labelsHtml, stateWord, stringReportHtml } from "./stringTestPrint";
+import { getCurrentUser } from "../api";
 import { DOC_STATUS, fetchTestDocs, sendTestDoc, type MdlProject, type TestDoc } from "./testDocs";
 import { Cell, Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -66,7 +67,7 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
         <button type="button" className="s2-btn is-wide" disabled={!reports.string.ready} onClick={() => printDocument(reports.string.title, REPORT_CSS, reports.string.html())}><Printer size={14} aria-hidden="true" />Laporan uji string</button>
         <button type="button" className="s2-btn is-wide" disabled={!reports.earth.ready} onClick={() => printDocument(reports.earth.title, REPORT_CSS, reports.earth.html())}><Printer size={14} aria-hidden="true" />Laporan pembumian</button>
       </Section>
-      {project && <ErpSection key={project.id} project={project.id} saved={info as TestInfo & { mdlKey?: string }} onKey={(mdlKey) => setInfo({ mdlKey } as Partial<TestInfo>)} reports={reports} />}
+      {project && getCurrentUser().accountType !== "external" && <ErpSection key={project.id} project={project.id} saved={info as TestInfo & { mdlKey?: string }} onKey={(mdlKey) => setInfo({ mdlKey } as Partial<TestInfo>)} reports={reports} />}
       <Section title="Batas">
         <div className="s2-form-2">
           <NumberField label="Voc" unit="%" digits={1} min={0.5} max={50} value={info.vocTol ?? DEFAULT_TOL.vocTol} onCommit={(v) => setInfo({ vocTol: v })} />
