@@ -120,7 +120,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const moduleHeightMm = fin(first?.moduleHeight) || fin(s.moduleHeight) || fin(s.panelHeight) || 1134;
 
   const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i] })) : []));
-  const raw: any[] = segPanels.length ? segPanels : layout?.panels ?? [];
+  // `panels` at the top is for old layouts without segments; beside segments it can be a variant or a moment behind.
+  const raw: any[] = segPanels.length || layout?.segments?.length ? segPanels : layout?.panels ?? [];
   const clean = (list: any[]) => list.map((p, i) => ({
     id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined,
   }));

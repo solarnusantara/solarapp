@@ -6,6 +6,7 @@ import { KIT_LAYER, fitScale, planOf, type Plan } from "../drawings";
 import { LINE_KINDS } from "../roofKit";
 import { layingText, inverterRows, peSizeMm2, protection, serviceCable } from "../electrical";
 import { num } from "../format";
+import { variantsOf } from "../roof/variants";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
 import { reportMeta } from "../report";
@@ -265,7 +266,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const all = [{ no: "GN-001", title: "Daftar gambar dan data sistem", scale: null as number | null }, ...drafts], half = 134;
   const x2 = 24 + half + 8;
   let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
-    ["Proyek", project?.name ?? "belum diisi"], ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
+    ["Proyek", project?.name ?? "belum diisi"], ...variantsOf(layout as any).filter((v) => v.active).map((v) => ["Varian layout", v.name]), ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
     ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : "belum ada"],
     ["String", strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : "belum ada"]] });
   y = table(cover, x2, y + 4, 240, { title: "Pemeriksaan otomatis", widths: [0.3, 0.13, 0.57], head: ["Hal", "Hasil", "Keterangan"], rows: checks.map((v) => [v.label, mark[v.status] ?? v.status, v.detail]) });

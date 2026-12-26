@@ -30,6 +30,7 @@ import { groundingInputs, type GroundingInputs } from "./sheets";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { otherChosen, switchVariant } from "./roof/variants";
 import { GapList } from "./SiteDataScreen";
 import { Attachments, EquipmentOrigin, ListDownload, Notes, Places, SignEditor } from "./HandoverPanel";
 
@@ -76,6 +77,13 @@ export function CableSize({ data }: { data: StudioData }) {
 }
 
 const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi: "Pertanyaan" } as const;
+
+/** The sheets follow the variant on screen; say so when another one was picked for the drawings. */
+function ChosenVariant({ data }: { data: StudioData }) {
+  const other = otherChosen(data.layout as any);
+  if (!other) return null;
+  return <p className="s2-note is-warn" role="alert">Lembar ini dari {other.active.name}, padahal yang dipilih untuk gambar adalah {other.chosen.name}. <button type="button" className="s2-link" onClick={() => void data.session?.patch((doc) => switchVariant(doc, other.chosen.id))}>Tampilkan {other.chosen.name}</button></p>;
+}
 
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
@@ -171,6 +179,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       </aside>
       <Screen label="Gambar" side={side}>
         <Title sub="Digambar dari desain. Ubah layout, semua lembar ikut berubah.">{sheet.no}, {sheet.title}</Title>
+        <ChosenVariant data={data} />
         <style>{PAPER_CSS}</style>
         <div ref={stage} className="rl-stage"><div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} /></div>
           <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} /></div>

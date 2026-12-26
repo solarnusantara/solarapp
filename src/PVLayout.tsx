@@ -23,6 +23,8 @@ import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, t
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
+import VariantTabs from "./v2/roof/VariantTabs";
+import { undoVariant } from "./v2/roof/variants";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
@@ -656,7 +658,8 @@ export default function PVLayout({
         for (const k of Object.keys(now)) ownElectrical.current.add(k);
         if ("inverterId" in now || o.p.length === 1) inverterChosen.current = !!now.inverterId;
       }
-      setElectricalConfig((prev) => part("electricalConfig", prev));
+      // A variant without its own setting must not keep a half-empty one.
+      setElectricalConfig((prev) => { const now = part("electricalConfig", prev); return { ...ELECTRICAL_DEFAULTS, ...now, inverterPins: now.inverterPins ?? [], mdpPin: now.mdpPin ?? null }; });
     }
     if (has("engine_inputs")) {
       engineInputsRef.current = part("engine_inputs", engineInputsRef.current);
@@ -1001,7 +1004,8 @@ export default function PVLayout({
     if (!loaded) return;
     setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing }]);
     setHistoryIndex(0);
-  }, [loaded]);
+    // Another variant is another drawing: its steps start here, and Ctrl+Z at the start goes back to the one before.
+  }, [loaded, (sharedDoc as any)?.variantId]);
 
   const activeSegment = useMemo(() => {
     return segments.find(s => s.id === activeSegmentId) || segments[0] || null;
@@ -1146,7 +1150,7 @@ export default function PVLayout({
 
   const handleUndo = () => {
     const targetIndex = undoIndex(history, historyIndex);
-    if (targetIndex === null) return;
+    if (targetIndex === null) { undoVariant(session); return; }
     restoreHistoryEntry(history[targetIndex]);
     setHistoryIndex(targetIndex);
   };
@@ -3073,7 +3077,7 @@ export default function PVLayout({
           pane={pane}
           layers={layers as unknown as Record<string, boolean>}
           zoom={zoom}
-          canUndo={historyIndex > 0}
+          canUndo={historyIndex > 0 || !!(sharedDoc as any)?.variants}
           canRedo={historyIndex < history.length - 1}
           hasImage={!!backgroundImage}
           notice={notice}
@@ -3131,7 +3135,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
+          overlay={<>{v2 && <VariantTabs session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onCsv={handleExportCsv}
         />
