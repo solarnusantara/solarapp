@@ -1,7 +1,7 @@
 // Single line diagram. Solid lines come from the design; dashed ones need survey, utility or datasheet values.
 import { cablePath } from "../../pv/cableRoute";
 import type { ElectricalSolution } from "../../electricalEngine";
-import { peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
+import { dcPeakV, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
 import { BUILT_IN, breaking, type SiteData } from "../siteData";
 import type { Pen } from "./pen";
@@ -44,15 +44,15 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   const laid = (type: string, inTray: boolean | undefined) => `${type}, ${inTray ? tray : out}`;
   const acTray = (r: InverterRow) => { const a = s.inverterPins[r.index], b = s.acPanels[r.panel]; return a && b ? cablePath(a, b, s.trays).tray : false; };
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
-  const inc = prot[rows[0].index], dcPeak = `${num(s.stringVocColdV, 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
+  const inc = prot[rows[0].index], opt = s.optimiser, dcPeak = `${num(dcPeakV(s), 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3, q, { h: 1.8, w, b: !k }));
     SYMBOL.array(p, x, 24);
-    say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`);
+    say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`, ...(opt ? [opt.per ? `${num(mine.reduce((a, q) => a + Math.ceil(q.at.length / opt.per!), 0))} optimiser 1:${opt.per}` : "optimiser, jumlah belum ada"] : []));
     p.line("KABEL_DC", [x, 28], [x, 49]);
     cores(p, x, 33, `2 × ${r.strings}`);
-    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`, laid(s.stringCable.label.split(" ")[0], r.dcTray));
+    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, opt ? `maks ${dcPeak}, I ${opt.iOut === null ? "belum ada" : `${num(opt.iOut, 1)} A`}` : `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`, laid(s.stringCable.label.split(" ")[0], r.dcTray));
     if (fused) { SYMBOL.fuse(p, x, 45); p.text(x - 2.4, 45.5, fused, { a: "e", h: 1.6 }); }
     const here = joins.filter((j) => j.inverter === r.index);
     if (here.length) { p.box("SIMBOL", x - 2, 46.6, 4, 3, "#fff"); p.text(x - 2.6, 49, here.length > 1 ? `${here[0].tag} dst` : here[0].tag, { a: "e", h: 1.6, b: true }); }

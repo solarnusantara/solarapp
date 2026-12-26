@@ -44,13 +44,15 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
   for (const x of runs) {
     const one = (x.plus.m + x.minus.m) / 2, to = dist[x.inverter];
     to.sum += one; to.n += 1;
-    const volts = (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString;
-    let drop = calcDcVoltageDropPct(one, s.moduleSpec.imp, volts, s.stringCable);
+    // With optimisers the current and the voltage are theirs; unknown until typed.
+    const o = s.optimiser, volts = o ? o.vString ?? NaN : (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString;
+    let drop = o && (o.iOut === null || o.vString === null) ? NaN : calcDcVoltageDropPct(one, o ? o.iOut! : s.moduleSpec.imp, volts, s.stringCable);
     if (s.joins?.[`${x.inverter}/${x.mppt}`] && onMppt(x.inverter, x.mppt) > 1) {
       const after = joinOut(s, x.inverter, x.mppt, onMppt(x.inverter, x.mppt), volts).dropPct;
       if (after === null) to.open = true; else drop = Number((drop + after).toFixed(2));
     }
-    if (drop > to.drop) { to.drop = drop; to.worst = { name: x.name, m: one, volts }; }
+    if (Number.isNaN(drop)) { to.drop = NaN; to.open = true; }
+    else if (drop > to.drop) { to.drop = drop; to.worst = { name: x.name, m: one, volts }; }
     if (x.plus.tray || x.minus.tray) to.tray += 1;
   }
   return s.stringGroups.map((g, i) => {
@@ -59,13 +61,17 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const own = s.manualStrings?.filter((x) => x.inverter === i);
     const wired = g.slots.reduce((a, x) => a + x.modules, 0);
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
-      if (own) {
+      if (own && s.optimiser) {
+      const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length);
+      return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest: Math.max(0, ...lengths), shortest: lengths.length ? Math.min(...lengths) : 0, impA: lengths.length * (s.optimiser.iOut ?? NaN), check: lengths.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
+    }
+    if (own) {
         const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length), longest = Math.max(0, ...lengths), shortest = lengths.length ? Math.min(...lengths) : 0;
         // Strings of different length in parallel hold each other back, and the full calculation refuses them.
         return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: (lengths.length > inputs && !s.joins?.[`${i}/${k + 1}`]) || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) || longest !== shortest ? "error" as const : "ok" as const };
       }
       const here = g.slots.filter((x) => x.mppt === k + 1).map((x) => x.modules);
-      return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * s.moduleSpec.imp, check: here.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
+      return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * (s.optimiser ? s.optimiser.iOut ?? NaN : s.moduleSpec.imp), check: here.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
     const dcLengthM = dist[i].n ? dist[i].sum / dist[i].n : 0;
     // The drop of the string that loses the most, not of the average one.
@@ -78,7 +84,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt, slots: g.slots,
-      dcLengthM, dcWorst, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct > 1.5 ? "warn" : dist[i].open ? "need" : "ok",
+      dcLengthM, dcWorst, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: (s.optimiser ? s.optimiser.iOut ?? 0 : s.moduleSpec.imp) * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct > 1.5 ? "warn" : dist[i].open ? "need" : "ok",
       ...(dist[i].open ? { dcOpen: true } : {}),
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
       acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",
@@ -104,7 +110,7 @@ export function layingText(s: ElectricalSolution): string {
 
 /** The MPPTs whose hand-drawn strings differ in length, in words. */
 export function unequalMppts(d: StudioDesign): string[] {
-  return (d.solution?.manualStrings ? inverterRows(d) : []).flatMap((r) => r.mppt.filter((m) => m.longest !== m.shortest).map((m) => `${r.label} MPPT ${m.mppt} (${m.shortest} dan ${m.longest} modul)`));
+  return (d.solution?.manualStrings && !d.solution.optimiser ? inverterRows(d) : []).flatMap((r) => r.mppt.filter((m) => m.longest !== m.shortest).map((m) => `${r.label} MPPT ${m.mppt} (${m.shortest} dan ${m.longest} modul)`));
 }
 
 /** AC panel to the main panel along the drawing, when the main panel was given a place. */
@@ -138,6 +144,9 @@ function earthRow(d: StudioDesign): ProtectionRow {
     source: value === null ? "Isi hasil ukur di Data lapangan, atau data tanah di lembar EL-003" : measured === null ? "Hitungan tanah seragam. Buktikan dengan pengukuran" : "PUIL, hasil ukur di lapangan" };
 }
 
+/** The voltage DC parts have to stand: the coldest string, or behind optimisers the most the inverter takes. */
+export const dcPeakV = (s: ElectricalSolution): number => (s.optimiser ? s.inverter.maxDcVoltageV : s.stringVocColdV);
+
 export function protection(d: StudioDesign, rows: InverterRow[], index: number): Protection | null {
   const s = d.solution, r = rows[index];
   if (!s || !r) return null;
@@ -154,15 +163,17 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
   const spd = lightning(d.site).spd, weakDc = spd === "I+II" && !!d.site.dcSpd && !d.site.dcSpd.includes("I+II");
   const site = d.site, isc3 = shortCircuit(site, r.vac), busA = (site.lvmdpMainA ?? 0) + (incomerA ?? 0);
+  const dcV = dcPeakV(s), o = s.optimiser;
   return {
     mccbA, incomerA, spdUc,
     dc: [
+      o ? { item: "Fuse string", rule: "Menurut pembuat optimiser", value: null, unit: "A", digits: 1, picked: null, check: "need", source: "Tanyakan pembuat optimiser; arus string dibatasi optimiser" } :
       { item: "Fuse string", rule: "(Np − 1) × 1,25 × Isc ≤ fuse maks modul", value: reverse, unit: "A", digits: 1,
         picked: needsFuse === null ? null : needsFuse ? (fuseFits ? `gPV ${fuse} A` : null) : "Tidak perlu",
         check: needsFuse === null ? "need" : !needsFuse || fuseFits ? "ok" : "error",
         source: maxFuse === null ? "IEC 62548; isi fuse maks modul di Data lapangan" : `IEC 62548; fuse maks modul ${maxFuse} A` },
-      { item: "Isolator DC", rule: "Ue ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcIsolator ?? null, check: site.dcIsolator ? "ok" : "need", source: site.dcIsolator ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
-      { item: `SPD DC tipe ${spd}`, rule: "Ucpv ≥ Voc maks", value: s.stringVocColdV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: weakDc ? "warn" : site.dcSpd ? "ok" : "need", source: weakDc ? "Penangkal petir terlalu dekat atau belum terbukti: perlu tipe I+II" : site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
+      { item: "Isolator DC", rule: o ? "Ue ≥ tegangan DC maks inverter" : "Ue ≥ Voc maks", value: dcV, unit: "V", digits: 1, picked: site.dcIsolator ?? null, check: site.dcIsolator ? "ok" : "need", source: site.dcIsolator ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
+      { item: `SPD DC tipe ${spd}`, rule: o ? "Ucpv ≥ tegangan DC maks inverter" : "Ucpv ≥ Voc maks", value: dcV, unit: "V", digits: 1, picked: site.dcSpd ?? null, check: weakDc ? "warn" : site.dcSpd ? "ok" : "need", source: weakDc ? "Penangkal petir terlalu dekat atau belum terbukti: perlu tipe I+II" : site.dcSpd ? "Data lapangan, dari datasheet inverter" : "Isi di Data lapangan, dari datasheet inverter" },
     ],
     ac: [
       { item: "MCCB per inverter", rule: "In ≥ 1,25 × Ib", value: 1.25 * r.ibA, unit: "A", digits: 1, picked: mccbA ? `${mccbA} A` : null, check: mccbA ? "ok" : "error", source: r.ibFromDatasheet ? "Ib dari datasheet; deret IEC 60947" : "Ib dari daya nominal; deret IEC 60947" },

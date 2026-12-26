@@ -26,12 +26,15 @@ export function StringPaths({ data, at, unit }: { data: StudioData; at: number; 
     if (out.names.length > NAMED) out.names = [];
     return out;
   }, [runs, at, unit, d.panels]);
+  const per = d.solution?.optimiser?.per;
+  const marks = useMemo(() => (per ? runs.flatMap((s) => s.at.filter((_, k) => k % per === 0).map((i) => `M${d.panels[i].x + d.panels[i].w / 2},${d.panels[i].y + d.panels[i].h / 2 - unit * 2}v${unit * 4}`)).join("") : ""), [runs, per, unit, d.panels]);
   return (
     <g aria-hidden="true">
       <path className="s2-route" d={paths.other} strokeWidth={unit / 4} opacity={0.35} />
       <path className="s2-route" d={paths.own} strokeWidth={unit / 2.5} />
       <path className="s2-route-plus" d={paths.plus} strokeWidth={unit / 4} />
       <path className="s2-route-minus" d={paths.minus} strokeWidth={unit / 2.5} />
+      <path className="s2-route" d={marks} strokeWidth={unit / 2} />
       {paths.names.map((n, i) => <text key={i} className="s2-route-name" x={n.x} y={n.y} textAnchor="middle" fontSize={unit * 3} strokeWidth={unit * 0.7}>{n.t}</text>)}
     </g>
   );

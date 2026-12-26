@@ -26,7 +26,7 @@ export function collectWarnings(x: {
     id: "inverter", title: "Inverter belum dipilih", body: d.suggestionFits ? `Hitungan memakai saran otomatis: ${d.solution.inverterSummaryLabel}.`
       : `Tidak ada inverter di katalog yang lolos semua pemeriksaan untuk ${num(d.modules)} modul ini. Yang paling dekat: ${d.solution.inverterSummaryLabel}.`, action: { label: "Pilih inverter", to: "string" },
   });
-  for (const v of d.solution?.validations ?? []) {
+  for (const v of d.solution?.validations ?? d.micro?.checks ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string" } });
   }
   const vac = d.solution ? acVoltage(d.solution.inverter.acVoltage) : null;

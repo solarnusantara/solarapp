@@ -132,8 +132,14 @@ function blockSign(p: Pen, b: Block, north: number, slope: boolean) {
 
 function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
   const mid = (i: number) => { const m = plan.modules[i]; return { x: m.x + m.w / 2, y: m.y + m.h / 2 }; };
+  const per = s.per;
   if (plan.only !== undefined) s = { strings: s.strings.filter((x) => x.at.every((i) => plan.modules[i].block === plan.only)), spare: s.spare.filter((i) => plan.modules[i].block === plan.only) };
   for (const x of s.strings) p.mLine("STRING", x.at.map(mid));
+  // A short stroke across the string between two optimisers.
+  if (per) for (const x of s.strings) for (let k = per; k < x.at.length; k += per) {
+    const a = p.at(mid(x.at[k - 1])), b = p.at(mid(x.at[k])), len = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (-(b.y - a.y) / len) * 1.2, y: ((b.x - a.x) / len) * 1.2 }, c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    p.line("STRING", [c.x - u.x, c.y - u.y], [c.x + u.x, c.y + u.y]);
+  }
   for (const i of s.spare) { const m = plan.modules[i]; p.mLine("SISA_MODUL", [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y + m.h }]); p.mLine("SISA_MODUL", [{ x: m.x + m.w, y: m.y }, { x: m.x, y: m.y + m.h }]); }
   for (const x of s.strings) {
     const a = p.at(mid(x.at[0])), z = p.at(mid(x.at.at(-1)!));

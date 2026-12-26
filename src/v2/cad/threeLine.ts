@@ -26,7 +26,7 @@ export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, s
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3.2, q, { h: 1.8, w, b: !k }));
     // Two poles in, every phase out: the terminals of this inverter type.
     p.line("KABEL_DC", [x + 4, 20], [x + 4, 34]); p.line("KABEL_DC", [x + 14, 20], [x + 14, 34]); p.text(x + 4, 18, "DC+", { h: 1.8, a: "m" }); p.text(x + 14, 18, "DC-", { h: 1.8, a: "m" });
-    say(22, `${num(r.strings)} string`, `Voc ${num(s.stringVocColdV, 0)} V`);
+    say(22, `${num(r.strings)} string`, s.optimiser ? `maks ${num(s.inverter.maxDcVoltageV, 0)} V` : `Voc ${num(s.stringVocColdV, 0)} V`);
     p.box("SIMBOL", x - 5, 34, peX - x + 10, 20); p.line("SIMBOL", [x - 5, 54], [peX + 5, 34]); p.text(x, 40, "=", { h: 3, a: "m" }); p.text(peX, 51, three ? "3~" : "1~", { h: 2.5, a: "m" });
     say(39, r.label, r.inverter.model, `${num(r.inverter.ratedPowerKw, r.inverter.ratedPowerKw % 1 ? 1 : 0)} kW, Iac ${num(r.ibA, 1)} A`);
     names.forEach((n, k) => {

@@ -5,7 +5,7 @@ import type { InverterRow } from "../electrical";
 import { DEFAULT_FORMAT, arrange, stringName, type StringOpts } from "../stringOpts";
 
 export interface PvString { /** As printed. */ name: string; /** Stays the same whatever the numbering: test readings are kept under it. */ key: string; /** Its number within the inverter. */ seq: number; inverter: number; mppt: number; /** Places in the module list, from plus to minus. */ at: number[]; /** Modules in it do not all face the same way. */ mixed: boolean; short: boolean }
-export interface StringPlan { strings: PvString[]; /** Modules left over: not connected to anything. */ spare: number[] }
+export interface StringPlan { /** Modules behind one optimiser, to mark where each begins. */ per?: number; strings: PvString[]; /** Modules left over: not connected to anything. */ spare: number[] }
 
 /** Row by row, there and back, so neighbours in the string are neighbours on the roof. */
 function snake(modules: TurnedBox[], at: number[]): number[] {

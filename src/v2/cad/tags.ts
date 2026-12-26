@@ -11,9 +11,18 @@ export interface Tag { tag: string; /** What it is, or which way the cable goes.
 
 export function tagList(d: StudioDesign, rows: InverterRow[], list: CableList): Tag[] {
   const s = d.solution;
-  if (!s || !rows.length) return [];
-  const out: Tag[] = [], device = (t: string, text: string) => out.push({ tag: t, text, kind: "device", copies: 1 }), many = s.acPanels.length > 1;
-  for (const r of rows) {
+  const m = d.micro;
+  if (!m && (!s || !rows.length)) return [];
+  const out: Tag[] = [], device = (t: string, text: string) => out.push({ tag: t, text, kind: "device", copies: 1 }), many = (s?.acPanels.length ?? 1) > 1;
+  if (m) {
+    for (const u of m.units) device(`MI${u.no}`, `Mikroinverter, ${num(u.modules.length)} modul`);
+    for (const b of m.branches) device(`QB${b.no}`, `MCB cabang ${b.breakerA ? `${num(b.breakerA)} A` : ""}`.trim());
+    if (m.units.length) { device("ACDB", "Panel AC surya"); device("QA0", "Incomer ACDB"); device("FA1", "SPD AC, ACDB"); }
+  }
+  // One sticker per optimiser, numbered along its string from the plus end.
+  const per = s?.optimiser?.per;
+  if (per) for (const x of list.strings) for (let k = 0; k * per < x.at.length; k++) device(`OP${x.name}.${k + 1}`, `Optimiser string ${x.name}`);
+  for (const r of s ? rows : []) {
     const n = tag(r), p = protection(d, rows, r.index)!;
     device(`PV${n}`, `Array ke ${r.label}, ${num(r.strings)} string`);
     device(r.label, `Inverter ${r.inverter.model}`);
@@ -23,7 +32,7 @@ export function tagList(d: StudioDesign, rows: InverterRow[], list: CableList): 
     device(`QA${n}`, `MCCB ${num(p.mccbA)} A, ${r.label}`);
   }
   for (const j of joinList(d, rows)) device(j.tag, joinText(j).slice(j.tag.length + 1));
-  s.acPanels.forEach((_, k) => {
+  s?.acPanels.forEach((_, k) => {
     const first = rows.find((r) => r.panel === k);
     if (!first) return;
     const at = many ? `ACDB-${k + 1}` : "ACDB", q = protection(d, rows, first.index)!;

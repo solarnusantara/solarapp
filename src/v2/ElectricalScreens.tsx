@@ -20,6 +20,7 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
+import MlpePanel, { MicroResult } from "./MlpePanel";
 import JoinPanel from "./JoinPanel";
 import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
@@ -33,11 +34,13 @@ export const CheckMark = ({ v }: { v: Check }) => (
   <span className={`s2-check is-${v}`}>{v === "ok" ? <CircleCheck size={14} aria-hidden="true" /> : v === "need" ? <CircleAlert size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{LABEL[v]}</span>
 );
 
-const NoLayout = ({ go, title }: { go: Props["go"]; title: string }) => (
+const NoLayout = ({ go, title, data }: { go: Props["go"]; title: string; data: Props["data"] }) => (data.design.micro ? (
+  <Screen label={title} side={<><MlpePanel data={data} /><LightningPanel data={data} /></>}><Title>{title}</Title><MicroResult data={data} /><p className="s2-note">Jadwal kabel, label dan BoQ sudah mengikuti cabang AC. Gambarnya di lembar EL-001 dan PV-002.</p></Screen>
+) : (
   <Screen label={title}><Title>{title}</Title>
     <Empty title="Belum ada modul" body="String, kabel dan proteksi dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
   </Screen>
-);
+));
 
 function InverterList({ rows, at, pick, children }: { rows: InverterRow[]; at: number; pick: (i: number) => void; children?: ReactNode }) {
   return (
@@ -168,7 +171,7 @@ export function StringScreen({ data, go }: Props) {
   const [editing, setEditing] = useState<{ project: string | undefined; list: ManualString[] } | null>(null);
   const draft = editing && editing.project === data.project?.id ? editing.list : null;
   const setDraft = (list: ManualString[] | null) => setEditing(list && { project: data.project?.id, list });
-  if (!s || !row) return <NoLayout go={go} title="String" />;
+  if (!s || !row) return <NoLayout data={data} go={go} title="String" />;
   const inv = row.inverter;
   const spare = rows.reduce((a, r) => a + r.unassigned, 0);
   return (
@@ -179,6 +182,7 @@ export function StringScreen({ data, go }: Props) {
       </InverterList>
       <Screen label="String" side={<>
         <InverterForm data={data} />
+        <MlpePanel data={data} />
         <StringRoutePanel data={data} />
         <InverterSpacing data={data} go={go} />
         <Section title={`${inv.manufacturer} ${inv.model}`}>
@@ -238,7 +242,7 @@ function Laying({ data }: { data: StudioData }) {
 export function CableScreen({ data, go }: Props) {
   const { rows } = useInverter(data);
   const s = data.design.solution;
-  if (!s || !rows.length) return <NoLayout go={go} title="Kabel" />;
+  if (!s || !rows.length) return <NoLayout data={data} go={go} title="Kabel" />;
   const dcTotal = rows.reduce((a, r) => a + r.strings * r.dcLengthM * 2, 0);
   const list = cableList(data.design, rows), legs = trayLegs(data.design, data.layout ?? null, list).filter((t) => t.dc + t.ac + t.pe > 0);
   const safe = (data.project?.name ?? "proyek").replace(/[^\w-]+/g, "-");
@@ -299,7 +303,7 @@ const ProtectionTable = ({ title, rows }: { title: string; rows: ProtectionRow[]
 export function ProtectionScreen({ data, go }: Props) {
   const { rows, at, pick } = useInverter(data);
   const p = useMemo(() => protection(data.design, rows, at), [data.design, rows, at]);
-  if (!p) return <NoLayout go={go} title="Proteksi dan grounding" />;
+  if (!p) return <NoLayout data={data} go={go} title="Proteksi dan grounding" />;
   const need = [...p.dc, ...p.ac, ...p.earth].filter((r) => r.check === "need").length;
   return (
     <div className="s2-with-left">
@@ -327,7 +331,7 @@ export function SldScreen({ data, go }: Props) {
   const { rows } = useInverter(data), set = useDrawings(data);
   const p = useMemo(() => protection(data.design, rows, 0), [data.design, rows]);
   const s = data.design.solution, sheets = set?.sheets.filter((x) => x.id.startsWith("sld")) ?? [];
-  if (!s || !p || !sheets.length) return <NoLayout go={go} title="SLD" />;
+  if (!s || !p || !sheets.length) return <NoLayout data={data} go={go} title="SLD" />;
   const name = data.project?.name ?? "Proyek";
   return (
     <Screen label="SLD" side={<>

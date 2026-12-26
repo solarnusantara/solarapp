@@ -1,7 +1,7 @@
 // Bill of quantities: quantities come from the design every time it is opened; people own the prices and any extra lines.
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
-import { inverterRows, peSizeMm2, protection } from "./electrical";
+import { dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
 import { BUILT_IN } from "./siteData";
@@ -31,7 +31,10 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     out.push({ id, category, description, specification, unit, quantity: quantity === null ? null : Math.ceil(quantity - 1e-9), from });
   const s = d.solution, rows = inverterRows(d);
   add("sync-pv", "PV Module", d.module ? `${d.module.manufacturer} ${d.module.model}` : `Modul PV ${num(d.moduleWatts)} Wp`, `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`, "pcs", d.modules, d.moduleChosen ? `Layout, ${num(d.segments.length || 1)} segmen` : "Tebakan dari ukuran dan daya, tipe belum dipilih");
+  if (d.micro) microLines(d, add);
   if (s) {
+    const o = s.optimiser, dcV = dcPeakV(s);
+    if (o) add("sync-optimiser", "Electrical", o.model ?? "Optimiser, tipe belum diisi", o.per ? `${num(o.per)} modul per unit` : "Jumlah modul per unit belum diisi", "unit", o.units, o.units === null ? "Isi modul per optimiser di layar String" : "Dihitung per string");
     add("sync-inv-1", "Inverter", `${s.inverter.manufacturer} ${s.inverter.model}`, `${num(s.inverter.ratedPowerKw)} kW, ${s.inverter.acVoltage}`, "unit", s.inverterCount, d.inverterChosen ? "Listrik, String" : "Saran otomatis, belum dipilih");
     if (s.secondaryInverter && s.secondaryInverterCount) add("sync-inv-2", "Inverter", `${s.secondaryInverter.manufacturer} ${s.secondaryInverter.model}`, `${num(s.secondaryInverter.ratedPowerKw)} kW, ${s.secondaryInverter.acVoltage}`, "unit", s.secondaryInverterCount, "Listrik, String");
     (s.others ?? []).forEach((o, k) => add(`sync-inv-${k + 3}`, "Inverter", `${o.inverter.manufacturer} ${o.inverter.model}`, `${num(o.inverter.ratedPowerKw)} kW, ${o.inverter.acVoltage}`, "unit", o.count, "Listrik, String"));
@@ -52,13 +55,13 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     // String fuses, where the module cannot take the current of the strings beside it.
     const fuses = new Map<string, number>();
     rows.forEach((r, i) => { const f = protection(d, rows, i)?.dc[0].picked; if (f?.startsWith("gPV")) fuses.set(f, (fuses.get(f) ?? 0) + 2 * r.strings); });
-    for (const [f, n] of fuses) add(`sync-fuse-${f.replace(/\D+/g, "")}`, "Electrical", `Fuse string ${f}`, `${num(s.stringVocColdV)} V DC atau lebih`, "pcs", n, "Dua tiap string, kutub plus dan minus");
+    for (const [f, n] of fuses) add(`sync-fuse-${f.replace(/\D+/g, "")}`, "Electrical", `Fuse string ${f}`, `${num(dcV)} V DC atau lebih`, "pcs", n, "Dua tiap string, kutub plus dan minus");
     // What the single line diagram draws besides: listed unless the inverter has it built in.
     const separate = (v: string | undefined) => !v?.startsWith(BUILT_IN), open = (v: string | undefined) => (v ? "" : ", bawaan inverter atau terpisah belum dipastikan");
-    if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
-    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
+    if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(dcV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
+    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(dcV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
-    for (const j of joinList(d, rows)) add(`sync-join-${j.inverter + 1}-${j.mppt}`, "Electrical", j.kind === "box" ? `Combiner box DC, ${num(j.strings)} masukan` : "Konektor Y, pasang", `${j.tag}. ${num(s.stringVocColdV)} V DC atau lebih, arus ${num(1.25 * j.iscA, 1)} A atau lebih`, j.kind === "box" ? "unit" : "set", j.kind === "box" ? 1 : j.strings - 1, `${j.label} MPPT ${j.mppt}`);
+    for (const j of joinList(d, rows)) add(`sync-join-${j.inverter + 1}-${j.mppt}`, "Electrical", j.kind === "box" ? `Combiner box DC, ${num(j.strings)} masukan` : "Konektor Y, pasang", `${j.tag}. ${num(dcV)} V DC atau lebih, arus ${num(1.25 * j.iscA, 1)} A atau lebih`, j.kind === "box" ? "unit" : "set", j.kind === "box" ? 1 : j.strings - 1, `${j.label} MPPT ${j.mppt}`);
     for (const j of joinList(d, rows)) add(`sync-join-cable-${j.inverter + 1}-${j.mppt}`, "Cable", j.out ? `${j.out.label}, keluaran ${j.tag}` : `Kabel keluaran ${j.tag}`, j.out ? "1,5 kV DC, plus dan minus" : "Penampang dari pembuat combiner box", "m", j.outM && j.out ? 2 * j.outM : null, j.outM ? `2 × ${num(j.outM, 1)} m` : "Isi panjang kabel keluaran di layar String");
     const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
     // The cable to the service panel, once its length and size are known; several in parallel count one each.
@@ -97,6 +100,21 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
   return out;
+}
+
+/** Microinverters and what connects them; there is no DC cable, isolator or DC surge protection. */
+function microLines(d: StudioDesign, add: (id: string, category: string, description: string, specification: string, unit: string, quantity: number | null, from: string) => void) {
+  const m = d.micro!, b = m.branches, known = b.length > 0, ask = "Isi data mikroinverter di layar String";
+  add("sync-micro", "Inverter", m.model ?? "Mikroinverter, tipe belum diisi", d.site.microW ? `${num(d.site.microW)} W AC` : "Daya AC belum diisi", "unit", m.per ? m.units.length : null, m.per ? `${num(m.per)} modul per unit` : ask);
+  add("sync-micro-trunk", "Cable", "Kabel trunk mikroinverter", d.site.microTrunkMm2 ? `${num(d.site.microTrunkMm2, 1)} mm², dari pabrik` : "Penampang dari pabrik", "m", known ? b.reduce((a, x) => a + x.trunkM, 0) : null, known ? "Antar unit dalam satu cabang" : ask);
+  const sizes = new Map<string, number>(), breakers = new Map<number, number>();
+  for (const x of b) { if (x.cable && x.runM) sizes.set(x.cable.label, (sizes.get(x.cable.label) ?? 0) + x.runM); if (x.breakerA) breakers.set(x.breakerA, (breakers.get(x.breakerA) ?? 0) + 1); }
+  if (!known || b.some((x) => !x.cable)) add("sync-micro-cable-open", "Cable", "Kabel AC cabang ke ACDB", "Penampang menunggu data", "m", null, known ? (m.panel ? "Isi data mikroinverter di layar String" : "Tandai letak panel AC di Gambar") : ask);
+  for (const [label, len] of sizes) add(`sync-micro-cable-${label.replace(/\W+/g, "")}`, "Cable", `Kabel AC ${label}`, "Cabang mikroinverter ke ACDB, sudah termasuk PE", "m", len, "Jalur dari unit pertama ke panel AC");
+  for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCB cabang ${num(a)} A`, "Icu perlu data", "unit", n, "Satu tiap cabang");
+  if (m.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(m.incomerA)} A`, "Icu perlu data", "unit", 1, "Fasa terbeban paling besar");
+  add("sync-spd-ac", "Electrical", `SPD AC tipe ${lightning(d.site).spd}`, "Uc menurut sistem jaringan", "unit", 1, "Panel AC");
+  add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", 1, "Diagram satu garis");
 }
 
 const n0 = (v: unknown) => Math.max(0, Number(v) || 0);

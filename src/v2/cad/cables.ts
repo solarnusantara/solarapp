@@ -6,7 +6,7 @@ import { trayPaths, roofKitOf } from "../roofKit";
 import { DC_OD, DC_OD_SOURCE, NYY_OD, NYY_OD_SOURCE } from "../cableData";
 import type { StudioDesign } from "../design";
 import { inverterRows, peSizeMm2, protection, serviceCable, type InverterRow } from "../electrical";
-import { calcDcVoltageDropPct } from "../../electricalEngine";
+import { acFactors, calcDcVoltageDropPct } from "../../electricalEngine";
 import { firstPin } from "../pins";
 import { stringRuns, type StringRun } from "../stringRuns";
 import type { Pt } from "../draft";
@@ -25,17 +25,18 @@ const nyy = (cores: 1 | 2 | 3 | 4, mm2: number, material: string) => (material =
 
 export function cableList(d: StudioDesign, rows: InverterRow[] = inverterRows(d)): CableList {
   const s = d.solution;
-  if (!s) return { cables: [], strings: [] };
+  if (!s) return { cables: d.micro ? microCables(d) : [], strings: [] };
   const site = d.site, trays = s.trays, out: Cable[] = [], strings = stringRuns(d), many = s.acPanels.length > 1;
   const acdb = (k: number) => (many ? `ACDB-${k + 1}` : "ACDB");
   const c = s.stringCable, dcOd = site.dcOdMm ?? (c.material === "Cu" ? DC_OD[c.sizeMm2] ?? null : null);
   for (const x of strings) {
-    const drop = calcDcVoltageDropPct((x.plus.m + x.minus.m) / 2, s.moduleSpec.imp, (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString, c);
+    const o = s.optimiser, amps = o ? o.iOut : s.moduleSpec.imp, volts = o ? o.vString : (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString;
+    const drop = amps && volts ? calcDcVoltageDropPct((x.plus.m + x.minus.m) / 2, amps, volts, c) : null;
     for (const [sign, run] of [["+", x.plus], ["-", x.minus]] as const)
-      out.push({ tag: `WD${x.name}${sign}`, kind: "dc", from: `String ${x.name} (${sign})`, to: `INV-${x.inverter + 1} MPPT ${x.mppt}`, type: c.label, sizeMm2: c.sizeMm2, cores: 1, lengthM: run.m, currentA: s.moduleSpec.imp, izA: c.ampacityA, dropPct: drop, odMm: dcOd, route: run });
+      out.push({ tag: `WD${x.name}${sign}`, kind: "dc", from: `String ${x.name} (${sign})`, to: `INV-${x.inverter + 1} MPPT ${x.mppt}`, type: c.label, sizeMm2: c.sizeMm2, cores: 1, lengthM: run.m, currentA: amps, izA: c.ampacityA, dropPct: drop, odMm: dcOd, route: run });
   }
   for (const j of joinList(d, rows)) for (const sign of ["+", "-"] as const)
-    out.push({ tag: `W${j.tag}${sign}`, kind: "dc", from: `${j.tag} (${sign})`, to: `INV-${j.inverter + 1} MPPT ${j.mppt}`, type: j.out?.label ?? "belum ada", sizeMm2: j.out?.sizeMm2 ?? null, cores: 1, lengthM: j.outM, currentA: j.strings * s.moduleSpec.imp, izA: j.out?.ampacityA ?? null, dropPct: j.dropPct, odMm: j.out && j.out.material === "Cu" ? DC_OD[j.out.sizeMm2] ?? null : null, route: null });
+    out.push({ tag: `W${j.tag}${sign}`, kind: "dc", from: `${j.tag} (${sign})`, to: `INV-${j.inverter + 1} MPPT ${j.mppt}`, type: j.out?.label ?? "belum ada", sizeMm2: j.out?.sizeMm2 ?? null, cores: 1, lengthM: j.outM, currentA: s.optimiser ? (s.optimiser.iOut ? j.strings * s.optimiser.iOut : null) : j.strings * s.moduleSpec.imp, izA: j.out?.ampacityA ?? null, dropPct: j.dropPct, odMm: j.out && j.out.material === "Cu" ? DC_OD[j.out.sizeMm2] ?? null : null, route: null });
   // A joined string ends at its box, not at the inverter.
   for (const j of joinList(d, rows)) for (const c of out) if (c.kind === "dc" && c.from.startsWith("String ") && c.to === `INV-${j.inverter + 1} MPPT ${j.mppt}`) c.to = j.tag;
   const ac = s.acCable, pe = peSizeMm2(ac.sizeMm2);
@@ -53,6 +54,18 @@ export function cableList(d: StudioDesign, rows: InverterRow[] = inverterRows(d)
   const rod = d.pins && firstPin(d.pins, "electrode"), bar = s.acPanels[0];
   if (bar) out.push({ tag: "G1", kind: "earth", from: "Rel PE ACDB", to: rod?.tag ?? "Elektroda bumi", type: "Penghantar pembumian (Cu)", sizeMm2: site.earthMm2 ?? null, cores: 1, lengthM: rod ? Math.max(1, cablePath(bar, rod, trays).mm / 1000) : null, currentA: null, izA: null, dropPct: null, odMm: null, route: rod ? cablePath(bar, rod, trays) : null });
   return { cables: out, strings };
+}
+
+function microCables(d: StudioDesign): Cable[] {
+  const m = d.micro!, site = d.site, out: Cable[] = [];
+  for (const b of m.branches) {
+    const at = `Cabang QB${b.no}`, last = `MI${b.units.at(-1)!.no}`;
+    if (b.units.length > 1) out.push({ tag: `WT${b.no}`, kind: "ac", from: `MI${b.units[0].no} sampai ${last}`, to: at, type: "Kabel trunk mikroinverter", sizeMm2: site.microTrunkMm2 ?? null, cores: 3, lengthM: b.trunkM, currentA: b.currentA, izA: null, dropPct: b.trunkDropPct, odMm: null, route: null });
+    out.push({ tag: `WA${b.no}`, kind: "ac", from: at, to: "ACDB", type: b.cable?.label ?? "belum ada", sizeMm2: b.cable?.sizeMm2 ?? null, cores: 3, lengthM: b.runM, currentA: b.currentA, izA: b.cable ? b.cable.ampacityA * acFactors(b.cable, d.config!, 1).total : null, dropPct: b.dropPct, odMm: b.cable ? site.acOdMm ?? nyy(3, b.cable.sizeMm2, b.cable.material) : null, route: b.route });
+  }
+  const rod = d.pins && firstPin(d.pins, "electrode"), bar = m.panel;
+  if (bar) out.push({ tag: "G1", kind: "earth", from: "Rel PE ACDB", to: rod?.tag ?? "Elektroda bumi", type: "Penghantar pembumian (Cu)", sizeMm2: site.earthMm2 ?? null, cores: 1, lengthM: rod ? Math.max(1, cablePath(bar, rod, []).mm / 1000) : null, currentA: null, izA: null, dropPct: null, odMm: null, route: null });
+  return out;
 }
 
 export interface TrayLeg {

@@ -5,8 +5,9 @@ import { num } from "./format";
 import type { ModuleId } from "./steps";
 import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
 import { LPS_GROUP, type LightningSite } from "./lightning";
+import { MLPE_GROUPS, type MlpeSite } from "./mlpeSite";
 
-export interface SiteData extends MountSite, LightningSite {
+export interface SiteData extends MountSite, LightningSite, MlpeSite {
   trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
@@ -25,7 +26,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
-export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string }
+export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string; /** Optimisers or microinverters, once chosen. */ mlpe?: string }
 export interface Group { id: string; title: string; from: string; fields: Field[] }
 const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
 export const GROUPS: Group[] = [
@@ -73,6 +74,7 @@ export const GROUPS: Group[] = [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
   LPS_GROUP,
+  ...MLPE_GROUPS,
   ...MOUNT_GROUPS,
 ];
 export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);

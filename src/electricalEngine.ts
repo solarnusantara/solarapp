@@ -162,6 +162,8 @@ export interface ElectricalSolution {
   others?: Array<{ inverter: DesignableInverter; count: number }>;
   joins?: ElectricalDesignConfig["stringJoins"];
   joinOutM?: ElectricalDesignConfig["joinOutM"];
+  /** Set when every string has optimisers: their figures replace the module sum. Null values are not typed yet. */
+  optimiser?: { model: string | null; per: number | null; units: number | null; iOut: number | null; vString: number | null };
   /** The type of every unit, by number. */
   units?: DesignableInverter[];
   inverterSummaryLabel: string;

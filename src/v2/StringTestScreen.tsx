@@ -19,8 +19,9 @@ export default function StringTestScreen({ data, go, person }: { data: StudioDat
   const { design, layout, session, project } = data;
   const strings = useMemo(() => projectStrings(design, layout), [design, layout]);
   // A module that only looks like the drawn one has another voltage; its datasheet decides nothing here.
-  const module = design.moduleChosen ? design.module : null;
+  const module = design.moduleChosen && !design.solution?.optimiser ? design.module : null;
   const info = testInfoOf(layout), readings = readingsOf(layout), earths = earthsOf(layout);
+  // Behind optimisers the datasheet of the module says nothing about the voltage of a string.
   const rows = useMemo(() => evaluate(strings, readingsOf(layout), module, testInfoOf(layout)), [strings, layout, module]);
   const [pick, setPick] = useState(() => new URLSearchParams(location.search).get("s")), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   // "Berikutnya" also moves along the list, which runs sideways on a phone.
