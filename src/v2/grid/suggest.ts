@@ -68,7 +68,7 @@ export function suggestions(input: StudyInput, base: Study): Suggestion[] {
     if (pf >= (site.invPf ?? 1) && site.invPfMode?.startsWith("Menyerap")) continue;
     const change = { invPf: pf, invPfMode: "Menyerap daya reaktif" }, t = tried({ site: change });
     if (!cures(t, "vHigh")) continue;
-    out.push({ id: "pf", problem: `Tegangan naik sampai ${pct(now.vMax)}`, fix: `Setel inverter cos φ ${num(pf, 2)}, menyerap daya reaktif`, proof: `Tegangan tertinggi ${pct(t.w.vMax)}. Daya aktif sedikit turun kalau arus inverter sudah penuh.${worse(t.s)}`, apply: { site: change } });
+    out.push({ id: "pf", problem: `Tegangan naik sampai ${pct(now.vMax)}`, fix: `Inverter cos φ ${num(pf, 2)}, menyerap`, proof: `Tegangan tertinggi ${pct(t.w.vMax)}. Daya aktif sedikit turun kalau arus inverter sudah penuh.${worse(t.s)}`, apply: { site: change } });
     break;
   }
   const noon = base.cases.find((c) => c.id === "siang")?.flow;
@@ -88,14 +88,14 @@ export function suggestions(input: StudyInput, base: Study): Suggestion[] {
     out.push({ id: "trafo", problem: `Trafo terbebani ${pct(now.trafo)}`, fix: `Trafo paling sedikit ${num(kva)} kVA`, proof: `Dengan uk yang sama, beban trafo ${pct(t.w.trafo)}. ${also.length ? `Yang ikut harus diganti atau dibereskan: ${also.join("; ")}.` : "Tidak ada hal lain yang melewati batas."}${worse(t.s)} Isi data pelat nama setelah trafonya dipilih.` });
     break;
   }
-  if (now.busbar > 100) out.push({ id: "busbar", problem: `Busbar terbebani ${pct(now.busbar)}`, fix: "Pindahkan titik sambung PLTS, atau pakai busbar yang lebih besar", proof: "Ulangi hitungan setelah data panel baru diisi." });
+  if (now.busbar > 100) out.push({ id: "busbar", problem: `Busbar terbebani ${pct(now.busbar)}`, fix: "Busbar lebih besar", proof: "Atau pindahkan titik sambung PLTS. Ulangi hitungan setelah data panel baru diisi." });
   if (base.sc) for (const n of base.net.nodes) {
     const b = base.sc.get(n.id), up = (v: number) => num(Math.ceil(v * 10) / 10, 1), has = (c: Check) => had.has(`${n.id}:${c}:`);
-    if (has("icu")) out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icuKa)} kA`, fix: `Pemutus dengan Icu paling sedikit ${up(b!.ik3!)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
-    if (has("icw")) out.push({ id: `icw-${n.id}`, problem: `Icw busbar ${n.label} ${num(n.icwKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icwKa)} kA`, fix: `Busbar dengan Icw paling sedikit ${up(b!.ik3!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
-    if (has("ipk")) out.push({ id: `icw-ipk-${n.id}`, problem: `Ipk busbar ${n.label} ${num(n.ipkKa!, 1)} kA, arus puncak ${beside(b!.ip!, 1, n.ipkKa)} kA`, fix: `Busbar dengan Ipk paling sedikit ${up(b!.ip!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus puncak itu." });
+    if (has("icu")) out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icuKa)} kA`, fix: `Pemutus Icu minimal ${up(b!.ik3!)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
+    if (has("icw")) out.push({ id: `icw-${n.id}`, problem: `Icw busbar ${n.label} ${num(n.icwKa!, 1)} kA, arus gangguan ${beside(b!.ik3!, 1, n.icwKa)} kA`, fix: `Busbar Icw minimal ${up(b!.ik3!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
+    if (has("ipk")) out.push({ id: `icw-ipk-${n.id}`, problem: `Ipk busbar ${n.label} ${num(n.ipkKa!, 1)} kA, arus puncak ${beside(b!.ip!, 1, n.ipkKa)} kA`, fix: `Busbar Ipk minimal ${up(b!.ip!)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus puncak itu." });
   }
   const res = base.harm?.resonances.find((r) => base.harm!.orders.some((o) => Math.abs(o.h - r.order) <= 1.5));
-  if (res) out.push({ id: "resonance", problem: `Kapasitor bank ${num(res.kvar, 0)} kvar beresonansi di sekitar orde ${num(res.order, 1)}`, fix: "Kapasitor dengan reaktor peredam (detuned), atau ubah ukurannya", proof: "Ditentukan ahli dari data kapasitor. Isi ulang ukurannya untuk melihat hasilnya." });
+  if (res) out.push({ id: "resonance", problem: `Kapasitor bank ${num(res.kvar, 0)} kvar beresonansi di sekitar orde ${num(res.order, 1)}`, fix: "Kapasitor detuned (berperedam)", proof: "Atau ubah ukurannya. Ditentukan ahli dari data kapasitor. Isi ulang ukurannya untuk melihat hasilnya." });
   return out;
 }

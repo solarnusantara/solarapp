@@ -40,6 +40,7 @@ export interface Finding { node: string; check: Check; text: string; bad: boolea
 export interface Tdd { worstPct: number | null; by: string; rows: Array<{ label: string; pct: number | null }> }
 
 export interface Study {
+  /** The same network with another X/R beside PLN's low voltage current; null when that ratio is known. */ again: (net: Network, xr: number) => Network | null;
   net: Network; /** Every way the supply can be; `net` is the first. */ nets: Network[]; /** The site data with refused values taken out. */ site: SiteData; loads: Loads; cases: CaseResult[]; findings: Finding[];
   /** Which statement gives each node its largest fault current. */ from: Map<string, string>;
   /** Everything still unknown anywhere. While there is any, nothing can be signed. */ open: Gap[];
@@ -66,12 +67,12 @@ const unique = (l: Gap[]) => l.filter((g, i) => l.findIndex((x) => x.text === g.
 
 /** A flow, and where X/R is not known also the one at the ratio that moves the voltage furthest: with the size of the
  * impedance fixed, P·R + Q·X is largest where X/R is that of the power itself. */
-function hardest(o: StudyInput, r: Resolved, net: Network, run: (n: Network) => Flow): Flow[] {
+function hardest(again: Study["again"], net: Network, run: (n: Network) => Flow): Flow[] {
   const first = run(net);
-  if (!r.xrOpen || !net.corner.lvKa) return [first];
+  if (!net.corner.lvKa) return [first];
   const through = net.nodes.filter((n) => n.parent === "mv").map((n) => first.buses.get(n.id)!);
   const at = through.map((b) => b.q / b.p).filter((k) => k > LV_XR_LOW && k < LV_XR_HIGH);
-  return [first, ...at.flatMap((xr) => buildNetwork(o.design, r.site, { ...net.corner, xr }, o.acCableId) ?? []).map(run)];
+  return [first, ...at.flatMap((xr) => again(net, xr) ?? []).map(run)];
 }
 
 /** The network seen for harmonics where a capacitor step resonates hardest, over what is only known as a range: X/R
@@ -187,7 +188,7 @@ export function findingsOf(net: Network, c: CaseResult): Finding[] {
 }
 
 /** Every typed value the study reads; a sign-off lapses when any of them changes. */
-const keys = (): SiteKey[] => [...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key)), "trafoKva", "trafoUkPct", "iscKa", "iscKaAt", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz"];
+const keys = (): SiteKey[] => [...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key)), "trafoKva", "trafoUkPct", "iscKa", "gridSkMva", "iscMaxKa", "iscMinKa", "iscOne", "iscKaAt", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz"];
 
 export function study(o: StudyInput): Study | null {
   const raw = o.site ?? o.design.site, r = resolve(raw, o.load), site = r.site, nets = networksOf(o.design, r, o.acCableId);
@@ -209,6 +210,7 @@ export function study(o: StudyInput): Study | null {
   const sources = [...new Set([site.sourcePct ?? 100, site.sourceMinPct ?? 100])], caps = site.capKvar ? [0, site.capKvar * (1 + CAP_TOL)] : [0];
   const hi = Math.max(...sources), lo = Math.min(...sources);
   const cases: CaseResult[] = [], findings: Finding[] = [];
+  const again: Study["again"] = (n, xr) => (r.xrOpen ? buildNetwork(o.design, site, { ...n.corner, xr }, o.acCableId) : null);
   for (const k of CASES) {
     const kw = loads[k.load];
     if (k.id === "ekspor" && site.exportKw === undefined) continue;
@@ -218,7 +220,7 @@ export function study(o: StudyInput): Study | null {
       const at = (n: Network, loadKw: number, sourcePct: number, capKvar: number) => solve(n, n.site, { id: k.id, loadKw, loadPf: site.loadPf!, invKw: k.pv ? undefined : 0, limitKw: k.id === "ekspor" ? site.exportKw : undefined, capKvar, sourcePct, extra: o.extra });
       // Shown: the reading that is hardest for the point of the case, low load for a rise and high load for a drop.
       flow = at(net, k.pv ? kw!.low : kw!.high, k.low ? lo : hi, k.low ? 0 : site.capKvar ?? 0);
-      all = [flow, ...nets.flatMap((n) => ends(kw!).flatMap((l) => sources.flatMap((s) => caps.flatMap((q) => hardest(o, r, n, (m) => at(m, l, s, q))))))];
+      all = [flow, ...nets.flatMap((n) => ends(kw!).flatMap((l) => sources.flatMap((s) => caps.flatMap((q) => hardest(again, n, (m) => at(m, l, s, q))))))];
     }
     const result: CaseResult = { id: k.id, label: k.label, short: k.short, flow, range: flow ? rangeOf(all) : null, converged: all.every((f) => f.converged), missing };
     if (flow) flow.overKw = Math.max(...all.map((f) => f.overKw));
@@ -253,7 +255,7 @@ export function study(o: StudyInput): Study | null {
   const harmStart: Gap[] = [...flowGaps];
   if (loadA === null) harmStart.push(...(loads.peakKw === undefined ? [LOAD_GAP.peakKw] : pfGap));
   const atPcc = nets.map((n) => zTo(n, n.pcc)), known = !scGaps.length && atPcc.every((z) => Math.hypot(z.r, z.x) > 0);
-  if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "gridSkMva" : scGaps[0]?.key ?? "trafoKva" });
+  if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "skMaxMva" : scGaps[0]?.key ?? "trafoKva" });
   // Rounded: a bank has a whole number of steps. Zero or negative is refused by `resolve`.
   const n = Math.round(site.capSteps ?? 1), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
   const given: HarmonicIn[] = nets.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null }));
@@ -289,7 +291,7 @@ export function study(o: StudyInput): Study | null {
   const low = sc && known ? Math.min(...nets.map((x, i) => { const z = atPcc[i]; return (x.volts ** 2 * C_MAX) / Math.hypot(z.r, z.x) / 1000; })) : null;
   // The short circuit ratio rests on the weakest the network can be, so it needs that figure.
   const pccKva = r.supply.least ? null : net.pcc === "mv" ? (r.grid ? r.grid.low * 1000 : null) : low;
-  const base = { net, nets, site, loads, from, cases, findings, sc, scMissing, mvKa, mvMva, pccKva, harm, harmMissing, thdOnly, ilA, tdd, basis, notCovered, warnings, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
+  const base = { again, net, nets, site, loads, from, cases, findings, sc, scMissing, mvKa, mvMva, pccKva, harm, harmMissing, thdOnly, ilA, tdd, basis, notCovered, warnings, assumed: [...new Set(assumed)], scComplete: !!site.invFaultA };
   const key = fingerprint([net.nodes, net.volts, net.pcc, cases.map((c) => [c.id, c.flow, c.range]), sc, harm, base.assumed, keys().map((k) => raw[k] ?? null), loads]);
   const out: Study = { ...base, key, open: [], signed: null, lapsed: false };
   // One rule for signing: nothing anywhere in the study is still unknown.
@@ -317,7 +319,7 @@ export function day(s: Study, site: SiteData, loadKw: number[], pvKw: number[], 
   const sources = [...new Set([site.sourcePct ?? 100, site.sourceMinPct ?? 100])], caps = site.capKvar ? [0, site.capKvar * (1 + CAP_TOL)] : [0];
   return loadKw.map((l, h) => {
     const at = (net: Network, sourcePct?: number, capKvar?: number) => solve(net, { ...net.site, ...(site as NetSite) }, { loadKw: l, loadPf: site.loadPf!, invKw: pvKw[h], limitKw: site.exportKw, capKvar, sourcePct, extra });
-    const shown = at(s.net, undefined, site.capKvar), all = [shown, ...s.nets.flatMap((n) => sources.flatMap((v) => caps.map((q) => at(n, v, q))))];
+    const shown = at(s.net, undefined, site.capKvar), all = [shown, ...s.nets.flatMap((n) => sources.flatMap((v) => caps.flatMap((q) => hardest(s.again, n, (m) => at(m, v, q)))))];
     return { ...shown, converged: all.every((f) => f.converged), overKw: Math.max(...all.map((f) => f.overKw)), range: rangeOf(all) };
   });
 }

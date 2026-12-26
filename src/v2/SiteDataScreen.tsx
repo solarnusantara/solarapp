@@ -6,10 +6,11 @@ import { inverterRows, protection, serviceCable, serviceText } from "./electrica
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { dutyOf } from "./grid/fault";
+import { PlnAsk } from "./SiteFields";
 import { DOC, type DocKey } from "./grid/require";
 import { studyOf } from "./grid/study";
 import { setPitch } from "./roof/facts";
-import { filled, groupsFor, lapse, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { filled, groupsFor, lapse, migrateSite, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
 import { TextField } from "./SurveyScreen";
@@ -43,7 +44,7 @@ export function GapList({ gaps, go, onHere, title = "Data yang belum ada" }: { g
 }
 
 /** Fields a project can do without, so they do not count as waiting. */
-const OPTIONAL: SiteKey[] = ["iscKa", "iscKaAt"];
+const OPTIONAL: SiteKey[] = ["iscMaxKa", "iscMinKa", "iscOne", "iscKaAt", "skMaxMva", "skMinMva", "skOne"];
 
 export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
@@ -58,7 +59,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   }, []);
   const save = async (key: SiteKey, v: string | number | undefined) => {
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
-    const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key];
+    const ok = await session.patch((doc: any) => { const next: Record<string, any> = { ...migrateSite(doc.settings?.siteData ?? {}), [key]: v }; if (v === undefined || v === "") delete next[key];
       // An attached study is recorded for the design it was attached to.
       else if (Object.values(DOC).includes(key as DocKey)) next.docFor = { ...next.docFor, [key]: studyOf(d, layout)?.key }; if (key === "purlinPitchMm" && doc.settings?.system !== "Ground-mounted") return setPitch(doc, v); return { ...doc, settings: { ...doc.settings, siteData: lapse(doc.settings?.siteData, next) } }; });
     setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
@@ -90,6 +91,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   return (
     <Screen label="Data lapangan" side={side}>
       <Title sub="Data yang hanya bisa datang dari lokasi, PLN, datasheet atau ahli struktur. Yang kosong tidak ditebak." end={<Status tone={done === fields.length ? "ok" : "warn"}>{done} dari {fields.length} isian</Status>}>Data lapangan</Title>
+      <PlnAsk data={data} />
       <div className="gb-tabs s2-site-pick" role="group" aria-label="Isian yang ditampilkan">
         <button type="button" className={only ? undefined : "is-on"} aria-pressed={!only} onClick={() => setOnly(false)}>Semua</button>
         <button type="button" className={only ? "is-on" : undefined} aria-pressed={only} onClick={() => setOnly(true)}>Ditunggu gambar, {listed.filter((x) => x.wait.length).length} kelompok</button>

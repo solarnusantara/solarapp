@@ -45,7 +45,7 @@ export function dutyOf(d: StudioDesign, panel?: number, volts = 400): Duty | nul
   const r = resolve(d.site), site = r.site, nets = networksOf(d, r), sc = nets && faultsOf(nets, r).sc;
   const all = sc ? nets![0].nodes.filter((n) => n.kind === "acdb" && (panel === undefined || n.panel === panel)).flatMap((n) => sc.get(n.id)?.ik3 ?? []) : [];
   // The estimate without a study takes the larger of PLN's figure and the transformer's.
-  const rough = [site, { ...site, iscKa: undefined }].flatMap((x) => shortCircuit(x, nets?.[0].volts ?? volts) ?? []).sort((a, b) => b.ka - a.ka)[0], firm = !!nets && !checkInputs(nets, r).fault.gaps.length;
+  const rough = [site, { ...site, iscKa: undefined, iscMaxKa: undefined, iscMinKa: undefined }].flatMap((x) => shortCircuit(x, nets?.[0].volts ?? volts) ?? []).sort((a, b) => b.ka - a.ka)[0], firm = !!nets && !checkInputs(nets, r).fault.gaps.length;
   // A current whose side nobody said may be for this one: it counts if it is the larger.
   const unsaid = r.supply.unsidedKa;
   const out: Duty | null = all.length ? { ka: Math.max(unsaid, ...all), firm, from: "Kajian PLN, di busbar ACDB" }
