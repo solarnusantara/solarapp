@@ -97,8 +97,11 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
       if (!site.trafoKva && uk) assumed.push(`Trafo TR${k + 1} memakai usulan ${num(kva)} kVA dari EL-001.`);
       nodes.push({ id: `tr-${k}`, parent: "mv", kind: "trafo", label: `Trafo TR${k + 1}`, panel: k, feed: uk ? trafoFeed(kva, `Trafo TR${k + 1}`) : link(`Trafo TR${k + 1}`, "Data trafo belum ada") });
       const first = rows.findIndex((r) => r.panel === k), p = protection(d, rows, first);
-      const sv = site.trafoLvM ? serviceFor(d, { m: site.trafoLvM, amps: q.amps, threePhase: rows[0].threePhase, vac: rows[0].vac, incomerA: p?.incomerA ?? null }) : null;
-      nodes.push({ id: `acdb-${k}`, parent: `tr-${k}`, kind: "acdb", label: `ACDB-${k + 1}`, panel: k, ...acdbBus, feed: sv ? cableFeed(`Kabel trafo ke ACDB-${k + 1}`, sv.cable, sv.lengthM, sv.runs, sv.izA) : link("Sambungan trafo", "Panjang kabel belum diisi") });
+      // The cable somebody picked, otherwise the one the current asks for.
+      const own = IEC_AC_CABLES.find((x) => x.label === site.trafoCableMm2), n = site.trafoCableRuns ?? 1;
+      const sv = !site.trafoLvM ? null : own ? { cable: own, lengthM: site.trafoLvM, runs: n, izA: n * own.ampacityA * acFactors(own, d.config!, n).total } : serviceFor(d, { m: site.trafoLvM, amps: q.amps, threePhase: rows[0].threePhase, vac: rows[0].vac, incomerA: p?.incomerA ?? null });
+      if (site.trafoLvM && !sv && !flowGaps.some((g) => g.key === "trafoCableMm2")) flowGaps.push({ text: "Kabel trafo ke ACDB: arusnya di luar tabel, pilih ukuran dan jumlahnya", key: "trafoCableMm2" });
+      nodes.push({ id: `acdb-${k}`, parent: `tr-${k}`, kind: "acdb", label: `ACDB-${k + 1}`, panel: k, ...acdbBus, feed: sv ? cableFeed(`Kabel trafo ke ACDB-${k + 1}`, sv.cable, sv.lengthM, sv.runs, sv.izA) : link("Sambungan trafo", site.trafoLvM ? "Kabel belum dipilih" : "Panjang kabel belum diisi") });
       inverters(k, `acdb-${k}`);
     });
     if (!site.trafoLvM) { flowGaps.push({ text: "Panjang kabel tiap trafo ke ACDB", key: "trafoLvM" }); assumed.push("Panjang kabel trafo ke ACDB belum diisi: arus hubung singkat dihitung tanpa kabel itu."); }

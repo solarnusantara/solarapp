@@ -142,7 +142,10 @@ export function study(o: StudyInput): Study | null {
   const tn = !!site.earthing?.startsWith("TN");
   if (sc && !tn) { for (const b of sc.values()) b.ik1 = null; assumed.push(site.earthing ? `Sistem ${site.earthing}: arus gangguan satu fase tidak dihitung dari impedansi loop.` : "Sistem pembumian belum diisi: arus gangguan satu fase minimum belum dihitung."); }
   else if (sc) assumed.push("Arus satu fase minimum: loop fase dan PE pada 70 °C, c = 0,95, tanpa kontribusi inverter.");
-  const zMv = sc && site.gridSkMva ? sc.get("mv") : null, mvKa = zMv?.ik3 ? zMv.ik3 * (net.volts / MV_VOLTS) : null;
+  // The 20 kV bus was worked out as seen from the low voltage side; its currents are given at its own voltage here,
+  // and only when the utility said how strong the network is. No fault loop of one phase there.
+  const zMv = sc?.get("mv"), ratio = net.volts / MV_VOLTS, mvKa = zMv?.ik3 && site.gridSkMva ? zMv.ik3 * ratio : null;
+  if (zMv) Object.assign(zMv, { ik3: mvKa, ik1: null, grid: zMv.grid === null || mvKa === null ? null : zMv.grid * ratio, inverters: zMv.inverters * ratio });
   if (sc) for (const n of net.nodes) {
     const b = sc.get(n.id)!;
     if (!b.ik3 || !(n.kind === "main" || n.kind === "acdb")) continue;

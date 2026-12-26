@@ -27,39 +27,43 @@ interface Head { id: string; no: string; title: string; type: string; missing?: 
 type T = { title: string; head: string[]; widths: number[]; rows: string[][] };
 export type Paged = (o: Head, t: T, after?: (p: Pen, y: number) => void, afterRows?: number) => MoreSheet[];
 
+const FULL = 382;
 const AREA = { x: FRAME.x0 + 6, y: 20, w: STRIP_X - FRAME.x0 - 14, h: 212 };
 
 function drawNet(p: Pen, view: Diagram) {
-  const col = Math.min(58, (AREA.w - 30) / Math.max(1, view.cols - 0.4)), row = Math.min(17, AREA.h / Math.max(1, view.rows));
-  const x = (c: number) => AREA.x + 12 + c * col, y = (r: number) => AREA.y + 10 + r * row;
+  const col = Math.min(58, (AREA.w - 30) / Math.max(1, view.cols - 0.4)), row = Math.min(32, (AREA.h - 24) / Math.max(1, view.rows));
+  const x = (c: number) => AREA.x + 12 + c * col, y = (r: number) => AREA.y + 24 + r * row;
   const at = new Map(view.nodes.map((n) => [n.id, n]));
   for (const e of view.edges) {
     const x0 = x(at.get(e.from)?.col ?? e.col - 1), x1 = x(e.col), py = y(e.row), mid = (x0 + x1) / 2;
     p.line("KABEL_AC", [x0, py], [x1, py]);
     if (e.dir) { const a = e.dir * 1.6; p.line("KABEL_AC", [mid - a, py - 1.1], [mid + a, py]); p.line("KABEL_AC", [mid + a, py], [mid - a, py + 1.1]); }
-    p.text(mid, py - 1.6, e.name, { h: 1.6, a: "m", w: col - 14 });
-    p.text(mid, py + 3, e.value, { h: 1.8, a: "m", w: col - 12 });
+    p.text(mid, py - 1.8, e.name, { h: 1.5, a: "m", w: col - 4 });
+    p.text(mid, py + 3.2, e.value, { h: 1.8, a: "m", w: col - 8 });
   }
   for (const n of view.nodes) {
-    const nx = x(n.col), top = y(n.row), bottom = y(n.to), text = `${n.value}${n.verdict === "gagal" ? " (tidak lolos)" : ""}`;
+    const nx = x(n.col), top = y(n.row), bottom = y(n.to), text = n.value, fail = n.verdict === "gagal" ? VERDICT.gagal.toUpperCase() : "";
     if (n.kind === "inverter") {
       p.box("INVERTER", nx, top - 4, 22, 8, "#fff");
       p.text(nx + 11, top - 0.6, n.ids.length > 1 ? `${n.ids.length} inverter` : n.label, { h: 1.8, a: "m", b: true, w: 20 });
       p.text(nx + 11, top + 2.6, text, { h: 1.7, a: "m", w: 21 });
+      if (fail) p.text(nx + 11, top + 6.4, fail, { h: 1.6, a: "m", b: true });
       continue;
     }
     if (n.kind === "source") p.circle("SIMBOL", nx, top, 2.2, "#fff");
     else p.box("BUSBAR", nx - 0.5, top - 3.5, 1, bottom - top + 7, "solid");
-    p.text(nx, top - 7.4, n.label, { h: 2, a: "m", b: true, w: col - 4 });
-    p.text(nx, top - 4.6, text, { h: 1.8, a: "m", w: col - 4 });
-    if (n.busbar) p.text(nx, bottom + 6.4, n.busbar.text, { h: 1.7, a: "m" });
+    p.text(nx, top - 10, n.label, { h: 2, a: "m", b: true, w: col - 4 });
+    p.text(nx, top - 7.2, n.busbar ? `${text}, ${n.busbar.text.toLowerCase()}` : text, { h: 1.7, a: "m", w: col - 2 });
+    if (fail) p.text(nx, top - 4.6, fail, { h: 1.6, a: "m", b: true });
   }
 }
 
 /** Every value the study used that a person typed, with where it comes from. */
-function inputs(d: StudioDesign): string[][] {
+function inputs(d: StudioDesign, many: boolean): string[][] {
+  // Only what this arrangement of transformers reads.
+  const ctx = { ground: false, many, cls: 3 as const };
   const site = d.site, keys: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "meter"];
-  return [...GROUPS, ...STUDY_GROUPS].flatMap((g) => g.fields.filter((f) => (STUDY_GROUPS.includes(g) || keys.includes(f.key)) && filled(site, f.key))
+  return [...GROUPS, ...STUDY_GROUPS].flatMap((g) => g.fields.filter((f) => (STUDY_GROUPS.includes(g) || keys.includes(f.key)) && (!f.when || f.when(ctx)) && filled(site, f.key))
     .map((f) => [f.label, `${f.kind === "number" ? num(site[f.key] as number, f.digits ?? 0) : String(site[f.key])}${f.unit ? ` ${f.unit}` : ""}`, f.key === "harmSpectrum" ? site.harmSource ?? "Sumber belum diisi" : g.from]))
     .filter((r, i, all) => all.findIndex((x) => x[0] === r[0]) === i);
 }
@@ -78,7 +82,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
   if (d.ground || cls < 2) return [];
   const s = studyOf(d, layout);
   if (!s) return [];
-  const site = d.site, out: MoreSheet[] = [], input = inputs(d);
+  const site = d.site, out: MoreSheet[] = [], input = inputs(d, s.net.many);
   const page = (o: Head, pen: Pen): MoreSheet => ({ ...o, scale: null, missing: o.missing ?? [], pen });
   const drawing = (o: Head, show: Show, doc: unknown, side: (p: Pen, y: number) => void) => {
     const p = new Pen();
@@ -98,7 +102,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
   out.push(...paged({ ...scHead, id: "grid-short-t", no: "EL-008-T", title: "Hubung singkat per titik", missing: [] }, {
     title: "Arus hubung singkat per titik", widths: [0.24, 0.1, 0.1, 0.1, 0.1, 0.08, 0.08, 0.2], head: ["Titik", "|Zk| (mΩ)", "I\"k3 (kA)", "Inverter (kA)", "I\"k1 min (kA)", "Icu (kA)", "Icw (kA)", "Hasil"],
     rows: s.net.nodes.filter((n) => n.kind !== "source").map((n) => {
-      const b = s.sc?.get(n.id), ik = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null, panel = n.kind === "main" || n.kind === "acdb";
+      const b = s.sc?.get(n.id), ik = b?.ik3 ?? null, panel = n.kind === "main" || n.kind === "acdb";
       return [n.label, b?.ik3 && n.kind !== "mv" ? num(Math.hypot(b.z.r, b.z.x) * 1000, 2) : "-", ik === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(ik, 2)}`, b?.ik3 && n.kind !== "mv" ? num(b.inverters, 2) : "-", b?.ik1 ? num(b.ik1, 2) : "-", n.icuKa ? num(n.icuKa, 1) : "-", n.icwKa ? num(n.icwKa, 1) : "-",
         panel ? VERDICT[faultVerdict(n, b?.ik3, s.scComplete)] : "-"];
     }),
@@ -127,8 +131,8 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
     rows: s.net.nodes.map((n) => [n.label, ...s.cases.flatMap((c) => cell(c, n.id))]),
   }, (p, y) => {
     y = table(p, FRAME.x0 + 4, y, 250, { title: "Ringkasan kasus", widths: [0.34, 0.12, 0.12, 0.16, 0.1, 0.16], head: ["Kasus", "Beban (kW)", "PLTS (kW)", "PLN (kW)", "Rugi (kW)", "Hasil"], rows: summary }) + 4;
-    notes(p, FRAME.y0 + 6, "Anggapan", s.assumed);
-  }, summary.length + 3));
+    table(p, FRAME.x0 + 4, y, FULL, { title: "Anggapan", widths: [0.04, 0.96], head: ["No", "Anggapan"], rows: s.assumed.map((a, i) => [String(i + 1), a]) });
+  }, summary.length + s.assumed.length + 6));
 
   // Harmonics --------------------------------------------------------------------------------------
   {
@@ -145,7 +149,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
       p.line("KOP", [x0, base], [x0 + step * orders.length + 4, base]);
       orders.forEach((o, i) => {
         const x = x0 + 2 + i * step, yy = (v: number) => base - (v / max) * (base - top);
-        if (o.pct !== null) p.box("BUSBAR", x + 2, yy(o.pct), step - 6, base - yy(o.pct), "solid");
+        if (o.pct !== null) p.box("BUSBAR", x + 2, yy(o.pct), step - 6, base - yy(o.pct));
         p.line("SIMBOL", [x + 0.5, yy(o.limitPct)], [x + step - 1.5, yy(o.limitPct)]);
         p.text(x + step / 2 - 1, base + 4, String(o.h), { h: 1.8, a: "m" });
       });

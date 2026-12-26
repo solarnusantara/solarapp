@@ -115,7 +115,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 
   const tabs: Array<{ id: Mode; label: string; off?: string }> = [
     ...CASES.filter((c) => study.cases.some((x) => x.id === c.id)).map((c) => ({ id: c.id as Mode, label: c.short })),
-    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !days.length ? "Perlu produksi per jam dari simulasi (tidak tersedia saat energi dihitung engine)" : "Perlu faktor daya beban" },
+    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !days.length ? "Perlu produksi per jam dari simulasi (tidak tersedia saat energi dihitung engine)" : `Perlu ${(study.net.flowGaps[0]?.text ?? "faktor daya beban").toLowerCase()}` },
     { id: "fault", label: "Hubung singkat" },
   ];
   const loads = loadsOf(site, data.load);

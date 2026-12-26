@@ -13,7 +13,7 @@ export default function GridDiagram({ view, picked, pick, open }: { view: Diagra
   const press = (id: string, fn: () => void) => ({ tabIndex: 0, role: "button", "aria-pressed": picked === id, onClick: fn, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } } });
   return (
     <div className="kj-diagram">
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label="Diagram satu garis hasil hitungan">
+      <svg width={width} viewBox={`0 0 ${width} ${height}`} style={{ maxWidth: "100%", minWidth: width * 0.85, height: "auto" }} role="group" aria-label="Diagram satu garis hasil hitungan">
         {view.edges.map((e) => {
           const from = at.get(e.from), x0 = x(from?.col ?? e.col - 1), x1 = x(e.col), py = y(e.row), mid = (x0 + x1) / 2, colour = bandColour[e.band];
           const speed = e.pct === null ? 1.4 : Math.max(0.35, Math.min(2.8, 70 / (e.pct + 5)));
@@ -41,8 +41,7 @@ export default function GridDiagram({ view, picked, pick, open }: { view: Diagra
                 <rect x={nx - 9} y={top - 16} width={18} height={bottom - top + 32} className="kj-hit" />
                 {n.kind === "source" ? <circle cx={nx} cy={top} r={9} className="kj-box" /> : <line x1={nx} y1={top - 14} x2={nx} y2={bottom + 14} className="kj-bus" stroke={n.busbar ? bandColour[n.busbar.band] : bad ? "var(--error)" : undefined} />}
                 <text x={nx} y={top - 33} textAnchor="middle" className="kj-strong">{n.label}</text>
-                <text x={nx} y={top - 20} textAnchor="middle" fill={bad ? "var(--error)" : undefined}>{n.value}{bad ? " !" : ""}</text>
-                {n.busbar && <text x={nx} y={bottom + 28} textAnchor="middle" className="kj-small">{n.busbar.text}</text>}
+                <text x={nx} y={top - 20} textAnchor="middle" fill={bad ? "var(--error)" : undefined}>{n.value}{bad ? " !" : ""}{n.busbar && <tspan fill={n.busbar.band === "over" ? "var(--error)" : "var(--muted)"}> · {n.busbar.text.toLowerCase()}</tspan>}</text>
               </>}
             </g>
           );

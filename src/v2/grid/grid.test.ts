@@ -214,3 +214,12 @@ describe("the sheets", () => {
     expect(text(grid(s).find((q) => q.no === "EL-010")!)).toContain(VERDICT.belum);
   });
 });
+
+describe("the 20 kV bus", () => {
+  it("is given at its own voltage, with no one phase loop", () => {
+    const s = of(flat(360)), mv = s.sc!.get("mv")!;
+    expect(mv.ik3).toBeCloseTo(s.mvKa!, 9);
+    expect(mv.ik3!).toBeCloseTo((1.05 * 250) / (Math.sqrt(3) * 20), 0);
+    expect(mv.ik1).toBeNull();
+  });
+});
