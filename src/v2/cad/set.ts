@@ -18,6 +18,8 @@ import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, ta
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
+import { cableList, trayLegs } from "./cables";
+import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { mountingSheets } from "./mountingSheets";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
@@ -100,7 +102,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   planSheet({
     id: "layout", no: "PV-001", title: "Tata letak modul", kind: "layout",
     table: { title: "Blok modul", widths: [0.07, 0.09, 0.12, 0.12, 0.13, 0.23, 0.11, 0.13], head: ["Blok", "Modul", "kWp", "Kemiringan", "Azimut", "Ukuran modul (mm)", "Celah (mm)", "Tepi bebas (mm)"], notes: [],
-      rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
+      rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), b.setbackRange ? `${num(b.setbackRange[0])} sampai ${num(b.setbackRange[1])}` : num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
     signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
     notes: [
       ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
@@ -252,6 +254,12 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const load = loadTable(d, layout);
   planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
 
+  const list = cableList(d, rows);
+  drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy }));
+  // Numbers stay in their series; the list reads in order.
+  const rank = ["GN", "PV", "CV", "EL", "SG", "TS", "ST", "BQ", "DOC"];
+  drafts.sort((a, b) => rank.indexOf(a.no.split("-")[0]) - rank.indexOf(b.no.split("-")[0]));
+
   // The cover comes first and lists what follows, so it is made last.
   const cover = new Pen(), mark = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos" } as Record<string, string>;
   const all = [{ no: "GN-001", title: "Daftar gambar dan data sistem", scale: null as number | null }, ...drafts], half = 134;
@@ -264,6 +272,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
   if (gaps.size) y = table(cover, x2, y + 4, 240, { title: "Data yang belum ada", widths: [0.62, 0.38], head: ["Data", "Dipakai di lembar"], rows: [...gaps].slice(0, 24).map(([a, b]) => [a, b.join(", ")]) });
+  if (gaps.size > 24) cover.text(x2, y + 3.5, `${gaps.size - 24} data lain disebut di lembar masing-masing.`);
   // The list is drawn last: with issued revisions each row carries that sheet's own letter.
   const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigOf(q.pen.ents))]));
   const coverSig = sigOf([...cover.ents, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);

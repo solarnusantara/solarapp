@@ -1,0 +1,36 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`old projects > shipped layouts place the same modules 1`] = `
+{
+  "all": [
+    "MAS_SILUETA_LAYOUT 80:f06afb01 20:e52a47c1 20:713fc542 80:6619a951 20:ce21117b 80:dc9da149 80:73fa399d 20:3a8c40a5 80:96bdcf59 20:e61c0f76 20:3036af44 80:cf2de2c9 80:607cebbd 20:fca2bb30 80:d950e509 20:9efbcf1c 80:3a75082d 20:58edcaf8 80:281fa05 20:126a1eaf 80:4612a871 20:9c4a423d 80:3d525245 20:f4f99c04",
+    "PROJECT_TEST_LAYOUT 768:b009066d 96:b04e1fd1",
+  ],
+  "sample": "648:af26f5b9",
+}
+`;
+
+exports[`old projects > turned, notched, slanted and serviced roofs place the same modules 1`] = `
+[
+  [
+    "612:6c7057d3",
+    "502:4cfdd038",
+  ],
+  [
+    "545:a60124df",
+    "468:e8e25746",
+  ],
+  [
+    "594:e9b28ae4",
+    "511:99619275",
+  ],
+  [
+    "230:c0ab9d57",
+    "197:cb206b1a",
+  ],
+  [
+    "170:3648d411",
+    "143:2d6d544c",
+  ],
+]
+`;

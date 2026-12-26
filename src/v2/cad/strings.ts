@@ -26,11 +26,14 @@ export function stringPlan(modules: Array<TurnedBox & { inverter: number; block:
     }
     return { strings, spare: modules.map((_, i) => i).filter((i) => !used.has(i)) };
   }
+  // Which modules belong to each inverter, block by block, found in one pass over the plant.
+  const owned = new Map<number, Map<number, number[]>>();
+  modules.forEach((m, i) => { let own = owned.get(m.inverter); if (!own) owned.set(m.inverter, (own = new Map())); const at = own.get(m.block); if (at) at.push(i); else own.set(m.block, [i]); });
   for (const r of rows) {
     // Per roof plane the modules in the order the cable runs, one block after another.
-    const planes = new Map<number, number[]>(), mine = modules.map((_, i) => i).filter((i) => modules[i].inverter === r.index);
-    for (const b of [...new Set(mine.map((i) => modules[i].block))]) {
-      const at = mine.filter((i) => modules[i].block === b), side = modules[at[0]].side;
+    const planes = new Map<number, number[]>();
+    for (const at of owned.get(r.index)?.values() ?? []) {
+      const side = modules[at[0]].side;
       planes.set(side, [...(planes.get(side) ?? []), ...snake(modules, at)]);
     }
     r.slots.forEach((slot, k) => {

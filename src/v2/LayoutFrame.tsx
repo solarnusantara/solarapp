@@ -1,3 +1,5 @@
+import EdgeSetbacks from "./EdgeSetbacks";
+import { RowPitch } from "./LayoutHelp";
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
@@ -15,10 +17,10 @@ import { Menu, Row, Section } from "./ui";
 
 export interface SegmentLike {
   id: string; name: string; visible: boolean; panels: unknown[]; orientation: "landscape" | "portrait";
-  tilt: number; azimuth: number; gap: number; setback: number; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
+  tilt: number; azimuth: number; gap: number; setback: number; edgeSetbacks?: Array<number | null>; polygon?: Array<{ x: number; y: number }>; moduleId?: string; moduleWatts: number; moduleWidth: number; moduleHeight: number;
   tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; service?: Service; rotation?: number; maxKwp?: number; slopeNorth?: number;
 }
-export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight" }
+export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight"; shape?: "circle" | "polygon"; pts?: Array<{ u: number; v: number }>; clearMm?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
 /** Which panel is open on the right. */
 export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit" | "draw";
@@ -96,8 +98,8 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
       )}
       <Section title="Ukuran dan posisi">
         <div className="s2-form-2">
-          <NumberField label="Panjang" unit="m" digits={2} min={0.01} value={item.w / 1000} onCommit={mm("w")} />
-          <NumberField label="Lebar" unit="m" digits={2} min={0.01} value={item.h / 1000} onCommit={mm("h")} />
+          {item.shape !== "circle" && <><NumberField label="Panjang" unit="m" digits={2} min={0.01} value={item.w / 1000} onCommit={mm("w")} />
+          <NumberField label="Lebar" unit="m" digits={2} min={0.01} value={item.h / 1000} onCommit={mm("h")} /></>}
           <NumberField label="Posisi X" unit="m" digits={2} value={item.x / 1000} onCommit={mm("x")} />
           <NumberField label="Posisi Y" unit="m" digits={2} value={item.y / 1000} onCommit={mm("y")} />
         </div>
@@ -120,7 +122,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   onChange: (key: any, value: unknown) => void; onModule: (id: string) => void; onSize: (x: number, y: number, w: number, h: number) => void;
   /** Number of other segments in the project. */
   others: number; lat: number | null; ground: boolean;
-  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; service?: Service }) => void;
+  onPatch: (patch: { moduleId?: string; moduleWatts?: number; moduleWidth?: number; moduleHeight?: number; tableRows?: number; rowSpacing?: number; groupCols?: number; colSpacing?: number; rotation?: number; maxKwp?: number; service?: Service; edgeSetbacks?: Array<number | null> }) => void;
   /** How far the canvas is turned from north up. */
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
@@ -178,6 +180,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <NumberField label="Jarak tepi" unit="mm" min={0} value={seg.setback} onCommit={(v) => onChange("setback", v)} />
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
+        {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
         <div className="s2-form-2">
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
@@ -196,6 +199,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           <NumberField label="Baris per meja" min={1} max={20} value={seg.tableRows ?? NaN} onCommit={(v) => onPatch({ tableRows: Math.round(v) })} onClear={() => onPatch({ tableRows: undefined })} />
           <NumberField label="Jarak antar meja" unit="m" digits={2} min={0} max={30} value={seg.rowSpacing === undefined ? NaN : seg.rowSpacing / 1000} onCommit={(v) => onPatch({ rowSpacing: Math.round(v * 1000) })} onClear={() => onPatch({ rowSpacing: undefined })} />
         </div>
+        {!starter && <RowPitch seg={seg as any} lat={lat} onApply={(mm) => onPatch({ rowSpacing: mm })} />}
         <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
         {!starter && !n && seg.setback * 2 >= Math.min(bounds.w, bounds.h) && <p className="s2-note is-warn">Jarak tepi {num(seg.setback)} mm menghabiskan seluruh segmen, jadi tidak ada tempat untuk modul.</p>}
         <button type="button" className="s2-btn is-wide" onClick={onFill}><Grid3x3 size={14} aria-hidden="true" />{n ? "Isi ulang modul" : starter ? "Isi seluruh kanvas" : "Isi dengan modul"}</button>

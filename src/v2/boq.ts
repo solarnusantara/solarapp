@@ -3,6 +3,8 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
+import { cableList } from "./cad/cables";
+import { BUILT_IN } from "./siteData";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
@@ -42,6 +44,17 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCCB ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
     for (const [a, n] of incomers) add(incomers.size > 1 ? `sync-incomer-${a}` : "sync-incomer", "Electrical", `Incomer ${num(a)} A`, "Icu perlu data", "unit", n, "Listrik, Proteksi");
     if (p0?.spdUc) add("sync-spd-ac", "Electrical", "SPD AC tipe II", `Uc ${num(p0.spdUc)} V`, "unit", s.acPanels.length, "Listrik, Proteksi");
+    // What the single line diagram draws besides: listed unless the inverter has it built in.
+    const separate = (v: string | undefined) => !v?.startsWith(BUILT_IN), open = (v: string | undefined) => (v ? "" : ", bawaan inverter atau terpisah belum dipastikan");
+    if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
+    if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", "SPD DC tipe II", `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
+    add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
+    const list = cableList(d, rows), glanded = list.cables.filter((c) => c.kind === "ac" || c.kind === "main").length;
+    add("sync-gland", "Electrical", "Cable gland kabel AC", "Ukuran mengikuti diameter kabel", "pcs", 2 * glanded, "2 per kabel AC, di kedua ujung");
+    const out = list.cables.reduce((n, c) => n + (c.route && (c.kind === "dc" || c.kind === "ac" || c.kind === "main") ? Math.max(0, c.route.mm - (c.route.use ? c.route.use.to - c.route.use.from : 0)) / 1000 : 0), 0);
+    if (out) add("sync-conduit", "Cable Tray", d.site.outsideTray ? `Pelindung kabel: ${d.site.outsideTray.toLowerCase().replace("pvc", "PVC")}` : "Pelindung kabel di luar tray, jenis belum dipilih", d.site.conduit ?? "Ukuran belum diisi", "m", out, "Panjang kabel di luar tray, satu kabel satu jalur");
+    add("sync-signs", "Electrical", "Label dan rambu peringatan", "Lihat lembar SG-001", "pcs", rows.length * 2 + s.acPanels.length + 3, "Inverter, pemisah DC, panel, meter dan akses atap");
+    add("sync-markers", "Electrical", "Penanda kabel dan string", "Lihat jadwal kabel", "pcs", 2 * (list.cables.length + strings), "Dua per kabel dan dua per string");
   }
   {
     const m = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, m), g = d.ground ? groundTakeoff(partsTables(layout, d), m) : null;
@@ -60,7 +73,12 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     for (const l of mountingParts(d, layout, t, g ? g.posts : t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   }
   for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
-  add("sync-earth", "Grounding", "Elektroda bumi", "", "set", null, "Desain grounding belum ada");
+  const rods = d.pins?.filter((q) => q.kind === "electrode").length ?? 0;
+  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || null, rods ? "Titik elektroda di denah" : "Tandai letak elektroda di Gambar");
+  if (rods) {
+    const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
+    if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
+  }
   return out;
 }
 

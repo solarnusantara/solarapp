@@ -23,6 +23,9 @@ import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, t
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
+import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
+import ObstacleShape from "./v2/ObstacleShape";
+import { WalkwayHelp } from "./v2/LayoutHelp";
 import { turnBack, withoutService, type Service } from "./pv/service";
 import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPaths, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
 import { AreaHandles } from "./v2/AreaHandles";
@@ -104,7 +107,7 @@ type Lang = "en" | "id";
 /** `rot` turns the module clockwise around its own centre; x, y, w and h are those before turning. */
 export type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number; segmentId?: string };
 export type SystemType = "Rooftop" | "Ground-mounted";
-export type Obstacle = { id: number; x: number; y: number; w: number; h: number; label: string; heightM?: number; visible?: boolean; /** Under steel mesh and level with the roof: no modules on it, no shadow from it. */ type?: "skylight" };
+export type Obstacle = { id: number; x: number; y: number; w: number; h: number; label: string; heightM?: number; visible?: boolean; /** Under steel mesh and level with the roof: no modules on it, no shadow from it. */ type?: "skylight"; shape?: "circle" | "polygon"; pts?: Array<{ u: number; v: number }>; clearMm?: number };
 
 export interface FieldSegment {
   id: string;
@@ -116,6 +119,8 @@ export interface FieldSegment {
   azimuth: number;
   gap: number; // mm
   setback: number; // mm
+  /** A setback of its own for edge i, from corner i to the next; null takes `setback`. */
+  edgeSetbacks?: Array<number | null>;
   service?: Service;
   moduleWatts: number;
   moduleWidth: number; // mm
@@ -253,19 +258,19 @@ const SEGMENT_PALETTE = ["#3b82f6", "#8b5cf6", "#f97316", "#10b981", "#f43f5e", 
  */
 export function computeInsetPolygon(
   corners: Array<{ x: number; y: number }>,
-  setback: number
+  setback: number | number[]
 ): Array<{ x: number; y: number }> {
-  if (!corners || corners.length < 3 || setback <= 0) return corners;
+  if (!corners || corners.length < 3 || (Array.isArray(setback) ? setback.every((v) => v <= 0) : setback <= 0)) return corners;
   let area = 0;
   corners.forEach((p, i) => { const q = corners[(i + 1) % corners.length]; area += p.x * q.y - q.x * p.y; });
   const turn = area > 0 ? 1 : -1;
   // Each side as its first corner, direction and length.
   let sides = corners.flatMap((p, i) => {
     const q = corners[(i + 1) % corners.length], len = Math.hypot(q.x - p.x, q.y - p.y);
-    return len === 0 ? [] : [{ p, dx: (q.x - p.x) / len, dy: (q.y - p.y) / len, len }];
+    return len === 0 ? [] : [{ p, dx: (q.x - p.x) / len, dy: (q.y - p.y) / len, len, in: Array.isArray(setback) ? setback[i] ?? 0 : setback }];
   });
   while (sides.length >= 3) {
-    const moved = sides.map((s) => ({ ...s, x: s.p.x - setback * turn * s.dy, y: s.p.y + setback * turn * s.dx }));
+    const moved = sides.map((s) => ({ ...s, x: s.p.x - s.in * turn * s.dy, y: s.p.y + s.in * turn * s.dx }));
     const points: Array<{ x: number; y: number }> = [];
     for (let i = 0; i < moved.length; i++) {
       const a = moved[(i - 1 + moved.length) % moved.length], b = moved[i], cross = a.dx * b.dy - a.dy * b.dx;
@@ -351,7 +356,7 @@ export function generatePanelsForSegment(
   ];
   const rot = seg.rotation || 0;
   // Rows are laid level on a canvas that is turned back, then turned into place.
-  const level = turnBack(boundary, rot), setbackPoly = withoutService(computeInsetPolygon(level, seg.setback), level, seg.service, rot);
+  const level = turnBack(boundary, rot), setbackPoly = withoutService(computeInsetPolygon(level, setbackOf(seg)), level, seg.service, rot);
   if (setbackPoly.length < 3) return [];
 
   const isLandscape = seg.orientation === "landscape";
@@ -374,7 +379,7 @@ export function generatePanelsForSegment(
   let idCounter = Date.now() + Math.floor(Math.random() * 50000);
 
   const collidesWithObsOrWalk = (p: { x: number; y: number; w: number; h: number }) => {
-    for (const obs of obstacles) if (overlap(p, obs)) return true;
+    for (const obs of obstacles) if (blocks(obs, p)) return true;
     for (const w of walkways) if (overlap(p, w)) return true;
     return false;
   };
@@ -2583,16 +2588,14 @@ export default function PVLayout({
                   const isSel = sameKeepout(selectedKeepout, { kind: "obstacle", id: obs.id });
                   return (
                   <g key={obs.id}>
-                    <rect
-                      x={originX + obs.x * scale}
-                      y={originY + obs.y * scale}
-                      width={obs.w * scale}
-                      height={obs.h * scale}
+                    <polygon
+                      points={edgeOf(obs).map((q) => `${originX + q.x * scale},${originY + q.y * scale}`).join(" ")}
                       fill={obs.type === "skylight" ? "#9fd8e8" : "#ef4444"}
                       fillOpacity="0.14"
                       stroke={isSel ? "#b8f36b" : obs.type === "skylight" ? "#8fc7d8" : "#c96060"}
                       strokeWidth={isSel ? 1.5 : 1}
                     />
+                    {obs.clearMm! > 0 && <rect x={originX + (obs.x - obs.clearMm!) * scale} y={originY + (obs.y - obs.clearMm!) * scale} width={(obs.w + 2 * obs.clearMm!) * scale} height={(obs.h + 2 * obs.clearMm!) * scale} rx={obs.clearMm! * scale} fill="none" stroke="#c96060" strokeWidth={px} strokeDasharray={`${4 * px} ${3 * px}`} />}
                     <text
                       x={originX + (obs.x + obs.w / 2) * scale}
                       y={originY + (obs.y + obs.h / 2) * scale}
@@ -2927,6 +2930,8 @@ export default function PVLayout({
             <>
             <KeepoutInspector key={keepoutItem?.key} item={keepoutItem} onRemove={() => keepoutItem && deleteKeepout(keepoutItem)}
               onChange={(patch) => { if (keepoutItem) { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); } }} />
+            {keepoutItem && keepoutItem.type !== "skylight" && <ObstacleShape key={`shape-${keepoutItem.key}`} item={keepoutItem} onChange={(patch) => { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); }} />}
+            <WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             {keepoutItem?.kind === "obstacle" && <Section title="Penghalang serupa">
               {!draft ? <p className="s2-note">Buka foto drone, PDF, atau DXF sebagai draft untuk mencari penghalang yang mirip.</p>
               : !alike ? <button type="button" className="s2-btn is-wide" onClick={() => void findAlike()}>Cari yang serupa di draft</button>
@@ -3064,6 +3069,7 @@ export default function PVLayout({
               onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
               onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} />
           ) : activeSegment && (
+            <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             <SegmentInspector
               key={activeSegment.id}
               seg={activeSegment}
@@ -3088,7 +3094,7 @@ export default function PVLayout({
               onClear={() => handleClearSegmentPanels(activeSegment.id)}
               onRemove={() => handleDeleteSegment(activeSegment.id)}
               onToggle={() => handleToggleSegmentVisibility(activeSegment.id)}
-            />
+            /></>
           )}
           onTool={pickTool}
           onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}

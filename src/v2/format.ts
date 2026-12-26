@@ -2,9 +2,13 @@
 export const DASH = "-";
 export const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
+// One formatter per number of digits: making one takes far longer than using it, and a big set prints a hundred thousand numbers.
+const formats = new Map<number, Intl.NumberFormat>();
 export function num(v: unknown, digits = 0): string {
   if (!isNum(v)) return DASH;
-  return v.toLocaleString("id-ID", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  let f = formats.get(digits);
+  if (!f) formats.set(digits, (f = new Intl.NumberFormat("id-ID", { minimumFractionDigits: digits, maximumFractionDigits: digits })));
+  return f.format(v);
 }
 export const signedPct = (v: unknown, digits = 1): string => {
   if (!isNum(v)) return DASH;

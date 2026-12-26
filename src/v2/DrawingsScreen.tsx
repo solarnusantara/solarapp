@@ -19,6 +19,7 @@ import { drawPlan, planView } from "./cad/plan";
 import { drawingSet, type CadSheet } from "./cad/set";
 import { packSet } from "./cad/pack";
 import { sheetsPdf } from "./cad/pdf";
+import { extraFiles, fetchAttachment } from "./extraFiles";
 import { RedlineLayer, RedlinePanel, useRedlines } from "./SheetComments";
 import type { Area } from "./redline";
 import { useBrand } from "./account";
@@ -30,6 +31,7 @@ import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { GapList } from "./SiteDataScreen";
+import { Attachments, EquipmentOrigin, ListDownload, Notes, Places, SignEditor } from "./HandoverPanel";
 
 /** On paper everything is black on white, on screen and in print alike. */
 export const PAPER_CSS = `
@@ -78,7 +80,7 @@ const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover");
-  const stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null);
   /** What is being made now, and what went wrong with the last file. */
   const [busy, setBusy] = useState<string | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const make = async (what: string, job: () => Promise<string | void>) => { setBusy(what); setWrong(null); try { setWrong((await job()) ?? null); } catch (e) { setWrong(e instanceof Error ? e.message : "Berkasnya gagal dibuat. Coba lagi."); } finally { setBusy(null); } };
@@ -90,6 +92,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
   const sheet = set.sheets.find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
+  // The same thing missing on several sheets is listed once, at the first of them.
+  const everyGap = [...new Map(set.sheets.flatMap((s) => s.missing.map((gap) => [gap.text, { sheet: s.id, gap }] as const)).reverse()).values()].reverse();
+  const toPanel = () => { const at = panel.current?.querySelector<HTMLElement>("select, input, textarea, summary, button"); at?.scrollIntoView({ block: "nearest" }); at?.focus(); };
   const setEarth = (p: Partial<GroundingInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, grounding: { ...doc.settings?.grounding, ...p } } }));
   const switcher = <div className="s2-chips iv-switch" role="group" aria-label="Tampilan">{(Object.keys(VIEWS) as Array<keyof typeof VIEWS>).map((v) => <button type="button" key={v} className={view === v ? "is-on" : undefined} aria-pressed={view === v} onClick={() => { setView(v); setAsk(null); }}>{VIEWS[v]}</button>)}</div>;
   const numbers = new Map(set.sheets.map((s) => [s.id, s.no]));
@@ -107,7 +112,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
     <>
       <Section title="Unduh">
         {redlines.all.length > 0 && <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar di berkas</label>}
-        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(out(set.sheets), name, setBusy); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
+        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => { const { zip, failed } = await packSet(out(set.sheets), name, setBusy, { extra: await extraFiles(data.design, layout, (f) => fetchAttachment(project!.id, f)) }); download(`Gambar ${name}.zip`, zip, "application/zip"); if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`; })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
         <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(out(set.sheets), `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
         <div className="s2-files" role="group" aria-label={`Unduh lembar ${sheet.no}`}><span>Lembar ini</span>
           <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf(out([sheet]), `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
@@ -115,6 +120,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
           <button type="button" className="s2-btn" onClick={() => saveDxf(out([sheet])[0], name)}>DXF</button>
           <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={() => void print()}><Printer size={14} aria-hidden="true" /></button>
         </div>
+        <ListDownload data={data} sheet={sheet.id} />
         {busy && <p className="s2-note" role="status">{busy}...</p>}
         {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
         <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
@@ -136,7 +142,15 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label="Panjang batang" unit="m" digits={1} min={0.5} max={60} value={earth.rodM ?? NaN} onCommit={(v) => setEarth({ rodM: v })} onClear={() => setEarth({ rodM: null })} />
         <NumberField label="Diameter batang" unit="mm" digits={1} min={5} max={100} value={earth.rodMm ?? NaN} onCommit={(v) => setEarth({ rodMm: v })} onClear={() => setEarth({ rodMm: null })} />
       </Section>}
-      <GapList gaps={sheet.missing} go={go} />
+      <div ref={panel} style={{ display: "contents" }}>
+      {/^(site|cable|earth|signs)/.test(sheet.id) && <Places data={data} set={set} />}
+      {sheet.id.startsWith("notes") && <Notes data={data} />}
+      {sheet.id.startsWith("signs") && <SignEditor data={data} />}
+      {sheet.id.startsWith("equipment") && <EquipmentOrigin data={data} />}
+      {sheet.id === "docs" && <Attachments data={data} />}
+      </div>
+      <GapList gaps={sheet.missing} go={go} onHere={() => toPanel()} />
+      {sheet.id === "cover" && <GapList title="Semua yang belum ada" gaps={everyGap.map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />}
     </>
   );
   return (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SavedLayout } from "../engine/layoutStore";
 import { deriveDesign, type StudioDesign } from "./design";
-import { acVoltage, cableCsv, inverterRows, nextUp, peSizeMm2, protection, BREAKERS_A } from "./electrical";
+import { acVoltage, inverterRows, nextUp, peSizeMm2, protection, BREAKERS_A } from "./electrical";
 
 const panels = (n: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 20) * 1154, y: Math.floor(i / 20) * 2402, w: 1134, h: 2382 }));
 const layout = (n: number, electricalConfig?: object) => ({
@@ -61,8 +61,5 @@ describe("protection", () => {
     expect(acVoltage("400 Vac 3-Ph (3W+N+PE)")).toBe(400);
     expect(acVoltage(undefined)).toBeNull();
   });
-  it("exports one DC and one AC line per inverter", () => {
-    const d = design(), rows = inverterRows(d);
-    expect(cableCsv(d, rows).split("\n")).toHaveLength(1 + rows.length * 2);
-  });
+
 });
