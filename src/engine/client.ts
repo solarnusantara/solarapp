@@ -228,20 +228,11 @@ export async function saveEngineResult(projectId: string, result: EngineResultSu
   }
 }
 
-// ---------------- report meta + assets ----------------
+// ---------------- report meta ----------------
 export const getReportMeta = (projectId: string, signal?: AbortSignal) =>
   engineJson<Partial<ReportMeta>>(`/api/design/projects/${enc(projectId)}/report-meta`, { signal });
 export const putReportMeta = (projectId: string, meta: ReportMeta) =>
   engineJson<Partial<ReportMeta>>(`/api/design/projects/${enc(projectId)}/report-meta`, { method: "PUT", json: meta });
-export type ReportAssetKind = "owner_logo" | "epc_logo";
-/** Same-origin URL usable directly in an `<img src>`; `bust` forces a reload after an upload. */
-export const reportAssetUrl = (projectId: string, kind: ReportAssetKind, bust?: number) =>
-  `/api/design/projects/${enc(projectId)}/report-assets/${kind}${bust ? `?v=${bust}` : ""}`;
-export async function uploadReportAsset(projectId: string, kind: ReportAssetKind, file: File): Promise<void> {
-  if (file.type !== "image/png" && file.type !== "image/jpeg") throw new EngineError(0, "bad_type", null, "Logo harus PNG atau JPEG.");
-  if (file.size > 1_048_576) throw new EngineError(0, "too_large", null, "Logo maksimal 1 MB.");
-  await engineFetch(reportAssetUrl(projectId, kind), { method: "PUT", raw: file, headers: { "Content-Type": file.type } });
-}
 
 // ---------------- scene / design ----------------
 export interface SceneEnvelope { design_id?: string; revision: number; scene: Scene | null }
