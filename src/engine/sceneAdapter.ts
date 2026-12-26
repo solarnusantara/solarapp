@@ -39,6 +39,8 @@ export interface SceneAdapterResult {
 export interface Frame {
   /** (x_mm, y_mm) -> [east_m, north_m] */
   toEnu: (xMm: number, yMm: number) => [number, number];
+  /** [east_m, north_m] -> (x_mm, y_mm) */
+  toCanvas: (e: number, n: number) => [number, number];
   approximate: boolean;
   angleDeg: number;
   rotationEdited: boolean;
@@ -57,6 +59,8 @@ export function buildFrame(layout: SavedLayout): Frame {
   const cosA = Math.cos(a);
   const sinA = Math.sin(a);
   const rot = (rx: number, ry: number): [number, number] => [rx * cosA - ry * sinA, rx * sinA + ry * cosA];
+
+  const back = (e: number, n: number): [number, number] => [e * cosA + n * sinA, -e * sinA + n * cosA];
 
   const pts = site?.polygonPoints;
   const lat0 = site?.coordinates?.lat;
@@ -77,6 +81,7 @@ export function buildFrame(layout: SavedLayout): Frame {
     return {
       approximate: false, angleDeg, rotationEdited,
       toEnu: (x, y) => rot(x / 1000 + minRx - padM, maxRy + padM - y / 1000),
+      toCanvas: (e, n) => { const [rx, ry] = back(e, n); return [(rx - minRx + padM) * 1000, (maxRy + padM - ry) * 1000]; },
     };
   }
   // Fallback: canvas centre = origin (wrong by the rotated-bbox offset; flagged ORIGIN_APPROXIMATE).
@@ -85,6 +90,7 @@ export function buildFrame(layout: SavedLayout): Frame {
   return {
     approximate: true, angleDeg, rotationEdited,
     toEnu: (x, y) => rot((x - w / 2) / 1000, (h / 2 - y) / 1000),
+    toCanvas: (e, n) => { const [rx, ry] = back(e, n); return [rx * 1000 + w / 2, h / 2 - ry * 1000]; },
   };
 }
 

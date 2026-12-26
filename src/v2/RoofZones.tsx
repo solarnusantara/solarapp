@@ -1,0 +1,70 @@
+import { useEffect, useMemo, useState } from "react";
+import { Download } from "lucide-react";
+import { engineJson } from "../engine/client";
+import { CheckMark } from "./ElectricalScreens";
+import { download } from "./download";
+import { num } from "./format";
+import { NumberField } from "./LayoutFrame";
+import { FORCES, ZONES, clampMark, zoneInputs, zoneNotes, zonesRequest, type ZoneInputs, type ZonesAnswer } from "./roofZones.data";
+import type { ModuleId } from "./steps";
+import { Cell, Section, Table } from "./ui";
+import type { StudioData } from "./useStudioData";
+
+const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
+const val = (v: number | null | undefined, unit: string, digits = 0) => (typeof v === "number" ? `${num(v, digits)} ${unit}` : "-");
+
+/** Wind on the middle, edges and corners of each roof, and whether clamps, ballast and roof take it. */
+export default function RoofZones({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
+  const { layout, design, session } = data, z = zoneInputs(layout);
+  const request = useMemo(() => zonesRequest(layout, design), [layout, design]), body = request ? JSON.stringify(request) : null;
+  const [answer, setAnswer] = useState<ZonesAnswer | null>(null), [error, setError] = useState<string | null>(null), [open, setOpen] = useState(false), [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!body) { setAnswer(null); return; }
+    const stop = new AbortController(), wait = window.setTimeout(() => {
+      engineJson<ZonesAnswer>("roof/structural", { method: "POST", raw: body, headers: { "Content-Type": "application/json" }, signal: stop.signal })
+        .then((a) => { setAnswer(a); setError(null); }, (e: any) => { if (!stop.signal.aborted) { setAnswer(null); setError(e?.detail?.message ?? "Belum terhitung, server tidak menjawab."); } });
+    }, 500);
+    return () => { window.clearTimeout(wait); stop.abort(); };
+  }, [body, again]);
+  if (!request) return null;
+  const set = (p: Partial<ZoneInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, roofZones: { ...doc.settings?.roofZones, ...p } } }));
+  const n = (key: "edgeM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
+    <NumberField label={label} unit={unit} digits={digits} min={min} max={max} value={z[key] ?? NaN} onCommit={(v) => set({ [key]: v })} onClear={() => set({ [key]: null })} />;
+  const t = (key: "coefSource" | "windSource" | "capacitySource" | "clampSource" | "ballastSource" | "seismicSource" | "engineer" | "engineerNo", label: string) => <label className="s2-field">{label}<Cell value={z[key]} label={label} onCommit={(v) => set({ [key]: v.slice(0, 200) })} /></label>;
+  const names = new Map((layout?.segments ?? []).map((s) => [s.id, s.name])), r = answer?.report, notes = r ? zoneNotes(r) : [];
+  const wind = r?.segments.flatMap((s) => (s.wind?.zones ?? []).map((x) => ({ ...x, id: s.field_segment_id }))) ?? [];
+  const checks = r?.segments.flatMap((s) => [
+    { id: s.field_segment_id, item: "Kapasitas atap", status: s.roof_capacity.status, got: val(s.roof_capacity.total_load_kg_m2 ?? s.dead_load_kg_m2, "kg/m²", 1), limit: val(s.allowable_added_load_kg_m2, "kg/m²", 1) },
+    ...(s.attachment ? [{ id: s.field_segment_id, item: `Hisap per klem, ${num(s.attachment.count)} titik`, status: clampMark(s.attachment.uplift_n_per_attachment, s.attachment.uplift_capacity_n), got: val(s.attachment.uplift_n_per_attachment, "N"), limit: val(s.attachment.uplift_capacity_n, "N") },
+      { id: s.field_segment_id, item: "Geser per klem", status: clampMark(s.attachment.shear_n_per_attachment, s.attachment.shear_capacity_n), got: val(s.attachment.shear_n_per_attachment, "N"), limit: val(s.attachment.shear_capacity_n, "N") }] : []),
+    ...(s.ballast ? [{ id: s.field_segment_id, item: `Ballast perlu per blok, ${num(s.ballast.block_count)} blok`, status: s.ballast.status, got: val(s.ballast.required_kg_per_block, "kg", 1), limit: val(s.ballast.provided_kg_per_block, "kg", 1) }] : []),
+  ]) ?? [];
+  return (
+    <Section title="Angin per zona, klem dan ballast" end={<button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Tutup data" : "Isi data"}</button>}>
+      {open && <div className="rz-form">
+        <div><h3>Koefisien angin</h3>
+          <table className="rz-coef"><thead><tr><th scope="col">Zona</th>{FORCES.map(([f, l]) => <th key={f} scope="col">{l}</th>)}</tr></thead><tbody>
+            {ZONES.map(([k, l]) => <tr key={k}><th scope="row">{l}</th>{FORCES.map(([f, fl]) => <td key={f}><Cell label={`${l}, ${fl}`} value={z.coef[k]?.[f] == null ? "" : num(z.coef[k]![f]!, 2)} onCommit={(v) => { const x = v.trim() === "" ? null : Number(v.replace(",", ".")); if (x === null || (Number.isFinite(x) && x >= 0 && x <= 20)) set({ coef: { ...z.coef, [k]: { ...z.coef[k], [f]: x } } }); }} /></td>)}</tr>)}
+          </tbody></table>
+          {n("edgeM", "Lebar zona tepi", "m", 2, 0.1, 50)}{t("coefSource", "Sumber koefisien")}{t("windSource", "Sumber kecepatan angin")}
+          <p className="s2-note">Koefisien tekanan bersih, positif, dari ahli struktur menurut SNI 1727:2020. Kecepatan angin, tinggi dan eksposur ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p></div>
+        <div><h3>Klem dan atap</h3>{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{t("clampSource", "Sumber kapasitas klem")}{t("capacitySource", "Sumber kapasitas atap")}
+          <p className="s2-note">Satu klem per dudukan. Jumlahnya dari jarak dudukan. Kapasitas atap diisi di <button type="button" className="s2-link" onClick={() => go("survey")}>Survey</button>.</p>{t("engineer", "Ahli struktur")}{t("engineerNo", "Nomor registrasi")}</div>
+        <div><h3>Ballast, kalau dipakai</h3>{request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={1} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
+          {n("ballastKg", "Berat per blok", "kg", 1, 0.1, 5000)}<div className="s2-form-2">{n("friction", "Koefisien gesek", "", 2, 0.01, 1.5)}{n("safety", "Faktor aman", "", 2, 1, 5)}</div>{t("ballastSource", "Sumber data ballast")}
+          <div className="rz-three">{n("sds", "SDS", "g", 3, 0.001, 3)}{n("rp", "Rp", "", 2, 0.5, 12)}{n("ip", "Ip", "", 2, 1, 1.5)}</div>{t("seismicSource", "Sumber data gempa")}</div>
+      </div>}
+      {error && <p className="s2-note is-error" role="alert">{error} <button type="button" className="s2-link" onClick={() => setAgain((v) => v + 1)}>Coba lagi</button></p>}
+      {!answer && !error && <p className="s2-note">Menghitung.</p>}
+      {r && <>
+        {wind.length > 0 && <Table label="Tekanan angin per zona" rows={wind} rowKey={(x) => `${x.id}${x.zone}`} empty="" cols={[
+          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Zona", cell: (x) => ZONES.find(([k]) => k === x.zone)?.[1] }, { head: "Modul", right: true, cell: (x) => num(x.module_count) },
+          { head: "Hisap", right: true, cell: (x) => val(x.uplift_pa, "Pa") }, { head: "Tekan", right: true, cell: (x) => val(x.down_pa, "Pa") }, { head: "Geser", right: true, cell: (x) => val(x.shear_pa, "Pa") }]} />}
+        <Table label="Pemeriksaan per atap" rows={checks} rowKey={(x, i) => `${x.id}${i}`} empty="" cols={[
+          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Yang diperiksa", cell: (x) => x.item }, { head: "Hasil", right: true, cell: (x) => x.got }, { head: "Batas", right: true, cell: (x) => x.limit }, { head: "Status", cell: (x) => <CheckMark v={MARK[x.status]} /> }]} />
+        {notes.length > 0 && <ul className="rz-notes">{notes.map((s) => <li key={s}>{s}</li>)}</ul>}
+        <button type="button" className="s2-btn" onClick={() => download(`Kasus beban atap ${data.project?.name ?? ""}.csv`, answer!.load_cases_csv)}><Download size={14} aria-hidden="true" />Kasus beban untuk SAP2000 atau ETABS, CSV</button>
+      </>}
+    </Section>
+  );
+}

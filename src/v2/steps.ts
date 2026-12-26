@@ -4,7 +4,7 @@ export type ModuleId =
   | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report"
   | "components" | "settings" | "admin"
   // v2 only
-  | "location" | "string" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt";
+  | "location" | "string" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone";
 
 export type StepId = "lokasi" | "layout" | "listrik" | "hasil";
 export interface Tab { id: ModuleId; label: string }
@@ -18,6 +18,7 @@ export const STEPS: readonly Step[] = [
   ] },
   { id: "layout", label: "Layout", tabs: [
     { id: "layout", label: "Atap dan modul" },
+    { id: "drone", label: "Drone" },
     { id: "layout3d", label: "3D dan bayangan" },
     { id: "mounting", label: "Struktur dan mounting" },
     { id: "structure", label: "Beban struktur" },
@@ -57,7 +58,7 @@ export function nextStep(m: ModuleId): Step | null {
 }
 
 const TO_V1: Partial<Record<ModuleId, ModuleId>> = {
-  location: "calculator", string: "layout", sld: "cad", stringtest: "cad", asbuilt: "cad", energy: "report", calc: "report", proposal: "report", tools: "dashboard", electrical: "layout",
+  location: "calculator", string: "layout", sld: "cad", stringtest: "cad", asbuilt: "cad", drone: "layout", energy: "report", calc: "report", proposal: "report", tools: "dashboard", electrical: "layout",
 };
 const TO_V2: Partial<Record<ModuleId, ModuleId>> = {
   projects: "dashboard", electrical: "string", tray: "tools", breaker: "tools",
