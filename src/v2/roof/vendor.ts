@@ -18,7 +18,7 @@ function hash(s: string): string {
 }
 
 export interface VendorRow { code: string; description: string; unit: string; quantity: number }
-export interface VendorBom { vendor: string; geometryId: string; rows: VendorRow[] }
+export interface VendorBom { vendor: string; geometryId: string; rows: VendorRow[]; /** Estimate lines of the bill of quantities that stay beside the vendor's. */ keep?: string[] }
 export const vendorBomOf = (l: SavedLayout | null | undefined): VendorBom | null => {
   const b = (l?.settings as any)?.vendorBom;
   return b && typeof b.vendor === "string" && typeof b.geometryId === "string" && Array.isArray(b.rows) && b.rows.every((r: any) => r && typeof r.description === "string" && r.quantity >= 0) ? b : null;

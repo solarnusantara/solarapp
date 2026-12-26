@@ -103,7 +103,8 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
-  return vendorBomOf(layout) ? out.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") ? { ...l, replaced: true } : l)) : out;
+  const vendor = vendorBomOf(layout), keep = new Set(Array.isArray(vendor?.keep) ? vendor.keep : []);
+  return vendor ? out.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") && !keep.has(l.id) ? { ...l, replaced: true } : l)) : out;
 }
 
 /** Microinverters and what connects them; there is no DC cable, isolator or DC surge protection. */
