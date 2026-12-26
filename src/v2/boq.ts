@@ -6,6 +6,7 @@ import { num } from "./format";
 import { cableList } from "./cad/cables";
 import { BUILT_IN } from "./siteData";
 import { lightning } from "./lightning";
+import { joinList } from "./joins";
 import { FOUNDATIONS, groundTakeoff, takeoffOf } from "./ground";
 import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
@@ -57,6 +58,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (separate(d.site.dcIsolator)) add("sync-dc-isolator", "Electrical", "Isolator DC", `Ue ≥ ${num(s.stringVocColdV)} V${open(d.site.dcIsolator)}`, "unit", rows.length, "Diagram satu garis, QD");
     if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
+    for (const j of joinList(d, rows)) add(`sync-join-${j.inverter + 1}-${j.mppt}`, "Electrical", j.kind === "box" ? `Combiner box DC, ${num(j.strings)} masukan` : "Konektor Y, pasang", `${j.tag}. ${num(s.stringVocColdV)} V DC atau lebih, arus ${num(1.25 * j.iscA, 1)} A atau lebih`, j.kind === "box" ? "unit" : "set", j.kind === "box" ? 1 : j.strings - 1, `${j.label} MPPT ${j.mppt}`);
     const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
     // The cable to the service panel, once its length and size are known; several in parallel count one each.
     const known = main.filter((c) => c.lengthM !== null && c.sizeMm2 !== null);

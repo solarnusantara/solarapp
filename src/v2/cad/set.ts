@@ -21,6 +21,7 @@ import { unplaced } from "./place";
 import { cableList, trayLegs } from "./cables";
 import { spacingCheck } from "./spacing";
 import { lightning } from "../lightning";
+import { joinList, joinText } from "../joins";
 import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { mountingSheets } from "./mountingSheets";
@@ -206,12 +207,12 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       const mine = many ? rows.filter((r) => r.panel === k) : rows, base = many ? `EL-001-P${k + 1}` : "EL-001";
       for (let page = 0; page < Math.ceil(mine.length / PER_SHEET); page++) {
         const p = new Pen(), first = !page && !k;
-        drawSld(p, { rows: mine, prot, solution: s, strings, page, site: d.site, service, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
+        drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, service, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
         panes(p, TITLE.y);
         table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acIzA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`]]) });
         let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"));
         if (first && !many) y = arrayData(p, y);
-        y = notes(p, y, "Catatan", [`Huruf kode: W kabel, Q pemutus dan pemisah, F proteksi. Angka terakhir nomor inverter.`, `Kemampuan kabel AC ${num(s.acIzA)} A. ${layingText(s)}.`, ...feeder, ...(s.acCable.id !== s.acCableAuto.id ? [`Kabel AC tersimpan ${num(s.acCable.sizeMm2)} mm². Hasil hitungan untuk MCCB dan drop tegangan: ${num(s.acCableAuto.sizeMm2)} mm².`] : []), ...(strings.spare.length && first ? [`${strings.spare.length} modul belum tersambung ke string.`] : [])]);
+        y = notes(p, y, "Catatan", [`Huruf kode: W kabel, Q pemutus dan pemisah, F proteksi. Angka terakhir nomor inverter.`, `Kemampuan kabel AC ${num(s.acIzA)} A. ${layingText(s)}.`, ...feeder, ...(s.acCable.id !== s.acCableAuto.id ? [`Kabel AC tersimpan ${num(s.acCable.sizeMm2)} mm². Hasil hitungan untuk MCCB dan drop tegangan: ${num(s.acCableAuto.sizeMm2)} mm².`] : []), ...(strings.spare.length && first ? [`${strings.spare.length} modul belum tersambung ke string.`] : []), ...joinList(d, rows).filter((j) => mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).some((r) => r.index === j.inverter)).slice(0, 6).map((j) => `${joinText(j)}.`)]);
         if (first && !many && missing.length) notes(p, y, "Data yang belum ada", missing.map((m) => m.text));
         drafts.push({ id: `sld${many ? `-p${k + 1}` : ""}${page ? `-${page + 1}` : ""}`, no: page ? `${base}-${page + 1}` : base, title: many ? `Diagram satu garis ACDB-${k + 1}` : "Diagram satu garis", type: SCHEME, scale: null, missing: first && !many ? missing : [], pen: p });
       }

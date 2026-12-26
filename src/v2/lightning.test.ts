@@ -5,6 +5,7 @@ import { deriveDesign } from "./design";
 import { inverterRows, protection } from "./electrical";
 import { lightning } from "./lightning";
 import { starterLayout } from "./quickStart";
+import { currentStrings } from "./stringEdit";
 
 const lps = { lpsExists: "Ada", lpsClass: "III", lpsDown: 2, lpsLengthM: 20, lpsGap: "Udara" };
 const layout = (site: object) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp: 100, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };
@@ -43,4 +44,19 @@ describe("third inverter type", () => {
     expect(rows.reduce((a, r) => a + r.modules, 0)).toBe(d.modules);
     expect(designLines(d, three).find((x) => x.id === "sync-inv-3")!.quantity).toBe(1);
   });
+});
+
+describe("combiner boxes and Y connectors", () => {
+  const l = layout({}), auto = deriveDesign(l, null), list = currentStrings(auto, l);
+  const eight = list.slice(0, 8).map((x) => ({ ...x, inverter: 0, mppt: 1 }));
+  const cfg = (joins: object) => ({ ...l, electricalConfig: { inverterId: auto.solution!.inverter.id, inverterCount: auto.solution!.inverterCount, manualStrings: [...eight, ...list.slice(8)], stringJoins: joins } });
+  it("takes eight strings on one input, and puts the box on the SLD and in the BoQ", () => {
+    const plain = deriveDesign(cfg({}), null), x = cfg({ "0/1": "box" }), d = deriveDesign(x, null);
+    expect(inverterRows(plain)[0].mppt[0].check).toBe("error");
+    expect(inverterRows(d)[0].mppt[0].check).toBe("ok");
+    expect(text(x, "EL-001")).toContain("XC1 Combiner box, 8 string");
+    expect(designLines(d, x).find((q) => q.id === "sync-join-1-1")!.description).toBe("Combiner box DC, 8 masukan");
+    expect(inverterRows(d)[0].dcDropPct).toBeCloseTo(inverterRows(plain)[0].dcDropPct, 6);
+  });
+  it("counts one Y pair less than the strings", () => expect(designLines(deriveDesign(cfg({ "0/1": "y" }), null), cfg({ "0/1": "y" })).find((q) => q.id === "sync-join-1-1")!.quantity).toBe(7));
 });

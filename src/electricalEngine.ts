@@ -84,6 +84,8 @@ export interface ElectricalDesignConfig {
   inverterCount: number;
   secondaryInverterId?: string | null;
   secondaryInverterCount?: number;
+  /** MPPTs whose strings are joined before the inverter, keyed "inverter/mppt" with the inverter counted from 0. */
+  stringJoins?: Record<string, "y" | "box">;
   /** Third and further types. Absent for one or two. */
   otherInverters?: Array<{ id: string; count: number }>;
   moduleId?: string | null;
@@ -156,6 +158,7 @@ export interface ElectricalSolution {
   secondaryInverterCount: number;
   /** Third and further types, in the order of the units. */
   others?: Array<{ inverter: DesignableInverter; count: number }>;
+  joins?: ElectricalDesignConfig["stringJoins"];
   /** The type of every unit, by number. */
   units?: DesignableInverter[];
   inverterSummaryLabel: string;
@@ -666,7 +669,10 @@ export function solveElectricalDesign(
     };
   });
 
-  const overfull = stringGroups.filter((g, i) => g.stringCount > inputsAt(i));
+  // Joined strings reach the inverter on one input.
+  const joined = (i: number, mppt: number) => !!config.stringJoins?.[`${i}/${mppt}`];
+  const inputsUsed = stringGroups.map((g, i) => g.slots.filter((x) => !joined(i, x.mppt)).length + new Set(g.slots.filter((x) => joined(i, x.mppt)).map((x) => x.mppt)).size);
+  const overfull = stringGroups.filter((_, i) => inputsUsed[i] > inputsAt(i));
 
   // Compute Manhattan routing distances (mm -> m + vertical allowance)
   let totalDcDistM = 0;
@@ -756,7 +762,7 @@ export function solveElectricalDesign(
     detail: manual ? `${n(drawn.lost)} modul di string manual sudah tidak ada di layout, atau inverternya sudah diganti. Lengkapi di denah String.` : "Semua modulnya sudah diganti di layout, atau inverternya sudah diganti. String dibagi otomatis lagi.",
   });
   // Drawn by hand, one MPPT can get more strings than it has inputs while the inverter as a whole still has room.
-  const crowded = [...new Set((manual ?? []).filter((x) => manual!.filter((y) => y.inverter === x.inverter && y.mppt === x.mppt).length > Math.max(1, Math.round(unitOf(x.inverter).totalDcInputs / unitOf(x.inverter).mpptCount))).map((x) => `INV-${x.inverter + 1} MPPT ${x.mppt}`))];
+  const crowded = [...new Set((manual ?? []).filter((x) => !joined(x.inverter, x.mppt) && manual!.filter((y) => y.inverter === x.inverter && y.mppt === x.mppt).length > Math.max(1, Math.round(unitOf(x.inverter).totalDcInputs / unitOf(x.inverter).mpptCount))).map((x) => `INV-${x.inverter + 1} MPPT ${x.mppt}`))];
 
   // 1. Voc Cold check
   if (stringVocColdV <= maxDcVoltageV) {
@@ -794,7 +800,8 @@ export function solveElectricalDesign(
 
   // 3. String count vs Inverter DC Inputs
   const maxTotalInputs = totalDcInputsCount;
-  if (totalStrings <= maxTotalInputs && !overfull.length && !crowded.length) {
+  const usedInputs = inputsUsed.reduce((a, b) => a + b, 0);
+  if (usedInputs <= maxTotalInputs && !overfull.length && !crowded.length) {
     validations.push({
       id: "mppt-inputs",
       status: "pass",
@@ -806,9 +813,9 @@ export function solveElectricalDesign(
       id: "mppt-inputs",
       status: "fail",
       label: "Jumlah string melebihi input inverter",
-      detail: crowded.length && totalStrings <= maxTotalInputs && !overfull.length
+      detail: crowded.length && usedInputs <= maxTotalInputs && !overfull.length
         ? `${crowded.slice(0, 4).join(", ")} mendapat lebih banyak string daripada inputnya. Pindahkan ke MPPT lain.`
-        : totalStrings > maxTotalInputs
+        : usedInputs > maxTotalInputs
         ? `${totalStrings} string, tersedia ${maxTotalInputs} input. Tambah unit inverter atau panjangkan string.`
         : `${overfull.map((g) => `${g.inverterLabel} ${g.stringCount} string`).join(", ")}, melebihi ${inputsAt(overfull[0].inverterIndex)} input per unit. Tambah unit inverter atau panjangkan string.`,
     });
@@ -902,6 +909,7 @@ export function solveElectricalDesign(
     secondaryInverterCount,
     others,
     units,
+    joins: config.stringJoins,
     inverterSummaryLabel,
     totalMpptCount,
     totalDcInputsCount,

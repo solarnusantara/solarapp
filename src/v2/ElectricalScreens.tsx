@@ -20,6 +20,7 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
+import JoinPanel from "./JoinPanel";
 import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
 import { lightning } from "./lightning";
@@ -205,6 +206,7 @@ export function StringScreen({ data, go }: Props) {
             ]} />
           <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
+        <JoinPanel data={data} row={row} rows={rows} />
         <EngineReport id={s.manualStrings ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
       </Screen>
     </div>

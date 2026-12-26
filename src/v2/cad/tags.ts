@@ -5,6 +5,7 @@ import { num } from "../format";
 import { esc } from "../print";
 import { toCsv, type CableList } from "./cables";
 import { tag } from "./sld";
+import { joinList, joinText } from "../joins";
 
 export interface Tag { tag: string; /** What it is, or which way the cable goes. */ text: string; kind: "device" | "cable"; /** A cable is marked at both ends. */ copies: number }
 
@@ -21,6 +22,7 @@ export function tagList(d: StudioDesign, rows: InverterRow[], list: CableList): 
     device(`FD${n}`, `SPD DC ${r.label}`);
     device(`QA${n}`, `MCCB ${num(p.mccbA)} A, ${r.label}`);
   }
+  for (const j of joinList(d, rows)) device(j.tag, joinText(j).slice(j.tag.length + 1));
   s.acPanels.forEach((_, k) => {
     const first = rows.find((r) => r.panel === k);
     if (!first) return;
