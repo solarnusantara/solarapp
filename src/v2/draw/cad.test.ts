@@ -102,8 +102,8 @@ describe("A46 A51 gaya teks dan ukuran", () => {
   const dim: Obj = { id: "d", layer: "0", t: "dim", mode: "aligned", a: { x: 0, y: 0 }, b: { x: 5250, y: 0 }, at: { x: 0, y: -600 }, style: "u" };
   it("tinggi gaya teks berlaku untuk semua catatan", () => {
     const w = { ...empty(), drawStyles: { t: { id: "t", name: "Catatan", kind: "text" as const, h: 5 } } };
-    expect(textHeight({ h: 2.5, style: "t" }, w)).toBe(5);
-    expect(textHeight({ h: 2.5, style: "hilang" }, w)).toBe(2.5);
+    expect(textHeight({ h: 2.5, style: "t" }, w, 100)).toBe(5);
+    expect(textHeight({ h: 2.5, style: "hilang" }, w, 100)).toBe(2.5);
   });
   it("presisi dan satuan dari gaya, angka yang digeser tetap dimensi CAD", () => {
     const w = { ...withObjs(dim), drawStyles: { u: { id: "u", name: "Meter", kind: "dim" as const, h: 3, dp: 2, unit: "m" as const, tick: "panah" as const } } };

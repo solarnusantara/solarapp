@@ -16,7 +16,8 @@ export type Tick = "miring" | "panah" | "titik";
 export type Unit = "mm" | "m";
 /** Line type and width of one object; without them it takes those of its layer. `z` above 0 lies on top, below 0 underneath. */
 /** `color` is an AutoCAD colour number of its own; without it the layer's. `part` marks a piece of the symbol being edited. */
-interface Base { id: string; layer: string; line?: LineType; weight?: number; color?: number; z?: number; part?: Extract<Obj, { t: "insert" }> }
+/** `src` marks what was fetched from OpenStreetMap, which the site sheet must attribute; `name` is what the map calls it. */
+interface Base { id: string; layer: string; src?: "osm"; name?: string; line?: LineType; weight?: number; color?: number; z?: number; part?: Extract<Obj, { t: "insert" }> }
 export type Obj = Base & (
   /** `bulge` per side, as DXF keeps it: tan of a quarter of the arc, positive counter-clockwise. `width` in mm of roof. */
   | { t: "line"; pts: Pt[]; closed?: boolean; bulge?: number[]; width?: number }

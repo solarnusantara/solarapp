@@ -18,6 +18,11 @@ import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
 import { Pen, dimension, textW, wrapText, type View } from "./pen";
 import { around8, place, type Room } from "./plan";
+import { boxesOf } from "./sheetCheck";
+import { emitCad } from "./emitCad";
+import { extentOf } from "../draw/emit";
+import type { Obj } from "../draw/model";
+import { ATTRIBUTION, siteAround, type SiteKind } from "../siteMap";
 
 export interface MoreSheet { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen }
 export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; project: Project | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[]; turn: number; energy: boolean; /** Numbers of the sheets already in the set, to say what the hand-over file really holds. */ drawn?: string[] }
@@ -51,14 +56,26 @@ const cornersOf = (m: Plan["modules"][number]) => corners(m);
 // Site and key plan -------------------------------------------------------------------------------
 function siteSheet({ design: d, plan, project, turn }: MoreInput): MoreSheet {
   const outlines = plan.blocks.filter((b) => b.outline.length > 2).map((b) => b.outline);
-  const every = [...(plan.site ?? []), ...outlines.flat(), ...plan.modules.flatMap(cornersOf), ...plan.pins];
+  const own = [...(plan.site ?? []), ...outlines.flat(), ...plan.modules.flatMap(cornersOf), ...plan.pins];
+  // Streets and neighbours are drawn round the site, cut off where they stop saying anything about it.
+  const near = own.length ? siteAround(plan.surroundings ?? [], boxAround(own)) : [];
+  const shapes = plan.draw ? { ...plan.draw, drawObjects: Object.fromEntries(near.map((a) => [a.o.id, a.o])) } : null;
+  const reach = shapes ? extentOf(shapes) : null;
+  const every = [...own, ...(reach ? [reach, { x: reach.x + reach.w, y: reach.y + reach.h }] : [])];
   const view = fit(every, { x: FRAME.x0 + 14, y: FRAME.y0 + 14, w: STRIP_X - FRAME.x0 - 40, h: TITLE.y - 45 }), p = new Pen(view);
+  if (shapes) emitCad(p, shapes);
   if (plan.site) p.mLine("BATAS_AREA", plan.site, true);
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
   for (const o of outlines) p.mLine("SEGMEN", o, true);
   plan.blocks.forEach((b) => p.text(p.X(b.x + b.w / 2), p.Y(b.y + b.h / 2) + 1.2, `Array ${b.name}`, { h: 3, a: "m", b: true, clear: true }));
-  for (const q of [...plan.inverters, ...plan.panels]) { p.box("INVERTER", p.X(q.x) - 1.2, p.Y(q.y) - 0.8, 2.4, 1.6, "#fff"); p.text(p.X(q.x) + 2, p.Y(q.y) + 0.8, q.label, { h: 2, clear: true }); }
-  const used: Array<{ x: number; y: number }> = [...plan.inverters, ...plan.panels].map((q) => ({ x: p.X(q.x), y: p.Y(q.y) }));
+  // Labels of things that stand close together step down until each has its own line.
+  const used: Array<{ x: number; y: number }> = [];
+  for (const q of [...plan.inverters, ...plan.panels]) {
+    const x = p.X(q.x); let y = p.Y(q.y);
+    p.box("INVERTER", x - 1.2, y - 0.8, 2.4, 1.6, "#fff");
+    while (used.some((u) => Math.abs(u.x - x) < 14 && Math.abs(u.y - y) < 3)) y += 3.2;
+    used.push({ x, y }); p.text(x + 2, y + 0.8, q.label, { h: 2, clear: true });
+  }
   for (const q of plan.pins) {
     const x = p.X(q.x); let y = p.Y(q.y);
     p.circle("INVERTER", x, y, 1.4, "#fff");
@@ -66,13 +83,25 @@ function siteSheet({ design: d, plan, project, turn }: MoreInput): MoreSheet {
     used.push({ x, y });
     p.text(x + 2.4, y + 0.8, q.note ? `${q.tag} ${q.note}` : q.tag, { h: 2.2, b: true, clear: true, w: 45 });
   }
+  // Each name once, on the longest stretch of what carries it, and only where no other lettering stands.
+  const reachOf = (o: Obj) => (o.t === "line" ? o.pts.reduce<{ d: number; x: number; y: number }>((best, q, i) => { const d = i ? Math.hypot(q.x - o.pts[i - 1].x, q.y - o.pts[i - 1].y) : 0; return d > best.d ? { d, x: (q.x + o.pts[i - 1].x) / 2, y: (q.y + o.pts[i - 1].y) / 2 } : best; }, { d: 0, x: o.pts[0].x, y: o.pts[0].y }) : o.t === "circle" ? { d: 0, x: o.c.x, y: o.c.y - o.r } : null);
+  const named = new Set<string>(), room = boxesOf(p.ents, textW);
+  for (const { o, at } of near.flatMap(({ o }) => { const at = o.name ? reachOf(o) : null; return at ? [{ o, at }] : []; }).sort((a, b) => b.at.d - a.at.d)) {
+    if (named.has(o.name!)) continue;
+    const x = p.X(at.x), y = p.Y(at.y) - 0.8, half = textW(o.name!, 2) / 2, box = { x0: x - half, x1: x + half, y0: y - 1.6, y1: y + 0.5 };
+    if (box.x0 < FRAME.x0 + 2 || box.x1 > STRIP_X - 4 || box.y0 < FRAME.y0 + 2 || box.y1 > TITLE.y - 12 || room.some((r) => box.x0 < r.x1 && box.x1 > r.x0 && box.y0 < r.y1 && box.y1 > r.y0)) continue;
+    named.add(o.name!); room.push({ ...box, t: o.name! });
+    p.text(x, y, o.name!, { h: 2, a: "m", clear: true });
+  }
+  const fetched = near.some((a) => a.o.src === "osm"), has = (kind: SiteKind) => near.some((a) => a.kind === kind);
+  if (fetched) p.text(STRIP_X - 4, TITLE.y - 4, ATTRIBUTION, { h: 2, a: "e" });
   panes(p, TITLE.y); scaleBar(p, FRAME.x0 + 6, TITLE.y - 4, view.scale); north(p, FRAME.x1 - 13, 27, turn);
-  let y = legend(p, 40, [...(plan.site ? [{ l: "BATAS_AREA" as const, t: "Batas lokasi" }] : []), { l: "SEGMEN", t: "Tepi atap atau area array" }, { l: "PV_MODUL", as: "box", t: "Modul surya" }, ...(plan.inverters.length + plan.panels.length ? [{ l: "INVERTER" as const, as: "box" as const, t: "Inverter dan panel" }] : []), ...(plan.pins.length ? [{ l: "INVERTER" as const, as: "ring" as const, t: "Titik yang ditandai, lihat daftar" }] : [])]);
+  let y = legend(p, 40, [...(plan.site ? [{ l: "BATAS_AREA" as const, t: "Batas lokasi" }] : []), { l: "SEGMEN", t: "Tepi atap atau area array" }, { l: "PV_MODUL", as: "box", t: "Modul surya" }, ...(plan.inverters.length + plan.panels.length ? [{ l: "INVERTER" as const, as: "box" as const, t: "Inverter dan panel" }] : []), ...(plan.pins.length ? [{ l: "INVERTER" as const, as: "ring" as const, t: "Titik yang ditandai, lihat daftar" }] : []), ...(has("road") ? [{ l: "GAMBAR_SUMBU" as const, t: "Jalan" }] : []), ...(has("building") ? [{ l: "GAMBAR_PUTUS" as const, t: "Gedung sekitar" }] : []), ...(has("access") ? [{ l: "GAMBAR" as const, as: "ring" as const, t: "Akses atau gerbang" }] : [])]);
   if (plan.pins.length) y = table(p, STRIP_X, y, 102, { title: "Titik di lokasi", widths: [0.2, 0.8], head: ["Tanda", "Keterangan"], rows: plan.pins.slice(0, 18).map((q) => [q.tag, q.note ? `${PIN_KINDS[q.kind].label}, ${q.note}` : PIN_KINDS[q.kind].label]) }) + 5;
-  notes(p, y, "Lokasi", [project?.name ?? "Nama proyek belum diisi", ...(d.address ? [d.address] : []), ...(d.coords ? [`Koordinat ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : ["Koordinat belum diisi."])]);
-  const missing: Gap[] = [...(d.coords ? [] : [{ text: "Lokasi proyek", to: "location" as const }]), ...(plan.pins.some((q) => q.kind === "access") ? [] : [{ text: "Letak akses naik ke atap", to: "cad" as const }]), ...(plan.site || outlines.length ? [] : [{ text: "Garis tepi atap atau batas lokasi", to: "layout" as const }]),
+  notes(p, y, "Lokasi", [project?.name ?? "Nama proyek belum diisi", ...(d.address ? [d.address] : []), ...(d.coords ? [`Koordinat ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : ["Koordinat belum diisi."]), ...(fetched ? [`Jalan dan gedung sebagian dari ${ATTRIBUTION}. Posisinya perlu dicek di lapangan.`] : [])]);
+  const missing: Gap[] = [...(d.coords ? [] : [{ text: "Lokasi proyek", to: "location" as const }]), ...(has("access") || plan.pins.some((q) => q.kind === "access") ? [] : [{ text: "Letak akses naik ke atap", to: "cad" as const }]), ...(plan.site || outlines.length ? [] : [{ text: "Garis tepi atap atau batas lokasi", to: "layout" as const }]),
     // Streets and equipment are only on the plan once somebody marked them.
-    ...(plan.pins.some((q) => q.kind === "road") ? [] : [{ text: "Jalan di sekitar lokasi (tandai dengan tanda Jalan)", to: "cad" as const }]),
+    ...(has("road") || plan.pins.some((q) => q.kind === "road") ? [] : [{ text: "Jalan di sekitar lokasi (ambil atau gambar di panel lembar ini)", to: "cad" as const }]),
     ...(plan.inverters.length || plan.pins.some((q) => q.kind === "lvmdp") ? [] : [{ text: "Letak inverter dan panel", to: "cad" as const }])];
   return { id: "site", no: "GN-003", title: "Denah lokasi dan denah kunci", type: "Denah", scale: view.scale, missing, pen: p };
 }
