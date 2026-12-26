@@ -1,5 +1,6 @@
 import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
+import { roofPlanes } from "./pv/roofPlanes";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
@@ -479,6 +480,8 @@ export default function PVLayout3D({
     if (mode === "auto") {
       if (system === "Ground-mounted") {
         mode = "terrain";
+      } else if (roofPlanes(saved as any, false).length) {
+        mode = "roof-segments"; // The drawing says how every plane slopes: build exactly those.
       } else if (projectId?.includes("mas-silueta") || visibleSegments.length >= 6) {
         mode = "roof-multi-3"; // Automatic multi-bay warehouse detection
       } else if (visibleSegments.length >= 2) {
@@ -671,9 +674,10 @@ export default function PVLayout3D({
       return ((a * (1 - fv) + b * fv) - demMin) / demRange * Math.min(4, demRange);
     };
 
+    const planes = roofPlanes(saved as any, system === "Ground-mounted");
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
     const wingBoxes: Wing[] = mode === "roof-segments"
-      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg))
+      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg, planes.find((p) => p.id === String(s.id))))
       : [];
     const findWingAt = (x: number, z: number, segmentId?: unknown) => wingFor(wingBoxes, segmentId, x, z);
 

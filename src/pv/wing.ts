@@ -1,12 +1,13 @@
 // One roof segment as a building part in 3D: a single slope that runs the way the segment faces.
 // The energy is calculated with one tilt and one azimuth per segment, so a ridge here would show modules facing a way nobody calculated.
 import * as THREE from "three";
+import type { RoofPlane } from "./roofPlanes";
 
-export interface Wing { id: string; cx: number; cz: number; w: number; h: number; pitch: number; /** Downhill, on the map: x to the right, z down. */ dx: number; dz: number }
+export interface Wing { id: string; cx: number; cz: number; w: number; h: number; pitch: number; /** Downhill, on the map: x to the right, z down. */ dx: number; dz: number; /** From the centre down to the eave, m, when the roof plane says where that is. */ reach?: number }
 const RAD = Math.PI / 180;
 
 /** `centre` is the map point, in mm, that becomes 0,0 in the model. `pitchDeg` replaces the tilt of the segment. */
-export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: number, pitchDeg?: number | null): Wing {
+export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: number, pitchDeg?: number | null, plane?: RoofPlane): Wing {
   const xs = seg.polygon.map((p: any) => Number(p.x) || 0), ys = seg.polygon.map((p: any) => Number(p.y) || 0);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const a = ((Number(seg.azimuth) || 0) + northDeg) * RAD, tilt = pitchDeg || Number(seg.tilt) || 0;
@@ -14,12 +15,13 @@ export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: num
     id: String(seg.id), cx: ((x0 + x1) / 2 - centre.x) / 1000, cz: ((y0 + y1) / 2 - centre.y) / 1000,
     w: Math.max(2, (x1 - x0) / 1000 + 1.2), h: Math.max(2, (y1 - y0) / 1000 + 1.2),
     pitch: Math.max(0, Math.min(60, tilt)) * RAD, dx: Math.sin(a), dz: -Math.cos(a),
+    ...(plane && { reach: (((x0 + x1) / 2) * plane.ux + ((y0 + y1) / 2) * plane.uy - plane.eave) / 1000 }),
   };
 }
 
-/** Height of the roof above the top of the wall; zero at the lowest corner. */
+/** Height of the roof above the top of the wall; zero at the eave, or at the lowest corner of a part with no plane. */
 export function wingRise(w: Wing, x: number, z: number): number {
-  const reach = (Math.abs(w.dx) * w.w + Math.abs(w.dz) * w.h) / 2;
+  const reach = w.reach ?? (Math.abs(w.dx) * w.w + Math.abs(w.dz) * w.h) / 2;
   return Math.max(0, Math.tan(w.pitch) * (reach - (x - w.cx) * w.dx - (z - w.cz) * w.dz));
 }
 
