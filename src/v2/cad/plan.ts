@@ -13,7 +13,13 @@ interface Area { x: number; y: number; w: number; h: number }
 /** Grey, not a hue: which inverter a module belongs to is also in its string number. */
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
-const extent = (plan: Plan, kind: PlanKind) => (kind === "layout" && plan.site ? around([plan.view, ...plan.site.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]) : plan.view);
+/** Which placed things belong on which plan. */
+const PINNED: Partial<Record<PlanKind, string[]>> = { cable: ["lvmdp", "meter", "trafo", "isolator"], earth: ["electrode", "airTerminal", "downLead"] };
+const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
+function extent(plan: Plan, kind: PlanKind) {
+  const more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)];
+  return more.length ? around([plan.view, ...more.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]) : plan.view;
+}
 
 export function planView(plan: Plan, kind: PlanKind, area: Area, scale?: number): View {
   const v = extent(plan, kind), s = scale ?? fitScale(v, area);
@@ -46,11 +52,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   // And the number on the height dimension keeps its place.
   { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
-  if (units) equipment(p, [...plan.inverters, ...plan.panels], taken, crowded ? 1.8 : 2.5);
+  const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
+  if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
+  if (units) equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
-    // The number stands at the longer leg, where equipment does not cover it.
-    const [a, b, z] = c.points.map(p.at), t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
-    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(z.y - b.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: b.x + 1, y: b.y + (z.y - b.y) * f - 1.2 }));
+    // The number stands at the longest leg, where equipment does not cover it.
+    const pts = c.points.map(p.at), long = pts.slice(1).reduce((best, q, i) => (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) > Math.hypot(pts[best + 1].x - pts[best].x, pts[best + 1].y - pts[best].y) ? i : best), 0), a = pts[long], b = pts[long + 1], t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;
+    const w = textW(t, 2.2), flat = Math.abs(b.x - a.x) > Math.abs(b.y - a.y), at = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9].map((f) => (flat ? { x: a.x + (b.x - a.x) * f - w / 2, y: a.y - 3.6 } : { x: a.x + (b.x - a.x) * f + 1, y: a.y + (b.y - a.y) * f - 1.2 }));
     const spot = at.find((q) => free({ ...q, w, h: 2.6 }, taken)) ?? at[0];
     taken.push({ ...spot, w, h: 2.6 });
     p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });

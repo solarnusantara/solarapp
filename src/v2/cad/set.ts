@@ -16,6 +16,8 @@ import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, ta
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
+import { cableList, trayLegs } from "./cables";
+import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
@@ -243,6 +245,12 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   }
   const load = loadTable(d, layout);
   planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes, missing: gap.approval });
+
+  const list = cableList(d, rows);
+  drafts.push(...moreSheets({ design: d, layout, project, plan, rows, list, legs: trayLegs(d, layout, list), turn, energy: !!given.energy }));
+  // Numbers stay in their series; the list reads in order.
+  const rank = ["GN", "PV", "EL", "SG", "TS", "ST", "BQ", "DOC"];
+  drafts.sort((a, b) => rank.indexOf(a.no.split("-")[0]) - rank.indexOf(b.no.split("-")[0]));
 
   // The cover comes first and lists what follows, so it is made last.
   const cover = new Pen(), mark = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos" } as Record<string, string>;

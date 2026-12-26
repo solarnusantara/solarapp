@@ -1,0 +1,38 @@
+// Which label or warning sign goes where, and the order for switching off.
+import type { SavedLayout } from "../../engine/layoutStore";
+import type { StudioDesign } from "../design";
+import { signTextOf } from "../docsData";
+import type { Plan } from "../drawings";
+import type { InverterRow } from "../electrical";
+import type { NamedPin } from "../pins";
+import { toCsv, type CableList, type TrayLeg } from "./cables";
+
+type Pt = { x: number; y: number };
+export interface SignInput { design: StudioDesign; layout: SavedLayout | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[] }
+export interface Sign { id: string; text: string; where: string; at: Array<Pt | null>; count: number }
+/** Proposed wording, not taken from a standard that was checked; whoever signs the drawing confirms it. */
+export const SIGN_NOTE = "Susunan kata adalah usulan. Pastikan dengan PUIL, pemilik jaringan dan pemilik gedung sebelum dicetak.";
+export function signList({ design: d, layout, plan, rows, list, legs }: SignInput): Sign[] {
+  const s = d.solution;
+  if (!s) return [];
+  const pin = (k: NamedPin["kind"]) => plan.pins.filter((q) => q.kind === k), inverters = plan.inverters.map((i) => ({ x: i.x, y: i.y })), panels = plan.panels.map((q) => ({ x: q.x, y: q.y }));
+  const at = (l: Array<Pt>, n: number): Array<Pt | null> => (l.length ? l : Array(n).fill(null));
+  const sign = (id: string, text: string, where: string, places: Array<Pt | null>, count = places.length): Sign => ({ id, text: signTextOf(layout, id) ?? text, where, at: places, count });
+  return [
+    sign("dc", "BAHAYA TEGANGAN DC. Tetap bertegangan walaupun inverter dimatikan.", "Di tiap inverter, sisi masukan DC", at(inverters, rows.length), rows.length),
+    sign("dctray", "KABEL DC SURYA. Jangan diputus saat berbeban.", "Di tiap ruas tray yang berisi kabel DC", legs.filter((t) => t.dc > 0).map((t) => ({ x: (t.a.x + t.b.x) / 2, y: (t.a.y + t.b.y) / 2 }))),
+    sign("isolator", "PEMISAH DC PV. Posisi ON dan OFF.", "Di tiap pemisah DC", at(inverters, rows.length), rows.length),
+    sign("acdb", "PANEL AC PLTS. Bertegangan dari dua sumber.", "Di pintu ACDB", at(panels, s.acPanels.length)),
+    sign("main", "PERHATIAN: ADA SUMBER PLTS. Matikan pemutus PLTS sebelum bekerja di panel ini.", "Di LVMDP", at(pin("lvmdp"), 1)),
+    sign("meter", "INSTALASI INI DILENGKAPI PLTS.", "Di meter PLN", at(pin("meter"), 1)),
+    sign("access", "ADA PLTS DI ATAP. Lihat denah dan urutan pemutusan.", "Di akses naik ke atap", at(pin("access"), 1)),
+    sign("cable", "Nomor kabel sesuai jadwal", "Di kedua ujung tiap kabel", [], 2 * list.cables.length),
+    sign("strings", "Nomor string", "Di kedua konektor ujung tiap string", [], 2 * list.strings.length),
+  ].filter((x) => x.count > 0);
+}
+export const signCsv = (signs: Sign[]): string => toCsv([["No", "Tulisan", "Letak", "Jumlah"], ...signs.map((x, i) => [String(i + 1), x.text, x.where, String(x.count)])]);
+/** Order for making the installation safe, in the tags of the single line diagram. */
+export const shutdownSteps = (rows: InverterRow[], panels: number): string[] => [
+  `Buka incomer ${panels > 1 ? "tiap ACDB" : "QA0 di ACDB"}.`, `Buka MCCB ${rows.length > 1 ? `QA1 sampai QA${rows.length}` : "QA1"}.`, `Putar pemisah DC ${rows.length > 1 ? `QD1 sampai QD${rows.length}` : "QD1"} ke OFF.`,
+  "Tunggu kapasitor inverter kosong sesuai manual pabrik, lalu uji bebas tegangan.", "Kabel dan modul di atap masih bertegangan selama terkena cahaya.",
+];

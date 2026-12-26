@@ -1,5 +1,7 @@
 // Drawing sheets made from the design: paper scale and DXF. All geometry is in millimetres on the roof.
 import { around, spin, type TurnedBox } from "../pv/turned";
+import { cablePath } from "../pv/cableRoute";
+import { firstPin, type NamedPin } from "./pins";
 import { grow, outlineOf, radiusOf, type Shaped } from "../pv/shape";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
@@ -31,8 +33,12 @@ export interface Plan {
   panels: Array<{ x: number; y: number; label: string; units: number[] }>;
   /** Safety line, washing pipe and cable tray. */
   kit: RoofLine[];
-  /** AC cables along the roof axes, the way their length is counted. */
+  /** AC cables along their route, the way their length is counted. */
   cables: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
+  /** Things placed by hand, and the routes from the AC panel to the main panel and to the earth electrode. */
+  pins: NamedPin[];
+  mainRoute: Array<{ x: number; y: number }> | null;
+  earthRoute: Array<{ x: number; y: number }> | null;
   /** One bonding point at the start of every rail. */
   bonds: Array<{ x: number; y: number }>;
   /** Posts of a ground system, once their spacing is known. */
@@ -89,12 +95,13 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   // Where nobody placed the equipment this is the proposal of the solver, and the sheets say so.
   const inverters = s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
   const panels = s ? s.acPanels.map((q, i) => ({ x: q.x, y: q.y, label: s.acPanels.length > 1 ? `ACDB-${i + 1}` : "ACDB", units: q.units })) : [];
-  const cables = inverters.flatMap((i, k) => { const q = panels.find((x) => x.units.includes(k)); return q ? [{ label: i.label, points: [{ x: i.x, y: i.y }, { x: q.x, y: i.y }, { x: q.x, y: q.y }] }] : []; });
+  const cables = inverters.flatMap((i, k) => { const q = panels.find((x) => x.units.includes(k)); return q ? [{ label: i.label, points: cablePath(i, q, s!.trays).pts }] : []; });
+  const pins = d.pins ?? [], run = (kind: "lvmdp" | "electrode") => { const to = firstPin(pins, kind); return to && panels.length === 1 ? cablePath(panels[0], to, s?.trays ?? []).pts : null; };
   const kit = roofLinesOf(layout);
   const spots = [...inverters, ...panels, ...kit.flatMap((l) => l.points)].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
-  return { site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {

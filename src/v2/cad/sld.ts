@@ -36,6 +36,9 @@ const cores = (p: Pen, x: number, y: number, n: string) => { p.line("SIMBOL", [x
 
 const X0 = 24, X1 = 296, BUS = 150, PE_BAR = 179;
 export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service }: SldInput) {
+  const tray = site.trayWmm && site.trayHmm ? `tray ${num(site.trayWmm)}×${num(site.trayHmm)}` : "tray belum diukur", out = site.outsideTray ? `${site.outsideTray.toLowerCase().replace("pvc", "PVC").replace("dalam ", "")}${site.conduit ? ` ${site.conduit}` : ""}` : "sisanya belum dipilih";
+  // What each cable is and what it lies in.
+  const laid = (type: string) => `${type}, ${tray}; ${out}`;
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
   const inc = prot[rows[0].index], dcPeak = `${num(s.stringVocColdV, 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
@@ -45,7 +48,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`);
     p.line("KABEL_DC", [x, 28], [x, 49]);
     cores(p, x, 33, `2 × ${r.strings}`);
-    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`);
+    say(38, `WD${n}`, `${mm2(s.stringCable.sizeMm2)} mm² Cu, ±${num(r.dcLengthM, 0)} m`, `${shown.length > 4 ? "" : "Voc "}${dcPeak}, Isc ${num(m.isc, 1)} A`, laid("H1Z2Z2-K"));
     if (fused) { SYMBOL.fuse(p, x, 45); p.text(x - 2.4, 45.5, fused, { a: "e", h: 1.6 }); }
     SYMBOL.isolator(p, x, 54, known(site.dcIsolator));
     say(53, `QD${n} isolator DC${where(site.dcIsolator)}`, `Ue ≥ ${dcPeak}`);
@@ -58,7 +61,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     // The frame of the inverter goes to the PE bar with its feeder.
     p.line("PE", [x - 7, 90], [x - 10, 90], [x - 10, PE_BAR]);
     cores(p, x, 99, r.threePhase ? "3 + N" : "1 + N");
-    say(106, `WA${n}`, `${mm2(s.acCable.sizeMm2)} mm² ${s.acCable.material} + PE ${mm2(peSizeMm2(s.acCable.sizeMm2))}`, `L ${r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 0)} m`}, ΔV ${r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`}`);
+    say(106, `WA${n}`, `${mm2(s.acCable.sizeMm2)} mm² ${s.acCable.material} + PE ${mm2(peSizeMm2(s.acCable.sizeMm2))}`, `L ${r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 0)} m`}, ΔV ${r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`}`, laid(s.acCable.material === "Cu" ? "NYY" : "NA2XY"));
     SYMBOL.breaker(p, x, 136);
     say(134.5, `QA${n} MCCB ${num(pr.mccbA)} A`, icu);
     p.line("KABEL_AC", [x, 141], [x, BUS]);
@@ -96,6 +99,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   p.box(main, c + 14, y - 8, 26, 16); p.text(c + 27, y - 0.6, "LVMDP", { h: 2.2, a: "m", b: true }); p.text(c + 27, y + 3, site.lvmdpMainA ? `utama ${num(site.lvmdpMainA)} A` : "eksisting", { a: "m" }); if (site.lvmdpBusA) p.text(c + 27, y + 6, `busbar ${num(site.lvmdpBusA)} A`, { a: "m" });
   p.line(main, [c + 27, y + 8], [c + 27, y + 12]); p.line(main, [c + 26, y + 10.4], [c + 27, y + 12], [c + 28, y + 10.4]); p.text(c + 29.5, y + 12, "Beban eksisting");
   dash(c + 40, c + 55); SYMBOL.meter(p, c + 60, y, known(site.meter)); p.text(c + 60, y - 7, "Advanced meter PLN", { a: "m" }); if (site.meter) p.text(c + 60, y + 8, site.meter, { a: "m", w: 30 });
+  if (site.exportKw !== undefined) p.text(c + 60, y + 11, site.exportKw ? `Ekspor maks ${num(site.exportKw, site.exportKw % 1 ? 1 : 0)} kW` : "Tanpa ekspor", { a: "m", b: true, w: 30 });
   dash(c + 65, c + 84.7); SYMBOL.transformer(p, c + 91, y, trafo); p.text(c + 91, y + 8, site.trafoKva ? `Trafo ${num(site.trafoKva)} kVA${site.trafoUkPct ? `, uk ${num(site.trafoUkPct, 2)}%` : ""}` : "Trafo, kVA belum ada", { a: "m" });
   dash(c + 97.3, c + 112); p.line("SIMBOL", [c + 112, y - 6], [c + 112, y + 6]); p.text(c + 113, y - 7, "Jaringan PLN", { a: "m", b: true });
 }

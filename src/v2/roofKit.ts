@@ -169,7 +169,7 @@ export function kitLines(d: StudioDesign, layout: SavedLayout | null): KitLine[]
     add("tank", "O&M", "Tangki air", "Volume perlu data", "unit", k.tanks ?? ASSUMED.tanks, k.tanks === null ? "Asumsi, jumlah belum diisi" : "Perlengkapan atap");
     add("pump", "O&M", "Pompa air", "Head dan debit perlu data", "unit", k.pumps ?? ASSUMED.pumps, k.pumps === null ? "Asumsi, jumlah belum diisi" : "Perlengkapan atap");
   }
-  if (tray.length) add("tray", "Cable Tray", `Tray kabel ${num(k.trayMm ?? ASSUMED.trayMm)} mm`, k.trayMm ? "Bahan dan tutup perlu data" : "Lebar asumsi, bahan dan tutup perlu data", "m", metres(tray) + (k.trayDropM ?? 0), `${drawn(tray)}${k.trayDropM ? `, ditambah ${num(k.trayDropM, 1)} m turun di dinding` : ", belum termasuk turun di dinding"}`);
+  if (tray.length) add("tray", "Cable Tray", d.site.trayWmm && d.site.trayHmm ? `Tray kabel ${num(d.site.trayWmm)} × ${num(d.site.trayHmm)} mm` : `Tray kabel ${num(d.site.trayWmm ?? k.trayMm ?? ASSUMED.trayMm)} mm`, d.site.trayWmm ?? k.trayMm ? "Bahan dan tutup perlu data" : "Lebar asumsi, bahan dan tutup perlu data", "m", metres(tray) + (k.trayDropM ?? 0), `${drawn(tray)}${k.trayDropM ? `, ditambah ${num(k.trayDropM, 1)} m turun di dinding` : ", belum termasuk turun di dinding"}`);
   const units = d.solution ? d.solution.inverterCount + d.solution.secondaryInverterCount : 0;
   // Frames stood under the inverters on the roofs that were built, so that is the assumption once a project plans its equipment.
   const frame = k.inverterMount === "frame" || (k.inverterMount === null && lines.length > 0);
