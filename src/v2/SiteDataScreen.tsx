@@ -67,7 +67,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   return (
     <Screen label="Data lapangan" side={side}>
       <Title sub="Data yang hanya bisa datang dari lokasi, PLN, datasheet atau ahli struktur. Yang kosong tidak ditebak." end={<Status tone={done === fields.length ? "ok" : "warn"}>{done} dari {fields.length} isian</Status>}>Data lapangan</Title>
-      <div ref={page}>
+      <div ref={page} className="s2-site">
         {groups.map((g) => { const wait = waiting(g.fields.map((f) => f.key)); return (
           <Section key={g.id} title={g.title} end={<span className="s2-note">Dari {g.from}</span>}>
             <div className="s2-form-3">{g.fields.map((f) => <div key={f.key} data-key={f.key}>{input(f)}{f.hint && <small className="s2-sub">{f.hint}</small>}</div>)}</div>

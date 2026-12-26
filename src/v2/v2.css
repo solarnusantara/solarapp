@@ -530,3 +530,4 @@ img.s2-avatar{display:block;object-fit:cover}
 .s2-gap:hover{background:var(--panel-hover)}.s2-gap span{flex:1}.s2-gap svg{flex:none;margin-top:2px}.s2-gap svg:last-child{opacity:0;transform:translateX(-4px);transition:opacity .12s,transform .12s}.s2-gap:hover svg:last-child,.s2-gap:focus-visible svg:last-child{opacity:1;transform:none}
 .s2-marks{display:flex;flex-direction:column;gap:2px}.s2-marks span{display:flex;gap:6px;align-items:center}
 @media(prefers-reduced-motion:reduce){.s2-gap,.s2-gap svg:last-child{transition:none}}
+.s2-site{display:flex;flex-direction:column;gap:28px}

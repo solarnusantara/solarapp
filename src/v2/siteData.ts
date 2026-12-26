@@ -32,28 +32,28 @@ export const GROUPS: Group[] = [
     { key: "iscKa", label: "Arus hubung singkat dari PLN", kind: "number", unit: "kA", digits: 1, min: 0.1, max: 300, hint: "Boleh kosong. Kalau kosong, dihitung dari daya dan impedansi trafo." },
     { key: "mvPoint", label: "Titik sambung 20 kV dan nomor surat PLN", kind: "text", when: (c) => c.many },
     { key: "trafoPlace", label: "Letak trafo yang disetujui", kind: "text", when: (c) => c.many }] },
-  { id: "panel", title: "Panel induk dan meter", from: "Survey lapangan", fields: [
+  { id: "panel", title: "Panel induk dan meter", from: "survey lapangan", fields: [
     { key: "lvmdpMainA", label: "Pemutus utama LVMDP", kind: "number", unit: "A", min: 6, max: 10000, when: one },
     { key: "lvmdpBusA", label: "Kemampuan busbar LVMDP", kind: "number", unit: "A", min: 6, max: 10000, when: one },
     { key: "lvmdpM", label: "Panjang kabel ACDB ke LVMDP", kind: "number", unit: "m", digits: 1, min: 1, max: 5000, when: one, hint: "Sepanjang jalurnya, termasuk naik dan turun." },
     { key: "meter", label: "Meter", kind: "choice", options: ["Langsung, 1 fase", "Langsung, 3 fase", "Lewat trafo arus (CT)", "Tegangan menengah (CT dan PT)"] },
     { key: "earthing", label: "Sistem pembumian", kind: "choice", options: ["TN-C-S", "TN-S", "TT", "IT"] }] },
-  { id: "inverter", title: "Inverter", from: "Datasheet dan setelan pabrik", fields: [
+  { id: "inverter", title: "Inverter", from: "datasheet dan setelan pabrik", fields: [
     { key: "dcIsolator", label: "Isolator DC", kind: "choice", options: [BUILT_IN, SEPARATE] },
     { key: "dcSpd", label: "SPD DC", kind: "choice", options: [`${BUILT_IN}, tipe II`, `${BUILT_IN}, tipe I+II`, `${SEPARATE}, tipe II`, `${SEPARATE}, tipe I+II`] },
     { key: "uvV", label: "Batas tegangan bawah", kind: "number", unit: "V", digits: 1, min: 50, max: 1000 }, { key: "ovV", label: "Batas tegangan atas", kind: "number", unit: "V", digits: 1, min: 50, max: 1500 },
     { key: "ufHz", label: "Batas frekuensi bawah", kind: "number", unit: "Hz", digits: 2, min: 40, max: 50 }, { key: "ofHz", label: "Batas frekuensi atas", kind: "number", unit: "Hz", digits: 2, min: 50, max: 60 },
     { key: "docInverter", label: "Datasheet dan sertifikat anti-islanding", kind: "text", hint: "Nama berkas atau nomor sertifikat yang dilampirkan." }] },
-  { id: "route", title: "Jalur kabel dan pembumian", from: "Survey lapangan", fields: [
+  { id: "route", title: "Jalur kabel dan pembumian", from: "survey lapangan", fields: [
     { key: "dropRoute", label: "Jalur turun dari atap", kind: "text" }, { key: "trayWmm", label: "Lebar tray", kind: "number", unit: "mm", min: 25, max: 2000 }, { key: "trayHmm", label: "Tinggi tray", kind: "number", unit: "mm", min: 15, max: 500 },
     { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] }] },
-  { id: "roof", title: "Rangka", from: "Survey dan ahli struktur", fields: [
+  { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [
     { key: "purlinDir", label: "Arah gording atap", kind: "choice", options: [PURLIN.across, PURLIN.along], when: roof },
     { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof },
     { key: "frame", label: "Profil rangka", kind: "text", when: (c) => c.ground }, { key: "foundation", label: "Ukuran fondasi dan nomor uji tanah", kind: "text", when: (c) => c.ground }] },
-  { id: "approval", title: "Persetujuan struktur", from: "Ahli struktur berlisensi", fields: [
+  { id: "approval", title: "Persetujuan struktur", from: "ahli struktur berlisensi", fields: [
     { key: "approvedBy", label: "Nama", kind: "text" }, { key: "approvedNo", label: "Nomor lisensi", kind: "text" }, { key: "approvedAt", label: "Tanggal", kind: "date" }, { key: "approvedDoc", label: "Nomor surat atau laporan", kind: "text" }] },
-  { id: "study", title: "Kajian yang diminta PLN", from: "Konsultan atau PLN", fields: [
+  { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
 ];
