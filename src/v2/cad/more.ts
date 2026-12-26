@@ -13,7 +13,7 @@ import { num } from "../format";
 import { PIN_KINDS } from "../pins";
 import type { Gap } from "../siteData";
 import type { SheetTable } from "../sheets";
-import { SIGN_NOTE, UNPROPOSED, shutdownSteps, signList, signWording, microShutdown } from "./signs";
+import { SIGN_NOTE, shutdownSteps, signList, signWording, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { gridSheets } from "./gridSheets";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table, FULL_W, sheetScale } from "./frame";
@@ -260,7 +260,6 @@ function signSheets(c: MoreInput): MoreSheet[] {
   const unplaced = signs.filter((x) => x.at.some((q) => !q)).map((x) => x.where);
   if (unplaced.length) notes(p, y, "Letak belum ada di denah", unplaced);
   const missing: Gap[] = (["lvmdp", "meter", "access"] as const).filter((k) => !plan.pins.some((q) => q.kind === k)).map((k) => ({ text: `Letak ${PIN_KINDS[k].label} di denah`, to: "cad" }));
-  for (const x of signs) if (!x.text) missing.push({ text: `Tulisan ${UNPROPOSED[x.id]} (isi di panel lembar ini)`, to: "cad" });
   return [{ id: "signs", no: "SG-001", title: "Label dan rambu peringatan", type: "Gambar tata letak", scale: view.scale, missing, pen: p }];
 }
 
