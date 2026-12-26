@@ -13,7 +13,7 @@ export const LABEL_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}body{ma
 .l{padding:3mm 4mm 3mm 5mm;display:grid;grid-template-columns:1fr auto 24mm;column-gap:2mm;align-content:center;align-items:center;overflow:hidden}.l svg{grid-column:3;grid-row:1/4;width:24mm;height:24mm}.l b{font-size:19pt;line-height:1}.l i{font:700 20pt/1 Arial;width:9mm;height:9mm;display:grid;place-items:center;border:.6mm solid #000;border-radius:50%}.l i.plus{background:#000;color:#fff}.l span{grid-column:1/3;font-size:8pt;line-height:1.2;margin-top:1.2mm}.l small{grid-column:1/3;font-size:6.5pt;margin-top:.8mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`;
 /** `link`: the address that opens one string, for the QR code. */
 export function labelsHtml(rows: Result[], project: string, link: (name: string) => string): string {
-  const all = rows.flatMap((r) => { const qr = qrSvg(link(r.name)); return (["+", "−"] as const).map((s) => `<div class="l"><b>${esc(r.name)}</b><i class="${s === "+" ? "plus" : ""}">${s}</i><span>INV-${r.inverter + 1} ${esc(r.site)}, ${r.modules} modul${r.vocStc ? `, Voc ${num(r.vocStc, 0)} V` : ""}</span><small>${esc(project)}</small>${qr}</div>`); });
+  const all = rows.flatMap((r) => { const qr = qrSvg(link(r.key)); return (["+", "−"] as const).map((s) => `<div class="l"><b>${esc(r.name)}</b><i class="${s === "+" ? "plus" : ""}">${s}</i><span>INV-${r.inverter + 1} ${esc(r.site)}, ${r.modules} modul${r.vocStc ? `, Voc ${num(r.vocStc, 0)} V` : ""}</span><small>${esc(project)}</small>${qr}</div>`); });
   const pages: string[] = [];
   for (let i = 0; i < all.length; i += 24) pages.push(`<div class="p">${all.slice(i, i + 24).join("")}</div>`);
   return pages.join("");

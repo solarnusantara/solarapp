@@ -33,7 +33,7 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   const { design: d, layout, session } = data, site = siteOf(layout), set = useDrawings(data), page = useRef<HTMLDivElement>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const rows = useMemo(() => inverterRows(d), [d]), p = useMemo(() => protection(d, rows, 0), [d, rows]), many = (d.solution?.acPanels.length ?? 1) > 1;
-  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
+  const groups = groupsFor({ ground: d.ground, many, cls: capacityClass(d.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe }), fields = groups.flatMap((g) => g.fields).filter((f) => f.key !== "iscKa"), done = fields.filter((f) => filled(site, f.key)).length;
   useEffect(() => {
     if (!wanted) return;
     const at = page.current?.querySelector<HTMLElement>(`[data-key="${wanted}"]`); wanted = null;

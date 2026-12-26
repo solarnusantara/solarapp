@@ -75,7 +75,7 @@ export interface DeckFacts {
 export function deckFacts({ project, design: d, energy: e, report, deck, tariffIdr, usedShare, tariffGroup, supply, starter }: DeckInput): DeckFacts {
   const s = d.solution, client = project.client_name?.trim() || project.name, kind = KIND[d.ground ? "Ground-mounted" : project.type === "Carport" ? "Carport" : "Rooftop"];
   const place = deck.place || project.city?.trim() || "", tariff = deck.tariff || tariffGroup.trim(), kwp = kw(d.dcKwp);
-  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0]].filter(([n, p]) => n > 0 && p > 0) : [];
+  const inverters = s ? [[s.inverterCount, s.inverter.ratedPowerKw], [s.secondaryInverterCount, s.secondaryInverter?.ratedPowerKw ?? 0], ...(s.others ?? []).map((o) => [o.count, o.inverter.ratedPowerKw])].filter(([n, p]) => n > 0 && p > 0) : [];
   const split = inverters.reduce((n, [c]) => n + c, 0) > 1 ? ` (${inverters.map(([n, p]) => (n > 1 ? `${n} x ${kw(p)}` : kw(p))).join(" + ")} kW)` : "";
   const strings = s?.totalStrings ?? 0, per = s?.chosenModulesPerString ?? 0;
   const tilts = [...new Set(d.planes.map((p) => p.tilt).filter(isNum))];

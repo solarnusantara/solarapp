@@ -34,7 +34,7 @@ describe("strings on the roof", () => {
   it("joins roof planes only with what is left over", () => {
     for (const r of rows) expect(s.strings.filter((x) => x.inverter === r.index && x.mixed).length).toBeLessThanOrEqual(1);
   });
-  const of = (n: number, mppt: number): PvString => ({ name: `${n}`, inverter: 0, mppt, at: Array(n).fill(0), mixed: false, short: false });
+  const of = (n: number, mppt: number): PvString => ({ name: `${n}`, key: `${n}`, seq: 1, inverter: 0, mppt, at: Array(n).fill(0), mixed: false, short: false });
   it("writes unequal strings as they are", () => expect(stringsText([of(14, 1), of(14, 1), of(6, 2)])).toBe("2 × 14 + 1 × 6"));
   it("finds a short string beside a long one on the same MPPT only", () => {
     expect(unequal([of(14, 1), of(6, 1)]).map((x) => x.name)).toEqual(["6"]);

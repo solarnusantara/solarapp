@@ -34,7 +34,7 @@ export default function IssueForm({ data, go, set, openSheet, fixed, appendix, d
   const [status, setStatus] = useState<IssueStatus>(fixed ?? "review"), [code, setCode] = useState(""), [reason, setReason] = useState(""), [auto, setAuto] = useState(true);
   const [force, setForce] = useState(false), [why, setWhy] = useState(""), [busy, setBusy] = useState(false), [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const plan = useMemo(() => planIssue(set.sheets, all, status), [set, status, all.length]);
-  const blockers = GATED.has(status) ? blockersOf(set, comments.all, design.solution?.validations ?? []) : null, lines = blockers ? blockerLines(blockers) : [];
+  const blockers = GATED.has(status) ? blockersOf(set, comments.all, design.solution?.validations ?? design.micro?.checks ?? []) : null, lines = blockers ? blockerLines(blockers) : [];
   const stopped = lines.length > 0 && !(force && why.trim() && mayOverride(user.role)), next = codeFor(all, status, code);
   const nothing = !plan.changed.length && !appendix, taken = all.some((i) => i.code === next);
   const running = useRef(false);

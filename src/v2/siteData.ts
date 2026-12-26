@@ -4,13 +4,15 @@ import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
 import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
+import { LPS_GROUP, type LightningSite } from "./lightning";
+import { MLPE_GROUPS, type MlpeSite } from "./mlpeSite";
 
-export interface SiteData extends MountSite {
+export interface SiteData extends MountSite, LightningSite, MlpeSite {
   trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
   dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
-  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number;
+  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number; earthRods?: number;
   purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
@@ -24,7 +26,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
-export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string }
+export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string; /** Optimisers or microinverters, once chosen. */ mlpe?: string }
 export interface Group { id: string; title: string; from: string; fields: Field[] }
 const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
 export const GROUPS: Group[] = [
@@ -59,6 +61,7 @@ export const GROUPS: Group[] = [
     { key: "acOdMm", label: "Diameter luar kabel AC", kind: "number", unit: "mm", digits: 1, min: 4, max: 150, hint: "Hanya kalau merek yang dibeli berbeda." },
     { key: "peOdMm", label: "Diameter luar kabel PE", kind: "number", unit: "mm", digits: 1, min: 2, max: 60 }] },
   { id: "earth", title: "Elektroda bumi", from: "pengukuran dan perancang", fields: [
+    { key: "earthRods", label: "Jumlah elektroda bumi", kind: "number", digits: 0, min: 1, max: 500, hint: "Dari perancang pembumian, kalau titiknya belum ditandai di Gambar." },
     { key: "earthMm2", label: "Penampang penghantar ke elektroda", kind: "number", unit: "mm²", digits: 1, min: 1.5, max: 300 },
     { key: "earthOhm", label: "Tahanan bumi hasil ukur", kind: "number", unit: "Ω", digits: 2, min: 0, max: 1000 }] },
   { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [
@@ -70,6 +73,8 @@ export const GROUPS: Group[] = [
   { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+  LPS_GROUP,
+  ...MLPE_GROUPS,
   ...MOUNT_GROUPS,
 ];
 export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);

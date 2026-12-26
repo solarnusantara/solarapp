@@ -23,7 +23,7 @@ function route(d: StudioDesign): StringRun[] {
   d.segments.forEach((g, i) => { for (let k = 0; k < g.modules; k++) block.push(i); });
   const modules = d.panels.map((p, i) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rot: p.rot, inverter: s.panelClusterMap.get(p.id) ?? 0, side: s.panelSideMap.get(p.id) ?? 0, block: block[i] ?? 0 }));
   const rows = s.stringGroups.map((g, index) => ({ index, slots: g.slots }));
-  const plan = stringPlan(modules, rows as any, s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id));
+  const plan = stringPlan(modules, rows as any, s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id), d.stringOpts);
   const extra = d.site.dcExtraM ?? DC_EXTRA_M;
   return plan.strings.flatMap((x): StringRun[] => {
     const pin = s.inverterPins[x.inverter];

@@ -30,7 +30,8 @@ export function mountingParts(d: StudioDesign, layout: SavedLayout | null, t: Ta
   const lines = roofLinesOf(layout), tray = lines.filter((l) => l.kind === "tray");
   if (tray.length) {
     const kit = roofKitOf(layout), drop = kit.trayDropM ?? 0, run = tray.reduce((n, l) => n + lengthM(l), 0);
-    add("tray-support", "Cable Tray", "Penyangga tray", s.traySource ?? "", "pcs", s.traySpanM ? tray.reduce((n, l) => n + pointsAlong(l, s.traySpanM!), 0) + Math.ceil(drop / s.traySpanM) : null, s.traySpanM ? `Tiap paling jauh ${num(s.traySpanM, 2)} m, di ujung dan belokan` : "Isi jarak penyangga di Data lapangan");
+    const joints = s.trayLenM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayLenM! - 1e-9) - 1), 0) : 0, extra = joints * (s.traySpliceExtra ?? 0);
+    add("tray-support", "Cable Tray", "Penyangga tray", s.traySource ?? "", "pcs", s.traySpanM ? tray.reduce((n, l) => n + pointsAlong(l, s.traySpanM!), 0) + Math.ceil(drop / s.traySpanM) + extra : null, s.traySpanM ? `Tiap paling jauh ${num(s.traySpanM, 2)} m, di ujung dan belokan${extra ? `, ditambah ${num(extra)} di sambungan` : ""}` : "Isi jarak penyangga di Data lapangan");
     add("tray-splice", "Cable Tray", "Pelat sambung tray, pasang", "", "set", s.trayLenM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayLenM! - 1e-9) - 1), 0) : null, s.trayLenM ? `Batang ${num(s.trayLenM, 2)} m, ${num(run, 1)} m jalur` : "Isi panjang batang tray di Data lapangan");
     add("tray-expand", "Cable Tray", "Sambungan muai tray", "", "set", s.trayRunM ? tray.reduce((n, l) => n + Math.max(0, Math.ceil(lengthM(l) / s.trayRunM! - 1e-9) - 1), 0) : null, s.trayRunM ? `Tiap paling jauh ${num(s.trayRunM, 1)} m` : "Isi batas tray menerus di Data lapangan");
   }

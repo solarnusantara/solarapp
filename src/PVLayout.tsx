@@ -845,6 +845,9 @@ export default function PVLayout({
         inverterCount: saved.electricalConfig.inverterCount || 1,
         secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
         secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
+        ...(saved.electricalConfig.stringJoins ? { stringJoins: saved.electricalConfig.stringJoins } : {}),
+        ...(saved.electricalConfig.joinOutM ? { joinOutM: saved.electricalConfig.joinOutM } : {}),
+        ...(saved.electricalConfig.otherInverters ? { otherInverters: saved.electricalConfig.otherInverters } : {}),
         stringCableId: saved.electricalConfig.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
         acCableId: saved.electricalConfig.acCableId || "",
         manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
@@ -3244,11 +3247,11 @@ export default function PVLayout({
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
           side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
-            <><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} />
+            <>
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
               onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
-              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /></>
+              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} /></>
           ) : activeSegment && (
             <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             <SegmentInspector

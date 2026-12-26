@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { designLines } from "./boq";
+import { cableList } from "./cad/cables";
+import { drawingSet } from "./cad/set";
+import { tagList } from "./cad/tags";
+import { deriveDesign } from "./design";
+import { inverterRows, protection } from "./electrical";
+import { starterLayout } from "./quickStart";
+
+const layout = (site: object, kwp = 100) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };
+const sheets = (l: any) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!;
+const words = (l: any, no: string) => sheets(l).sheets.find((s) => s.no === no)?.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join(" ") ?? "";
+const opt = { mlpe: "Optimiser", optPer: 2, optInVmax: 125, optInImax: 20, optInPmax: 1300, optOutImax: 18, optStringV: 750, optMin: 4, optMax: 30, optStringPmax: 20000, optModel: "Uji O2" };
+const micro = { mlpe: "Mikroinverter", microPer: 2, microInVmax: 65, microInImax: 25, microInPmax: 700, microW: 1000, microA: 4.35, microVac: 230, microBranchMax: 5, microTrunkMm2: 4, microGrid: "3 fasa" };
+
+describe("optimisers", () => {
+  it("does not show the plain Voc and MPPT checks as passed", () => {
+    for (const site of [{ mlpe: "Optimiser" }, opt]) {
+      const s = deriveDesign(layout(site), null).solution!, ids = s.validations.map((v) => v.id);
+      expect(ids).not.toContain("voc-cold"); expect(ids).not.toContain("vmp-mppt");
+      expect(s.validations.find((v) => v.id === "opt-voltage")!.status).toBe("warn");
+      expect(s.overallStatus).not.toBe("pass");
+    }
+  });
+  it("names what is missing and invents no drop or count", () => {
+    const l = layout({ mlpe: "Optimiser" }), d = deriveDesign(l, null);
+    expect(d.solution!.validations.find((v) => v.id === "opt-module")!.detail).toContain("datasheet optimiser");
+    expect(designLines(d, l).find((x) => x.id === "sync-optimiser")!.quantity).toBeNull();
+    expect(cableList(d).cables.find((c) => c.kind === "dc")!.dropPct).toBeNull();
+    expect(Number.isNaN(inverterRows(d)[0].dcDropPct)).toBe(true);
+  });
+  it("counts them, marks them, and follows on the diagram, cables, labels and BoQ", () => {
+    const l = layout(opt), d = deriveDesign(l, null), rows = inverterRows(d), list = cableList(d, rows);
+    const n = d.solution!.stringGroups.flatMap((g) => g.slots).reduce((a, x) => a + Math.ceil(x.modules / 2), 0);
+    expect(designLines(d, l).find((x) => x.id === "sync-optimiser")!.quantity).toBe(n);
+    expect(tagList(d, rows, list).filter((t) => t.tag.startsWith("OP")).length).toBe(n);
+    expect(list.cables.find((c) => c.kind === "dc")!.currentA).toBe(18);
+    expect(words(l, "EL-001")).toContain("optimiser 1:2");
+    expect(words(l, "PV-002")).toContain("Satu optimiser tiap 2 modul");
+    expect(protection(d, rows, 0)!.dc[1].value).toBe(d.solution!.inverter.maxDcVoltageV);
+    expect(d.solution!.validations.find((v) => v.id === "opt-module")!.status).toBe("pass");
+    expect(deriveDesign(layout({ ...opt, optInVmax: 60 }), null).solution!.validations.find((v) => v.id === "opt-module")!.status).toBe("fail");
+  });
+});
+
+describe("microinverters", () => {
+  it("replaces strings with AC branches on every output", () => {
+    const panel = { mdpPin: { x: 0, y: 0 } }, l = { ...layout(micro), electricalConfig: panel }, d = deriveDesign(l, null), m = d.micro!;
+    expect(d.solution).toBeNull();
+    expect(m.units.reduce((a, u) => a + u.modules.length, 0)).toBe(d.modules);
+    expect(m.branches.every((b) => b.units.length <= 5 && b.breakerA !== null)).toBe(true);
+    expect(m.checks.every((c) => c.status === "pass")).toBe(true);
+    const ids = designLines(d, l).map((x) => x.id), list = cableList(d);
+    expect(ids).toContain("sync-micro"); expect(ids).not.toContain("sync-dc-cable"); expect(ids).not.toContain("sync-dc-isolator");
+    expect(list.cables.filter((c) => c.kind === "dc")).toEqual([]);
+    expect(list.cables.filter((c) => c.tag.startsWith("WA")).length).toBe(m.branches.length);
+    expect(tagList(d, [], list).map((t) => t.tag)).toEqual(expect.arrayContaining(["MI1", "QB1", "ACDB", "WA1"]));
+    expect(words(l, "EL-001")).toContain("WT1 trunk");
+    expect(words(l, "PV-002")).toContain("QB1");
+    expect(sheets(l).blocked.map((b) => b.no)).not.toContain("EL-001");
+  });
+  it("says what is missing and who gives it, and draws nothing made up", () => {
+    const l = layout({ mlpe: "Mikroinverter" }), d = deriveDesign(l, null), m = d.micro!;
+    expect(m.units).toEqual([]);
+    expect(m.checks.every((c) => c.status === "warn")).toBe(true);
+    expect(m.missing.some((g) => g.text.includes("datasheet mikroinverter"))).toBe(true);
+    expect(designLines(d, l).find((x) => x.id === "sync-micro")!.quantity).toBeNull();
+    expect(words(l, "EL-001")).toContain("Tidak ada string DC");
+  });
+  it("works for a plant of thousands of modules", () => {
+    const l = layout(micro, 2000);
+    expect(deriveDesign(l, null).micro!.branches.length).toBeGreaterThan(100);
+    expect(sheets(l).sheets.length).toBeGreaterThan(10);
+  }, 30000);
+});

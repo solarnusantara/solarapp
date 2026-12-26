@@ -2,7 +2,7 @@
 import type { LayoutSession } from "../../collab/session";
 import { NumberField } from "../LayoutFrame";
 import { TextField } from "../SurveyScreen";
-import { Row, Section } from "../ui";
+import { Fold, Row } from "../ui";
 import { num } from "../format";
 import { ZONE_LABEL, ballastPlan, type Zone } from "./ballast";
 import { LADDER_TYPES, climbM, ladderOf, laddersOf, putLadder } from "./ladder";
@@ -18,7 +18,7 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
   const climb = climbM(layout);
   return (
     <>
-      <Section title="Periksa jalur dan tepi">
+      <Fold title="Periksa jalur dan tepi" alert={found.length > 0} state={found.length ? `${found.length} dilanggar` : Object.keys(r).some((k) => k !== "source") ? "Sesuai" : "Belum diisi"}>
         <div className="s2-form-2">
           {rule("edgeM", "Modul dari tepi atap", "m", 20)}
           {rule("pathM", "Lebar jalur", "m", 10)}
@@ -31,8 +31,8 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
         <p className="s2-note">Isi dari konsultan K3 atau asuransi. Belum ditemukan aturan Indonesia untuk jalur di atap, jadi tidak ada angka bawaan.</p>
         {found.map((f) => <p key={f.code} className="s2-note is-warn" role="status">{f.text}</p>)}
         {!found.length && Object.keys(r).some((k) => k !== "source") && <p className="s2-note">Tidak ada yang melanggar angka di atas.</p>}
-      </Section>
-      {!ground && <Section title="Pemberat (atap datar)">
+      </Fold>
+      {!ground && <Fold title="Pemberat (atap datar)" state={plan ? (plan.blocks === null ? "Belum lengkap" : `${num(plan.blocks)} blok`) : "Belum diisi"}>
         <div className="s2-form-2">
           {(Object.keys(ZONE_LABEL) as Zone[]).filter((k) => z.edgeM || k === "interior").map((k) => (
             <NumberField key={k} label={z.edgeM ? `Blok per alas, ${ZONE_LABEL[k].toLowerCase()}` : "Blok per alas"} unit="blok" min={0} max={40} value={b?.per?.[k] ?? NaN}
@@ -43,8 +43,8 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
         <TextField label="Alas pelindung membran" value={b?.pad ?? ""} onCommit={(v) => put("ballast", { pad: v })} />
         {plan ? <><Row label="Alas" value={num(plan.bases.length)} /><Row label="Blok" value={plan.blocks === null ? "belum lengkap" : num(plan.blocks)} />{plan.missing.map((m) => <p key={m} className="s2-note is-warn">{m}.</p>)}<p className="s2-note">Masuk BoQ. Denahnya di Gambar, lembar PV-008.</p></>
           : <p className="s2-note">Isi jumlah blok dari ahli struktur. Posisi alas mengikuti dudukan di Struktur dan mounting.</p>}
-      </Section>}
-      <Section title="Tangga akses">
+      </Fold>}
+      <Fold title="Tangga akses" state={ladders.length ? `${ladders.length} di denah` : "Belum ada"}>
         <label className="s2-field">Jenis<select className="s2-input" value={l.type ?? ""} onChange={(e) => put("ladder", { type: e.target.value || undefined })}><option value="">Belum dipilih</option>{Object.entries(LADDER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <div className="s2-form-2">
           <NumberField label="Tinggi naik" unit="m" digits={2} min={0.5} max={100} value={l.heightM ?? climb ?? NaN} onCommit={(v) => put("ladder", { heightM: v })} onClear={() => put("ladder", { heightM: undefined })} />
@@ -55,7 +55,7 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
         <Row label="Tangga di denah" value={num(ladders.length)} />
         <p className="s2-note">Klik kanan di dekat tepi atap, lalu Taruh tangga di sini. Geser atau hapus di Gambar, bagian titik di denah.</p>
         {ladders.length > 0 && <button type="button" className="s2-link" onClick={() => void session?.patch((d) => { const sitePins = { ...d.sitePins }; delete sitePins[ladders[ladders.length - 1].id]; return { ...d, sitePins }; })}>Hapus tangga terakhir</button>}
-      </Section>
+      </Fold>
     </>
   );
 }

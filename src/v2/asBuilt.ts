@@ -53,7 +53,7 @@ export function freeze(d: StudioDesign, layout: SavedLayout | null, strings: PvS
   return {
     other: otherOf(layout),
     module: d.module && d.moduleChosen ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`,
-    inverter: s ? [[s.inverterCount, s.inverter] as const, [s.secondaryInverterCount, s.secondaryInverter] as const].flatMap(([n, i]) => (i && n > 0 ? [`${num(n)} × ${i.manufacturer} ${i.model}`] : [])).join(" + ") : "",
+    inverter: s ? [[s.inverterCount, s.inverter] as const, [s.secondaryInverterCount, s.secondaryInverter] as const, ...(s.others ?? []).map((o) => [o.count, o.inverter] as const)].flatMap(([n, i]) => (i && n > 0 ? [`${num(n)} × ${i.manufacturer} ${i.model}`] : [])).join(" + ") : "",
     stringCable: s ? cable(s.stringCable) : "", acCable: s ? cable(s.acCable) : "",
     roofs: Object.fromEntries((layout?.segments ?? []).map((g) => [g.id, {
       name: g.name, tilt: deg(g.tilt), azimuth: deg(g.azimuth), outline: g.polygon.flatMap((p) => [R(p.x), R(p.y)]), modules: g.panels.flatMap((p) => [R(p.x), R(p.y), R(p.w), R(p.h), R((p.rot ?? 0) * 10) / 10]),

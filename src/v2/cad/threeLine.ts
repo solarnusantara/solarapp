@@ -5,6 +5,7 @@ import type { ElectricalSolution } from "../../electricalEngine";
 import { num } from "../format";
 import type { SiteData } from "../siteData";
 import type { Layer, Pen } from "./pen";
+import { lightning } from "../lightning";
 import { SYMBOL, tag } from "./sld";
 
 /** Branches drawn on the sheet of one panel. The others are wired the same way and are listed in EL-001. */
@@ -25,7 +26,7 @@ export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, s
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3.2, q, { h: 1.8, w, b: !k }));
     // Two poles in, every phase out: the terminals of this inverter type.
     p.line("KABEL_DC", [x + 4, 20], [x + 4, 34]); p.line("KABEL_DC", [x + 14, 20], [x + 14, 34]); p.text(x + 4, 18, "DC+", { h: 1.8, a: "m" }); p.text(x + 14, 18, "DC-", { h: 1.8, a: "m" });
-    say(22, `${num(r.strings)} string`, `Voc ${num(s.stringVocColdV, 0)} V`);
+    say(22, `${num(r.strings)} string`, s.optimiser ? `maks ${num(s.inverter.maxDcVoltageV, 0)} V` : `Voc ${num(s.stringVocColdV, 0)} V`);
     p.box("SIMBOL", x - 5, 34, peX - x + 10, 20); p.line("SIMBOL", [x - 5, 54], [peX + 5, 34]); p.text(x, 40, "=", { h: 3, a: "m" }); p.text(peX, 51, three ? "3~" : "1~", { h: 2.5, a: "m" });
     say(39, r.label, r.inverter.model, `${num(r.inverter.ratedPowerKw, r.inverter.ratedPowerKw % 1 ? 1 : 0)} kW, Iac ${num(r.ibA, 1)} A`);
     names.forEach((n, k) => {
@@ -65,5 +66,5 @@ export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, s
     joint(p, u, busY(k)); p.line("KABEL_AC", [u, busY(k)], [u, y - 6]); if (k < phases) SYMBOL.fuse(p, u, y - 2); else p.line("KABEL_AC", [u, y - 6], [u, y + 2]); p.line("SIMBOL", [u, y + 2], [u, y + 5]); SYMBOL.spd(p, u, y + 8); p.line("PE", [u, y + 11], [u, y + 16]); p.text(u + 2.4, y + 9, n, { h: 1.6 });
   });
   const end = sx + (names.length - 1) * 12 + 10; p.line("PE", [sx, peY + 30], [end, peY + 30], [end, peY]); joint(p, end, peY);
-  p.text(end + 3, peY + 13, "FA1 SPD AC tipe II", { b: true }); p.text(end + 3, peY + 16.4, `Uc ${num(inc.spdUc)} V`); p.text(end + 3, peY + 19.8, "Fuse fase menurut datasheet SPD");
+  p.text(end + 3, peY + 13, `FA1 SPD AC tipe ${lightning(site).spd}`, { b: true }); p.text(end + 3, peY + 16.4, `Uc ${num(inc.spdUc)} V`); p.text(end + 3, peY + 19.8, "Fuse fase menurut datasheet SPD");
 }

@@ -43,12 +43,12 @@ export function siteNames(strings: PvString[]): Map<string, string> {
 export function projectStrings(d: StudioDesign, layout: SavedLayout | null): PvString[] {
   const s = d.solution, plan = s && planOf(d, layout);
   if (!s || !plan) return [];
-  return stringPlan(plan.modules, inverterRows(d), s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id)).strings;
+  return stringPlan(plan.modules, inverterRows(d), s.chosenModulesPerString, s.manualStrings, d.panels.map((p) => p.id), d.stringOpts).strings;
 }
 
 export type State = "todo" | "ok" | "check" | "fail";
 export interface Result {
-  name: string; site: string; inverter: number; mppt: number; modules: number; r: Reading;
+  name: string; key: string; site: string; inverter: number; mppt: number; modules: number; r: Reading;
   /** null: this module is not chosen, so there is no datasheet to go by. */ vocStc: number | null; iscStc: number | null;
   vocExp: number | null; iscExp: number | null; vocDev: number | null; iscDev: number | null; /** What the two were compared with. */ vocBy: "datasheet" | "peers" | null; iscBy: "datasheet" | "peers" | null;
   state: State; notes: string[];
@@ -60,7 +60,7 @@ export const isMeasured = (r: Reading) => has(r.voc) || has(r.isc) || r.ins !== 
 
 export function evaluate(strings: PvString[], readings: Record<string, Reading>, module: PVModuleSpec | null, info: TestInfo): Result[] {
   const site = siteNames(strings), tol = { ...DEFAULT_TOL, ...info };
-  const measured = strings.map((s) => ({ s, r: readings[s.name] })).filter((x): x is { s: PvString; r: Reading } => !!x.r);
+  const measured = strings.map((s) => ({ s, r: readings[s.key] })).filter((x): x is { s: PvString; r: Reading } => !!x.r);
   const lit = (r: Reading) => has(r.g) && r.g >= MIN_LIGHT;
   // A string whose module count changed since is no peer of the others.
   const peers = (n: number, value: (r: Reading) => number | null) => {
@@ -69,7 +69,7 @@ export function evaluate(strings: PvString[], readings: Record<string, Reading>,
   };
   const vocOf = (r: Reading) => (has(r.voc) && r.voc > 0 ? r.voc : null), iscOf = (r: Reading) => (has(r.isc) ? r.isc : null), perLight = (r: Reading) => (has(r.isc) && lit(r) ? (r.isc * 1000) / r.g! : null);
   return strings.map((s) => {
-    const r = readings[s.name] ?? {}, n = s.at.length, notes: string[] = [];
+    const r = readings[s.key] ?? {}, n = s.at.length, notes: string[] = [];
     const vocStc = module ? n * module.voc : null, iscStc = module?.isc ?? null;
     let vocExp: number | null = null, iscExp: number | null = null, vocBy: Result["vocBy"] = null, iscBy: Result["iscBy"] = null;
     if (has(r.voc)) {
@@ -106,10 +106,10 @@ export function evaluate(strings: PvString[], readings: Record<string, Reading>,
       if (!has(r.isc)) say("check", "Isc belum diisi.");
       else if (iscBy === null) say("check", `Isc belum bisa dinilai: ${module ? "isi sinar matahari" : "pilih tipe modul"}, atau ukur tiga string yang sama panjang.`);
     }
-    return { name: s.name, site: site.get(s.name)!, inverter: s.inverter, mppt: s.mppt, modules: n, r, vocStc, iscStc, vocExp, iscExp, vocDev, iscDev, vocBy, iscBy, state, notes };
+    return { name: s.name, key: s.key, site: site.get(s.name)!, inverter: s.inverter, mppt: s.mppt, modules: n, r, vocStc, iscStc, vocExp, iscExp, vocDev, iscDev, vocBy, iscBy, state, notes };
   });
 }
 
 export const countStates = (r: Result[]): Record<State, number> => r.reduce((n, x) => ({ ...n, [x.state]: n[x.state] + 1 }), { todo: 0, ok: 0, check: 0, fail: 0 });
 /** Readings of strings this design no longer has. */
-export const orphans = (strings: PvString[], readings: Record<string, Reading>): string[] => { const now = new Set(strings.map((s) => s.name)); return Object.keys(readings).filter((k) => !now.has(k) && isMeasured(readings[k] ?? {})); };
+export const orphans = (strings: PvString[], readings: Record<string, Reading>): string[] => { const now = new Set(strings.map((s) => s.key)); return Object.keys(readings).filter((k) => !now.has(k) && isMeasured(readings[k] ?? {})); };

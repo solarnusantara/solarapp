@@ -17,6 +17,15 @@ import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./Drawings
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
+import "./electrical.css";
+import TagLabels from "./TagLabels";
+import MlpePanel, { MicroResult } from "./MlpePanel";
+import JoinPanel from "./JoinPanel";
+import MoreInverters from "./MoreInverters";
+import LightningPanel from "./LightningPanel";
+import { lightning } from "./lightning";
+import InverterSpacing from "./InverterSpacing";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
 
@@ -25,11 +34,13 @@ export const CheckMark = ({ v }: { v: Check }) => (
   <span className={`s2-check is-${v}`}>{v === "ok" ? <CircleCheck size={14} aria-hidden="true" /> : v === "need" ? <CircleAlert size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{LABEL[v]}</span>
 );
 
-const NoLayout = ({ go, title }: { go: Props["go"]; title: string }) => (
+const NoLayout = ({ go, title, data }: { go: Props["go"]; title: string; data: Props["data"] }) => (data.design.micro ? (
+  <Screen label={title} side={<><MlpePanel data={data} /><LightningPanel data={data} /></>}><Title>{title}</Title><MicroResult data={data} /><p className="s2-note">Jadwal kabel, label dan BoQ sudah mengikuti cabang AC. Gambarnya di lembar EL-001 dan PV-002.</p></Screen>
+) : (
   <Screen label={title}><Title>{title}</Title>
     <Empty title="Belum ada modul" body="String, kabel dan proteksi dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
   </Screen>
-);
+));
 
 function InverterList({ rows, at, pick, children }: { rows: InverterRow[]; at: number; pick: (i: number) => void; children?: ReactNode }) {
   return (
@@ -82,6 +93,7 @@ function Plan({ data, at, pick }: { data: StudioData; at: number; pick: (i: numb
   return (
     <svg className="s2-plan" viewBox={box.join(" ")} role="img" aria-label="Denah modul per inverter">
       {paths.map((d, i) => <path key={i} d={d} fill={COLORS[i % COLORS.length]} fillOpacity={i === at ? 0.85 : 0.25} stroke="#0e1311" strokeWidth={r / 14} onClick={() => pick(i)} />)}
+      <StringPaths data={data} at={at} unit={r / 5} />
       {s.inverterPins.map((p, i) => (
         <g key={p.id} onClick={() => pick(i)}>
           <circle cx={p.x} cy={p.y} r={r} fill="#0c100f" stroke={COLORS[i % COLORS.length]} strokeWidth={r / 6} />
@@ -125,7 +137,7 @@ function InverterForm({ data }: { data: StudioData }) {
   /** Forgets the chosen inverter, so the suggestion follows the modules again. */
   const follow = async () => {
     setState({ busy: true, error: null, done: false });
-    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [], manualStrings: null });
+    const error = await data.saveElectrical({ inverterId: "", inverterCount: 0, secondaryInverterId: null, secondaryInverterCount: 0, inverterPins: [], manualStrings: null, otherInverters: [] });
     setState({ busy: false, error, done: false });
   };
   const drop = async () => {
@@ -140,6 +152,7 @@ function InverterForm({ data }: { data: StudioData }) {
         <div className="s2-field"><span>Tipe</span>
           <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
         {s.secondaryInverter && <p className="s2-note">Ditambah {num(s.secondaryInverterCount)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" disabled={state.busy} onClick={() => void drop()}>Lepas inverter kedua</button></p>}
+        <MoreInverters data={data} />
         <div className="s2-form-2">
           <label className="s2-field">Jumlah unit<input className="s2-input" inputMode="numeric" value={form.count} onChange={(e) => setForm({ ...form, count: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
           <label className="s2-field">Modul per string<input className="s2-input" inputMode="numeric" disabled={!!s.manualStrings} placeholder={s.manualStrings ? "Disusun sendiri" : `Otomatis, ${s.chosenModulesPerString}`} value={form.perString} onChange={(e) => setForm({ ...form, perString: e.target.value })} onBlur={saveIfChanged} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
@@ -158,7 +171,7 @@ export function StringScreen({ data, go }: Props) {
   const [editing, setEditing] = useState<{ project: string | undefined; list: ManualString[] } | null>(null);
   const draft = editing && editing.project === data.project?.id ? editing.list : null;
   const setDraft = (list: ManualString[] | null) => setEditing(list && { project: data.project?.id, list });
-  if (!s || !row) return <NoLayout go={go} title="String" />;
+  if (!s || !row) return <NoLayout data={data} go={go} title="String" />;
   const inv = row.inverter;
   const spare = rows.reduce((a, r) => a + r.unassigned, 0);
   return (
@@ -169,6 +182,9 @@ export function StringScreen({ data, go }: Props) {
       </InverterList>
       <Screen label="String" side={<>
         <InverterForm data={data} />
+        <MlpePanel data={data} />
+        <StringRoutePanel data={data} />
+        <InverterSpacing data={data} go={go} />
         <Section title={`${inv.manufacturer} ${inv.model}`}>
           <Row label="Daya AC" value={`${num(inv.ratedPowerKw)} kW`} />
           <Row label="Jendela MPPT" value={`${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V`} />
@@ -180,7 +196,7 @@ export function StringScreen({ data, go }: Props) {
           <ul className="s2-checks">{s.validations.map((v) => <li key={v.id}><CheckMark v={v.status === "pass" ? "ok" : v.status === "warn" ? "warn" : "error"} /><b>{v.label}</b><small>{v.detail}</small></li>)}</ul>
         </Section>
       </>}>
-        {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <Plan data={data} at={at} pick={pick} />}
+        {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <><Plan data={data} at={at} pick={pick} /><p className="s2-legend"><span>■ ujung plus</span><span>○ ujung minus</span><span>Garis: urutan modul dalam string</span></p></>}
         <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
           <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
             cols={[
@@ -194,7 +210,8 @@ export function StringScreen({ data, go }: Props) {
             ]} />
           <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
-        <EngineReport id={s.manualStrings ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
+        <JoinPanel data={data} row={row} rows={rows} />
+        <EngineReport id={s.manualStrings || s.optimiser ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
       </Screen>
     </div>
   );
@@ -225,7 +242,7 @@ function Laying({ data }: { data: StudioData }) {
 export function CableScreen({ data, go }: Props) {
   const { rows } = useInverter(data);
   const s = data.design.solution;
-  if (!s || !rows.length) return <NoLayout go={go} title="Kabel" />;
+  if (!s || !rows.length) return <NoLayout data={data} go={go} title="Kabel" />;
   const dcTotal = rows.reduce((a, r) => a + r.strings * r.dcLengthM * 2, 0);
   const list = cableList(data.design, rows), legs = trayLegs(data.design, data.layout ?? null, list).filter((t) => t.dc + t.ac + t.pe > 0);
   const safe = (data.project?.name ?? "proyek").replace(/[^\w-]+/g, "-");
@@ -267,7 +284,7 @@ export function CableScreen({ data, go }: Props) {
         ]} />
         {!s.placed && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC memakai posisi inverter dan panel AC yang ditempatkan otomatis. Geser di Layout kalau di lapangan berbeda.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
       </Section>
-      <EngineReport id={data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
+      <EngineReport id={s.optimiser ? null : data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
     </Screen>
   );
 }
@@ -286,7 +303,7 @@ const ProtectionTable = ({ title, rows }: { title: string; rows: ProtectionRow[]
 export function ProtectionScreen({ data, go }: Props) {
   const { rows, at, pick } = useInverter(data);
   const p = useMemo(() => protection(data.design, rows, at), [data.design, rows, at]);
-  if (!p) return <NoLayout go={go} title="Proteksi dan grounding" />;
+  if (!p) return <NoLayout data={data} go={go} title="Proteksi dan grounding" />;
   const need = [...p.dc, ...p.ac, ...p.earth].filter((r) => r.check === "need").length;
   return (
     <div className="s2-with-left">
@@ -303,6 +320,7 @@ export function ProtectionScreen({ data, go }: Props) {
         <ProtectionTable title="Sisi DC" rows={p.dc} />
         <ProtectionTable title="Sisi AC" rows={p.ac} />
         <ProtectionTable title="Grounding" rows={p.earth} />
+        <LightningPanel data={data} />
         <EngineReport id={data.engineDesignId} render={(id) => <ProtectionPanel designId={id} />} />
       </Screen>
     </div>
@@ -313,7 +331,7 @@ export function SldScreen({ data, go }: Props) {
   const { rows } = useInverter(data), set = useDrawings(data);
   const p = useMemo(() => protection(data.design, rows, 0), [data.design, rows]);
   const s = data.design.solution, sheets = [...(set?.sheets ?? []), ...(set?.off ?? [])].filter((x) => x.id.startsWith("sld"));
-  if (!s || !p || !sheets.length) return <NoLayout go={go} title="SLD" />;
+  if (!s || !p || !sheets.length) return <NoLayout data={data} go={go} title="SLD" />;
   const name = data.project?.name ?? "Proyek";
   return (
     <Screen label="SLD" side={<>
@@ -324,6 +342,7 @@ export function SldScreen({ data, go }: Props) {
       </Section>
       <CableSize data={data} />
       <GapList gaps={sheets[0].missing} go={go} />
+      <TagLabels data={data} rows={rows} />
       <Section title="Ekspor">
         {sheets.map((x) => <button key={x.id} type="button" className="s2-btn is-wide" onClick={() => saveDxf(x, name)}><Download size={14} aria-hidden="true" />{x.no}, DXF</button>)}
         <button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Semua gambar dan PDF</button>
