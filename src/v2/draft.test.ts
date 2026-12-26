@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment, type FieldSegment } from "../PVLayout";
 import { normalizeOverlay, type Overlay } from "../pv/overlayModel";
-import { along, areaM2, badArea, calibrate, fill, follow, isStarter, nearestEdge, nextName, overlayBox, rectOf, renumber, setEdge, snap, starterPolygon, tidy, typedSize, type Pt } from "./draft";
+import { along, areaM2, badArea, calibrate, fill, follow, isStarter, moveTogether, nearestEdge, nextName, overlayBox, rectOf, renumber, setEdge, snap, starterPolygon, tidy, typedSize, type Pt } from "./draft";
 import { isLineDrawing } from "./draftImage";
 
 const seg = (polygon: Pt[], x: Partial<FieldSegment> = {}): FieldSegment => ({ id: "s", name: "Segmen A", color: "#fff", polygon, orientation: "landscape", tilt: 10, azimuth: 0, gap: 20, setback: 0, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true, ...x });
@@ -124,4 +124,13 @@ describe("draft scale", () => {
     const px = (n: number, v: number) => new Array(n).fill([v, v, v, 255]).flat();
     expect(isLineDrawing(new Uint8ClampedArray([...px(90, 255), ...px(10, 0)]))).toBe(true); expect(isLineDrawing(new Uint8ClampedArray([...px(20, 255), ...px(80, 120)]))).toBe(false);
   });
+});
+
+it("segmen yang digeser bersama tidak menghapus modul satu sama lain, tapi tetap berhenti di segmen yang diam", () => {
+  const a = filled(seg(box(0, 0, 20_000, 10_000), { id: "a" })), b0 = filled(seg(box(0, 10_000, 20_000, 10_000), { id: "b" }));
+  const b = { ...b0, panels: b0.panels.slice(3) }, list = renumber([a, b]), count = (l: FieldSegment[]) => l.map((s) => s.panels.length); // b was edited by hand
+  const both = moveTogether(list, new Set(["a", "b"]), { x: 0, y: 6_000 }, none, gen);
+  expect(count(both)).toEqual(count(list));
+  expect(both[1].panels[0].y - list[1].panels[0].y).toBe(6_000);
+  expect(count(moveTogether(list, new Set(["b"]), { x: 0, y: -6_000 }, none, gen))[1]).toBeLessThan(b.panels.length);
 });

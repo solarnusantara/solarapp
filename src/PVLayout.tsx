@@ -7,11 +7,13 @@ import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
+import { CommandBox } from "./v2/CommandBox";
+import { displacement, oneNumber, type Command } from "./v2/commands";
 import { keepoutsOf, roofSides, suggestedElectrical, siteCoords } from "./v2/design";
 import { pictureAt } from "./v2/roofMap";
 import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
-import { KeepoutInspector, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
+import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
@@ -19,7 +21,7 @@ import { turnBack, withoutService, type Service } from "./pv/service";
 import { LINE_KINDS, SERVICE_MM, proposeLines, roofLinesOf, serviceNeeds, trayPaths, type LineKind, type RoofKit, type RoofLine, type RoofLines } from "./v2/roofKit";
 import { AreaHandles } from "./v2/AreaHandles";
 import { CanvasMenu, type CanvasTarget } from "./v2/CanvasMenu";
-import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched, moveBy, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
+import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched, middles, moveBy, moveTogether, nearestEdge, nextName, overlayBox, rectOf, renumber, roomFor, setEdge, snap, starterPolygon, tidy, type Pt } from "./v2/draft";
 import { readDraft } from "./v2/draftImage";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
@@ -887,6 +889,10 @@ export default function PVLayout({
     if (!next.delete(id)) next.add(id);
     return next;
   }), []);
+  /** Segments picked together with Shift. They count as long as the segment in the inspector is one of them. */
+  const [pickedSegments, setPickedSegments] = useState<ReadonlySet<string>>(new Set());
+  const group = useMemo(() => { const g = segments.filter((s) => pickedSegments.has(s.id)).map((s) => s.id); return new Set(g.length > 1 && g.includes(activeSegmentId) ? g : []); }, [segments, pickedSegments, activeSegmentId]);
+  const [typing, setTyping] = useState(false);
   const [selectedKeepout, setSelectedKeepout] = useState<KeepoutRef | null>(null);
   const [draggingKeepout, setDraggingKeepout] = useState<KeepoutRef | null>(null);
   /** Where the select tool was pressed. It becomes a selection rectangle once the pointer has moved. */
@@ -1140,6 +1146,10 @@ export default function PVLayout({
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h })),
     ...draftCorners(draft),
   ];
+  const midsOf = (): Pt[] => [
+    ...(starter ? [] : segments.filter((s) => s.visible).flatMap((s) => middles(s.polygon))),
+    ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => middles(rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h }))),
+  ];
   /** Modules follow the segments that changed. */
   const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = { obstacles, walkways }): FieldSegment[] => {
     if (!v2) return next;
@@ -1242,6 +1252,57 @@ export default function PVLayout({
     const panels = from.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)), gone = activeSegment.panels.length - panels.length;
     store(renumber(segments.map((s) => (s.id === activeSegment.id ? { ...s, panels } : s))));
     setNotice(gone ? `${gone.toLocaleString("id-ID")} modul dihapus karena bayangan.` : "Modul yang terbayang dipindah ke tempat yang lebih terang.");
+  };
+  const pickSegment = (id: string, add: boolean) => {
+    const next = new Set(group.size ? group : activeSegment ? [activeSegment.id] : []);
+    if (!add) { setPickedSegments(new Set()); setActiveSegmentId(id); return; }
+    if (next.has(id) && next.size > 1) { next.delete(id); if (activeSegmentId === id) setActiveSegmentId([...next][0]); } else { next.add(id); setActiveSegmentId(id); }
+    setPickedSegments(next.size > 1 ? next : new Set());
+  };
+  const removeSegments = (ids: string[]) => {
+    setPickedSegments(new Set());
+    const left = segments.filter((s) => !ids.includes(s.id));
+    if (left.length === segments.length) return;
+    if (!left.length) { store([{ ...segments[0], id: "seg-a", name: "Segment A", panels: [], polygon: starterPolygon(settings.areaWidth, settings.areaHeight) }]); setActiveSegmentId("seg-a"); }
+    else { store(refit(left)); setActiveSegmentId(left[0].id); }
+    setNotice(`${ids.length} segmen dihapus. Ctrl+Z mengembalikannya.`);
+  };
+  /** The segments a command works on. */
+  const chosen = (): FieldSegment[] => (starter ? [] : group.size ? segments.filter((s) => group.has(s.id)) : activeSegment ? [activeSegment] : []);
+  const commands = (): Command[] => {
+    const none = "Belum ada segmen. Gambar dulu dengan PL atau REC.", tool = (label: string, t: Tool, ...names: string[]): Command => ({ label, names, run: () => pickTool(t) });
+    const set = (label: string, key: "tilt" | "azimuth", least: number, most: number, takes: string, ...names: string[]): Command => ({ label, names, takes, run: (rest) => {
+      const v = oneNumber(rest), list = chosen();
+      if (!list.length) return none;
+      if (v === null || v < least || v > most) return `Tulis angka ${least} sampai ${most}.`;
+      store(refit(segments.map((s) => (list.includes(s) ? { ...s, [key]: v } : s))));
+    } });
+    return [
+      tool("Gambar area", "polygon", "pl", "l", "pline", "line", "area"), tool("Gambar kotak", "rectangle", "rec", "rectang", "kotak"),
+      tool("Penghalang", "keepout", "obs", "penghalang"), tool("Jalur jalan", "walkway", "jalan"), tool("Ukur jarak", "measure", "di", "dist", "ukur"),
+      { label: "Geser yang dipilih", names: ["m", "move", "geser"], takes: "2,5 0", run: (rest) => {
+        const d = displacement(rest);
+        if (!d) return "Tulis jarak ke kanan dan ke atas dalam meter, misalnya M 2,5 0, atau panjang<sudut: M 2,5<90.";
+        if (selectedIds.size) { applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways })); return; }
+        const list = chosen();
+        if (!list.length) return none;
+        store(moveTogether(segments, new Set(list.map((s) => s.id)), d, { obstacles, walkways }, generatePanelsForSegment));
+      } },
+      { label: "Salin", names: ["co", "copy", "cp", "salin"], run: () => { if (!selectedKeepout && starter) return none; copyPicked(); } },
+      { label: "Hapus yang dipilih", names: ["e", "erase", "del", "hapus"], run: () => {
+        if (selectedIds.size) deleteSelected(); else if (selectedKeepout) deleteKeepout(selectedKeepout); else if (chosen().length) removeSegments(chosen().map((s) => s.id)); else return none;
+      } },
+      set("Kemiringan segmen", "tilt", 0, 60, "10", "tilt", "miring"), set("Azimut segmen", "azimuth", 0, 360, "180", "az", "azimut"),
+      { label: "Isi dengan modul", names: ["h", "hatch", "isi"], run: () => { const list = chosen(); if (!list.length) return none; fillSegments(list); } },
+      { label: "Sejajarkan modul ke sisi atap", names: ["al", "align", "sejajar"], run: () => { const list = chosen(); if (!list.length) return none; if (list.length > 1) return "Pilih satu segmen saja."; alignBest(list[0]); } },
+      ...(draft ? [tool("Atur skala draft", "scale", "sc", "scale", "skala")] : []),
+      ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
+      { label: "Pilih semua modul", names: ["all", "semua"], run: () => { pickTool("select"); setSelectedIds(new Set(allPanels.map((p) => p.id))); } },
+      { label: "Pas ke layar", names: ["z", "ze", "zoom"], run: () => { setZoom(1); setPan({ x: 0, y: 0 }); } },
+      { label: "Urungkan", names: ["u", "undo"], run: () => handleUndo() }, { label: "Ulangi", names: ["redo"], run: () => handleRedo() },
+      ...LAYERS.map(([key, label]): Command => ({ label: `${layers[key as keyof LayerState] ? "Sembunyikan" : "Tampilkan"} ${label.toLowerCase()}`, names: ["la", "layer"], run: () => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] })) })),
+      { label: "Unduh gambar DXF", names: ["dxf", "dxfout"], run: () => handleExportDxf() }, { label: "Simpan", names: ["save", "qsave"], run: () => { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); } },
+    ];
   };
   const copyPicked = () => {
     const k = selectedKeepout && keepoutViews.find((v) => sameKeepout(v, selectedKeepout));
@@ -1378,6 +1439,7 @@ export default function PVLayout({
         return true;
       }
       if (k === "d") { copyPicked(); return true; }
+      if (k === "k") { setMenu(null); setTyping(true); return true; }
       return false;
     }
     if (e.altKey) return false;
@@ -1860,7 +1922,7 @@ export default function PVLayout({
       }
       if (v2 && keysV2(e)) { e.preventDefault(); return; }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === "Escape") { setSelectedIds(new Set()); setSelectedKeepout(null); return; }
+        if (e.key === "Escape") { setSelectedIds(new Set()); setPickedSegments(new Set()); setSelectedKeepout(null); return; }
         if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
         if (e.key === "h" || e.key === "H") { setToolMode("pan"); return; }
         if (e.key === "f" || e.key === "F") { setZoom(1); setPan({ x: 0, y: 0 }); return; }
@@ -2503,7 +2565,7 @@ export default function PVLayout({
                 {layers.fieldSegments && segments.map(seg => {
                   if (!seg.visible || !seg.polygon || seg.polygon.length < 3 || starter) return null;
                   const ptsStr = seg.polygon.map(p => `${originX + p.x * scale},${originY + p.y * scale}`).join(" ");
-                  const isActive = seg.id === activeSegment?.id;
+                  const isActive = seg.id === activeSegment?.id || group.has(seg.id);
 
                   return (
                     <g key={seg.id}>
@@ -2514,7 +2576,7 @@ export default function PVLayout({
                         stroke={isActive ? "#b8f36b" : "#64786c"}
                         strokeWidth={isActive ? 1.5 : 0.75}
                         style={{ cursor: toolMode === "select" && !seg.panels.length ? "move" : undefined }}
-                        onClick={() => { if (toolMode === "select") setActiveSegmentId(seg.id); }}
+                        onClick={(e) => { if (toolMode === "select") pickSegment(seg.id, e.shiftKey); }}
                         onPointerDown={e => {
                           // Inside a filled segment a drag selects modules, and a drawing tool draws; its outline still moves it.
                           if (toolMode !== "select" || seg.panels.length || e.button !== 0) return;
@@ -2782,7 +2844,7 @@ export default function PVLayout({
                 )}
                 {v2 && isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
-                    host={wrapRef.current} targets={cornersOf(null)} draftTargets={draftCorners(draft)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
+                    host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
@@ -2895,10 +2957,8 @@ export default function PVLayout({
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
-      const next = refit(segments.map((s) => (s.id === activeSegment.id ? { ...s, ...patch } : s)));
-      setSegments(next);
-      pushHistory(next, obstacles, walkways);
-      saveDraft(next);
+      const next = refit(segments.map((s) => (s.id === activeSegment.id || (group.has(s.id) && !("polygon" in patch || "name" in patch || "panels" in patch)) ? { ...s, ...patch } : s)));
+      store(next);
     };
     const imagePane = (
       <>
@@ -2982,7 +3042,8 @@ export default function PVLayout({
           )}
           onTool={pickTool}
           onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6 }[next])}
-          onSegment={(id) => { setActiveSegmentId(id); setSelectedKeepout(null); setActiveStep(2); }}
+          group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
+          onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
           onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}
           onZoom={(next) => setZoom(Math.min(8, Math.max(0.4, next)))}
@@ -2996,7 +3057,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}
+          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={commands()} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onCsv={handleExportCsv}
         />
