@@ -541,7 +541,7 @@ export default function PVLayout({
   projectName = null,
   projectType = null,
   place = null,
-  onNavigateToReport, go,
+  onNavigateToReport, go, planScale,
 }: {
   lang: Lang;
   userId: string;
@@ -552,6 +552,8 @@ export default function PVLayout({
   place?: { lat: number; lng: number } | null;
   onNavigateToReport?: () => void;
   go?: (m: ModuleId) => void;
+  /** The scale of the plan sheet, for the size of writing on the canvas. */
+  planScale?: () => number | null;
 }) {
   const saved = useMemo(() => loadSaved(userId, projectId), [userId, projectId]);
   useCatalogVersion();
@@ -1352,6 +1354,7 @@ export default function PVLayout({
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
     pickModules: (ids) => setSelectedIds(new Set(ids)), repeatTool: () => pickTool(lastTool.current), open: () => setActiveStep(7),
+    planScale,
     sheet: { paper: (sharedDoc as any)?.paper, scale: Number((sharedDoc as any)?.settings?.sheetScales?.layout) || undefined },
     quiet: () => { setToolMode("select"); setSelectedIds(new Set()); setSelectedKeepout(null); setPickedSegments(new Set()); setMenu(null); },
   });

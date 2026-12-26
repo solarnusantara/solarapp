@@ -4,6 +4,7 @@ import { freeSpots } from "../../pv/freeSpot";
 import { overlap } from "../../pv/turned";
 import { deriveDesign } from "../design";
 import { inverterRows, protection } from "../electrical";
+import { layoutScale } from "./planFit";
 import { drawingSet } from "./set";
 import { plant } from "./plantFixture";
 
@@ -29,3 +30,12 @@ describe("a plant of several megawatt", () => {
 });
 it("keeps an inverter alone when it is larger than a panel", () => expect(groupUnits([{ x: 0, y: 0 }, { x: 9, y: 0 }], [5000, 5000])).toEqual([[0], [1]]));
 it("finds the nearest free place and does not give it twice", () => { const spot = freeSpots([{ x: 0, y: 0, w: 10000, h: 10000 }]), a = spot(9000, 5000), b = spot(9000, 5000); expect(a.x).toBeGreaterThan(10000); expect(a.x).toBeLessThan(12500); expect(a).not.toEqual(b); });
+it("gives the canvas the very scale that PV-001 is drawn at, on every paper and with a chosen scale", () => {
+  for (const [mw, extra] of [[0.1, {}], [2, {}], [2, { paper: "A1" }], [2, { paper: "A4" }], [0.1, { settings: { sheetScales: { layout: 2000 } } }]] as const) {
+    const base = plant(mw), layout = { ...base, ...extra, settings: { ...(base as any).settings, ...(extra as any).settings } } as any, d = deriveDesign(layout, null);
+    const sheet = drawingSet({ design: d, layout, project: null })!.sheets.find((x) => x.id === "layout")!;
+    // A4 is the A3 sheet made smaller, writing and all, so the canvas keeps the proportion of A3.
+    const onA3 = (extra as any).paper === "A4" ? drawingSet({ design: d, layout: { ...layout, paper: "A3" }, project: null })!.sheets.find((x) => x.id === "layout")!.scale : sheet.scale;
+    expect(layoutScale(d, layout), `${mw} MW ${JSON.stringify(extra)}`).toBe(onA3);
+  }
+}, 60000);

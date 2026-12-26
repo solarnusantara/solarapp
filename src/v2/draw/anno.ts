@@ -1,4 +1,5 @@
-// The scale the plan sheet of this design comes out at, so writing on the canvas is as big against the roof as on paper.
+// How big writing is against the roof. With modules on it the plan sheet has a scale and the canvas uses that one
+// (cad/planFit.ts); before that there is no sheet, and this stands in from the size of what is drawn.
 import { fitScale } from "../drawings";
 import { PAPERS, type PaperName } from "../cad/paper";
 import { tableH } from "../cad/frame";
