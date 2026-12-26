@@ -175,7 +175,7 @@ export function takeOver(u: Placed, keys: Iterable<Key>, layers: Layer[]): { obj
     const i = Number(key.slice(1)), id = newId();
     if (key[0] === "t") {
       const t = u.g.texts[i];
-      if (t) objects[id] = { id, layer: layer(t.l), t: "text", at: round(toCanvas(m, t.x, t.y)), text: t.t, h: TEXT_H, ...(Math.abs(t.rot + (u.o.rot ?? 0)) > 0.05 && { rot: Number((t.rot + (u.o.rot ?? 0)).toFixed(2)) }) };
+      if (t) objects[id] = { id, layer: layer(t.l), t: "text", at: round(toCanvas(m, t.x, t.y)), text: t.t, h: (u.g.mm && Math.round(t.h * u.g.mm * 100) / 100) || TEXT_H, ...(Math.abs(t.rot + (u.o.rot ?? 0)) > 0.05 && { rot: Number((t.rot + (u.o.rot ?? 0)).toFixed(2)) }) };
       continue;
     }
     const path = u.g.paths[i];

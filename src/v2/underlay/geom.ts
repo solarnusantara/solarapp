@@ -9,6 +9,8 @@ export interface Geom {
   w: number; h: number;
   /** DXF and DWG lines are drawn as vectors. Those of a PDF only serve snapping and taking over. */
   drawn: boolean;
+  /** Millimetres on the printed page per grid step; PDF only. */
+  mm?: number;
   layers: string[]; paths: GeomPath[]; texts: GeomText[];
 }
 
@@ -102,7 +104,7 @@ export function fromPdf({ ops, fnArray, argsArray, view, text = [] }: PdfPage): 
     // The em height of the file; capitals are about 0.7 of it.
     return { l: 1, x, y, h: Math.round(Math.hypot(c, d) * 0.7 * k), rot: (Math.atan2(b, a) * 180) / Math.PI, ax: 0, ay: 0, t: t.str };
   });
-  return { w: Math.round(view.width * k), h: Math.round(view.height * k), drawn: false, layers: ["Garis PDF", "Teks PDF"], paths, texts };
+  return { w: Math.round(view.width * k), h: Math.round(view.height * k), drawn: false, mm: 25.4 / 72 / k, layers: ["Garis PDF", "Teks PDF"], paths, texts };
 }
 
 // Stored form -------------------------------------------------------------------------------------
@@ -114,6 +116,16 @@ async function pipe(data: Uint8Array, through: CompressionStream | Decompression
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
+/** Bytes gzipped and cut into base64 pieces the server takes. */
+export async function pack(data: Uint8Array): Promise<string[]> {
+  const bytes = await pipe(data, new CompressionStream("gzip"));
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  const z = btoa(bin);
+  return Array.from({ length: Math.ceil(z.length / PART) }, (_, i) => z.slice(i * PART, (i + 1) * PART));
+}
+export const unpack = (parts: string[]) => pipe(Uint8Array.from(atob(parts.join("")), (c) => c.charCodeAt(0)), new DecompressionStream("gzip"));
+
 /** JSON parts of one underlay, gzipped. */
 export async function encodeGeom(g: Geom): Promise<string[]> {
   const paths = g.paths.map(({ l, p, round }) => {
@@ -122,19 +134,14 @@ export async function encodeGeom(g: Geom): Promise<string[]> {
     for (let i = 0; i < p.length; i++) d[i + 1] = i < 2 ? p[i] : p[i] - p[i - 2];
     return round ? { d, r: round } : d;
   });
-  const bytes = await pipe(new TextEncoder().encode(JSON.stringify({ ...g, paths })), new CompressionStream("gzip"));
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
-  const z = btoa(bin), n = Math.ceil(z.length / PART);
-  return Array.from({ length: n }, (_, i) => JSON.stringify({ underlay: 1, i, n, z: z.slice(i * PART, (i + 1) * PART) }));
+  const parts = await pack(new TextEncoder().encode(JSON.stringify({ ...g, paths })));
+  return parts.map((z, i) => JSON.stringify({ underlay: 1, i, n: parts.length, z }));
 }
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 /** Stored files are data from outside: whatever is not the expected shape is left out. */
 export async function decodeGeom(parts: string[]): Promise<Geom> {
-  const bin = atob(parts.map((s) => JSON.parse(s) as { i: number; z: string }).sort((a, b) => a.i - b.i).map((x) => x.z).join(""));
-  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-  const raw = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream("gzip"))));
+  const raw = JSON.parse(new TextDecoder().decode(await unpack(parts.map((s) => JSON.parse(s) as { i: number; z: string }).sort((a, b) => a.i - b.i).map((x) => x.z))));
   if (!num(raw?.w) || !num(raw.h) || !Array.isArray(raw.layers) || !Array.isArray(raw.paths) || !Array.isArray(raw.texts)) throw new Error("underlay file not readable");
   const paths: GeomPath[] = [];
   for (const q of raw.paths) {
@@ -145,5 +152,5 @@ export async function decodeGeom(parts: string[]): Promise<Geom> {
     paths.push({ l: d[0], p, ...(Array.isArray(q?.r) && q.r.length === 3 && q.r.every(num) && { round: q.r as [number, number, number] }) });
   }
   const texts = (raw.texts as GeomText[]).filter((t) => t && [t.l, t.x, t.y, t.h, t.rot, t.ax, t.ay].every(num) && typeof t.t === "string");
-  return { w: raw.w, h: raw.h, drawn: raw.drawn === true, layers: raw.layers.map(String), paths, texts };
+  return { w: raw.w, h: raw.h, drawn: raw.drawn === true, ...(num(raw.mm) && raw.mm > 0 && { mm: raw.mm }), layers: raw.layers.map(String), paths, texts };
 }
