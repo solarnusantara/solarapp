@@ -38,7 +38,7 @@ export function encode(ents: Ent[]): Row[] {
     if (as !== own) { own = as; out.push(e.as ? ["s", e.as.name, e.as.aci] : ["s"]); }
     if (e.k === "text" && e.dim) out.push(["d", ...[e.dim.a, e.dim.b, e.dim.at].flatMap((p) => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), e.dim.turn, e.dim.mm, e.dim.dp ?? null, e.dim.per ?? null, e.dim.moved ? 1 : 0]);
     // Line widths, arcs and masks of the free drawing.
-    const extra = { w: e.k === "image" ? undefined : e.w, wide: e.wide, raw: e.k === "line" ? e.raw : undefined, wipe: e.k === "area" ? e.wipe : undefined };
+    const extra = { w: e.k === "image" ? undefined : e.w, wide: e.wide, raw: e.k === "line" ? e.raw : undefined, wipe: e.k === "area" ? e.wipe : undefined, cad: e.cad };
     if (Object.values(extra).some((v) => v !== undefined)) out.push(["x", extra]);
     out.push(shape(e));
   }

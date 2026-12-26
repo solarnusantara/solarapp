@@ -2,7 +2,8 @@
 import { KIT_LAYER, fitScale, hatched, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
-import { emit, extentOf } from "../draw/emit";
+import { extentOf } from "../draw/emit";
+import { emitCad } from "./emitCad";
 import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
 import { STRIP_X, heading } from "./frame";
 import type { StringPlan } from "./strings";
@@ -83,7 +84,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   dimension(p, "x", p.X(all.x), p.X(all.x + all.w), low + 7, low, all.w, 2.5);
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
   // Last, so what the drafter drew lies on top.
-  if (kind === "layout" && !o.plain && plan.draw) emit(p, plan.draw);
+  if (kind === "layout" && !o.plain && plan.draw) emitCad(p, plan.draw);
 }
 
 interface Room { x: number; y: number; w: number; h: number }

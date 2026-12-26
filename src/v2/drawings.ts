@@ -12,7 +12,8 @@ import { onRoof } from "../pv/slope";
 import { offModules } from "./roof/omit";
 import { toDxf } from "./cad/dxfOut";
 import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
-import { emit, extentOf, worldOf } from "./draw/emit";
+import { extentOf, worldOf } from "./draw/emit";
+import { emitCad } from "./cad/emitCad";
 import type { World } from "./draw/model";
 import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "./roofKit";
 
@@ -164,7 +165,7 @@ export function layoutDxf(p: LayoutParts): string {
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
   for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }
   // 1:1 in millimetres, so paper sizes are taken at 1:100 like the labels above.
-  if (p.draw) emit(o, p.draw, undefined, 100);
+  if (p.draw) emitCad(o, p.draw, undefined, 100);
   const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...(p.lines ?? []).flatMap((l) => l.points), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
   // Not every program reads the unit setting, so the drawing says it itself.
   if (all.length) { const b = around(all); o.text(b.x, b.y + b.h + 1500, "Satuan: 1 unit = 1 mm. Skala 1:1.", { h: 600 }); }

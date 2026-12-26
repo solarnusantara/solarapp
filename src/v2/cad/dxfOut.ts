@@ -2,7 +2,8 @@
 // thing leaves as one thing: a module is a block, a dimension a dimension, an outline one polyline. The roof stands in the
 // model at true size; the frame, legend and tables stand on the sheet, which looks at the roof through a viewport.
 import { PAPERS, type PaperName } from "./paper";
-import { LAYERS, type Dim, type Ent, type Layer, type Pt, type View } from "./pen";
+import { pointsIn } from "./emitCad";
+import { LAYERS, type CadTag, type Dim, type Ent, type Layer, type Pt, type View } from "./pen";
 
 type Code = string | number;
 const TYPES: Record<string, string> = {};
@@ -18,8 +19,21 @@ const STYLE = "TEKNIK";
 const pointsOf = (e: Ent): Pt[] => (e.k === "image" ? [{ x: e.x, y: e.y }, { x: e.x + e.w, y: e.y + e.h }] : e.k === "line" ? e.pts : e.k === "area" ? e.rings.flat() : e.k === "circle" ? [{ x: e.x - e.r, y: e.y - e.r }, { x: e.x + e.r, y: e.y + e.r }] : [e]);
 /** Name of the layer in the file: a person's own one, without the signs CAD does not allow. */
 export const cadName = (name: string): string => name.replace(/[<>/\\":;?*|=,']/g, "_").trim();
-const own = (e: Ent): string => (e.as ? cadName(e.as.name) || e.l : e.l);
-interface Space { block: string; paper: boolean; at: (p: Pt) => [number, number]; k: number }
+const layerName = (e: Ent): string => (e.as ? cadName(e.as.name) || e.l : e.l);
+interface Space { block: string; paper: boolean; at: (p: Pt) => [number, number]; k: number; /** Inside a symbol: shapes go on layer 0 and take that of the insert. */ inner?: boolean; flip?: boolean }
+const deg = (rad: number) => (((rad * 180) / Math.PI) % 360 + 360) % 360;
+const blockName = (name: string) => `S_${say(cadName(name).replace(/\s+/g, "_").toUpperCase()) || "SIMBOL"}`;
+const tagName = (key: string) => say(key.trim().replace(/\s+/g, "_").toUpperCase()) || "ISIAN";
+/** The circle through three points, counter-clockwise from `a0` to `a1`, degrees. Nothing when they lie in a line. */
+export function arcThrough(p: [number, number], q: [number, number], s: [number, number]): { x: number; y: number; r: number; a0: number; a1: number } | null {
+  const [ax, ay] = p, bx = q[0] - ax, by = q[1] - ay, cx = s[0] - ax, cy = s[1] - ay, d = 2 * (bx * cy - by * cx);
+  if (Math.abs(d) < 1e-9) return null;
+  const x = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / d, y = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / d;
+  const from = deg(Math.atan2(-y, -x)), to = deg(Math.atan2(cy - y, cx - x));
+  return { x: ax + x, y: ay + y, r: Math.hypot(x, y), ...(d > 0 ? { a0: from, a1: to } : { a0: to, a1: from }) };
+}
+/** Text for MTEXT, where braces and backslashes mean something. */
+const para = (lines: string[]) => lines.map((t) => say(t.replace(/[\\{}]/g, "\\$&")).replace(/\\\\U\+/g, "\\U+")).join("\\P");
 
 /** `lineScale` is how much longer the dashes of a line are than on paper. */
 export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: PaperName = "A3"): string {
@@ -50,12 +64,12 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
   };
   // A person's layer takes the look of its first object; another line type on it is said on the object itself.
   const layerType = new Map<string, Layer>();
-  for (const e of ents) if (e.as && !layerType.has(own(e))) layerType.set(own(e), e.l);
+  for (const e of ents) if (e.as && !layerType.has(layerName(e))) layerType.set(layerName(e), e.l);
   const head = (kind: string, e: Ent, s: Space): Code[] => {
-    const base = e.as && layerType.get(own(e)), other = base && TYPES[base] !== TYPES[e.l];
-    return [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(other ? [6, TYPES[e.l] ?? "Continuous"] : []), ...(e.k !== "image" && e.w && !e.wide ? [370, width(e.w)] : []), ...(TYPES[e.l] && s.paper && lineScale !== 1 ? [48, r(1 / lineScale)] : TYPES[e.l] && e.v !== undefined && !s.paper && s.k !== lineScale ? [48, r(s.k / lineScale)] : [])];
+    const base = e.as && layerType.get(layerName(e)), other = base && TYPES[base] !== TYPES[e.l];
+    return [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, s.inner ? "0" : say(layerName(e)), ...(other ? [6, TYPES[e.l] ?? "Continuous"] : []), ...(e.k !== "image" && e.w && !e.wide ? [370, width(e.w)] : []), ...(TYPES[e.l] && s.paper && lineScale !== 1 ? [48, r(1 / lineScale)] : TYPES[e.l] && e.v !== undefined && !s.paper && s.k !== lineScale ? [48, r(s.k / lineScale)] : [])];
   };
-  const poly = (e: Ent, pts: Pt[], close: boolean, s: Space, bulge?: number[]): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...(e.wide ? [43, r(e.w! * s.k)] : []), ...pts.flatMap((p, i) => { const [x, y] = s.at(p); return [10, x, 20, y, ...(bulge?.[i] ? [42, Number(bulge[i].toFixed(8))] : [])]; })];
+  const poly = (e: Ent, pts: Pt[], close: boolean, s: Space, bulge?: number[]): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...(e.wide ? [43, r(e.w! * s.k)] : []), ...pts.flatMap((p, i) => { const [x, y] = s.at(p); return [10, x, 20, y, ...(bulge?.[i] ? [42, Number(((s.flip ? -1 : 1) * bulge[i]).toFixed(8))] : [])]; })];
   /** A mask over its box, its outline counted from the middle of it, as CAD keeps a picture. */
   const wipeout = (e: Ent, ring: Pt[], s: Space): Code[] => {
     const pts = ring.map(s.at), x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), w = Math.max(...pts.map((p) => p[0])) - x0 || 1, h = Math.max(...pts.map((p) => p[1])) - y0 || 1;
@@ -63,6 +77,14 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
       ...[...pts, pts[0]].flatMap(([x, y]) => [14, Number(((x - x0) / w - 0.5).toFixed(8)), 24, Number((0.5 - (y - y0) / h).toFixed(8))])];
   };
   const filled = (e: Ent, rings: Pt[][], s: Space): Code[] => [...head("HATCH", e, s), 100, "AcDbHatch", 10, 0, 20, 0, 30, 0, 210, 0, 220, 0, 230, 1, 2, "SOLID", 70, 1, 71, 0, 91, rings.length, ...rings.flatMap((ring, i) => [92, i ? 2 : 3, 72, 0, 73, 1, 93, ring.length, ...ring.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; }), 97, 0]), 75, 0, 76, 1, 98, 0];
+  /** A drawn arc, or the full circle when it closes on itself. */
+  const curve = (e: Extract<Ent, { k: "line" }>, s: Space): Code[] => {
+    const n = e.pts.length, a = s.at(e.pts[0]), z = s.at(e.pts[n - 1]), closed = Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6 * s.k + 1e-3;
+    const c = n > 2 ? arcThrough(a, s.at(e.pts[Math.floor(n / (closed ? 3 : 2))]), closed ? s.at(e.pts[Math.floor((2 * n) / 3)]) : z) : null;
+    if (!c) return one(e, s);
+    const round: Code[] = [100, "AcDbCircle", 10, r(c.x), 20, r(c.y), 30, 0, 40, r(c.r)];
+    return closed ? [...head("CIRCLE", e, s), ...round] : [...head("ARC", e, s), ...round, 100, "AcDbArc", 50, Number(c.a0.toFixed(6)), 51, Number(c.a1.toFixed(6))];
+  };
   const one = (e: Ent, s: Space): Code[] => {
     if (e.k === "image") {
       const at = (u: number, v: number): Pt => ({ x: e.x + u * e.w, y: e.y + v * e.h });
@@ -87,11 +109,11 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
 
   // Dimension styles: one for every letter height and every ratio between what is measured and what is drawn.
   const known = new Map<string, string>();
-  const styleOf = (h: number, k: number, factor: number, dp = 0) => {
-    const key = `${r(h)}|${r(k)}|${factor.toPrecision(6)}|${dp}`;
+  const styleOf = (h: number, k: number, factor: number, dp = 0, arrow = 1.2) => {
+    const key = `${r(h)}|${r(k)}|${factor.toPrecision(6)}|${dp}|${arrow}`;
     if (!known.has(key)) {
       const name = `UKUR_${known.size + 1}`; known.set(key, name);
-      styles.push(0, "DIMSTYLE", 105, id(), 330, 4, 100, "AcDbSymbolTableRecord", 100, "AcDbDimStyleTableRecord", 2, name, 70, 0, 3, "", 4, "", 40, r(k), 41, 1.2, 42, 1, 43, 6, 44, 1.5, 45, 0, 46, 0, 47, 0, 48, 0, 140, r(h), 141, 0, 142, 1.2, 143, 0.03937007874, 144, Number(factor.toPrecision(6)), 145, 0, 146, 1, 147, 1, 148, 0,
+      styles.push(0, "DIMSTYLE", 105, id(), 330, 4, 100, "AcDbSymbolTableRecord", 100, "AcDbDimStyleTableRecord", 2, name, 70, 0, 3, "", 4, "", 40, r(k), 41, arrow, 42, 1, 43, 6, 44, 1.5, 45, 0, 46, 0, 47, 0, 48, 0, 140, r(h), 141, 0, 142, 1.2, 143, 0.03937007874, 144, Number(factor.toPrecision(6)), 145, 0, 146, 1, 147, 1, 148, 0,
         71, 0, 72, 0, 73, 0, 74, 0, 75, 0, 76, 0, 77, 1, 78, 8, 170, 0, 171, 0, 172, 1, 173, 0, 174, 0, 175, 0, 176, 256, 177, 256, 178, 256, 179, 0, 271, dp, 272, dp, 273, 2, 274, 2, 275, 0, 276, 0, 277, 2, 278, dp ? 44 : 46, 279, 0, 280, 0, 281, 0, 282, 0, 283, 1, 284, 8, 285, 0, 286, 0, 288, 0, 289, 3, 340, 30, 371, -2, 372, -2);
     }
     return known.get(key)!;
@@ -118,9 +140,85 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
     block(z.name, (h) => [0, "LWPOLYLINE", 5, id(), 330, h, 100, "AcDbEntity", 8, "PV_MODUL", 100, "AcDbPolyline", 90, 4, 70, 1, 10, 0, 20, 0, 10, r(z.w), 20, 0, 10, r(z.w), 20, r(-z.h), 10, 0, 20, r(-z.h)]);
   }
 
+  // Several lines of writing as one paragraph, its corner at the top of the first line.
+  const paragraphOf = (texts: Array<Extract<Ent, { k: "text" }>>, s: Space, step: number, handle = id()): Code[] => {
+    const e = texts[0], turn = ((e.rot ?? 0) * Math.PI) / 180, down = (t: (typeof texts)[number]) => -Math.sin(turn) * (t.x - e.x) + Math.cos(turn) * (t.y - e.y);
+    const lines: string[] = [];
+    for (const t of texts) { const n = Math.round(down(t) / (e.h * step)); while (lines.length < n) lines.push(""); lines.push(t.t); }
+    const [x, y] = s.at({ x: e.x + Math.sin(turn) * e.h, y: e.y - Math.cos(turn) * e.h }), all = para(lines), parts = all.match(/[\s\S]{1,250}/g) ?? [""];
+    const made = head("MTEXT", e, s);
+    made[3] = handle;
+    return [...made, 100, "AcDbMText", 10, x, 20, y, 30, 0, 40, r(e.h * s.k), 41, 0, 71, e.a === "m" ? 2 : e.a === "e" ? 3 : 1, 72, 5, ...parts.slice(0, -1).flatMap((p) => [3, p]), 1, parts[parts.length - 1], 7, STYLE,
+      11, Number(Math.cos(turn).toFixed(8)), 21, Number((-Math.sin(turn)).toFixed(8)), 31, 0, 73, 1, 44, Number((step / (5 / 3)).toFixed(4))];
+  };
+
+  // Shapes that together are one thing.
+  const things = new Map<string, number[]>();
+  ents.forEach((e, i) => { if (e.cad) { const k = `${e.cad.t}|${e.cad.id}|${e.v ?? ""}`, l = things.get(k); if (l) l.push(i); else things.set(k, [i]); } });
+  type Insert = Extract<CadTag, { t: "insert" }>;
+  const fields = new Map<string, Map<string, Extract<Ent, { k: "text" }>>>();
+  for (const e of ents) if (e.cad?.t === "insert" && e.cad.value && e.k === "text") { const m = fields.get(e.cad.block) ?? new Map(); if (!m.has(e.cad.value)) m.set(e.cad.value, e); fields.set(e.cad.block, m); }
+  const symbols = new Map<string, string>(), names = new Set<string>();
+
+  const thing = (list: Ent[], s: Space): Code[] | null => {
+    const tag = list[0].cad!, texts = list.filter((e): e is Extract<Ent, { k: "text" }> => e.k === "text");
+    if (tag.t === "mtext") return texts.length === list.length ? paragraphOf(texts, s, tag.step) : null;
+    if (tag.t === "arc") {
+      const e = list[0];
+      return list.length === 1 && e.k === "line" ? curve(e, s) : null;
+    }
+    if (tag.t === "leader") {
+      const path = list.find((e): e is Extract<Ent, { k: "line" }> => e.k === "line" && !e.close);
+      if (!path || !texts.length) return null;
+      const t = texts[0], note = id(), pts = path.pts.map(s.at), style = styleOf(t.h, s.k, 1, 0, 2.5);
+      return [...head("LEADER", path, s), 100, "AcDbLeader", 3, style, 71, 1, 72, 0, 73, 0, 74, 1, 75, 0, 40, r(t.h * s.k), 41, r(Math.max(...texts.map((x) => x.t.length)) * t.h * 0.8 * s.k), 76, pts.length, ...pts.flatMap(([x, y]) => [10, x, 20, y, 30, 0]), 340, note,
+        ...paragraphOf(texts, s, 1.65, note)];
+    }
+    // A symbol: find where its own millimetres landed, keep its shapes once as a block, and insert that.
+    const sym = tag as Insert, pts = pointsIn(list.filter((e) => !(e.cad as Insert).value));
+    const p0 = pts[sym.at[0]], p1 = pts[sym.at[1]];
+    if (!p0 || !p1) return null;
+    const m = sym.flip ? -1 : 1, a = { x: sym.local[0].x * m, y: -sym.local[0].y }, b = { x: sym.local[1].x * m, y: -sym.local[1].y }, q0 = s.at(p0), q1 = s.at(p1);
+    const dx = b.x - a.x, dy = b.y - a.y, wx = q1[0] - q0[0], wy = q1[1] - q0[1], len = dx * dx + dy * dy;
+    const re = (wx * dx + wy * dy) / len, im = (wy * dx - wx * dy) / len, scale = Math.hypot(re, im);
+    if (!(scale > 0)) return null;
+    const ox = q0[0] - (re * a.x - im * a.y), oy = q0[1] - (im * a.x + re * a.y);
+    const toLocal = (p: Pt): [number, number] => { const [X, Y] = s.at(p), u = X - ox, v = Y - oy; return [r(((re * u + im * v) / (scale * scale)) * m), r((re * v - im * u) / (scale * scale))]; };
+    let name = symbols.get(sym.block);
+    const shapes = list.filter((e) => !(e.cad as Insert).value);
+    if (!name) {
+      name = blockName(sym.name);
+      for (let n = 2; names.has(name); n++) name = `${blockName(sym.name)}_${n}`;
+      names.add(name); symbols.set(sym.block, name);
+      block(name, (h) => {
+        const space: Space = { block: h, paper: false, inner: true, flip: sym.flip, k: s.k / scale, at: toLocal };
+        return [...shapes.flatMap((e) => ((e.cad as Insert).arc !== undefined && e.k === "line" ? curve(e, space) : one(e, space))),
+          ...[...(fields.get(sym.block) ?? [])].flatMap(([key, e]): Code[] => { const [x, y] = toLocal(e); return [...head("ATTDEF", e, space), 100, "AcDbText", 10, x, 20, y, 30, 0, 40, r(e.h * space.k), 1, "", 41, 0.8, 7, STYLE, 72, 1, 11, x, 21, y, 31, 0, 100, "AcDbAttributeDefinition", 3, say(key), 2, tagName(key), 70, 0]; })];
+      });
+    }
+    const values = list.filter((e): e is Extract<Ent, { k: "text" }> => !!(e.cad as Insert).value && e.k === "text"), ins = head("INSERT", shapes[0], s), handle = ins[3];
+    return [...ins, 100, "AcDbBlockReference", ...(values.length ? [66, 1] : []), 2, name, 10, r(ox), 20, r(oy), 30, 0, 41, r(scale * m), 42, r(scale), 43, r(scale), 50, r(deg(Math.atan2(im, re))),
+      ...values.flatMap((e): Code[] => {
+        const [x, y] = s.at(e), att = head("ATTRIB", e, s);
+        att[5] = handle;
+        return [...att, 100, "AcDbText", 10, x, 20, y, 30, 0, 40, r(e.h * s.k), 1, say(e.t), 41, 0.8, 7, STYLE, 72, 1, 11, x, 21, y, 31, 0, 100, "AcDbAttribute", 2, tagName((e.cad as Insert).value!), 70, 0];
+      }),
+      ...(values.length ? [0, "SEQEND", 5, id(), 330, handle, 100, "AcDbEntity", 8, say(layerName(shapes[0]))] : [])];
+  };
+
   let held: Ent[] = [], home = model;
+  const done = new Set<string>(), skip = new Set<number>();
   ents.forEach((e, i) => {
+    if (skip.has(i)) return;
     let s = where[i];
+    if (e.cad) {
+      const k = `${e.cad.t}|${e.cad.id}|${e.v ?? ""}`;
+      if (!done.has(k)) {
+        done.add(k);
+        const all = things.get(k)!, made = thing(all.map((n) => ents[n]), s);
+        if (made) { for (const n of all) skip.add(n); body.push(...made); return; }
+      }
+    }
     // The lines of a dimension come just before its number and stay with it, also when one of them reaches over the edge of the view.
     if (e.k === "line" && e.part) { if (!held.length) home = s; else if (s === model) home = model; held.push(e); return; }
     if (e.k === "text" && e.dim) { if (held.length) s = home; dimension(e.dim, e, held, s); held = []; return; }
@@ -145,7 +243,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
   });
 
   const kinds = new Set(ents.map((e) => e.l)), typed = (Object.keys(LAYERS) as Layer[]).filter((l) => kinds.has(l) && TYPES[l]);
-  const used = new Map<string, { l: Layer; aci: number }>(ents.map((e) => [say(own(e)), { l: e.l, aci: e.as?.aci ?? LAYERS[e.l].aci }]));
+  const used = new Map<string, { l: Layer; aci: number }>(ents.map((e) => [say(layerName(e)), { l: e.l, aci: e.as?.aci ?? LAYERS[e.l].aci }]));
   const row = (kind: string, table: string, sub: string, name: string, more: Code[]): Code[] => [0, kind, 5, id(), 330, table, 100, "AcDbSymbolTableRecord", 100, `AcDb${sub}TableRecord`, 2, name, 70, 0, ...more];
   const table = (name: string, h: string, n: number, rows: Code[], more: Code[] = []): Code[] => [0, "TABLE", 2, name, 5, h, 330, 0, 100, "AcDbSymbolTable", 70, n, ...more, ...rows, 0, "ENDTAB"];
   const layer = (name: string, aci: number, type: string, pen: number, more: Code[] = []) => row("LAYER", "1", "Layer", name, [62, aci, 6, type, ...more, 370, pen, 390, 13]);

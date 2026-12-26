@@ -8,6 +8,7 @@ import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
 import { CommandBox } from "./v2/CommandBox";
+import { dxfToDwg } from "./v2/dwg";
 import { useDraw } from "./v2/draw/useDraw";
 import { DrawLayer } from "./v2/draw/DrawLayer";
 import { DrawPanel } from "./v2/draw/DrawPanel";
@@ -1464,7 +1465,7 @@ export default function PVLayout({
       { label: "Pas ke layar", names: ["z", "ze", "zoom"], run: () => { setZoom(1); setPan({ x: 0, y: 0 }); } },
       { label: "Urungkan", names: ["u", "undo"], run: () => handleUndo() }, { label: "Ulangi", names: ["redo"], run: () => handleRedo() },
       ...LAYERS.map(([key, label]): Command => ({ label: `${layers[key as keyof LayerState] ? "Sembunyikan" : "Tampilkan"} ${label.toLowerCase()}`, names: ["la", "layer"], run: () => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] })) })),
-      { label: "Unduh gambar DXF", names: ["dxf", "dxfout"], run: () => handleExportDxf() }, { label: "Simpan", names: ["save", "qsave"], run: () => { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); } },
+      { label: "Unduh gambar DXF", names: ["dxf", "dxfout"], run: () => handleExportDxf() }, { label: "Unduh gambar DWG", names: ["dwg", "dwgout"], run: () => { void handleExportDwg(); } }, { label: "Simpan", names: ["save", "qsave"], run: () => { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); } },
     ];
   };
   /** Drawn objects travel with whatever was chosen along with them. */
@@ -2317,6 +2318,18 @@ export default function PVLayout({
     a.click();
     URL.revokeObjectURL(url);
     setNotice(isId ? "File DXF (AutoCAD) berhasil diunduh!" : "DXF file downloaded!");
+  };
+
+  const handleExportDwg = async () => {
+    setNotice("Membuat DWG...");
+    try {
+      const url = URL.createObjectURL(await dxfToDwg(layoutDxf(exportParts()))), a = document.createElement("a");
+      a.href = url;
+      a.download = `SolarApp-2D-Layout-${projectId || "CAD"}.dwg`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice("File DWG berhasil diunduh!");
+    } catch (e) { setNotice(e instanceof Error ? e.message : "DWG gagal dibuat. Unduh DXF-nya."); }
   };
 
   // Export CSV BoQ
@@ -3357,6 +3370,7 @@ export default function PVLayout({
           overlay={<>{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
             <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
+          onDwg={() => void handleExportDwg()}
           onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
           onCsv={handleExportCsv}
         />
