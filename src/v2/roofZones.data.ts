@@ -75,19 +75,3 @@ export interface ZonesReport {
   }>;
 }
 export interface ZonesAnswer { report: ZonesReport; load_cases_csv: string }
-
-const WARN: Record<string, string> = {
-  BASIC_WIND_SPEED_MISSING: "Isi kecepatan angin dasar di Struktur dan mounting.", WIND_SPEED_SOURCE_MISSING: "Isi sumber kecepatan angin.",
-  WIND_COEFFICIENT_SOURCE_MISSING: "Faktor angin belum punya sumber.", MODULE_MASS_MISSING: "Berat modul tidak ada di katalog.", RACKING_MASS_MISSING: "Isi berat rel.",
-  EXPOSURE_CATEGORY_MISSING: "Pilih kategori eksposur di Struktur dan mounting.", BUILDING_HEIGHT_MISSING: "Isi tinggi atap di Struktur dan mounting.",
-  WIND_PRESSURE_COEFFICIENT_MISSING: "Isi lebar tepi, sembilan koefisien angin dan sumbernya.", BALLAST_MASS_MISSING: "Isi berat per blok ballast.", KZ_OUT_OF_TABLE: "Tinggi bangunan di luar tabel, angin belum bisa dihitung.",
-  ROOF_CAPACITY_SOURCE_MISSING: "Isi kapasitas atap di Survey dan sumbernya di sini.", ATTACHMENT_CAPACITY_SOURCE_MISSING: "Isi kapasitas klem dan sumbernya.", ATTACHMENT_COUNT_MISSING: "Isi jarak dudukan, supaya jumlah klem diketahui.",
-  BALLAST_SOURCE_MISSING: "Isi sumber data ballast.", BALLAST_SEISMIC_INFEASIBLE: "Gesekan ballast tidak cukup menahan gempa.", SEISMIC_INPUT_MISSING: "Data gempa belum diisi, jadi gempa belum dihitung.", SEISMIC_SOURCE_MISSING: "Isi sumber data gempa.",
-  STRUCTURAL_ENGINEER_NOT_SET: "Nama dan nomor registrasi ahli struktur belum diisi.", STRUCTURAL_ENGINEER_REVIEW_REQUIRED: "Hasil ini harus diperiksa dan ditandatangani ahli struktur.",
-  ROOF_CAPACITY_EXCEEDED: "Beban melebihi kapasitas atap.", ATTACHMENT_UPLIFT_EXCEEDED: "Hisap angin melebihi kapasitas klem.", ATTACHMENT_SHEAR_EXCEEDED: "Gaya geser melebihi kapasitas klem.",
-  BALLAST_UPLIFT_EXCEEDED: "Berat ballast kurang untuk hisap angin.", BALLAST_SHEAR_EXCEEDED: "Berat ballast kurang untuk gaya geser.",
-};
-/** The engine gives clamps one verdict for both forces; each line here says its own. */
-export const clampMark = (got: number | null, limit: number | null): Status => (got === null || limit === null ? "not_computed" : got > limit ? "fail" : "pass");
-/** Codes may carry a segment id behind a colon; each sentence is said once. */
-export const zoneNotes = (r: ZonesReport): string[] => [...new Set([...r.warnings, ...r.segments.flatMap((s) => [...(s.allowable_added_load_kg_m2 === null ? ["ROOF_CAPACITY_SOURCE_MISSING"] : []), ...s.warnings])].map((w) => { const code = w.split(":")[0]; return WARN[code] ?? code; }))];

@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import { Download } from "lucide-react";
+import { useMemo, useState } from "react";
 import { engineJson } from "../engine/client";
+import { Download } from "lucide-react";
 import { CheckMark } from "./ElectricalScreens";
 import { download } from "./download";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
-import { FORCES, ZONES, clampMark, zoneInputs, zoneNotes, zonesRequest, type ZoneInputs, type ZonesAnswer } from "./roofZones.data";
+import { FORCES, ZONES, zoneInputs, zonesRequest, type ZoneInputs, type ZonesAnswer } from "./roofZones.data";
 import type { ModuleId } from "./steps";
 import { Cell, Row, Section, Table } from "./ui";
 import { roofBlocks } from "./roof/blocks";
 import { deadLoad } from "./roof/deadLoad";
-import { blockLabel, fingerprint, zoneFails } from "./roof/zoneCheck";
+import { ZONE_NAME, strength, type CheckKind, type Item } from "./roof/strength";
+import { roofWind } from "./roof/wind";
+import { signKey, signOff } from "./roof/zoneCheck";
 import type { StudioData } from "./useStudioData";
 
 const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
@@ -19,21 +21,16 @@ const val = (v: number | null | undefined, unit: string, digits = 0) => (typeof 
 /** Wind on the middle, edges and corners of each roof, and whether clamps, ballast and roof take it. */
 export default function RoofZones({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, design, session } = data, z = zoneInputs(layout);
-  const request = useMemo(() => zonesRequest(layout, design), [layout, design]), body = request ? JSON.stringify(request) : null;
-  const [answer, setAnswer] = useState<ZonesAnswer | null>(null), [error, setError] = useState<string | null>(null), [open, setOpen] = useState(false), [again, setAgain] = useState(0);
-  useEffect(() => {
-    if (!body) { setAnswer(null); return; }
-    const stop = new AbortController(), wait = window.setTimeout(() => {
-      engineJson<ZonesAnswer>("roof/structural", { method: "POST", raw: body, headers: { "Content-Type": "application/json" }, signal: stop.signal })
-        .then((a) => {
-          setAnswer(a); setError(null);
-          // Kept for the sheets, which cannot ask the server themselves.
-          const next = { key: fingerprint(body), fails: zoneFails(a.report, blockLabel(design, layout)) };
-          if (JSON.stringify((layout?.settings as any)?.zoneCheck) !== JSON.stringify(next)) void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, zoneCheck: next } }));
-        }, (e: any) => { if (!stop.signal.aborted) { setAnswer(null); setError(e?.detail?.message ?? "Belum terhitung, server tidak menjawab."); } });
-    }, 500);
-    return () => { window.clearTimeout(wait); stop.abort(); };
-  }, [body, again]);
+  const request = useMemo(() => zonesRequest(layout, design), [layout, design]);
+  const [open, setOpen] = useState(false), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  // Everything on screen is worked out from the design; only the load case file is the engine's.
+  const found = useMemo(() => strength(design, layout), [design, layout]), air = useMemo(() => roofWind(layout, design), [layout, design]);
+  const csv = () => {
+    setBusy(true); setError(null);
+    engineJson<ZonesAnswer>("roof/structural", { method: "POST", raw: JSON.stringify(request), headers: { "Content-Type": "application/json" } })
+      .then((a) => download(`Kasus beban atap ${data.project?.name ?? ""}.csv`, a.load_cases_csv), (e: any) => setError(e?.detail?.message ?? "Berkas belum dibuat, server tidak menjawab."))
+      .finally(() => setBusy(false));
+  };
   const ballast = useMemo(() => roofBlocks(layout, design), [layout, design]);
   if (!request) return null;
   const load = deadLoad(design, layout), KG = 1000 / 9.80665;
@@ -47,14 +44,21 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
   const n = (key: "edgeM" | "edgeSpacingM" | "cornerSpacingM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
     <NumberField label={label} unit={unit} digits={digits} min={min} max={max} value={z[key] ?? NaN} onCommit={(v) => set({ [key]: v })} onClear={() => set({ [key]: null })} />;
   const t = (key: "spacingSource" | "coefSource" | "windSource" | "capacitySource" | "clampSource" | "ballastSource" | "seismicSource" | "engineer" | "engineerNo", label: string) => <label className="s2-field">{label}<Cell value={z[key]} label={label} onCommit={(v) => set({ [key]: v.slice(0, 200) })} /></label>;
-  const names = new Map((layout?.segments ?? []).map((s) => [s.id, s.name])), r = answer?.report, notes = r ? zoneNotes(r) : [];
-  const wind = r?.segments.flatMap((s) => (s.wind?.zones ?? []).map((x) => ({ ...x, id: s.field_segment_id }))) ?? [];
-  const checks = r?.segments.flatMap((s) => [
-    roof(s.field_segment_id),
-    ...(s.attachment ? [{ id: s.field_segment_id, item: `Hisap per klem, ${num(s.attachment.count)} titik`, status: clampMark(s.attachment.uplift_n_per_attachment, s.attachment.uplift_capacity_n), got: val(s.attachment.uplift_n_per_attachment, "N"), limit: val(s.attachment.uplift_capacity_n, "N") },
-      { id: s.field_segment_id, item: "Geser per klem", status: clampMark(s.attachment.shear_n_per_attachment, s.attachment.shear_capacity_n), got: val(s.attachment.shear_n_per_attachment, "N"), limit: val(s.attachment.shear_capacity_n, "N") }] : []),
-    ...(s.ballast ? [{ id: s.field_segment_id, item: `Ballast perlu per blok, ${num(s.ballast.block_count)} blok`, status: s.ballast.status, got: val(s.ballast.required_kg_per_block, "kg", 1), limit: val(s.ballast.provided_kg_per_block, "kg", 1) }] : []),
-  ]) ?? [];
+  const names = new Map((layout?.segments ?? []).map((s) => [s.id, s.name])), signed = signOff(design, layout);
+  const roofs = request.scene.field_segments.map((f) => f.id);
+  const wind = air.zones ? roofs.flatMap((id) => ZONES.map(([zone]) => ({ id, zone, ...air.zones![zone], count: found.rows.find((x) => x.seg === id && x.zone === zone)?.modules ?? 0 }))) : [];
+  // The same support-by-support numbers as the strength map and the sheets; the worst of each roof is listed.
+  const worst = (id: string, check: CheckKind) => found.rows.filter((x) => x.seg === id).reduce<Item | undefined>((a, x) => (x.worst[check] && (!a || x.worst[check]!.ratio > a.ratio) ? x.worst[check] : a), undefined);
+  const row = (id: string, check: CheckKind, label: string, unit: string, digits: number) => {
+    const x = worst(id, check);
+    return { id, item: x?.zone ? `${label}, zona ${ZONE_NAME[x.zone]}` : label, status: !x ? "not_computed" as const : x.ratio > 1 ? "fail" as const : "pass" as const, got: val(x?.demand, unit, digits), limit: val(x?.limit, unit, digits) };
+  };
+  const checks = roofs.flatMap((id) => [
+    roof(id),
+    row(id, "uplift", `Hisap per klem terberat, ${num(found.feet.filter((f) => f.seg === id).length)} titik`, "N", 0),
+    row(id, "shear", "Geser per klem terberat", "N", 0),
+    ...(load.ballasted ? [row(id, "ballast", `Ballast perlu, ${ballast?.perSeg[id] == null ? "jumlah blok belum ada" : `${num(ballast.perSeg[id]!)} blok`}`, "kg", 1)] : []),
+  ]);
   return (
     <Section title="Angin per zona, klem dan ballast" end={<button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Tutup data" : "Isi data"}</button>}>
       {open && <div className="rz-form">
@@ -71,17 +75,18 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
           {n("ballastKg", "Berat per blok", "kg", 1, 0.1, 5000)}<div className="s2-form-2">{n("friction", "Koefisien gesek", "", 2, 0.01, 1.5)}{n("safety", "Faktor aman", "", 2, 1, 5)}</div>{t("ballastSource", "Sumber data ballast")}
           <div className="rz-three">{n("sds", "SDS", "g", 3, 0.001, 3)}{n("rp", "Rp", "", 2, 0.5, 12)}{n("ip", "Ip", "", 2, 1, 1.5)}</div>{t("seismicSource", "Sumber data gempa")}</div>
       </div>}
-      {error && <p className="s2-note is-error" role="alert">{error} <button type="button" className="s2-link" onClick={() => setAgain((v) => v + 1)}>Coba lagi</button></p>}
-      {!answer && !error && <p className="s2-note">Menghitung.</p>}
-      {r && <>
+      {error && <p className="s2-note is-error" role="alert">{error}</p>}
+      <>
         {wind.length > 0 && <Table label="Tekanan angin per zona" rows={wind} rowKey={(x) => `${x.id}${x.zone}`} empty="" cols={[
-          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Zona", cell: (x) => ZONES.find(([k]) => k === x.zone)?.[1] }, { head: "Modul", right: true, cell: (x) => num(x.module_count) },
-          { head: "Hisap", right: true, cell: (x) => val(x.uplift_pa, "Pa") }, { head: "Tekan", right: true, cell: (x) => val(x.down_pa, "Pa") }, { head: "Geser", right: true, cell: (x) => val(x.shear_pa, "Pa") }]} />}
+          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Zona", cell: (x) => ZONES.find(([k]) => k === x.zone)?.[1] }, { head: "Modul", right: true, cell: (x) => num(x.count) },
+          { head: "Hisap", right: true, cell: (x) => val(x.uplift, "Pa") }, { head: "Tekan", right: true, cell: (x) => val(x.down, "Pa") }, { head: "Geser", right: true, cell: (x) => val(x.shear, "Pa") }]} />}
         <Table label="Pemeriksaan per atap" rows={checks} rowKey={(x, i) => `${x.id}${i}`} empty="" cols={[
           { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Yang diperiksa", cell: (x) => x.item }, { head: "Hasil", right: true, cell: (x) => x.got }, { head: "Batas", right: true, cell: (x) => x.limit }, { head: "Status", cell: (x) => <CheckMark v={MARK[x.status]} /> }]} />
-        {notes.length > 0 && <ul className="rz-notes">{notes.map((s) => <li key={s}>{s}</li>)}</ul>}
-        <button type="button" className="s2-btn" onClick={() => download(`Kasus beban atap ${data.project?.name ?? ""}.csv`, answer!.load_cases_csv)}><Download size={14} aria-hidden="true" />Kasus beban untuk SAP2000 atau ETABS, CSV</button>
-      </>}
+        {found.gaps.length > 0 && <ul className="rz-notes">{found.gaps.map((g) => <li key={g.key}>{g.text} belum diisi. {g.to !== "structure" && <button type="button" className="s2-link" onClick={() => go(g.to)}>Isi</button>}</li>)}</ul>}
+        <p className="s2-note" role="status">{signed?.valid ? `Disetujui ahli struktur ${signed.signed.name} (${signed.signed.reg}) pada ${signed.signed.date}. Gugur sendiri kalau datanya berubah.` : `${signed ? `Persetujuan ${signed.signed.date} gugur karena data berubah. ` : ""}Belum disetujui ahli struktur.`}{" "}
+          {!signed?.valid && z.engineer.trim() && z.engineerNo.trim() && !found.missing && <button type="button" className="s2-link" onClick={() => set({ signed: { key: signKey(design, layout), name: z.engineer.trim(), reg: z.engineerNo.trim(), date: new Date().toLocaleDateString("id-ID") } } as Partial<ZoneInputs>)}>Catat persetujuan ahli struktur</button>}</p>
+        <button type="button" className="s2-btn" disabled={busy} onClick={csv}><Download size={14} aria-hidden="true" />Kasus beban untuk SAP2000 atau ETABS, CSV</button>
+      </>
     </Section>
   );
 }
