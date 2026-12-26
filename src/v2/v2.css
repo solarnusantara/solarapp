@@ -76,7 +76,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .is-home .s2-title h1{font-size:22px;line-height:28px}
 .s2-title p{margin:4px 0 0;color:var(--text-2)}
 .s2-big{display:flex;align-items:baseline;gap:8px}
-.s2-big b{font:700 44px/48px "Space Grotesk",sans-serif;letter-spacing:-.5px}
+.s2-big b{font:700 44px/48px "Space Grotesk",sans-serif;letter-spacing:-.5px;white-space:nowrap}
 .s2-big span,.s2-note,.s2-unit{color:var(--muted);font-size:12px}
 .s2-note{margin:0;line-height:16px}
 .s2-metrics{display:flex;flex-wrap:wrap;gap:8px}

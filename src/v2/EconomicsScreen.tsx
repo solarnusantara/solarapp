@@ -121,7 +121,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     <>
       <WarningList items={need} go={go} />
       <Section title="Cara menghitung">
-        <p className="s2-note">{use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
+        <p className="s2-note">{engine ? "Hemat tahun pertama = tagihan mesin hitung tanpa PLTS dikurangi dengan PLTS. Tahun berikutnya mengikuti kenaikan tarif dan degradasi modul." : use ? `Hemat = energi P50 × ${num(use.share * 100, 1)} % yang terpakai sendiri × tarif tahun itu. Energi yang diekspor dinilai Rp 0.` : "Hemat = energi P50 × tarif tahun itu."} O&M adalah persen capex dan naik bersama tarif. Pajak, pinjaman dan penggantian inverter belum dihitung. LCOE tidak didiskonto.</p>
       </Section>
       <button type="button" className="s2-btn is-wide" onClick={() => download(`Ekonomi ${data.project?.name ?? ""}.csv`, `${economicsCsv(e!)}
 "Dasar hemat: ${ok!.basis.replace(/"/g, "'")}"`)} disabled={!e}><Download size={14} aria-hidden="true" />Unduh arus kas CSV</button>
