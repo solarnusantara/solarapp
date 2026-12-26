@@ -61,7 +61,7 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
     ...(load.ballasted ? [row(id, "ballast", `Ballast perlu, ${ballast?.perSeg[id] == null ? "jumlah blok belum ada" : `${num(ballast.perSeg[id]!)} blok`}`, "kg", 1)] : []),
   ]);
   return (
-    <Section title="Angin per zona, klem dan ballast" end={<><button type="button" className="s2-link" onClick={() => { openMap("strength"); go("layout"); }}>Lihat di peta</button> <button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Tutup data" : "Isi data"}</button></>}>
+    <Section title="Angin per zona, klem dan ballast" end={<span className="rz-links"><button type="button" className="s2-link" onClick={() => { openMap("strength"); go("layout"); }}>Lihat di peta</button> <button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Tutup data" : "Isi data"}</button></span>}>
       {open && <div className="rz-form">
         <div><h3>Koefisien angin</h3>
           <table className="rz-coef"><thead><tr><th scope="col">Zona</th>{FORCES.map(([f, l]) => <th key={f} scope="col">{l}</th>)}</tr></thead><tbody>

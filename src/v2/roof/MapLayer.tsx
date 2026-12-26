@@ -11,9 +11,9 @@ type Panel = TurnedBox & { id: number };
 
 const Hatches = ({ step }: { step: number }) => (
   <defs>
-    <pattern id="s2-cross" patternUnits="userSpaceOnUse" width={step} height={step} patternTransform="rotate(45)"><path d={`M0 0V${step}M0 0H${step}`} stroke="#0c100f" strokeWidth={step / 5} fill="none" /></pattern>
+    <pattern id="s2-cross" patternUnits="userSpaceOnUse" width={step} height={step} patternTransform="rotate(45)"><path d={`M0 0V${step}M0 0H${step}`} stroke="#0c100f" strokeWidth={step / 5} fill="none" style={{ vectorEffect: "none" }} /></pattern>
     <pattern id="s2-dot" patternUnits="userSpaceOnUse" width={step} height={step}><circle cx={step / 2} cy={step / 2} r={step / 6} fill="#0c100f" /></pattern>
-    <pattern id="s2-slant" patternUnits="userSpaceOnUse" width={step} height={step} patternTransform="rotate(-45)"><path d={`M0 0V${step}`} stroke="#d9363e" strokeWidth={step / 3} /></pattern>
+    <pattern id="s2-slant" patternUnits="userSpaceOnUse" width={step} height={step} patternTransform="rotate(-45)"><path d={`M0 0V${step}`} stroke="#d9363e" strokeWidth={step / 3} style={{ vectorEffect: "none" }} /></pattern>
   </defs>
 );
 
@@ -42,7 +42,7 @@ export const FireLayer = memo(function FireLayer({ findings, clear, px, scale, o
   return (
     <g pointerEvents="none" transform={`translate(${originX} ${originY}) scale(${scale})`}>
       <Hatches step={(9 * px) / scale} />
-      {clear.map((c, i) => c.mm > 0 && <polyline key={i} points={[...c.line, ...(c.closed ? [c.line[0]] : [])].map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#f08c2e" strokeOpacity={0.22} strokeWidth={c.mm * 2} strokeLinecap="round" strokeLinejoin="round" />)}
+      {clear.map((c, i) => c.mm > 0 && <polyline key={i} points={[...c.line, ...(c.closed ? [c.line[0]] : [])].map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke="#f08c2e" strokeOpacity={0.22} strokeWidth={c.mm * 2} style={{ vectorEffect: "none" }} strokeLinecap="round" strokeLinejoin="round" />)}
       {findings.map((f, n) => {
         if (!f.boxes.length) return null;
         const d = f.boxes.map(outline).join(""), p = f.boxes[0], r = (9 * px) / scale;

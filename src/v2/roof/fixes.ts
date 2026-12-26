@@ -34,7 +34,8 @@ const undone = (doc: any, was: any, c: Change) => ({
   settings: { ...doc.settings, ...Object.fromEntries(Object.entries(c.settings ?? {}).map(([k, v]) => [k, { ...doc.settings?.[k], ...Object.fromEntries(Object.keys(v!).map((n) => [n, was.settings?.[k]?.[n] ?? null])) }])) },
 });
 
-const clampOver = (s: Strength) => Math.max(s.worst.uplift?.ratio ?? 0, s.worst.shear?.ratio ?? 0) > 1;
+const clampRatio = (s: Strength) => Math.max(s.worst.uplift?.ratio ?? 0, s.worst.shear?.ratio ?? 0);
+const clampOver = (s: Strength) => clampRatio(s) > 1;
 const ballastOver = (s: Strength) => (s.worst.ballast?.ratio ?? 0) > 1;
 const footRatio = (s: Strength, zone: Zone, cap: { uplift: number; shear: number }) =>
   s.feet.reduce((m, f) => (f.zone === zone ? Math.max(m, (f.uplift ?? 0) / cap.uplift, (f.shear ?? 0) / cap.shear) : m), 0);
@@ -45,6 +46,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   if (!now.over) return { options: [], why: now.missing ? "Lengkapi dulu data yang kurang, supaya bisa dicari." : "Tidak ada yang lewat kapasitas." };
   const run = (c: Change) => { const next = applied(layout, c) as SavedLayout, design = deriveDesign(next, project); return { design, result: strength(design, next), next }; };
   const options: Fix[] = [];
+  let note = "";
   const offer = (id: string, label: string, c: Change) => {
     const { design, result } = run(c);
     options.push({ id, label, modules: design.modules, kwp: (design.modules * design.moduleWatts) / 1000, removed: d.modules - design.modules, over: result.over, missing: result.missing, worst: result.worst,
@@ -68,7 +70,9 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
       if (next.interior === at.interior && next.edge === at.edge && next.corner === at.corner) break;
       at = next; result = run(change()).result;
     }
-    offer("spacing", `Dudukan lebih rapat: ${(["interior", "edge", "corner"] as const).map((k) => `${ZONE_NAME[k]} ${num(at[k], 2)} m`).join(", ")}`, change());
+    // Supports sit on the purlins: a closer spacing that changes nothing is not an option.
+    if (clampRatio(run(change()).result) < clampRatio(now) - 0.001) offer("spacing", `Dudukan lebih rapat: ${(["interior", "edge", "corner"] as const).map((k) => `${ZONE_NAME[k]} ${num(at[k], 2)} m`).join(", ")}`, change());
+    else note = " Jarak dudukan lebih rapat tidak berpengaruh: dudukan hanya bisa di gording.";
   }
 
   // More blocks, as far as the numbers ask; whether the roof takes their weight is part of the same check.
@@ -88,7 +92,8 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
       }));
       result = run(change()).result;
     }
-    offer("blocks", fromPlan ? `Tambah pemberat: ${Object.entries(per).map(([k, v]) => `${ZONE_NAME[k as Zone]} ${v} blok`).join(", ")} per alas` : "Tambah blok pemberat", change());
+    // Only where the roof can carry the weight.
+    if ((result.worst.dead?.ratio ?? 0) <= 1) offer("blocks", fromPlan ? `Tambah pemberat: ${Object.entries(per).map(([k, v]) => `${ZONE_NAME[k as Zone]} ${v} blok`).join(", ")} per alas` : "Tambah blok pemberat", change());
   }
 
   // Take away what is over; the rails then end elsewhere, so look again until it holds.
@@ -120,6 +125,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
     why = dead && dead.ratio > 1 ? `Tidak ada yang lolos: beban mati ${num(dead.demand, 3)} kN/m² melebihi kapasitas atap ${num(dead.limit, 3)} kN/m² sebesar ${num(dead.demand - dead.limit, 3)} kN/m².`
       : (now.worst.purlin?.ratio ?? 0) > 1 ? `Tidak ada yang lolos: gording lewat batas (${now.worst.purlin!.formula}).`
       : "Tidak ada perubahan di atas yang membuat semuanya lolos. Minta ahli struktur memilih klem atau rangka lain.";
+    why += note;
   }
   return { options, why };
 }

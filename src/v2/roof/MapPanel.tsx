@@ -1,6 +1,6 @@
 // The key of the strength and fire maps: same place and look as the sun map's.
 import { useMemo, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { Project } from "../../api";
 import type { LayoutSession } from "../../collab/session";
 import type { SavedLayout } from "../../engine/layoutStore";
@@ -17,12 +17,19 @@ import { signOff } from "./zoneCheck";
 
 export interface Jump { to: ModuleId; at?: string; press?: string[] }
 
-const Frame = ({ title, note, onClose, children }: { title: string; note?: ReactNode; onClose: () => void; children: ReactNode }) => (
-  <div className="s2-sun s2-map" role="region" aria-label={title}>
-    <header><b>{title}</b>{note && <span>{note}</span>}<button type="button" className="s2-icon" aria-label={`Tutup ${title.toLowerCase()}`} onClick={onClose}><X size={14} /></button></header>
-    {children}
-  </div>
-);
+/** Folds to its title, so the roof under it can be seen on a narrow canvas. */
+function Frame({ title, note, onClose, children }: { title: string; note?: ReactNode; onClose: () => void; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="s2-sun s2-map" role="region" aria-label={title}>
+      <header><b>{title}</b>{note && <span>{note}</span>}
+        <button type="button" className="s2-icon" aria-expanded={open} aria-label={open ? "Ciutkan" : "Buka rincian"} title={open ? "Ciutkan" : "Buka rincian"} onClick={() => setOpen((v) => !v)}>{open ? <ChevronDown size={14} /> : <ChevronUp size={14} />}</button>
+        <button type="button" className="s2-icon" aria-label={`Tutup ${title.toLowerCase()}`} onClick={onClose}><X size={14} /></button></header>
+      {/* Hidden, not removed: a search already made stays. */}
+      <div hidden={!open}>{children}</div>
+    </div>
+  );
+}
 const Link = ({ go, to, children }: { go: (j: Jump) => void; to: Jump; children: ReactNode }) => <button type="button" className="s2-link" onClick={() => go(to)}>{children}</button>;
 
 const fixLine = (w: Fix["worst"]) => (Object.keys(w) as CheckKind[]).map((k) => `${CHECK_LABEL[k].toLowerCase()} ${percent(w[k]!.ratio)}`).join(", ");

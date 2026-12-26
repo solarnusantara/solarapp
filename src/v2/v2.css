@@ -250,7 +250,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-group>button svg{flex:none;color:var(--text-2)}
 .s2-group>button span:not(.s2-by){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .s2-by{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;color:var(--on-accent);font-size:10px;font-weight:600}
-.s2-canvas{position:relative;flex:1;min-width:0;background:var(--bg);overflow:hidden}
+.s2-canvas{position:relative;flex:1;min-width:0;background:var(--bg);overflow:clip}
 .s2-canvas .pv-canvas-wrap{position:absolute!important;inset:0;min-height:0!important;background:var(--bg)!important}
 .s2-canvas svg{overflow:visible}
 .s2-cad>.s2-side{overflow-y:auto;transition:flex-basis .28s cubic-bezier(.65,0,.35,1)}
@@ -727,7 +727,8 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-float .s2-menu-btn.is-on{color:var(--green)}
 
 /* strength and fire maps: the sun map's box, which scrolls when the list is long */
-.sv2 .s2-float>.s2-sun.s2-map{max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}
+.s2-sun.s2-map header .s2-icon+.s2-icon{margin-left:0}
+.sv2 .s2-float>.s2-sun.s2-map{max-height:min(40vh,420px);overflow:auto;overscroll-behavior:contain}
 .s2-map i.is-cross{background-image:repeating-linear-gradient(45deg,transparent 0 3px,#0c100f 3px 4px),repeating-linear-gradient(-45deg,transparent 0 3px,#0c100f 3px 4px)}
 .s2-map i.is-dot{background-image:radial-gradient(#0c100f 30%,transparent 34%);background-size:5px 5px}
 .s2-map .s2-link{font-size:inherit}
@@ -742,3 +743,5 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-map .s2-map-list li.is-fail i{background:#d9363e}.s2-map .s2-map-list li.is-missing i{background:#6b7280}
 .s2-map-pick.is-on .s2-menu-btn{color:var(--green)}.s2-map-pick [aria-pressed=true]{font-weight:700;color:var(--green)}
 .s2-map3d{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}.s2-map3d li{display:flex;align-items:center;gap:8px}.s2-map3d i{width:12px;height:12px;border-radius:3px;flex:none}.s2-map3d b{margin-left:auto;font-variant-numeric:tabular-nums}
+.sv2 .s2-float:has(>.s2-map){right:12px}.sv2 .s2-float>.s2-sun.s2-map{min-width:0;max-width:min(640px,100%)}
+.rz-links{display:flex;gap:16px}
