@@ -3,7 +3,7 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import { diagram, type Diagram, type Show } from "../grid/diagram";
+import { diagram, twoLines, type Diagram, type Show } from "../grid/diagram";
 import { GRID_CODE, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "../grid/limits";
 import { requirements, type ReqState } from "../grid/require";
 import { faultVerdict, studyOf, type Study } from "../grid/study";
@@ -30,31 +30,42 @@ export type Paged = (o: Head, t: T, after?: (p: Pen, y: number) => void, afterRo
 const FULL = 382;
 const AREA = { x: FRAME.x0 + 6, y: 20, w: STRIP_X - FRAME.x0 - 14, h: 212 };
 
-function drawNet(p: Pen, view: Diagram) {
-  const col = Math.min(58, (AREA.w - 30) / Math.max(1, view.cols - 0.4)), row = Math.min(32, (AREA.h - 24) / Math.max(1, view.rows));
-  const x = (c: number) => AREA.x + 12 + c * col, y = (r: number) => AREA.y + 24 + r * row;
+/** Leaves of the network on one sheet; a larger plant continues on the next. */
+const LEAVES = 8;
+/** Top down, as a single line is read on paper: a bus is a horizontal bar, a feeder a vertical line. */
+function drawNet(p: Pen, view: Diagram, from: number) {
+  const to = from + LEAVES - 0.25, shown = Math.min(LEAVES, view.rows - from), sp = Math.min(75, AREA.w / Math.max(1, shown));
+  const levels = Math.max(1, view.cols - 1), pitch = Math.min(44, (AREA.h - 22) / levels);
+  const x = (r: number) => AREA.x + (AREA.w - sp * shown) / 2 + 16 + (r - from) * sp, y = (c: number) => AREA.y + c * pitch;
   const at = new Map(view.nodes.map((n) => [n.id, n]));
   for (const e of view.edges) {
-    const x0 = x(at.get(e.from)?.col ?? e.col - 1), x1 = x(e.col), py = y(e.row), mid = (x0 + x1) / 2;
-    p.line("KABEL_AC", [x0, py], [x1, py]);
-    if (e.dir) { const a = e.dir * 1.6; p.line("KABEL_AC", [mid - a, py - 1.1], [mid + a, py]); p.line("KABEL_AC", [mid + a, py], [mid - a, py + 1.1]); }
-    p.text(mid, py - 1.8, e.name, { h: 1.5, a: "m", w: col - 4 });
-    p.text(mid, py + 3.2, e.value, { h: 1.8, a: "m", w: col - 8 });
+    if (e.row < from || e.row > to) continue;
+    const ex = x(e.row), y0 = y(at.get(e.from)?.col ?? e.col - 1), y1 = y(e.col), mid = y0 + pitch * 0.5, [name, rest] = twoLines(e.name), w = sp - 6;
+    p.line("KABEL_AC", [ex, y0], [ex, y1]);
+    if (e.dir) { const a = e.dir * 1.8, ay = y1 - 4; p.line("KABEL_AC", [ex - 1.3, ay - a], [ex, ay + a]); p.line("KABEL_AC", [ex, ay + a], [ex + 1.3, ay - a]); }
+    p.text(ex + 3, mid + 5.5, name, { h: 2.1, w });
+    p.text(ex + 3, mid + 9.2, e.value, { h: 2.4, b: true, w });
+    if (rest) p.text(ex + 3, mid + 12.7, rest, { h: 2.1, w });
   }
   for (const n of view.nodes) {
-    const nx = x(n.col), top = y(n.row), bottom = y(n.to), text = n.value, fail = n.verdict === "gagal" ? VERDICT.gagal.toUpperCase() : "";
+    if (n.to < from || n.row > to) continue;
+    const first = x(Math.max(n.row, from)), last = x(Math.min(n.to, to)), ny = y(n.col), fail = n.verdict === "gagal" ? VERDICT.gagal.toUpperCase() : "";
     if (n.kind === "inverter") {
-      p.box("INVERTER", nx, top - 4, 22, 8, "#fff");
-      p.text(nx + 11, top - 0.6, n.ids.length > 1 ? `${n.ids.length} inverter` : n.label, { h: 1.8, a: "m", b: true, w: 20 });
-      p.text(nx + 11, top + 2.6, text, { h: 1.7, a: "m", w: 21 });
-      if (fail) p.text(nx + 11, top + 6.4, fail, { h: 1.6, a: "m", b: true });
+      const half = Math.min(15, sp / 2 - 1);
+      p.box("INVERTER", first - half, ny, half * 2, 13, "#fff");
+      p.text(first, ny + 5, n.ids.length > 1 ? `${n.ids.length} inverter` : n.label, { h: 2.6, a: "m", b: true, w: half * 2 - 2 });
+      p.text(first, ny + 10, n.value, { h: 2.3, a: "m", w: half * 2 - 2 });
+      if (fail) p.text(first, ny + 17, fail, { h: 2.1, a: "m", b: true });
       continue;
     }
-    if (n.kind === "source") p.circle("SIMBOL", nx, top, 2.2, "#fff");
-    else p.box("BUSBAR", nx - 0.5, top - 3.5, 1, bottom - top + 7, "solid");
-    p.text(nx, top - 10, n.label, { h: 2, a: "m", b: true, w: col - 4 });
-    p.text(nx, top - 7.2, n.busbar ? `${text}, ${n.busbar.text.toLowerCase()}` : text, { h: 1.7, a: "m", w: col - 2 });
-    if (fail) p.text(nx, top - 4.6, fail, { h: 1.6, a: "m", b: true });
+    if (n.kind === "source") p.circle("SIMBOL", first, ny, 3, "#fff");
+    else p.box("BUSBAR", first - 7, ny - 0.6, last - first + 14, 1.2, "solid");
+    const w = last - first + sp - 6;
+    p.text(first + 4, ny + 5, n.label, { h: 2.8, b: true, w });
+    p.text(first + 4, ny + 9, n.value, { h: 2.4, w });
+    let line = ny + 12.8;
+    if (n.busbar) { p.text(first + 4, line, n.busbar.text, { h: 2.2, w }); line += 3.6; }
+    if (fail) p.text(first + 4, line, fail, { h: 2.1, b: true, w });
   }
 }
 
@@ -85,11 +96,13 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
   const site = d.site, out: MoreSheet[] = [], input = inputs(d, s.net.many);
   const page = (o: Head, pen: Pen): MoreSheet => ({ ...o, scale: null, missing: o.missing ?? [], pen });
   const drawing = (o: Head, show: Show, doc: unknown, side: (p: Pen, y: number) => void) => {
-    const p = new Pen();
-    drawNet(p, diagram(s, show, 16));
-    const y = signature(p, 16, s, doc);
-    side(p, y);
-    out.push(page(o, p));
+    const view = diagram(s, show, LEAVES);
+    for (let from = 0, k = 0; from < view.rows; from += LEAVES, k++) {
+      const p = new Pen();
+      drawNet(p, view, from);
+      side(p, signature(p, 16, s, doc));
+      out.push(page(k ? { ...o, id: `${o.id}-${k + 1}`, no: `${o.no}-${k + 1}`, title: `${o.title}, lanjutan`, missing: [] } : o, p));
+    }
   };
   const scGaps = [...s.scMissing, ...(s.scComplete ? [] : [{ text: "Arus hubung singkat maksimum inverter", key: "invFaultA" as const }])];
 
@@ -136,24 +149,28 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
 
   // Harmonics --------------------------------------------------------------------------------------
   {
-    const p = new Pen(), h = s.harm, orders = h?.orders ?? [];
-    let y = table(p, FRAME.x0 + 4, 14, 150, { title: "Arus harmonisa di titik sambung", widths: [0.12, 0.2, 0.18, 0.16, 0.16, 0.18], head: ["Orde", "Arus (A)", "% IL", "Batas (%)", "V (%)", "Hasil"],
-      rows: orders.length ? orders.map((o) => [String(o.h), num(o.amps, 2), o.pct === null ? "-" : num(o.pct, 2), num(o.limitPct, 2), o.vPct === null ? "-" : num(o.vPct, 3), VERDICT[atMost(o.pct, o.limitPct)]]) : [["-", "-", "-", "-", "-", VERDICT.belum]] }) + 4;
+    const p = new Pen(), h = s.harm, orders = h?.orders ?? [], wide = AREA.w;
+    let y = table(p, FRAME.x0 + 6, 14, wide, { title: "Arus harmonisa di titik sambung", widths: [0.1, 0.18, 0.18, 0.18, 0.18, 0.18], head: ["Orde", "Arus (A)", "% IL", "Batas (% IL)", "Tegangan (%)", "Hasil"],
+      rows: orders.length ? orders.map((o) => [String(o.h), num(o.amps, 2), o.pct === null ? "-" : num(o.pct, 2), num(o.limitPct, 2), o.vPct === null ? "-" : num(o.vPct, 3), VERDICT[atMost(o.pct, o.limitPct)]]) : [["-", "-", "-", "-", "-", VERDICT.belum]] }, 5) + 4;
     const whole = !s.harmMissing.length;
-    y = table(p, FRAME.x0 + 4, y, 150, { title: "Total", widths: [0.4, 0.2, 0.2, 0.2], head: ["Besaran", "Nilai (%)", "Batas (%)", "Hasil"], rows: [
+    y = table(p, FRAME.x0 + 6, y, wide, { title: "Total", widths: [0.4, 0.2, 0.2, 0.2], head: ["Besaran", "Nilai (%)", "Batas (%)", "Hasil"], rows: [
       ["TDD arus", h?.tddPct != null ? num(h.tddPct, 2) : s.thdOnly?.tddMaxPct != null ? `≤ ${num(s.thdOnly.tddMaxPct, 2)}` : "-", num(TDD_MAX_PCT, 1), VERDICT[atMost(h?.tddPct, TDD_MAX_PCT, whole)]],
-      ["Distorsi tegangan total", h?.thdvPct != null ? num(h.thdvPct, 2) : "-", num(THDV_MAX_PCT, 1), VERDICT[atMost(h?.thdvPct, THDV_MAX_PCT, whole)]]] });
-    // Bars beside the tables: current per order, and the limit as a stroke.
-    const top = 30, base = 150, x0 = FRAME.x0 + 166, step = Math.min(14, 108 / Math.max(1, orders.length)), max = Math.max(1, ...orders.map((o) => Math.max(o.pct ?? 0, o.limitPct))) * 1.15;
-    if (orders.length) {
-      p.line("KOP", [x0, base], [x0 + step * orders.length + 4, base]);
+      ["Distorsi tegangan total", h?.thdvPct != null ? num(h.thdvPct, 2) : "-", num(THDV_MAX_PCT, 1), VERDICT[atMost(h?.thdvPct, THDV_MAX_PCT, whole)]]] }, 5) + 8;
+    // The chart takes what the tables leave: current per order as a hollow bar, its limit as a stroke.
+    const base = TITLE.y - 22, top = y + 8, x0 = FRAME.x0 + 18, step = Math.min(24, (wide - 20) / Math.max(1, orders.length));
+    const most = Math.max(1, ...orders.map((o) => Math.max(o.pct ?? 0, o.limitPct))), unit = [0.5, 1, 2, 5, 10, 20, 50].find((v) => most / v <= 5) ?? 100, max = Math.ceil((most * 1.05) / unit) * unit;
+    if (orders.length && base - top > 30) {
+      const yy = (v: number) => base - (v / max) * (base - top);
+      p.text(FRAME.x0 + 6, top - 3, "% IL", { h: 2.2, b: true });
+      for (let v = 0; v <= max + 1e-9; v += unit) { p.line("KOP_TIPIS", [x0, yy(v)], [x0 + step * orders.length, yy(v)]); p.text(x0 - 2, yy(v) + 0.8, num(v, unit < 1 ? 1 : 0), { h: 2.2, a: "e" }); }
       orders.forEach((o, i) => {
-        const x = x0 + 2 + i * step, yy = (v: number) => base - (v / max) * (base - top);
-        if (o.pct !== null) p.box("BUSBAR", x + 2, yy(o.pct), step - 6, base - yy(o.pct));
-        p.line("SIMBOL", [x + 0.5, yy(o.limitPct)], [x + step - 1.5, yy(o.limitPct)]);
-        p.text(x + step / 2 - 1, base + 4, String(o.h), { h: 1.8, a: "m" });
+        const x = x0 + i * step;
+        if (o.pct !== null) p.box("BUSBAR", x + step * 0.25, yy(o.pct), step * 0.5, base - yy(o.pct));
+        p.line("SIMBOL", [x + step * 0.1, yy(o.limitPct)], [x + step * 0.9, yy(o.limitPct)]);
+        p.text(x + step / 2, Math.min(yy(o.pct ?? 0), yy(o.limitPct)) - 1.5, o.pct === null ? "?" : num(o.pct, 1), { h: 2.2, a: "m", b: atMost(o.pct, o.limitPct) === "gagal" });
+        p.text(x + step / 2, base + 4, String(o.h), { h: 2.4, a: "m" });
       });
-      p.text(x0, base + 9, "Batang: % IL. Garis: batas. Sumbu: orde.", { h: 1.8 });
+      p.text(x0, base + 9, "Kotak: arus inverter. Garis pendek: batas orde itu. Sumbu datar: orde harmonisa.", { h: 2.2 });
     }
     const side = signature(p, 16, s, site.docHarmonics);
     notes(p, side, "Dasar", [`Batas: ${GRID_CODE.title}, ${GRID_CODE.clause}.`, `IL = ${s.ilA === null ? "belum diketahui" : `${num(s.ilA, 0)} A`}. Spektrum: ${site.harmSource ?? "belum diisi"}.`,

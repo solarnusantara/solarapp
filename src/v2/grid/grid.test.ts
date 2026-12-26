@@ -223,3 +223,13 @@ describe("the 20 kV bus", () => {
     expect(mv.ik1).toBeNull();
   });
 });
+
+describe("what is printed", () => {
+  it("cuts no caption short, with one panel or two", () => {
+    for (const n of [360, 5000]) {
+      const base = flat(n), layout: any = { ...base, settings: { ...base.settings, load: { id: "l", name: "m", stepMin: 60, utcOffsetH: 7, kwh: 1, peakKw: 300, measured: 8760 }, siteData: { ...full, trafoLvM: 20 } } };
+      const set = drawingSet({ design: deriveDesign(layout, null), layout, project: null })!;
+      for (const q of set.sheets.filter((x) => /^EL-0(08|09|10|11)/.test(x.no))) expect(q.ents.flatMap((e) => (e.k === "text" && e.t.endsWith("..") ? [`${q.no} ${e.t}`] : []))).toEqual([]);
+    }
+  });
+});

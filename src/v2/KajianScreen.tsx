@@ -1,7 +1,8 @@
 // Kajian PLN: what the grid connection of this capacity asks for, computed from the design and drawn live.
 import { useEffect, useMemo, useState } from "react";
-import { CircleCheck, CircleDashed, UserCheck } from "lucide-react";
+import { CircleCheck, CircleDashed, TriangleAlert, UserCheck } from "lucide-react";
 import GridDiagram, { bandColour } from "./GridDiagram";
+import HarmonicsChart from "./GridHarmonics";
 import SiteFields from "./SiteFields";
 import { capacityClass } from "./cad/classes";
 import { num } from "./format";
@@ -15,6 +16,7 @@ import { suggestions, type Suggestion } from "./grid/suggest";
 import { VERDICT, atMost, within, type Verdict } from "./grid/verdict";
 import { readLoad, type LoadFile } from "./load";
 import { GROUPS, STUDY_GROUPS, groupsFor, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { useHourlyPv } from "./gridHours";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
 import { Empty, Fold, Row, Screen, Section, Table, Title } from "./ui";
@@ -57,12 +59,12 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
     if (projectId && loadId) readLoad(projectId, loadId).then((f) => live && setFile({ id: loadId, file: f }), () => {});
     return () => { live = false; };
   }, [projectId, loadId]);
-  const sim = data.sim, year = data.forReport?.p50Kwh;
+  const { pv, why } = useHourlyPv(data), year = data.forReport?.p50Kwh;
   const days: DayProfile[] = useMemo(() => {
-    if (!file || file.id !== loadId || !sim?.hourlyAcKwh || sim.utcOffsetH === undefined) return [];
-    const made = sim.hourlyAcKwh.reduce((a, b) => a + b, 0);
-    return made > 0 ? dayProfiles(file.file.hourly, file.file.utcOffsetH, sim.hourlyAcKwh, sim.utcOffsetH, year ? year / made : 1) : [];
-  }, [file, loadId, sim, year]);
+    if (!file || file.id !== loadId || !pv) return [];
+    const made = pv.kwh.reduce((a, b) => a + b, 0);
+    return made > 0 ? dayProfiles(file.file.hourly, file.file.utcOffsetH, pv.kwh, pv.utcOffsetH, year ? year / made : 1) : [];
+  }, [file, loadId, pv, year]);
   const [dayId, setDayId] = useState("quiet"), [hour, setHour] = useState(12);
   const profile = days.find((d) => d.id === dayId) ?? days[0];
   const hours = useMemo(() => (study && profile ? day(study, site, profile.load, profile.pv) : null), [study, profile, site]);
@@ -115,16 +117,16 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 
   const tabs: Array<{ id: Mode; label: string; off?: string }> = [
     ...CASES.filter((c) => study.cases.some((x) => x.id === c.id)).map((c) => ({ id: c.id as Mode, label: c.short })),
-    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !days.length ? "Perlu produksi per jam dari simulasi (tidak tersedia saat energi dihitung engine)" : `Perlu ${(study.net.flowGaps[0]?.text ?? "faktor daya beban").toLowerCase()}` },
+    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !pv ? why : !days.length ? "Mengambil data meter" : `Perlu ${(study.net.flowGaps[0]?.text ?? "faktor daya beban").toLowerCase()}` },
     { id: "fault", label: "Hubung singkat" },
   ];
   const loads = loadsOf(site, data.load);
 
   return (
     <Screen label="Kajian PLN" side={<>
-      {fixes.length > 0 && <Section title="Saran perbaikan">{fixes.map((f) => (
+      {fixes.length > 0 && <div id="kj-fixes"><Section title="Saran perbaikan">{fixes.map((f) => (
         <div key={f.id} className="kj-fix"><p>{f.problem}</p><b>{f.fix}</b><p>{f.proof}</p>{f.apply && <button type="button" className="s2-btn" onClick={() => void apply(f)}>Terapkan</button>}</div>
-      ))}</Section>}
+      ))}</Section></div>}
       {undo && <p className="s2-note" role="status">Diterapkan: {undo.label}. <button type="button" className="s2-link" onClick={() => { void undo.run(); setUndo(null); }}>Urungkan</button></p>}
       {error && <p className="s2-note is-error" role="alert">{error}</p>}
       <SignOff study={study} save={save} />
@@ -172,6 +174,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       {current && <p className="s2-note">{current.label}{flow ? `: beban ${num(flow.loadKw, 0)} kW, PLTS ${num(flow.invKw, 0)} kW, ${flow.exchangeKw < -0.05 ? `dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik)` : `diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW`}, rugi ${num(flow.lossKw, 1)} kW.` : ""}</p>}
       {mode === "jam" && flow && <p className="s2-note">{flow.exchangeKw < -0.05 ? `Dikirim ke PLN ${num(-flow.exchangeKw, 0)} kW (daya balik).` : `Diambil dari PLN ${num(Math.max(0, flow.exchangeKw), 0)} kW.`}</p>}
       {missing.length > 0 && <p className="s2-note is-warn" role="status">{VERDICT.belum}. Yang kurang: {missing.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}.</p>}
+      <Fixes list={fixes.filter((f) => !f.id.startsWith("resonance") && /^ic[uw]-/.test(f.id) === (mode === "fault"))} />
       <GridDiagram view={view} picked={picked} pick={(id) => setPicked(id === picked ? null : id)} open={(panel) => setOpened(new Set([...opened, panel]))} />
       <div className="kj-legend">
         {mode !== "fault" ? <>{BANDS.map((b) => <span key={b.id}><i style={{ background: bandColour[b.id] }} />{b.label}</span>)}<span>Garis bergerak searah daya aktif. Tegangan batas {V_MIN_PCT} sampai {V_MAX_PCT} %.</span></>
@@ -189,6 +192,15 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
         })}
       </div>
     </Screen>
+  );
+}
+
+/** How many fixes there are for what is on screen, and the first of them; the rest are beside. */
+function Fixes({ list }: { list: Suggestion[] }) {
+  if (!list.length) return null;
+  return (
+    <p className="kj-worst"><TriangleAlert size={14} aria-hidden="true" /><span><b>{list.length} saran perbaikan.</b> {list[0].problem}: {list[0].fix}.</span>
+      <button type="button" className="s2-link" onClick={() => document.getElementById("kj-fixes")?.scrollIntoView({ block: "start" })}>Lihat semua</button></p>
   );
 }
 
@@ -256,28 +268,12 @@ function Results({ study, flow, fault }: { study: Study; flow: Flow | null; faul
 /** Current per order against its limit. */
 function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
   const h = study.harm, orders = h?.orders ?? [];
-  const max = Math.max(1, ...orders.map((o) => Math.max(o.pct ?? 0, o.limitPct))) * 1.15;
-  const W = Math.max(360, orders.length * 46 + 50), H = 190, base = 160, y = (v: number) => base - (v / max) * 135;
   return (
     <div id="kj-harm"><Section title="Harmonisa di titik sambung">
       {study.harmMissing.length > 0 && <p className="s2-note is-warn">{VERDICT.belum}{orders.length ? " seluruhnya" : ""}. Yang kurang: {study.harmMissing.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}.</p>}
       {study.thdOnly && <p className="s2-note">Hanya THDi {num(study.thdOnly.thdPct, 2)} % yang diketahui. {study.thdOnly.tddMaxPct === null ? "TDD belum bisa dibatasi tanpa beban puncak." : `TDD paling besar ${num(study.thdOnly.tddMaxPct, 2)} % (batas ${TDD_MAX_PCT} %).`} Batas tiap orde, distorsi tegangan dan resonansi tidak bisa disimpulkan tanpa spektrum.</p>}
       {orders.length > 0 && <>
-        <div className="kj-chart"><svg style={{ maxWidth: W }} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Arus harmonisa tiap orde dibanding batasnya, dalam persen arus beban">
-          {orders.map((o, i) => {
-            const x = 40 + i * 46, over = o.pct !== null && atMost(o.pct, o.limitPct) === "gagal";
-            return (
-              <g key={o.h}>
-                {o.pct !== null && <rect x={x + 8} y={y(o.pct)} width={22} height={base - y(o.pct)} rx={2} fill={over ? "var(--error)" : "var(--bar)"} />}
-                <line x1={x + 2} x2={x + 36} y1={y(o.limitPct)} y2={y(o.limitPct)} stroke="var(--warn)" strokeWidth={2} />
-                <text x={x + 19} y={y(Math.max(o.pct ?? 0, o.limitPct)) - 5} textAnchor="middle">{o.pct === null ? "-" : num(o.pct, 1)}{over ? " !" : ""}</text>
-                <text x={x + 19} y={H - 14} textAnchor="middle">{o.h}</text>
-              </g>
-            );
-          })}
-          <text x={4} y={H - 14}>orde</text><line x1={36} x2={W} y1={base} y2={base} stroke="var(--border-strong)" />
-        </svg></div>
-        <p className="s2-note">Batang: arus dalam % dari IL ({study.ilA === null ? "belum diketahui" : `${num(study.ilA, 0)} A`}). Garis kuning: batas orde itu.</p>
+        <HarmonicsChart orders={orders} ilA={study.ilA} />
         <Row label={`TDD (batas ${TDD_MAX_PCT} %)`} value={h!.tddPct === null ? VERDICT.belum : `${num(h!.tddPct, 2)} %`} tone={tone(atMost(h!.tddPct, TDD_MAX_PCT))} />
         <Row label={`Distorsi tegangan total (batas ${THDV_MAX_PCT} %)`} value={h!.thdvPct === null ? VERDICT.belum : `${num(h!.thdvPct, 2)} %`} tone={tone(atMost(h!.thdvPct, THDV_MAX_PCT))} />
         {h!.resonance !== null && <Row label="Resonansi kapasitor bank" value={`sekitar orde ${num(h!.resonance, 1)}`} tone="warn" />}

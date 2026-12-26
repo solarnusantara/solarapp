@@ -13,7 +13,8 @@
 .kj-hour b{color:var(--text);font:600 20px/24px "Space Grotesk",sans-serif;min-width:56px}
 .kj-diagram{overflow:auto;max-height:560px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
 .kj-diagram svg{display:block;font-size:11px;fill:var(--text)}
-.kj-diagram .kj-small{fill:var(--muted);font-size:10px}
+.kj-diagram .kj-small{font-size:10px}
+.kj-diagram .kj-small:not([fill]){fill:var(--muted)}
 .kj-diagram .kj-strong{font-weight:600}
 .kj-diagram .kj-box{fill:var(--panel-hover);stroke:var(--border-strong);stroke-width:1.5}
 .kj-diagram .kj-bus{stroke:var(--text-2);stroke-width:5;stroke-linecap:round}
@@ -31,7 +32,13 @@
   .kj-flow.is-back{animation-direction:reverse}
 }
 @keyframes kj-run{to{stroke-dashoffset:-16}}
-.kj-chart svg{display:block;width:100%;max-width:760px;height:auto;font-size:11px;fill:var(--text-2)}
+.kj-chart{margin:0 0 8px;display:flex;flex-direction:column;gap:6px}
+.kj-chart>div{overflow-x:auto}
+.kj-chart svg{display:block;font-size:11px;fill:var(--text)}
+.kj-chart .kj-axis{fill:var(--muted)}
+.kj-worst{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;line-height:16px;color:var(--text-2)}
+.kj-worst>svg{flex:none;color:var(--warn)}
+.kj-worst b{color:var(--text);font-weight:600}
 .kj-fix{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--border);border-radius:8px}
 .kj-fix b{font-weight:500}
 .kj-fix p{margin:0;color:var(--text-2);font-size:12px;line-height:16px}

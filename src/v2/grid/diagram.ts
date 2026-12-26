@@ -4,7 +4,7 @@ import { num } from "../format";
 import { V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { MV_VOLTS, type GridNode } from "./network";
 import { faultVerdict, type Flow, type Study } from "./study";
-import { VERDICT, within, type Verdict } from "./verdict";
+import { within, type Verdict } from "./verdict";
 
 /** How full something is, for its colour; the percentage is always written beside it. */
 export type Load = "low" | "mid" | "high" | "over" | "none";
@@ -18,6 +18,10 @@ export interface DNode {
 export interface DEdge { id: string; from: string; kind: string; col: number; row: number; name: string; value: string; band: Load; pct: number | null; /** 1: towards the load, -1: back towards the source, 0: none. */ dir: -1 | 0 | 1 }
 export interface Diagram { nodes: DNode[]; edges: DEdge[]; cols: number; rows: number }
 
+/** On the drawing; what is missing is listed once beside it. */
+export const UNKNOWN = "-";
+/** A name in two parts is written on two lines rather than cut. */
+export const twoLines = (name: string): [string, string] => { const i = name.indexOf(", "); return i < 0 ? [name, ""] : [name.slice(0, i), name.slice(i + 2)]; };
 export type Show = { flow: Flow | null } | { fault: true };
 
 export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = new Set()): Diagram {
@@ -33,10 +37,10 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
       const n = all.find((x) => x.id === ids[0])!, b = s.sc?.get(ids[0]);
       const kv = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null;
       if (n.kind === "source") return { value: "", verdict: "belum" };
-      return { value: kv === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: faultVerdict(n, b?.ik3, s.scComplete) };
+      return { value: kv === null ? UNKNOWN : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: faultVerdict(n, b?.ik3, s.scComplete) };
     }
     const v = ids.map((id) => flow?.buses.get(id)?.vPct).filter((x): x is number => x !== undefined);
-    if (!v.length) return { value: VERDICT.belum, verdict: "belum" };
+    if (!v.length) return { value: UNKNOWN, verdict: "belum" };
     const lo = Math.min(...v), hi = Math.max(...v), verdicts = [within(lo, V_MIN_PCT, V_MAX_PCT), within(hi, V_MIN_PCT, V_MAX_PCT)];
     return { value: hi - lo < 0.05 ? pct(hi) : `${num(lo, 1)} sampai ${pct(hi)}`, verdict: verdicts.includes("gagal") ? "gagal" : "lolos" };
   };
@@ -48,7 +52,7 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
     const load = worst?.loadingPct ?? null, p = b.reduce((a, x) => a + x!.p, 0);
     const amps = worst ? (f.kind === "grid" && s.net.many ? worst.amps * (s.net.volts / MV_VOLTS) : worst.amps) : null;
     edges.push({
-      id: n.id, from: n.parent!, kind: f.kind, col, row: at, name: ids.length > 1 ? `${ids.length} kabel inverter` : f.kind === "link" ? f.name : f.detail || f.name,
+      id: n.id, from: n.parent!, kind: f.kind, col, row: at, name: ids.length > 1 ? `${ids.length} kabel inverter` : f.kind === "link" || (f.kind === "grid" && !f.sc.r && !f.sc.x) ? f.name : f.detail || f.name,
       value: fault ? (f.sc.r || f.sc.x ? `${num(Math.hypot(f.sc.r, f.sc.x) * 1000, 1)} mΩ` : "") : amps === null ? "" : `${ids.length > 1 ? "≤ " : ""}${num(amps, 0)} A${load === null ? "" : ` · ${num(load, 0)} %`}`,
       band: fault ? "none" : loadBand(load), pct: load, dir: fault || !b.length || Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1,
     });
@@ -74,7 +78,12 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
       return;
     }
     if (!kids.length) { row++; return; }
-    for (const k of kids) { node.to = row; walk(k, col + 1); }
+    for (const k of kids) {
+      // Room between one transformer and the next.
+      if (k.kind === "trafo" && k !== kids[0]) row += 0.5;
+      node.to = row;
+      walk(k, col + 1);
+    }
   };
   walk(all.find((n) => n.parent === null)!, 0);
   return { nodes, edges, cols, rows: row };
