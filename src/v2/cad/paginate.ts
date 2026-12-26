@@ -56,9 +56,11 @@ function follow(blocks: Block[], moved: Set<Block>, boxes: Map<number, Box>, ent
     home.set(i, to);
     followed.push(i);
   };
-  const all = [...boxes];
-  for (const [i, a] of all) if (small(i)) {
-    const words = all.find(([j, b]) => ents[j].k === "text" && b.x0 - a.x1 >= -0.5 && b.x0 - a.x1 <= SAMPLE && b.y0 < a.y1 && b.y1 > a.y0);
+  const all = [...boxes], texts = all.filter(([i]) => ents[i].k === "text");
+  // Only what stands near a moved block can follow it; a roof sheet has thousands of things that do not.
+  const near = (i: number, a: Box, reach: number) => !moved.has(home.get(i)!) && [...moved].some((m) => m.box.x0 - a.x1 <= reach && a.x0 - m.box.x1 <= reach && m.box.y0 - a.y1 <= reach && a.y0 - m.box.y1 <= reach);
+  for (const [i, a] of all) if (small(i) && near(i, a, SAMPLE)) {
+    const words = texts.find(([, b]) => b.x0 - a.x1 >= -0.5 && b.x0 - a.x1 <= SAMPLE && b.y0 < a.y1 && b.y1 > a.y0);
     if (words) send(i, home.get(words[0]));
   }
   // The strokes of one sample that do not stand beside the words themselves.
@@ -66,9 +68,9 @@ function follow(blocks: Block[], moved: Set<Block>, boxes: Map<number, Box>, ent
     const a = boxes.get(followed[n])!;
     for (const [i, b] of all) if (small(i) && b.x0 - a.x1 < GUTTER && a.x0 - b.x1 < GUTTER && b.y0 - a.y1 < GUTTER && a.y0 - b.y1 < GUTTER) send(i, home.get(followed[n]));
   }
-  for (const [i, a] of all) {
+  for (const [i, a] of texts) {
     const e = ents[i];
-    if (e.k !== "text" || !e.b) continue;
+    if (e.k !== "text" || !e.b || !near(i, a, HEAD_GAP)) continue;
     const under = all.filter(([j, b]) => j !== i && (ents[j].k === "text" || small(j)) && b.y0 - a.y1 >= -0.5 && b.y0 - a.y1 <= HEAD_GAP && b.x0 < a.x1 && b.x1 > a.x0).sort((p, q) => p[1].y0 - q[1].y0)[0];
     if (under) send(i, home.get(under[0]));
   }
