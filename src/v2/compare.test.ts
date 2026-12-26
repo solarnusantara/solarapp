@@ -81,6 +81,8 @@ describe("comparing", () => {
     expect(unfair([e({}), e({ assumptions: { ...DEFAULT_ASSUMPTIONS, capexIdr: 9 } })])).toEqual([]);
     expect(unfair([e({}), e({ energy: { source: "engine", weather: "P" } })])).toHaveLength(2);
     expect(unfair([e({}), e({ selfUse: {} })])).toHaveLength(1);
+    expect(unfair([e({ money: {} }), e({ money: {} })]).join()).toContain("seolah semua energi dipakai sendiri");
+    expect(unfair([e({ money: {}, load: {}, selfUse: {} }), e({ money: {}, load: {}, selfUse: {} })])).toEqual([]);
   });
   it("values only what is used on site, and leaves the energy itself alone", () => {
     const all = economics(1000, priced), half = economics(1000, priced, 0.5);

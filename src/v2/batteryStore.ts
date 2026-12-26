@@ -3,12 +3,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { engineNote } from "../engine/designKey";
 import { useFullEngine } from "./account";
-import { batteryResult, designedBattery, loadYearOf, needsEol, siteAc, studyKey, sweepCounts, type BatteryDesign, type BatteryResult, type Bill, type Study } from "./battery";
+import { batteryResult, designedBattery, loadYearOf, needsEol, needsK, siteAc, typedK, studyKey, sweepCounts, type BatteryDesign, type BatteryResult, type Bill, type Study } from "./battery";
 import { runStudy } from "./batteryRun";
 import { assumptionsFrom, type Assumptions } from "./economics";
 import { unitAt } from "./electrical";
 import { readLoad } from "./load";
 import { readEconomics } from "./stored";
+import { scheduleProblem, K_DEFAULT } from "../tariff";
+import { reportMeta } from "./report";
 import { loadCalculator, tariffOf, useCalculator } from "./useTariff";
 import type { StudioData } from "./useStudioData";
 
@@ -31,9 +33,9 @@ const read = (project: string): Entry | null => {
   }
   return e;
 };
-const write = (project: string, e: Entry) => {
+const write = (project: string, e: Entry, keep = true) => {
   cache.set(project, e);
-  if (e.study) try { localStorage.setItem(slot(project), JSON.stringify({ key: e.key, study: e.study })); } catch { /* memory is enough */ }
+  if (e.study && keep) try { localStorage.setItem(slot(project), JSON.stringify({ key: e.key, study: e.study })); } catch { /* memory is enough */ }
   emit();
 };
 
@@ -50,7 +52,7 @@ export async function ensure(job: Job): Promise<void> {
     return active.ac.signal.aborted || read(project.id)?.error ? undefined : ensure(job);
   }
   const had = read(project.id), study = had?.key === key ? had.study : null, chosen = Math.round(design.count);
-  const todo = counts.filter((n) => !study?.rows.some((r) => r.count === n && (n !== chosen || !needsEol(design) || r.eol)));
+  const todo = counts.filter((n) => !study?.rows.some((r) => r.count === n && (n !== chosen || ((!needsEol(design) || r.eol) && (!needsK(design, bill) || r.kEnds)))));
   if (!todo.length) return;
   active?.ac.abort();
   const ac = new AbortController();
@@ -59,7 +61,8 @@ export async function ensure(job: Job): Promise<void> {
     try {
       say("Menyiapkan");
       const next = await runStudy({ design, result: run, layout, load: await readLoad(project.id, load.id), loadId: load.id, bill, year, counts: todo, prior: study, onStep: say, signal: ac.signal });
-      if (!ac.signal.aborted) write(project.id, { key, study: next, step: "", error: "" });
+      // A study priced with schedules that fail the check is not kept in the browser: the engine may be corrected tomorrow.
+      if (!ac.signal.aborted) write(project.id, { key, study: next, step: "", error: "" }, !scheduleProblem(bill.tariff, bill.kva, next.rates ?? [], typedK(design) ?? K_DEFAULT, !!next.kvarh));
     } catch (e) {
       if (!ac.signal.aborted) write(project.id, { key, study, step: "", error: (e as Error).message || "Hitungan gagal." });
     } finally { if (running.get(project.id)?.ac === ac) running.delete(project.id); }
@@ -87,6 +90,7 @@ export function useBattery(data: StudioData): UseBattery {
   const result = batteryResult({
     design: d, site: siteAc(inverter), micro: !!design.micro, full, loadId: load?.id ?? null, measured: load?.measured ?? 0, fileYear: load?.calendarYear ?? null, twoYears: load?.twoYears, run, bill, assume, cached,
     staleRun: run && layout ? engineNote(run, layout)?.title ?? null : null,
+    manualPr: data.forReport !== data.energy ? reportMeta(layout).pr.pct : null,
   });
   const key = d && run && load && bill && bill !== "failed" ? studyKey(d, run, load.id, bill, loadYearOf(load.calendarYear, d)) : "";
   const go = (counts: (b: BatteryDesign) => number[]) => { if (d && bill && bill !== "failed") void ensure({ data, design: d, bill, counts: counts(d) }); };
@@ -95,7 +99,7 @@ export function useBattery(data: StudioData): UseBattery {
     if (result.state !== "pending" || !key) return;
     const t = setTimeout(() => go((b) => [Math.round(b.count)]), DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [result.state, key, d?.count, !!d && needsEol(d)]);
+  }, [result.state, key, d?.count, !!d && needsEol(d), !!d && !!bill && bill !== "failed" && needsK(d, bill)]);
   return {
     result, assume,
     sweep: () => go((b) => sweepCounts(b.count)),

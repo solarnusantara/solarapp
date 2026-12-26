@@ -1,5 +1,6 @@
 // Energy as the screens show it, from either source: the linked engine run when a project has one,
 // otherwise the 8,760-hour simulation. `source` travels with the numbers so the screen can say which.
+import { sourceText } from "../source";
 import type { HourlySimResponse } from "../api";
 import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
@@ -31,6 +32,8 @@ export interface Energy {
   sigmaSource: string | null;
   /** Cut away because the site may not export; already gone from `p50Kwh` and `prPct`. Engine runs only. */
   exportCutKwh?: number | null;
+  /** The production that was left after that cut, before a PR set by hand changed it. More than this was never shown to be used. */
+  cutAtKwh?: number;
   /** Where the weather of an engine run came from. */
   weatherSource?: string | null;
   /** From before the engine worked out the direct light of NASA data itself; about a tenth too low. */
@@ -137,7 +140,7 @@ function scaled(e: Energy, f: number): Energy {
     ...e, p50Kwh: e.p50Kwh * f, specificYield: x(e.specificYield), prPct, monthlyKwh: e.monthlyKwh.map(x),
     heatmap: e.heatmap?.map((r) => r.map((v) => v * f)) ?? null, totalLossPct: prPct === null ? null : 100 - prPct,
     pValues: e.pValues.map((p) => ({ ...p, kwh: x(p.kwh) })),
-    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f } : {}),
+    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f, cutAtKwh: e.cutAtKwh ?? e.p50Kwh } : {}),
   };
 }
 
@@ -148,7 +151,7 @@ export function withOverrides(e: Energy, overrides: LossOverrides | null): Energ
   if (!overrides || e.source === "engine") return e;
   const { factor, used } = lossFactor(overrides, (k) => { const l = e.losses.find((x) => x.key === k); return l && -l.deltaPct; });
   if (factor === 1 && !used.length) return e;
-  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: overrides[key]?.evidence?.trim() || "Diisi untuk proyek", assumed: false });
+  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: sourceText(overrides[key]?.evidence) || "Diisi untuk proyek", assumed: false });
   return {
     ...scaled(e, factor),
     losses: [

@@ -1,5 +1,6 @@
 // What only the site, the utility, a datasheet or an engineer can tell. Everything here is typed by a person and says
 // who it comes from; a value nobody gave stays empty, and the sheet that needs it points back to its field.
+import { namedSources } from "../source";
 import { IEC_AC_CABLES } from "../electricalEngine";
 import { purlinPitch } from "./roof/facts";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -32,7 +33,7 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
 export type SiteKey = keyof SiteData;
 export const siteOf = (layout: SavedLayout | null): SiteData => {
   const site = migrateSite((layout?.settings as any)?.siteData ?? {}), mm = purlinPitch(layout).mm ?? undefined;
-  return mm === site.purlinPitchMm ? site : { ...site, purlinPitchMm: mm };
+  return namedSources(mm === site.purlinPitchMm ? site : { ...site, purlinPitchMm: mm });
 };
 
 /** Something a sheet still lacks. `key`: a person has to bring it from outside. `to`: it can be settled in the design now. */

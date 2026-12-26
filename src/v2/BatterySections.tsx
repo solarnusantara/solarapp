@@ -17,7 +17,6 @@ export function BatteryEnergy({ data, go }: Props) {
   return (
     <Section title="Dengan baterai" end={<button type="button" className="s2-link" onClick={() => go("battery")}>Buka Baterai</button>}>
       <State result={result} go={go} retry={retry} />
-      {result.state === "ready" && result.row.phantomKwh > 0 && <p className="s2-note">Mesin hitung mencatat {mwh(result.row.phantomKwh)} isi dari surya saat baterai sudah penuh. Rugi di sini sudah dikoreksi dari energi yang benar-benar keluar; tagihan dan puncak tidak terpengaruh.</p>}
       {result.state === "ready" && <Table label="Energi tanpa dan dengan baterai" empty="" rowKey={(r) => r[0]} rows={[
         ["PLTS langsung dan lepasan baterai", mwh(result.study.base.selfKwh), mwh(result.row.selfKwh)],
         ["Diekspor", mwh(result.study.base.exportKwh), result.row.exportKwh === null ? "belum bisa dihitung" : mwh(result.row.exportKwh)],
@@ -42,7 +41,7 @@ export function BatteryMoney({ data, go, pvCapex }: Props & { pvCapex: number })
           [fullYear(result.measured) ? "Selisih tagihan tahun pertama" : "Selisih tagihan 12 bulan, perkiraan", rupiah(pv), rupiah(result.saving.energy), rupiah(pv + result.saving.energy)],
         ] as Array<[string, string, string, string]>} cols={[{ head: "", cell: (r) => r[0] }, { head: "PLTS saja", right: true, cell: (r) => r[1] }, { head: "Baterai", right: true, cell: (r) => r[2] }, { head: "Jumlah", right: true, cell: (r) => r[3] }]} />
         {demandRow(result).map(([k, v]) => <Row key={k} label={k} value={v} />)}
-        {batteryRows(result).filter(([k]) => ["Data beban", "Umur baterai", "Balik modal baterai", "NPV baterai", "Tambah daya"].includes(k)).map(([k, v]) => <Row key={k} label={k} value={v} />)}
+        {batteryRows(result).filter(([k]) => ["Data beban", "Faktor K tarif WBP", "Umur baterai", "Balik modal baterai", "NPV baterai", "Tambah daya"].includes(k)).map(([k, v]) => <Row key={k} label={k} value={v} />)}
         {warningTexts(result.study.warnings, result.study.base.warnings).map((w) => <p key={w} className="s2-note is-warn">{w}</p>)}
         <p className="s2-note">Hemat PLTS dan baterai sama-sama dari tagihan mesin hitung. NPV, IRR, payback dan LCOE di bagian Kelayakan investasi untuk PLTS saja. {BILL_LEAVES_OUT}</p>
       </>}

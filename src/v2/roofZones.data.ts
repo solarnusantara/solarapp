@@ -1,5 +1,6 @@
 // Wind per roof zone, clamps and ballast, worked out by the engine. This gathers the input and adds nothing:
 // a coefficient or a capacity nobody gave with its source stays out, and the engine then says what is missing.
+import { namedSources } from "../source";
 import { roofBlocks } from "./roof/blocks";
 import { deadLoad } from "./roof/deadLoad";
 import { strength } from "./roof/strength";
@@ -33,7 +34,7 @@ export interface ZoneInputs {
   slopeDeg?: Record<string, number | null>;
 }
 const EMPTY: ZoneInputs = { edgeM: null, edgeSpacingM: null, cornerSpacingM: null, spacingSource: "", coef: {}, coefSource: "", windSource: "", capacitySource: "", clampUpliftN: null, clampShearN: null, clampSource: "", ballastKg: null, friction: null, safety: null, ballastSource: "", blocks: {}, sds: null, rp: null, ip: null, seismicSource: "", engineer: "", engineerNo: "", kzt: null, clampBasis: "", capacityScope: "" };
-export const zoneInputs = (l: SavedLayout | null): ZoneInputs => ({ ...EMPTY, ...((l?.settings as any)?.roofZones ?? {}) });
+export const zoneInputs = (l: SavedLayout | null): ZoneInputs => namedSources({ ...EMPTY, ...((l?.settings as any)?.roofZones ?? {}) });
 
 /** Kilograms-force per square metre in a kN/m². */
 const KG_PER_KN = 1000 / 9.80665;

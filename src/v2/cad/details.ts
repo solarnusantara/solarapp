@@ -1,5 +1,6 @@
 // Detail sheets drawn from the project's own sizes. A size only a maker or an engineer knows comes from its field;
 // without it the part is still sketched so the sheet reads, but its dimension says "belum ada".
+import { sourceText } from "../../source";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import type { Plan } from "../drawings";
@@ -17,7 +18,7 @@ import { Pen } from "./pen";
 export interface Draft { id: string; no: string; title: string; type: string; scale: null; missing: Gap[]; pen: Pen }
 export const sheet = (id: string, no: string, title: string, pen: Pen, missing: Gap[], type = "Detail"): Draft => ({ id, no, title, type, scale: null, missing, pen });
 /** Source line under the notes; a value without a source says so. */
-export const source = (label: string, v: string | undefined) => `${label}: ${v?.trim() ? v : "sumber belum dicatat"}.`;
+export const source = (label: string, v: string | undefined) => `${label}: ${sourceText(v) ? v : "sumber belum dicatat"}.`;
 /** Notes and the list of gaps in the strip beside the drawing. */
 export function strip(p: Pen, list: string[], missing: Gap[], y = 14) {
   y = notes(p, y, "Catatan", ["Ukuran dalam mm. Bagian bertulisan \"belum ada\" digambar skematik, jangan diukur.", ...list]);

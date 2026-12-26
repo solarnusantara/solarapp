@@ -118,7 +118,7 @@ export function dayStats(hourly: number[]): { dayMinKw: number; dayKw: number } 
 /** Average kW for each hour of the day. */
 export const averageDay = (hourly: number[]): number[] => Array.from({ length: 24 }, (_, h) => { let s = 0; for (let i = h; i < hourly.length; i += 24) s += hourly[i]; return (s * 24) / hourly.length; });
 
-export interface SelfUse { loadKwh: number; usedKwh: number; exportKwh: number; /** Part of the production used on site, 0..1. */ share: number; /** Part of the load the sun covers, 0..1. */ covered: number }
+export interface SelfUse { loadKwh: number; usedKwh: number; exportKwh: number; /** Part of the production used on site, 0..1. */ share: number; /** Part of the load the sun covers, 0..1. */ covered: number; /** Not matched hour by hour: the real use on site is at least this. */ atLeast?: boolean }
 /** Hour by hour the building uses what the sun gives, up to its own load. `generation` runs on the clock `offsetH`. */
 export function selfUse(generation: number[], offsetH: number, load: LoadFile): SelfUse {
   const shift = Math.round(load.utcOffsetH - offsetH);

@@ -6,7 +6,7 @@ import { PAPER_CSS, PlanDrawing } from "./DrawingsScreen";
 import { fitScale, planOf } from "./drawings";
 import { BILL_LEAVES_OUT } from "./battery";
 import { useBattery } from "./batteryStore";
-import { pvSaving } from "./pvSaving";
+import { pvSaving, usedOf } from "./pvSaving";
 import { DEFAULT_ASSUMPTIONS, assumptionsFrom, economics, type Assumptions } from "./economics";
 import { useTariff } from "./useTariff";
 import { inverterRows, type InverterRow } from "./electrical";
@@ -125,7 +125,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     </Screen>
   );
 
-  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, share: use?.share, typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, use?.share) : null;
+  const typed = money && money !== "failed" && money.id === id ? money.a : null, use = data.selfUse, saving = typed && pvSaving({ annualKwh: e.p50Kwh, ...usedOf(use, e, data.load), typed: typed.tariffIdr, pln: tariff.pln, battery: study }), a = typed && saving?.state === "ok" ? { ...typed, tariffIdr: saving.rate } : null, eco = a && a.capexIdr > 0 ? economics(e.p50Kwh, a, saving?.state === "ok" ? saving.share : undefined) : null;
   const p90 = e.pValues.find((p) => p.p === 90)?.kwh;
   const mwh = (v: number | null | undefined) => (isNum(v) ? `${num(v / 1000, 1)} MWh` : "-");
   const day = (m.date ? new Date(`${m.date}T00:00`) : new Date()).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
@@ -232,7 +232,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Asumsi</h2><Pairs rows={[[saving?.state === "ok" && saving.engine ? "Setara tarif, dari tagihan mesin hitung" : "Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
-    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
+    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, ${use.atLeast ? "batas bawah dari Hitung dengan" : "dicocokkan per jam dengan"} data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : saving?.state === "ok" && saving.share < 1 ? `Hemat memakai ${num(saving.share * 100, 1)} % energi, batas bawah dari Hitung, karena PR laporan ini lebih tinggi.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
   </> });
   if (battery) pages.push({ key: "battery", title: "Baterai", body: <>
     <h1>Baterai</h1><p className="sub">Tambahan di atas PLTS; halaman lain di laporan ini untuk PLTS saja</p><div style={{ height: "5mm" }} />
@@ -252,7 +252,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   pages.push({ title: "Dasar hitungan", body: <>
     <h1>Dasar hitungan</h1>
     <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
-    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 dan ekonomi mengikuti angka yang ditetapkan.</p></>}
+    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 {study.state === "none" ? "dan ekonomi mengikuti angka yang ditetapkan." : "mengikuti angka yang ditetapkan. Uang proyek ber-baterai tidak dicetak, karena mesin hitung belum bisa menghitung tagihan pada PR itu."}</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
     <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
   </> });

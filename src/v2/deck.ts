@@ -105,7 +105,7 @@ export function deckFacts({ project, design: d, energy: e, report, deck, saving,
     analysis: [
       `${starter ? `Based on the target capacity, the indicative ${kind[1]}` : `Based on the engineering analysis, the installable ${kind[1]}`} PV capacity is ${num(d.dcKwp, 2)} kWp (DC/AC ratio ${num(dcAc, 2)})${pr}.`,
       `The average specific yield is ${num(e.specificYield)} kWh/kWp/year${place ? ` for the ${place} area` : ""} (based on ${e.weather}${isNum(e.ghi) ? `, GHI ${num(e.ghi, 1)} kWh/m²/year` : ""}).`,
-      `Estimated electricity produced by the PV system is ${num(e.p50Kwh / 1000, 1)} MWh/year (P50) or ~${num(Math.round(e.p50Kwh / 1200) * 100)} kWh/month${savingsIdr === null ? "" : `, equivalent to ${rp(savingsIdr)}/year (~${rp(savingsIdr / 12)}/month, ${tariff ? `tariff ${tariff}, ` : ""}${isNum(usedShare) ? `${num(usedShare * 100, 1)}% used on site, ` : ""}${saving?.state === "ok" ? saving.basisEn : ""})`}.`,
+      `Estimated electricity produced by the PV system is ${num(e.p50Kwh / 1000, 1)} MWh/year (P50) or ~${num(Math.round(e.p50Kwh / 1200) * 100)} kWh/month${savingsIdr === null ? "" : `, equivalent to ${rp(savingsIdr)}/year (~${rp(savingsIdr / 12)}/month, ${tariff ? `tariff ${tariff}, ` : ""}${isNum(usedShare) ? `${num(usedShare * 100, 1)}% used on site, ` : "assuming all production is used on site (no load data), "}${saving?.state === "ok" ? saving.basisEn : ""})`}.`,
       ...(top && low ? [`Peak production occurs in ${MONTHS_EN[top.i]} (${num(top.k / 1000, 1)} MWh) and lowest in ${MONTHS_EN[low.i]} (${num(low.k / 1000, 1)} MWh)${carbon ? `, with ${carbon}` : ""}.`] : carbon ? [`The system gives ${carbon}.`] : []),
     ],
   };

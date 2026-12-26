@@ -1,5 +1,7 @@
 // The project's battery, typed once and read everywhere (drawings, plan, BoQ, economics, report).
 // Results come from the engine; this file only shapes its input, keeps what it answered and adds up money.
+import { sourceText } from "../source";
+import { K_DEFAULT, K_RANGE, scheduleProblem, tariffRow, type EngineRates } from "../tariff";
 import type { BatterySystem } from "../engine/types/BatterySystem";
 import type { PeakDayFailure } from "../engine/types/PeakDayFailure";
 import { tariffCode } from "../engine/autoInputs";
@@ -23,6 +25,7 @@ export interface BatteryUnit {
   clearFrontMm: number | null; clearSideMm: number | null; clearBackMm: number | null; priceIdr: number | null;
 }
 export interface BatteryDesign {
+  /** The customer's own WBP factor, with where it is written. */ kFactor?: number | null; kSource?: string;
   goal: BatteryGoal; unit: BatteryUnit; count: number; /** "dc": behind a hybrid inverter. */ coupling: "ac" | "dc";
   reservePct: number | null; /** Discharge only in the peak-tariff hours. */ wbpOnly?: boolean;
   /** Peak goal: follow the last 24 hours, or hold each month to a part of its peak or to a number of kW. */
@@ -73,7 +76,7 @@ export function batteryOf(layout: unknown, site?: Pick<SiteAc, "hybrid"> | null)
   return {
     name: u.name.trim() || "Baterai", count: n, coupling: d.coupling, goal: d.goal, powerKw, chargeKw: (u.chargeKw ?? u.dischargeKw!) * n,
     capacityKwh: u.kwh! * n, usableKwh: usableOf(d, n),
-    acCurrentA: amps, currentFromDatasheet: ac && !!u.acCurrentA, acVoltage: ac ? u.acVoltage : null, phases: u.phases, bus: ac ? "panel-ac" : site?.hybrid ? "inverter-dc" : null, source: u.source.trim(), priceIdr: u.priceIdr,
+    acCurrentA: amps, currentFromDatasheet: ac && !!u.acCurrentA, acVoltage: ac ? u.acVoltage : null, phases: u.phases, bus: ac ? "panel-ac" : site?.hybrid ? "inverter-dc" : null, source: sourceText(u.source), priceIdr: u.priceIdr,
     size: u.widthMm && u.depthMm ? { w: u.widthMm, d: u.depthMm, h: u.heightMm } : null,
     clear: u.clearFrontMm || u.clearSideMm || u.clearBackMm ? { front: u.clearFrontMm ?? 0, side: u.clearSideMm ?? 0, back: u.clearBackMm ?? 0 } : null,
   };
@@ -90,7 +93,7 @@ export function missingBattery(d: BatteryDesign): string[] {
   fill(u.kwh === null, "kapasitas per unit (kWh)");
   fill(u.chargeKw === null, "daya isi (kW)");
   fill(u.dischargeKw === null, "daya lepas (kW)");
-  fill(!u.source.trim(), "sumber angka (datasheet)");
+  fill(!sourceText(u.source), "sumber angka (datasheet)");
   fill(d.goal === "backup" && !d.reservePct, "cadangan yang ditahan (%)");
   fill(d.goal === "peak" && d.target.mode !== "auto" && !d.target.value, "target puncak");
   if (u.kwh !== null) ask(!(u.kwh > 0 && u.kwh <= 10000), `Kapasitas ${num(u.kwh, 1)} kWh per unit tidak wajar. Apakah tertulis dalam Wh, atau untuk seluruh rangkaian?`);
@@ -102,9 +105,26 @@ export function missingBattery(d: BatteryDesign): string[] {
   if (d.reservePct !== null) ask(!(d.reservePct >= 0 && d.reservePct < max), `Cadangan ${num(d.reservePct)} % tidak menyisakan isi untuk dipakai. Berapa yang benar-benar perlu ditahan?`);
   if (u.priceIdr !== null) ask(!(u.priceIdr >= 1e6), `Harga ${rupiah(u.priceIdr)} per unit terlalu kecil atau minus. Apakah ditulis dalam rupiah penuh?`);
   if (d.replaceIdr !== null && d.replaceIdr >= 0) ask(d.replaceIdr < 1e6, `Biaya ganti ${rupiah(d.replaceIdr)} terlalu kecil. Berapa harganya, dalam rupiah penuh?`);
+  if (d.kFactor != null) ask(!(d.kFactor >= K_RANGE[0] && d.kFactor <= K_RANGE[1]), `Faktor K ${num(d.kFactor, 2)} di luar rentang PLN, ${num(K_RANGE[0], 1)} sampai ${num(K_RANGE[1], 0)}. Berapa yang tertulis?`);
+  if (d.kFactor != null) fill(!sourceText(d.kSource), "sumber faktor K");
   for (const [label, v] of [["Biaya pemasangan", d.installIdr], ["Biaya ganti", d.replaceIdr], ["O&M baterai", d.omIdr], ["Biaya beban", d.demandIdrPerKva], ["Cadangan aman", d.marginPct]] as const)
     if (v !== null) ask(!(v >= 0), `${label} tidak boleh minus. Berapa angkanya?`);
   return out;
+}
+
+/** The K a person typed with its source, when it is one PLN may set. */
+export const typedK = (d: BatteryDesign): number | null => (d.kFactor && d.kFactor >= K_RANGE[0] && d.kFactor <= K_RANGE[1] && sourceText(d.kSource) ? d.kFactor : null);
+/** Whether this customer's peak-hour price hangs on K. */
+export const onK = (bill: Bill): boolean => tariffRow(bill.tariff, bill.kva)?.wbp === "k";
+export const needsK = (d: BatteryDesign, bill: Bill): boolean => onK(bill) && typedK(d) === null;
+
+/** Said next to every battery saving while K is in it. */
+export function kNote(d: BatteryDesign, bill: Bill, row?: StudyRow): string {
+  if (!onK(bill)) return "";
+  const k = typedK(d);
+  if (k !== null) return `K ${num(k, 2)} menurut ${sourceText(d.kSource)}`;
+  const at = (row?.kEnds ?? []).map((e) => e.battery).sort((a, b) => a - b);
+  return `K ${num(K_DEFAULT, 1)} anggapan, PLN menetapkan ${num(K_RANGE[0], 1)} sampai ${num(K_RANGE[1], 0)}${at.length === 2 ? `: hemat baterai ${rupiah(at[0])} sampai ${rupiah(at[1])}` : ""}`;
 }
 
 /** Tariff groups billed with a peak-hour price (Permen ESDM 7/2024: WBP = K x LWBP). */
@@ -154,16 +174,18 @@ export interface MonthPeak { month: number; before: number; after: number; targe
 export interface StudyRow {
   count: number; simId: string; usableKwh: number;
   billIdr: number; /** PV used directly plus everything the battery delivered, grid charged too. */ selfKwh: number; /** null when the engine's figure cannot be trusted. */ exportKwh: number | null; lossKwh: number;
-  /** Solar the engine booked as charge into a full battery, taken out of the loss above. */ phantomKwh: number;
+
   months: MonthPeak[]; failed: PeakDayFailure[]; capacityPct: number[]; eolYear: number | null;
   /** Load the grid and battery could not serve while the grid was off, and what the battery did serve. From a run of its own: a blackout never enters a bill. */ unservedKwh: number; backedKwh: number;
   /** Monthly peaks again with the capacity left at end of life. Only computed when a connection upgrade is being weighed. */ eol?: MonthPeak[];
+  /** The savings again at the two ends of the K range, for a class whose K nobody typed. */ kEnds?: Array<{ k: number; battery: number; pv: number }>;
 }
 export interface Study {
   key: string; ranAt: string; engine: string; minutes: number | null; warnings: string[];
   /** The same project without a battery. */ base: { simId: string; billIdr: number; selfKwh: number; exportKwh: number; savingIdr: number; pvKwh: number; /** What the engine already says about the PV alone. */ warnings?: string[] };
   rows: StudyRow[];
   /** Highest gross load of each month, kW, from the load file at its own resolution. */ loadPeakKw?: number[];
+  /** The tariff schedules the engine priced these bills with, and whether any bill charged reactive energy. */ rates?: EngineRates[]; kvarh?: boolean;
 }
 
 /** The customer's tariff and connection as they stand now, whatever the last Hitung used. */
@@ -196,27 +218,19 @@ export const buildOf = (run: Run | null): string => String((run?.output as { eng
  */
 export function studyKey(d: BatteryDesign, run: Run, loadId: string, bill: Bill, year: number | null): string {
   const s = toSystem({ ...d, unit: { ...d.unit, kwh: d.unit.kwh ?? 0, chargeKw: d.unit.chargeKw ?? 0, dischargeKw: d.unit.dischargeKw ?? 0 } }, 1, 0, true);
-  // 5: engines that did not know calendar_year made the earlier ones.
-  return hashOf(JSON.stringify([5 /* method of a kept study */, run.simulation_id, buildOf(run), run.design_key ?? "", run.condition_set_id ?? "", requestInput(run, bill), loadId, year, { ...s, sku_id: null }]));
+  // 5: engines that did not know calendar_year made the earlier ones. 6: so did engines that charged a full battery.
+  // 7: the schedules used were not kept, so they could not be checked.
+  return hashOf(JSON.stringify([7 /* method of a kept study */, run.simulation_id, buildOf(run), run.design_key ?? "", run.condition_set_id ?? "", requestInput(run, bill), loadId, year, { ...s, sku_id: null }, typedK(d)]));
 }
 /** Sizes to try: a spread around the usual counts, and the chosen one. */
 export const sweepCounts = (chosen: number): number[] => [...new Set([1, 2, 3, 4, 6, Math.max(1, Math.round(chosen))])].sort((a, b) => a - b);
 
-/**
- * TEMPORARY, remove once helio battery/peak.rs limits PV charge to the room left (with phantomKwh and the bound in
- * dayOf). With a right engine it changes nothing; battery.test.ts holds that.
- * The engine's peak path books solar surplus as charge even when the battery is full. The
- * discharge and the state of charge are right, so charge is bounded by what they allow: what came out divided
- * by the round trip, plus at most one battery of difference between the start and the end of the year.
- */
-export function rowOf(count: number, out: any, rtePct: number): StudyRow {
+export function rowOf(count: number, out: any): StudyRow {
   const b = out.battery, p = out.peak_shaving ?? b?.peak_shaving;
-  const real = b.annual_discharge_kwh / (rtePct / 100), over = b.annual_charge_kwh - real;
-  const phantom = over > b.usable_kwh ? over : 0;
   return {
     count, simId: out.simulation_id, usableKwh: b.usable_kwh,
-    billIdr: out.post_solar_annual_pln_bill_idr, selfKwh: out.annual_self_consumed_kwh, exportKwh: phantom && out.annual_grid_export_kwh > 0 ? null : out.annual_grid_export_kwh,
-    lossKwh: Math.max(0, b.annual_charge_kwh - phantom - b.annual_discharge_kwh), phantomKwh: phantom,
+    billIdr: out.post_solar_annual_pln_bill_idr, selfKwh: out.annual_self_consumed_kwh, exportKwh: out.annual_grid_export_kwh,
+    lossKwh: Math.max(0, b.annual_charge_kwh - b.annual_discharge_kwh),
     months: (p?.monthly ?? []).map((m: any) => ({ month: m.month, before: m.peak_before_kw, after: m.peak_after_kw, target: m.target_kw ?? null, failed: m.failed_days.length })),
     failed: (p?.monthly ?? []).flatMap((m: any) => m.failed_days),
     capacityPct: (b.degradation?.years ?? []).map((y: any) => y.capacity_pct), eolYear: b.eol_year ?? null,
@@ -237,7 +251,7 @@ export interface Saving {
 }
 export function savingOf(r: StudyRow, base: Study["base"], demandIdrPerKva: number | null, source: string): Saving {
   const energy = base.billIdr - r.billIdr;
-  const demand = demandIdrPerKva && source.trim() && r.months.length ? r.months.reduce((a, m) => a + (m.before - m.after) * demandIdrPerKva, 0) : null;
+  const demand = demandIdrPerKva && sourceText(source) && r.months.length ? r.months.reduce((a, m) => a + (m.before - m.after) * demandIdrPerKva, 0) : null;
   return { energy, demand, total: energy + (demand ?? 0) };
 }
 
@@ -279,15 +293,17 @@ export function moneyOf(d: BatteryDesign, row: StudyRow, yearOne: number, capex:
   if (!fullYear(measured)) return gap("data beban belum setahun penuh");
   if (d.replaceYear && d.replaceIdr === null) return gap(`biaya ganti di tahun ke-${d.replaceYear} belum diisi`);
   if (!d.replaceYear && d.replaceIdr !== null) return gap("tahun ganti baterai belum diisi");
-  if (d.replaceYear && !d.replaceSource?.trim()) return gap("sumber biaya ganti belum diisi");
+  if (d.replaceYear && !sourceText(d.replaceSource)) return gap("sumber biaya ganti belum diisi");
   if (!assume) return gap("asumsi Ekonomi belum terbaca");
   return { money: money(yearOne, capex, assume, row, { year: d.replaceYear, idr: d.replaceIdr }, d.omIdr), gap: null };
 }
-export function paybackText(m: { money: Money | null; gap: string | null }, row: StudyRow, replaced: boolean): string {
+const typedIn = (m: { saving?: Saving }) => (m.saving && m.saving.demand !== null ? ", termasuk biaya beban yang Anda isi" : "");
+export function paybackText(m: { money: Money | null; gap: string | null; saving?: Saving }, row: StudyRow, replaced: boolean): string {
   if (!m.money) return `belum bisa dihitung: ${m.gap}`;
-  if (m.money.paybackYears !== null) return `sekitar ${num(m.money.paybackYears, 1)} tahun`;
-  return row.eolYear !== null && !replaced ? `tidak kembali sebelum umur baterai habis (tahun ke-${row.eolYear})` : "tidak kembali dalam umur sistem";
+  if (m.money.paybackYears !== null) return `sekitar ${num(m.money.paybackYears, 1)} tahun${typedIn(m)}`;
+  return `${row.eolYear !== null && !replaced ? `tidak kembali sebelum umur baterai habis (tahun ke-${row.eolYear})` : "tidak kembali dalam umur sistem"}${typedIn(m)}`;
 }
+export const npvText = (r: { money: Money | null; gap: string | null; saving?: Saving }): string => (r.money ? `${rupiah(r.money.npv)}${typedIn(r)}` : `belum bisa dihitung: ${r.gap}`);
 export const lifeText = (row: StudyRow): string =>
   row.eolYear === null ? "kapasitas belum sampai batas akhir umur dalam umur sistem" : `kapasitas habis umur di tahun ke-${row.eolYear}; sesudahnya hemat tidak dihitung`;
 
@@ -324,7 +340,7 @@ export function upgradeOf(d: BatteryDesign, row: StudyRow, presentKva: number | 
   if (!pf || pf <= 0 || pf > 1) return need("faktor daya pelanggan");
   const band = FEES.find((f) => f.id === d.feeBand), fee = d.feeBand === "own" ? d.feeIdrPerVa : band?.idr;
   if (!fee) return need("tarif biaya penyambungan per VA");
-  if (d.feeBand === "own" && !d.feeSource.trim()) return need("sumber tarif biaya penyambungan");
+  if (d.feeBand === "own" && !sourceText(d.feeSource)) return need("sumber tarif biaya penyambungan");
   if (!row.eol || row.eol.length < 12) return need("hitungan pada kapasitas akhir umur baterai");
   const loads = seen.loadPeakKw;
   if (!loads || loads.length < 12) return need("puncak beban bulanan dari berkas 15 menit");
@@ -333,15 +349,18 @@ export function upgradeOf(d: BatteryDesign, row: StudyRow, presentKva: number | 
   const kvar = (month: number) => loads[month - 1] * Math.tan(Math.acos(pf));
   const kva = (kw: number, month: number) => Math.hypot(kw, kvar(month));
   const without = Math.max(...row.months.map((m) => kva(m.before, m.month))), bare = Math.max(...loads) / pf;
+  // Real kVA of any step is at least its kW over the power factor, and at most the sum taken above.
+  const low = Math.max(...row.months.map((m) => m.before)) / pf;
   if (without <= presentKva) return { state: "no", fits: true, why: `dengan PLTS tanpa baterai pun puncak terukur muat dalam ${num(presentKva)} kVA, jadi bukan baterai yang menghindarkannya` };
-  // Never more than the measured peak asks for, whatever was planned.
-  const to = Math.min(plan, Math.ceil(without));
-  if (band && ((band.over && to <= band.over) || (band.upTo && to > band.upTo))) return need(`tarif yang dipilih tidak berlaku untuk ${num(to)} kVA`);
   const margin = d.marginPct ?? UPGRADE_MARGIN_PCT;
   for (const [months, when] of [[row.months, "baterai baru"], [row.eol, "kapasitas akhir umur"]] as const) {
     const over = months.filter((m) => kva(m.after, m.month) * (1 + margin / 100) > presentKva);
     if (over.length) return { state: "no", why: `dengan ${when}, puncak ditambah cadangan ${num(margin)} % melewati ${num(presentKva)} kVA di ${over.length === 12 ? "semua bulan" : over.map((m) => MONTHS[m.month - 1]).join(", ")} (bisa sampai ${num(Math.max(...over.map((m) => kva(m.after, m.month))))} kVA sebelum cadangan; baterai tidak dianggap memberi kVAr)` };
   }
+  if (low <= presentKva) return need(`tanpa baterai, daya semu puncak antara ${num(low)} dan ${num(without)} kVA (angka atas menjumlahkan kW dan kVAr yang mungkin dari jam berbeda), jadi belum pasti sambungan sekarang tidak cukup. Perlu data kVAr per jam`);
+  // Never more than the measured peak surely asks for, whatever was planned.
+  const to = Math.min(plan, Math.ceil(low));
+  if (band && ((band.over && to <= band.over) || (band.upTo && to > band.upTo))) return need(`tarif yang dipilih tidak berlaku untuk ${num(to)} kVA`);
   return { state: "potential", idr: (to - presentKva) * 1000 * fee, fromKva: presentKva, toKva: to, planKva: plan, withoutKva: without, bareKva: bare, marginPct: margin, feeIdrPerVa: fee, source: d.feeBand === "own" ? d.feeSource.trim() : "Permen ESDM 27/2017, Lampiran I" };
 }
 /** Said every time the figure is shown. */
@@ -370,6 +389,7 @@ const WARNINGS: Record<string, string> = {
   BESS_CYCLIC_SOC_NOT_MET: "Isi baterai di akhir tahun tidak sama dengan di awal.",
   BESS_CYCLIC_WITH_OUTAGE_SCHEDULE: "Jadwal padam membuat isi akhir tahun tidak bisa disamakan dengan isi awal.",
   BESS_ARBITRAGE_BELOW_LP_80PCT: "Jadwal isi dan lepas ini mencapai kurang dari 80 % hasil pembanding mesin hitung.",
+  K_WBP_ASSUMED: "Faktor K tarif WBP dianggap 1,5; PLN menetapkannya antara 1,4 dan 2.",
   BESS_GRID_CHARGE_UTILITY_VERIFY: "Pengisian dari jaringan PLN perlu dicek izinnya ke PLN.",
   LOAD_CALENDAR_YEAR_MISSING: "Tahun data beban tidak dikirim, jadi akhir pekan untuk jam WBP tidak sesuai kalender datanya.",
   KVARH_ASSUMED_ZERO: "Tidak ada data kVArh, jadi dianggap nol.",
@@ -401,14 +421,11 @@ export function toLocalClock(h: Record<string, number[]>): Record<string, number
   return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, Array.isArray(v) && v.length === n ? at.map((i) => v[i]) : v]));
 }
 /** One day of the series, which must already be on the local clock. */
-export function dayOf(h: Record<string, number[]>, day: number, battery: { kwh: number; rtePct: number }): DayHour[] {
-  const side = Math.sqrt(battery.rtePct / 100);
+export function dayOf(h: Record<string, number[]>, day: number): DayHour[] {
   const v = (k: string, i: number) => h[k]?.[i] ?? 0;
   return Array.from({ length: 24 }, (_, k) => {
     const i = day * 24 + k, load = v("load_power", i), direct = v("pv_to_load_power", i), discharge = v("bess_discharge_power", i);
-    // TEMPORARY with rowOf: only the charge the state of charge can account for. The first hour has no earlier one.
-    const booked = v("bess_charge_power", i), can = i ? Math.max(0, ((((v("soc_pct", i) - v("soc_pct", i - 1)) / 100) * battery.kwh) + discharge / side) / side) : booked;
-    const charge = booked - can > 0.05 ? can : booked, gridCharge = Math.min(v("grid_to_batt_power", i), charge), sunCharge = Math.min(v("pv_to_batt_power", i), charge - gridCharge);
+    const charge = v("bess_charge_power", i), gridCharge = Math.min(v("grid_to_batt_power", i), charge), sunCharge = Math.min(v("pv_to_batt_power", i), charge - gridCharge);
     // An hourly average can hold 15 minutes of charging and 15 of discharging. Drawn together they would look
     // simultaneous, so the smaller side is netted off and goes to the building directly from where it came.
     const both = Math.min(charge, discharge), net = both > 0.05 ? both : 0, fromSun = net && charge ? (net * sunCharge) / charge : 0, fromGrid = net && charge ? (net * gridCharge) / charge : 0;
@@ -454,7 +471,7 @@ export interface Ready { state: "ready"; design: BatteryDesign; study: Study; ro
 export type BatteryResult =
   | { state: "none" }
   | { state: "incomplete"; why: string[] }
-  | { state: "blocked"; on: "load" | "micro" | "account" | "calc"; title: string }
+  | { state: "blocked"; on: "load" | "micro" | "account" | "calc" | "pr" | "tariff"; title: string }
   | { state: "pending"; step: string }
   | { state: "failed"; message: string }
   | Ready;
@@ -463,6 +480,7 @@ export interface Situation {
   design: BatteryDesign | null; site: SiteAc; micro: boolean; full: boolean;
   loadId: string | null; /** Hours of it the meter really measured. */ measured: number; /** The load file's own year. */ fileYear: number | null; /** The load file holds parts of two calendar years. */ twoYears?: boolean;
   run: Run | null; /** Why that run no longer fits the design. */ staleRun: string | null;
+  /** A report PR set by hand that changes the energy. The engine takes no PR, so its bills would be of another system. */ manualPr?: number | null;
   /** Tariff and connection as they stand now. null: not read yet; "failed": could not be read. */ bill: Bill | "failed" | null;
   cached: { key: string; study: Study | null; step: string; error: string } | null;
   assume: { escalationPct: number; discountRatePct: number; lifetimeYears: number } | null;
@@ -476,6 +494,7 @@ export function batteryResult(s: Situation): BatteryResult {
   if (why.length) return { state: "incomplete", why };
   if (!s.loadId) return { state: "blocked", on: "load", title: "Data beban pelanggan belum ada" };
   if (s.micro) return { state: "blocked", on: "micro", title: "Baterai belum bisa dihitung untuk mikroinverter" };
+  if (s.manualPr != null) return { state: "blocked", on: "pr", title: `PR laporan ditetapkan tangan ${num(s.manualPr, 1)} %, sedangkan mesin hitung belum bisa menghitung tagihan pada PR itu. Uang PLTS dan baterai tidak dicetak; kembalikan PR laporan ke hasil simulasi untuk menghitungnya` };
   if (!s.run || s.staleRun) return { state: "blocked", on: s.full ? "calc" : "account", title: s.staleRun ?? "Hitung belum dijalankan" };
   if (s.bill === "failed") return { state: "failed", message: "Data tagihan (Kalkulator daya) tidak terbaca dari server." };
   if (!s.bill) return { state: "pending", step: "Membaca data tagihan" };
@@ -485,10 +504,13 @@ export function batteryResult(s: Situation): BatteryResult {
   if (year === null && hasWbp(s.bill.tariff)) return { state: "incomplete", why: ["Isi tahun data beban. Berkasnya memuat dua tahun atau tahunnya belum tercatat, padahal tahun menentukan hari kerja dan akhir pekan untuk jam WBP."] };
   const c = s.cached && s.cached.key === studyKey(d, s.run, s.loadId, s.bill, year) ? s.cached : null;
   const row = c?.study?.rows.find((r) => r.count === Math.round(d.count));
-  if (!c?.study || !row || (needsEol(d) && !row.eol)) {
+  if (!c?.study || !row || (needsEol(d) && !row.eol) || (needsK(d, s.bill) && !row.kEnds)) {
     if (c?.error) return { state: "failed", message: c.error };
     return s.full ? { state: "pending", step: c?.step || "Menghitung" } : { state: "blocked", on: "account", title: "Akun ini belum punya mesin hitung penuh" };
   }
+  // Money is printed only from schedules that say what the PLN table says. This check stays when both are up to date.
+  const wrong = scheduleProblem(s.bill.tariff, s.bill.kva, c.study.rates ?? [], typedK(d) ?? K_DEFAULT, !!c.study.kvarh);
+  if (wrong) return { state: "blocked", on: "tariff", title: `${wrong}. Uang baterai tidak dicetak` };
   const saving = savingOf(row, c.study.base, d.demandIdrPerKva, d.demandSource), capex = capexOf(d, row.count);
   const upgrade = upgradeOf(d, row, s.bill.kva || null, { hours: s.measured, minutes: c.study.minutes, loadPeakKw: c.study.loadPeakKw });
   return { state: "ready", design: d, study: c.study, row, saving, upgrade, capex, ...moneyOf(d, row, saving.total, capex, s.assume, s.measured), measured: s.measured, bill: s.bill };
@@ -511,15 +533,22 @@ export function verdict(r: Ready): string {
       : `Menurut mesin hitung tagihan tidak berubah${noCharge ? `, karena${noCharge}` : ""}.`;
   const cash = demand === null ? bill : `${bill} Terpisah dari itu, biaya beban yang Anda isi (sumber: ${r.design.demandSource.trim()}) berkurang ${rupiah(demand)}.`;
   const once = r.upgrade.state === "potential" ? ` Ada potensi bersyarat tidak perlu tambah daya (${rupiah(r.upgrade.idr)}), di luar hemat dan balik modal.` : "";
-  const unused = !r.design.demandIdrPerKva || demand !== null ? "" : !r.design.demandSource.trim() ? " Biaya beban yang Anda isi belum dihitung karena sumbernya kosong." : " Biaya beban tidak ikut dihitung pada tujuan ini.";
-  return `${does} ${cash}${unused}${once}`;
+  const unused = !r.design.demandIdrPerKva || demand !== null ? "" : !sourceText(r.design.demandSource) ? " Biaya beban yang Anda isi belum dihitung karena sumbernya kosong." : " Biaya beban tidak ikut dihitung pada tujuan ini.";
+  const k = kNote(r.design, r.bill, r.row);
+  return `${does} ${cash}${k ? ` ${k}.` : ""}${unused}${once}`;
 }
 
+/** The K behind the slide's figure, in English. */
+function kSlide(r: Ready): Array<[string, string]> {
+  if (!onK(r.bill)) return [];
+  const k = typedK(r.design), at = (r.row.kEnds ?? []).map((e) => e.battery).sort((a, b) => a - b);
+  return [["Peak-hour factor K", k !== null ? `${k} as entered (source: ${sourceText(r.design.kSource)})` : `${K_DEFAULT} assumed; PLN sets ${K_RANGE[0]} to ${K_RANGE[1]}${at.length === 2 ? `, difference ${rupiah(at[0])} to ${rupiah(at[1])}` : ""}`]];
+}
 /** The typed demand charge on its own line, with where it comes from. */
 export function demandRow(r: Ready): Array<[string, string]> {
   const d = r.design;
   if (r.saving.demand !== null) return [["Biaya beban yang Anda isi", `${rupiah(r.saving.demand)} setahun, sumber: ${d.demandSource.trim()}; di luar tagihan mesin hitung`]];
-  return d.demandIdrPerKva && !d.demandSource.trim() ? [["Biaya beban yang Anda isi", "tidak dihitung: sumbernya belum diisi"]] : [];
+  return d.demandIdrPerKva && !sourceText(d.demandSource) ? [["Biaya beban yang Anda isi", "tidak dihitung: sumbernya belum diisi"]] : [];
 }
 /** The proposal is in English, so its battery slide is too. Same figures as batteryRows. */
 export function batterySlide(r: Ready): Array<[string, string]> {
@@ -530,11 +559,12 @@ export function batterySlide(r: Ready): Array<[string, string]> {
     ...(d.goal === "peak" && peak ? [["Highest peak", `${num(peak.before)} kW with PV only, ${num(peak.after)} kW with the battery`]] as Array<[string, string]> : []),
     ...(d.goal === "backup" ? [["Load served in the tested outage", `${num(r.row.backedKwh, 1)} kWh`]] as Array<[string, string]> : []),
     [year ? "Difference in the simulated PLN bill" : "Difference in the simulated PLN bill, estimate", `${rupiah(r.saving.energy)} ${year ? "in year one" : "over 12 months"}`],
+    ...kSlide(r),
     ...(r.saving.demand === null ? [] : [["Demand charge entered by hand", `${rupiah(r.saving.demand)} a year (source: ${d.demandSource.trim()}), not part of the simulated bill`]] as Array<[string, string]>),
     ...(u.state === "potential" ? [["Power upgrade", `conditional: ${rupiah(u.idr)} may be avoided, outside savings and payback. If the battery fails at a peak, demand can reach ${num(u.withoutKva)} kVA with sun and ${num(u.bareKva)} kVA without, above the ${num(u.fromKva)} kVA connection.`]] as Array<[string, string]> : []),
     ["Battery cost", r.capex === null ? "price not entered" : rupiah(r.capex)],
-    ["Battery payback", !r.money ? "not calculated yet" : r.money.paybackYears !== null ? `about ${num(r.money.paybackYears, 1)} years` : "does not pay back"],
-    ["Battery NPV", r.money ? rupiah(r.money.npv) : "not calculated yet"],
+    ["Battery payback", !r.money ? "not calculated yet" : `${r.money.paybackYears !== null ? `about ${num(r.money.paybackYears, 1)} years` : "does not pay back"}${r.saving.demand === null ? "" : ", includes the demand charge entered by hand"}`],
+    ["Battery NPV", r.money ? `${rupiah(r.money.npv)}${r.saving.demand === null ? "" : ", includes the demand charge entered by hand"}` : "not calculated yet"],
     ...(notes ? [["Note", "The bill excludes kVArh charges and taxes. See the technical report for the calculation notes."]] as Array<[string, string]> : [["Note", "The bill excludes kVArh charges and taxes."]] as Array<[string, string]>),
   ];
 }
@@ -549,12 +579,13 @@ export function batteryRows(r: Ready): Array<[string, string]> {
     ...(d.goal === "backup" ? [["Beban dilayani saat padam yang dicoba", `${num(r.row.backedKwh, 1)} kWh`]] as Array<[string, string]> : []),
     ["Dipasok baterai ke gedung", `${num(extra, 1)} MWh dalam 12 bulan, termasuk yang diisi dari PLN`],
     [year ? "Selisih tagihan mesin hitung" : "Selisih tagihan, perkiraan", `${rupiah(r.saving.energy)} ${year ? "di tahun pertama" : "dalam 12 bulan"}`],
+    ...(kNote(d, r.bill, r.row) ? [["Faktor K tarif WBP", kNote(d, r.bill, r.row)]] as Array<[string, string]> : []),
     ...demandRow(r),
     ...(r.upgrade.state === "off" ? [] : [["Tambah daya", upgradeText(r.upgrade)]] as Array<[string, string]>),
     ["Umur baterai", lifeText(r.row)],
     ["Biaya baterai", r.capex === null ? "harga belum diisi" : `${rupiah(r.capex)}${left.length ? `, belum termasuk ${left.join(" dan ")}` : ""}`],
     ["Balik modal baterai", paybackText(r, r.row, !!d.replaceYear)],
-    ["NPV baterai", r.money ? rupiah(r.money.npv) : `belum bisa dihitung: ${r.gap}`],
+    ["NPV baterai", npvText(r)],
     ...warningTexts(r.study.warnings, r.study.base.warnings).map((w, i) => [i ? "" : "Catatan mesin hitung", w] as [string, string]),
     ["Tagihan mesin hitung", "tidak memuat biaya kVArh, PPJ dan pajak lain"],
   ];
