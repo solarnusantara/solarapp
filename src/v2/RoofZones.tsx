@@ -6,12 +6,10 @@ import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
 import { askZones, FORCES, ZONES, zoneInputs, zonesRequest, type ZoneInputs } from "./roofZones.data";
 import type { ModuleId } from "./steps";
-import { Cell, Row, Section, Table } from "./ui";
+import { Cell, Fold, Row, Section, Table } from "./ui";
 import { roofBlocks } from "./roof/blocks";
 import { deadLoad } from "./roof/deadLoad";
 import { roofSlope } from "../pv/roofPlanes";
-import { purlinPitch, setPitch } from "./roof/facts";
-import RoofTypeAsk from "./RoofTypeAsk";
 import { ZONE_NAME, strength, type CheckKind, type Item } from "./roof/strength";
 import { roofWind } from "./roof/wind";
 import { openMap } from "./roof/mapState";
@@ -22,10 +20,10 @@ const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
 const val = (v: number | null | undefined, unit: string, digits = 0) => (typeof v === "number" ? `${num(v, digits)} ${unit}` : "-");
 
 /** Wind on the middle, edges and corners of each roof, and whether clamps, ballast and roof take it. */
-export default function RoofZones({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
+export default function RoofZones({ data, go, open, setOpen }: { data: StudioData; go: (m: ModuleId) => void; /** Held by the screen, so the list of missing inputs can open the form. */ open: boolean; setOpen: (open: boolean) => void }) {
   const { layout, design, session } = data, z = zoneInputs(layout);
   const request = useMemo(() => zonesRequest(layout, design), [layout, design]);
-  const [open, setOpen] = useState(false), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   // Everything on screen is worked out from the design; only the load case file is the engine's.
   const found = useMemo(() => strength(design, layout), [design, layout]), air = useMemo(() => roofWind(layout, design), [layout, design]);
   const csv = () => {
@@ -45,9 +43,8 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
     const p = load.parts.find((x) => x.id === id), limit = load.capacityKnM2;
     const local = worst(id, "dead")?.ratio ?? 0;
     const status = !p || limit === null ? "not_computed" as const : p.over || local > 1 ? "fail" as const : p.knM2 === null || !z.capacitySource.trim() ? "not_computed" as const : "pass" as const;
-    return { id, item: "Kapasitas atap", status, got: !p ? "-" : p.knM2 !== null ? val(p.knM2 * KG, "kg/m²", 1) : `sekurangnya ${val(p.knownKnM2 * KG, "kg/m²", 1)}`, limit: val(limit === null ? null : limit * KG, "kg/m²", 1) };
+    return { id, item: "Kapasitas atap", note: "", status, got: !p ? "-" : p.knM2 !== null ? val(p.knM2 * KG, "kg/m²", 1) : `sekurangnya ${val(p.knownKnM2 * KG, "kg/m²", 1)}`, limit: val(limit === null ? null : limit * KG, "kg/m²", 1) };
   };
-  const pitch = purlinPitch(layout);
   const set = (p: Partial<ZoneInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, roofZones: { ...doc.settings?.roofZones, ...p } } }));
   const n = (key: "edgeM" | "edgeSpacingM" | "cornerSpacingM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
     <NumberField label={label} unit={unit} digits={digits} min={min} max={max} value={z[key] ?? NaN} onCommit={(v) => set({ [key]: v })} onClear={() => set({ [key]: null })} />;
@@ -61,19 +58,25 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
   const row = (id: string, check: CheckKind, label: string, unit: string, digits: number) => {
     const x = worst(id, check);
     // Unknown somewhere on this roof never reads as a pass.
-    const open = found.modules.some((m) => m.seg === id && m.checks[check] !== "na" && (m.checks[check] as { need: string[] }).need.length > 0), u = unit || x?.unit || "";
-    return { id, item: x?.zone ? `${label}, zona ${ZONE_NAME[x.zone]}` : label, status: x && x.ratio > 1 ? "fail" as const : !x || open ? "not_computed" as const : "pass" as const, got: val(x?.demand, u, digits), limit: val(x?.limit, u, digits) };
+    const missing = found.modules.some((m) => m.seg === id && m.checks[check] !== "na" && (m.checks[check] as { need: string[] }).need.length > 0), u = unit || x?.unit || "";
+    // A check no module of this roof is subject to (purlins of a concrete slab) is not an unknown.
+    const mine = found.modules.filter((m) => m.seg === id), na = mine.length > 0 && mine.every((m) => m.checks[check] === "na");
+    return { id, item: label, note: x?.zone ? `zona ${ZONE_NAME[x.zone]}` : "", status: na ? "na" as const : x && x.ratio > 1 ? "fail" as const : !x || missing ? "not_computed" as const : "pass" as const, got: val(x?.demand, u, digits), limit: val(x?.limit, u, digits) };
   };
+  const noted = <T extends { note: string }>(x: T, more: string): T => ({ ...x, note: x.note ? `${x.note}, ${more}` : more });
   const checks = roofs.flatMap((id) => [
     roof(id),
     row(id, "down", "Beban mati dan angin tekan", "kN/m²", 3),
     row(id, "purlin", "Gording", "", 1),
-    row(id, "uplift", `Hisap per klem terberat, ${num(found.feet.filter((f) => f.seg === id).length)} titik`, "N", 0),
+    noted(row(id, "uplift", "Hisap per klem terberat", "N", 0), `${num(found.feet.filter((f) => f.seg === id).length)} titik`),
     row(id, "shear", "Geser per klem terberat", "N", 0),
-    ...(load.ballasted ? [row(id, "ballast", `Ballast perlu, ${ballast?.perSeg[id] == null ? "jumlah blok belum ada" : `${num(ballast.perSeg[id]!)} blok`}`, "kg", 1)] : []),
+    ...(load.ballasted ? [noted(row(id, "ballast", "Ballast perlu", "kg", 1), ballast?.perSeg[id] == null ? "jumlah blok belum ada" : `${num(ballast.perSeg[id]!)} blok`)] : []),
   ]);
+  // Every roof has the same checks in the same order: one row per check, one column per roof.
+  const byRoof = roofs.map((id) => checks.filter((x) => x.id === id)), kinds = byRoof[0] ?? [];
+  const suction = wind.length ? Math.max(...wind.map((x) => x.uplift)) : 0;
   return (
-    <Section title="Angin per zona, klem dan ballast" end={<span className="rz-links"><button type="button" className="s2-link" onClick={() => { openMap("strength"); go("layout"); }}>Lihat di peta</button> <button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "Tutup data" : "Isi data"}</button></span>}>
+    <Section title="Angin per zona, klem dan ballast" end={<span className="rz-links"><button type="button" className="s2-link" onClick={() => { openMap("strength"); go("layout"); }}>Lihat di peta</button> <button type="button" className="s2-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Tutup data" : "Isi data"}</button></span>}>
       {open && <div className="rz-form">
         <div><h3>Koefisien angin</h3>
           <table className="rz-coef"><thead><tr><th scope="col">Zona</th>{FORCES.map(([f, l]) => <th key={f} scope="col">{l}</th>)}</tr></thead><tbody>
@@ -92,19 +95,25 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
       </div>}
       {error && <p className="s2-note is-error" role="alert">{error}</p>}
       <>
-        {wind.length > 0 && <Table label="Tekanan angin per zona" rows={wind} rowKey={(x) => `${x.id}${x.zone}`} empty="" cols={[
-          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Zona", cell: (x) => ZONES.find(([k]) => k === x.zone)?.[1] }, { head: "Modul", right: true, cell: (x) => num(x.count) },
-          { head: "Hisap", right: true, cell: (x) => val(x.uplift, "Pa") }, { head: "Tekan", right: true, cell: (x) => val(x.down, "Pa") }, { head: "Geser", right: true, cell: (x) => val(x.shear, "Pa") }]} />}
-        <Table label="Pemeriksaan per atap" rows={checks} rowKey={(x, i) => `${x.id}${i}`} empty="" cols={[
-          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Yang diperiksa", cell: (x) => x.item }, { head: "Hasil", right: true, cell: (x) => x.got }, { head: "Batas", right: true, cell: (x) => x.limit }, { head: "Status", cell: (x) => <CheckMark v={MARK[x.status]} /> }]} />
-        {found.gaps.length > 0 && <ul className="rz-notes">{found.gaps.map((g) => <li key={g.key}>{g.text}{g.key === "purlinPitch" ? ":" : " belum diisi."} {g.key === "purlinPitch" ? pitch.conflict?.map((mm, i) => <button key={mm} type="button" className="s2-link" onClick={() => void session?.patch((doc: any) => setPitch(doc, mm))}>Pakai {num(mm / 1000, 2)} m ({i ? "isian lama Beban struktur" : "Data lapangan"}) </button>) : g.to !== "structure" && <button type="button" className="s2-link" onClick={() => go(g.to)}>Isi</button>}</li>)}</ul>}
-        {found.gaps.some((g) => g.key === "slope") && <RoofTypeAsk projectId={data.project?.id ?? null} />}
+        {kinds.length > 0 && <div className="s2-table-wrap"><table className="s2-table ld-results" aria-label="Pemeriksaan per atap">
+          <thead><tr><th scope="col">Yang diperiksa</th>{roofs.map((id) => <th key={id} scope="col">{names.get(id) ?? id}</th>)}</tr></thead>
+          <tbody>{kinds.map((kind, k) => <tr key={kind.item}><th scope="row">{kind.item}</th>{byRoof.map((mine) => { const x = mine[k]; return <td key={x.id}>
+            {x.status === "na" ? <span className="s2-dim">Tidak berlaku</span> : <CheckMark v={MARK[x.status]} />}
+            {(x.got !== "-" || x.limit !== "-") && <span><b>{x.got}</b> / batas {x.limit}</span>}
+            {x.note && <small>{x.note}</small>}
+          </td>; })}</tr>)}</tbody>
+        </table></div>}
         {found.rail.map((x) => <p key={x} className="s2-note is-warn">Susunan rel gagal. {x}</p>)}
         {found.notes.map((x) => <p key={x} className="s2-note">{x}</p>)}
         <p className="s2-note" role="status">{signed?.valid ? `Disetujui ahli struktur ${signed.signed.name} (${signed.signed.reg}) pada ${signed.signed.date}. Gugur sendiri kalau datanya berubah.` : `${signed ? `Persetujuan ${signed.signed.date} gugur karena data berubah. ` : ""}Belum disetujui ahli struktur.`}{" "}
           {!signed?.valid && z.engineer.trim() && z.engineerNo.trim() && !found.missing && !found.over && !found.rail.length && <button type="button" className="s2-link" onClick={() => set({ signed: { key: signKey(design, layout), name: z.engineer.trim(), reg: z.engineerNo.trim(), date: new Date().toLocaleDateString("id-ID") } } as Partial<ZoneInputs>)}>Catat persetujuan ahli struktur</button>}</p>
         <p className="s2-note">Berkas kasus beban memuat beban angin penuh (1,0W) pada klem dan blok yang paling berat, tanpa dikurangi beban mati. Itu beban, bukan penilaian: lolos atau tidaknya ada di tabel di atas.</p>
         <button type="button" className="s2-btn" disabled={busy} onClick={csv}><Download size={14} aria-hidden="true" />Kasus beban untuk SAP2000 atau ETABS, CSV</button>
+        {wind.length > 0 && <Fold title="Tekanan angin per zona" state={`${num(ZONES.length)} zona, ${num(roofs.length)} atap, hisap terbesar ${val(suction, "Pa")}`}>
+          <Table label="Tekanan angin per zona" rows={wind} rowKey={(x) => `${x.id}${x.zone}`} empty="" cols={[
+          { head: "Atap", cell: (x) => names.get(x.id) ?? x.id }, { head: "Zona", cell: (x) => ZONES.find(([k]) => k === x.zone)?.[1] }, { head: "Modul", right: true, cell: (x) => num(x.count) },
+          { head: "Hisap", right: true, cell: (x) => val(x.uplift, "Pa") }, { head: "Tekan", right: true, cell: (x) => val(x.down, "Pa") }, { head: "Geser", right: true, cell: (x) => val(x.shear, "Pa") }]} />
+        </Fold>}
       </>
     </Section>
   );

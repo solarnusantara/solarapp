@@ -763,3 +763,14 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .is-two .s2-rule-chip{top:60px}
 .s2-side .s2-roofmap li.is-fail span,.s2-side .s2-roofmap .s2-map-list span{white-space:normal;overflow-wrap:anywhere}.s2-side .s2-roofmap header{flex-wrap:wrap;gap:4px 12px}
 .s2-not-signed{white-space:nowrap;align-self:flex-start}
+/* beban struktur: verdict, what is missing, results per roof */
+.ld-verdict{margin:0;padding:10px 14px;border:1px solid currentColor;border-radius:8px;font-size:14px;font-weight:600;line-height:20px}
+.sv2 .ld-verdict.is-ok,.sv2 .ld-line.is-ok{color:var(--green)}.sv2 .ld-line.is-error{color:var(--error)}.sv2 .ld-verdict.is-error{color:var(--error)}
+.ld-line{margin:0;font-size:13px;line-height:20px}.ld-line button{margin-left:8px}
+.ld-gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px 24px;align-items:start}
+.ld-gaps ul{margin:0;padding:0;list-style:none}
+.ld-gaps li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;padding:6px 0;border-top:1px solid var(--border);font-size:13px}
+.ld-gaps li>span{flex:1;min-width:0}.ld-gaps li>div{flex-basis:100%}
+.sv2 .ld-results th[scope=row]{position:sticky;left:0;z-index:1;width:30%;min-width:120px;background:var(--main);color:var(--text);font-size:13px;white-space:normal;text-align:left;border-bottom:1px solid var(--border);padding:7px 12px}
+.sv2 .ld-results td{min-width:150px;vertical-align:top}.ld-results td>span,.ld-results td>small{display:block}.ld-results td>small{color:var(--muted);font-size:12px}
+@media(max-width:700px){.s2-title:has(>.s2-not-signed){flex-wrap:wrap}}
