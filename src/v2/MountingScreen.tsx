@@ -6,6 +6,7 @@ import { PAPER_CSS } from "./DrawingsScreen";
 import { fitScale } from "./drawings";
 import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
 import StructureExtras from "./roof/StructureExtras";
+import { tableWarnings } from "./roof/tables";
 import MountingRulesPanel from "./roof/MountingRulesPanel";
 import { longestSpan, mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
@@ -121,6 +122,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
 {g ? <><Card label="Meja" value={num(g.tables)} unit="meja" note={`Paling banyak ${num(g.mostRows)} baris modul`} /><Card label="Tiang" value={g.posts === null ? "-" : num(g.posts)} unit="pcs" note={g.posts === null ? "Isi jarak dan jumlah tiang" : `${num(g.frames)} rangka`} /></>
           : <Card label="Dudukan atap" value={t.supports === null ? "-" : num(t.supports)} unit="pcs" note={t.supports === null ? "Isi jarak dudukan" : `Terpanjang tergambar ${num(longestSpan(t) / 1000, 2)} m${t.issues.some((x) => x.code === "spacing") ? ", melebihi yang diminta" : ""}`} />}
       </div>
+      {tableWarnings(layout, design).map((w) => <p key={w} className="s2-note is-warn">{w} <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>)}
       <Section title="Tampak atas" end={parts.length > 1 && <select className="s2-select" aria-label="Segmen" value={shown.id} onChange={(e) => setPick(e.target.value)}>{parts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}>
         <Plan panels={shown.panels} real={shown.real} inputs={inputs} ground={ground} name={shown.name} rail={ground ? "Gording" : "Rel"} posts={ground ? postPoints(groundTables(shown.runs), inputs) : NO_POSTS} />
         {g && g.mostRows > 4 && <p className="s2-note is-warn">Ada meja dengan {num(g.mostRows)} baris modul. Atur baris per meja dan jarak antar meja di Layout. <button type="button" className="s2-link" onClick={() => go("layout")}>Buka Layout</button></p>}

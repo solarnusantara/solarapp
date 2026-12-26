@@ -1,6 +1,8 @@
 // The mounting drawings beyond the rail plan: setting out, wind zones, roof and frame sections, then the details.
 import { buildingOf, parapetMm } from "../roof/building";
 import { extraSheets } from "../roof/sheets";
+import { banner } from "../roof/banner";
+import { roofTables, tableWarnings, tiltedOnFlat, type RoofTable } from "../roof/tables";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
@@ -154,8 +156,6 @@ function holds(poly: Pt[], p: Pt): boolean {
   return on;
 }
 
-const tiltedOnFlat = (layout: SavedLayout | null, d: StudioDesign) => (d.ground ? [] : (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length && Number(s.tilt) > 3 && (surveyOf(layout).roofType === "Dak beton" || (s.rowSpacing ?? 0) > 0)));
-
 /** A cut down the slope of the largest roof: ground, wall, roof, parapet and the module rows where they are drawn. */
 function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
   if (d.ground || !plan.blocks.length) return null;
@@ -223,11 +223,10 @@ export function parapetEnds(seg: { polygon: Pt[]; parapets?: Array<number | null
 
 /** Flat roof with tilted rows: the frame seen from the side, with its heights, row pitch and free gap. */
 function tiltFrame(d: StudioDesign, layout: SavedLayout | null): Draft | null {
-  const segs = tiltedOnFlat(layout, d);
-  if (!segs.length) return null;
-  const part = groundParts(layout, d).filter((x) => segs.some((s) => s.id === x.id)).reduce<ReturnType<typeof groundParts>[number] | null>((a, x) => (!a || x.slopeM > a.slopeM ? x : a), null);
-  if (!part) return null;
-  const t = (part.tilt * Math.PI) / 180, L = part.slopeM * 1000, depth = L * Math.cos(t), rise = L * Math.sin(t), c = d.site.frameClearMm ?? 300, gap = part.gapM === null ? null : part.gapM * 1000, pitch = gap === null ? 0 : depth + gap, rows = Math.max(...part.tables.map((x) => x.runs.length));
+  // The longest table is the one that decides the frame.
+  const table = roofTables(layout, d).reduce<RoofTable | null>((a, x) => (!a || x.slopeM > a.slopeM ? x : a), null);
+  if (!table) return null;
+  const { part, rows } = table, t = (part.tilt * Math.PI) / 180, L = table.slopeM * 1000, depth = L * Math.cos(t), rise = L * Math.sin(t), c = d.site.frameClearMm ?? 300, gap = table.gapM === null ? null : table.gapM * 1000, pitch = gap === null ? 0 : depth + gap;
   const W = pitch + depth, p = new Pen();
   const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, "Potongan rangka miring di atap datar", { x: -250, y: -250, w: W + 500, h: c + rise + 550 },
     ["Modul surya", "Rel di bawah modul", "Kaki depan dan belakang, profil dari ahli struktur", "Alas atau pemberat, ukuran dari ahli struktur", "Atap dak"], { dimsBelow: 3 });
@@ -246,8 +245,9 @@ function tiltFrame(d: StudioDesign, layout: SavedLayout | null): Draft | null {
   if (gap !== null) { det.dimX(depth, pitch, -200, `celah antar meja ${num(gap)}`); det.dimX(0, pitch, -200, `jarak antar meja ${num(pitch)}`, 1); }
   det.note(depth / 2, c + rise + 220, `Kemiringan ${num(part.tilt, 1)}°, panjang miring ${num(L)}, naik ${num(rise)}`, "m");
   det.end();
-  const missing: Gap[] = needs(d.site, "Jarak tepi bawah modul ke dak, dari desain rangka", ["frameClearMm"], "frameSource");
-  strip(p, [`Diambil dari segmen ${part.name}. Profil, sambungan dan pemberat dihitung ahli struktur; gambar ini hanya geometri.`, source("Sumber data rangka", d.site.frameSource), APPROVAL], missing);
+  const warnings = tableWarnings(layout, d);
+  const missing: Gap[] = [...needs(d.site, "Jarak tepi bawah modul ke dak, dari desain rangka", ["frameClearMm"], "frameSource"), ...(warnings.length ? [{ text: "Baris per meja dan jarak antar baris", to: "layout" as const }] : [])];
+  strip(p, [`Diambil dari segmen ${part.name}, meja ${num(rows)} baris. Profil, sambungan dan pemberat dihitung ahli struktur; gambar ini hanya geometri.`, source("Sumber data rangka", d.site.frameSource), APPROVAL], missing, banner(p, 14, warnings));
   return sheet("tilt-frame", "PV-004", "Potongan rangka miring", p, missing, "Potongan");
 }
 
