@@ -8,6 +8,7 @@ import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
 import RoofZones from "./RoofZones";
+import { roofUplift } from "./roofUplift";
 import { deadLoad, loadWarnings, worstPart } from "./roof/deadLoad";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Table, Title } from "./ui";
@@ -29,12 +30,13 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   );
   const areaM2 = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
   const { kg, oneType } = moduleKg(layout, d), wind = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
+  const uplift = roofUplift(layout, d.ground);
   const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
   // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
   const ballastKg = load.parts.some((p) => p.ballast?.kg === null) ? null : load.parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);
   const hardwareKg = load.parts.reduce((n, p) => n + p.clampKg + p.supportKg, 0);
-  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member, purlinDead: heaviest });
+  const r = roofLoads({ modules: d.modules, moduleKg: kg, areaM2, takeoff: t, mounting, q: wind?.q ?? null, member: { ...member, upliftCoef: uplift.from === "none" ? null : uplift.high }, purlinDead: heaviest });
   const save = (key: "mounting" | "member") => (p: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, [key]: { ...doc.settings?.[key], ...p } } }));
   const setMount = save("mounting") as (p: Partial<MountingInputs>) => void, setMember = save("member") as (p: Partial<MemberInputs>) => void;
   const optional = <T extends object>(set: (p: T) => void, key: keyof T, label: string, unit: string, digits: number, min: number, max: number, value: unknown) =>
@@ -51,7 +53,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
     { item: "Tambahan beban mati, atap terberat", value: v(heaviest, 3), unit: "kN/m²", from: heaviest === null ? `Belum lengkap${worst && worst.knownKg ? `, sekurangnya ${num(worst.knownKnM2, 3)} kN/m²` : ""}` : load.parts.length > 1 ? `Blok ${worst!.label}, semua berat di atas` : "Semua berat di atas" },
     { item: `Beban mati per ${on}`, value: v(r.perSupportKn, 3), unit: "kN", from: t.supports === null ? unknown : `Rata-rata ${num(t.supports)} ${on}` },
     { item: "Tekanan kecepatan angin", value: v(wind?.q ?? null, 3), unit: "kN/m²", from: wind ? "SNI 1727:2020" : "Isi data angin di Struktur dan mounting" },
-    { item: `Tarikan angin per ${on}`, value: v(r.upliftKn === null ? null : Math.max(0, r.upliftKn), 3), unit: "kN", from: r.upliftKn === null ? `Perlu data angin, koefisien angin, berat ${rail} dan jumlah ${on}` : `0,9 D + 1,0 W, rata-rata semua ${on}` },
+    { item: `Tarikan angin per ${on}`, value: v(r.upliftKn === null ? null : Math.max(0, r.upliftKn), 3), unit: "kN", from: r.upliftKn === null ? (uplift.from === "none" ? uplift.need : `Perlu data angin, berat ${rail} dan jumlah ${on}`) : `0,9 D + 1,0 W, rata-rata semua ${on}${uplift.from === "zones" ? `, koefisien zona terbesar ${num(uplift.high, 2)} di seluruh atap` : ""}` },
   ];
   const checks: Check[] = [
     ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: capacity ? "Beban belum lengkap" : "Isi kapasitas atap di Survey" }]),
@@ -63,8 +65,8 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
       <Section title={d.ground ? "Gording dan angin" : "Rel dan dudukan"}>
         {optional(setMount, "railKgPerM", d.ground ? "Berat gording" : "Berat rel", "kg/m", 2, 0.1, 20, mounting.railKgPerM)}
         {!d.ground && optional(setMount, "supportSpacingM", "Jarak dudukan", "m", 2, 0.2, 5, mounting.supportSpacingM)}
-        {optional(setMember, "upliftCoef", d.ground ? "Koefisien angkat angin" : "Koefisien hisap atap", "", 2, 0, 5, member.upliftCoef)}
-        <p className="s2-note">Koefisien dari ahli struktur, SNI 1727:2020. Data angin ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p>
+        {uplift.from !== "zones" && optional(setMember, "upliftCoef", d.ground ? "Koefisien angkat angin" : "Koefisien hisap atap", "", 2, 0, 5, member.upliftCoef)}
+        <p className="s2-note">{uplift.from === "zones" ? "Koefisien hisap diambil dari tabel zona di bawah." : "Koefisien dari ahli struktur, SNI 1727:2020."} Data angin ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p>
       </Section>
       {!d.ground && <Section title="Gording di bawah rel">
         {optional(setMember, "purlinSpacingM", "Jarak antar gording", "m", 2, 0.2, 6, member.purlinSpacingM)}
