@@ -155,3 +155,21 @@ describe("example tables", () => {
     expect(readVendorBom(`${bomExample(g)}R1;Rel;btg;\r\n`, "a.csv", g)).toHaveProperty("error");
   });
 });
+
+describe("ballast plan of a large roof", () => {
+  const big: any = { ...seg, polygon: [{ x: 0, y: 0 }, { x: 110000, y: 0 }, { x: 110000, y: 80000 }, { x: 0, y: 80000 }], panels: [] };
+  big.panels = generatePanelsForSegment(big).map((p, i) => ({ ...p, id: i + 1 }));
+  const l = doc(ballasted.settings, { segments: [big] });
+  it("gives every base its own count on enlarged continuation sheets, or says how many have none", () => {
+    const bases = ballastPlan(l, planOf(deriveDesign(l, null), l)!.supports)!.bases.length;
+    expect(bases).toBeGreaterThan(600);
+    const t0 = performance.now(), sheets = setOf(l).sheets.filter((s) => s.no.startsWith("PV-008"));
+    expect(performance.now() - t0).toBeLessThan(15000);
+    const counts = sheets.slice(1).flatMap((s) => s.ents.filter((e) => e.k === "text" && e.l === "FONDASI")).length;
+    const unlabelled = sheets.slice(1).reduce((n, s) => n + Number(/(\d[\d.]*) alas di lembar ini tidak diberi angka/.exec(text(l, s.no)!)?.[1].replace(/\./g, "") ?? 0), 0);
+    expect(sheets.length).toBeGreaterThan(1);
+    expect(counts + unlabelled).toBe(bases);
+    expect(counts / bases).toBeGreaterThan(0.95);
+    expect(text(l, "PV-008")).toContain("PV-008-2");
+  });
+});

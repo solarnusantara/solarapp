@@ -13,22 +13,67 @@ import { FOOTING, MEMBERS, engineerOf, membersOf } from "./members";
 
 const AREA = { x: 24, y: 14, w: 272, h: 222 };
 
-function ballastSheet(plan: Plan, b: BallastPlan): Draft {
-  // With a mat, the plan gives up the bottom of the sheet to the section through one base.
-  const p = new Pen(), view = plan.view, k = Math.min(AREA.w / view.w, (b.pad ? AREA.h - 70 : AREA.h) / view.h);
-  const at = (q: { x: number; y: number }) => ({ x: AREA.x + (q.x - view.x) * k, y: AREA.y + (q.y - view.y) * k });
-  for (const block of plan.blocks) if (block.outline.length > 2) p.shape("SEGMEN", block.outline.map(at));
-  for (const m of plan.modules) p.shape("PV_MODUL", [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y }, { x: m.x + m.w, y: m.y + m.h }, { x: m.x, y: m.y + m.h }].map(at));
-  // Numbers beside the bases only while they can be read; otherwise the zone is told by the mark and its number by the legend.
-  const gap = b.bases.reduce((min, q, i) => (i ? Math.min(min, Math.hypot(q.x - b.bases[i - 1].x, q.y - b.bases[i - 1].y) || min) : min), Infinity) * k;
-  const numbered = gap >= 3.5 && b.bases.length <= 600;
-  for (const q of b.bases) {
-    const { x, y } = at(q);
+type Spot = { x: number; y: number };
+/** Text of this size and the room a two-digit count takes beside its mark, mm on paper. */
+const TEXT = 1.6, ROOM = { w: 2.4, h: 1.8 };
+/** Continuation sheets beyond this are a book nobody prints; the rest is then told by the marks and the legend. */
+const MAX_PAGES = 24;
+
+/**
+ * Where each count can be written without lying on a mark or another count: right of its base, then left, above, below.
+ * A base with no free place gets null.
+ */
+function places(at: Spot[]): Array<Spot | null> {
+  const cell = 4, grid = new Map<string, Array<{ x: number; y: number; w: number; h: number }>>();
+  const keys = (b: { x: number; y: number; w: number; h: number }) => { const out: string[] = []; for (let x = Math.floor(b.x / cell); x <= Math.floor((b.x + b.w) / cell); x++) for (let y = Math.floor(b.y / cell); y <= Math.floor((b.y + b.h) / cell); y++) out.push(`${x},${y}`); return out; };
+  const take = (b: { x: number; y: number; w: number; h: number }) => keys(b).forEach((k) => grid.get(k)?.push(b) ?? grid.set(k, [b]));
+  const clear = (b: { x: number; y: number; w: number; h: number }) => keys(b).every((k) => (grid.get(k) ?? []).every((o) => b.x >= o.x + o.w || o.x >= b.x + b.w || b.y >= o.y + o.h || o.y >= b.y + b.h));
+  for (const q of at) take({ x: q.x - 0.8, y: q.y - 0.8, w: 1.6, h: 1.6 });
+  return at.map((q) => {
+    const spot = [{ x: q.x + 1, y: q.y - 0.9 }, { x: q.x - 1 - ROOM.w, y: q.y - 0.9 }, { x: q.x - ROOM.w / 2, y: q.y - 0.9 - ROOM.h }, { x: q.x - ROOM.w / 2, y: q.y + 0.9 }].find((s) => clear({ ...s, ...ROOM }));
+    if (spot) take({ ...spot, ...ROOM });
+    return spot ?? null;
+  });
+}
+
+interface Window { x: number; y: number; w: number; h: number }
+/** The roof of one window at `k` paper mm per roof mm, with counts where they fit. Returns how many bases got none. */
+function drawBases(p: Pen, plan: Plan, bases: BallastPlan["bases"], w: Window, k: number, area: typeof AREA, counts: boolean): number {
+  const at = (q: Spot) => ({ x: area.x + (q.x - w.x) * k, y: area.y + (q.y - w.y) * k });
+  const seen = (q: Spot) => q.x >= w.x && q.x < w.x + w.w && q.y >= w.y && q.y < w.y + w.h;
+  const meets = (pts: Spot[]) => Math.min(...pts.map((q) => q.x)) < w.x + w.w && Math.max(...pts.map((q) => q.x)) > w.x && Math.min(...pts.map((q) => q.y)) < w.y + w.h && Math.max(...pts.map((q) => q.y)) > w.y;
+  // Lines are cut to the window so an enlarged view never runs off the sheet.
+  const cut = (q: Spot) => at({ x: Math.max(w.x, Math.min(w.x + w.w, q.x)), y: Math.max(w.y, Math.min(w.y + w.h, q.y)) });
+  for (const block of plan.blocks) if (block.outline.length > 2 && meets(block.outline)) p.shape("SEGMEN", block.outline.map(cut));
+  for (const m of plan.modules) { const c = [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y }, { x: m.x + m.w, y: m.y + m.h }, { x: m.x, y: m.y + m.h }]; if (meets(c)) p.shape("PV_MODUL", c.map(cut)); }
+  const own = bases.filter(seen), spots = own.map(at);
+  own.forEach((q, i) => {
+    const { x, y } = spots[i];
     if (q.zone === "corner") p.box("FONDASI", x - 0.8, y - 0.8, 1.6, 1.6, "#000");
     else if (q.zone === "edge") p.box("FONDASI", x - 0.8, y - 0.8, 1.6, 1.6, "#999");
     else p.circle("FONDASI", x, y, 0.7, "#fff");
-    if (numbered) p.text(x + 1.1, y - 0.6, q.blocks === null ? "?" : String(q.blocks), { h: 1.6, l: "FONDASI" });
-  }
+  });
+  if (!counts) return own.length;
+  let none = 0;
+  places(spots).forEach((s, i) => { if (s) p.text(s.x, s.y + 0.2, own[i].blocks === null ? "?" : String(own[i].blocks), { h: TEXT, l: "FONDASI" }); else none++; });
+  return none;
+}
+
+/** The plan of the ballast; where the counts do not all fit on one sheet, enlarged parts follow it. */
+function ballastSheets(plan: Plan, b: BallastPlan): Draft[] {
+  // With a mat, the plan gives up the bottom of the sheet to the section through one base.
+  const p = new Pen(), view = plan.view, area = { ...AREA, h: b.pad ? AREA.h - 70 : AREA.h }, k = Math.min(area.w / view.w, area.h / view.h);
+  const whole = { x: view.x, y: view.y, w: view.w + 1, h: view.h + 1 };
+  const fits = places(b.bases.map((q) => ({ x: (q.x - view.x) * k, y: (q.y - view.y) * k }))).every(Boolean);
+  // Enlarge until the closer pairs of bases stand a label apart, then cut the roof into sheets of that scale.
+  const near = fits ? [] : b.bases.map((q, i) => b.bases.reduce((m, o, j) => (i === j ? m : Math.min(m, Math.hypot(o.x - q.x, o.y - q.y) || m)), Infinity)).sort((x, y) => x - y);
+  const big = fits ? k : Math.max(k, 4.5 / near[Math.floor(near.length / 10)]), span = { w: AREA.w / big, h: AREA.h / big };
+  const cols = Math.ceil(view.w / span.w), rows = Math.ceil(view.h / span.h);
+  const windows = fits || !Number.isFinite(big) ? [] : Array.from({ length: cols * rows }, (_, i) => ({ x: view.x + (i % cols) * span.w, y: view.y + Math.floor(i / cols) * span.h, ...span }))
+    .filter((w) => b.bases.some((q) => q.x >= w.x && q.x < w.x + w.w && q.y >= w.y && q.y < w.y + w.h));
+  const pages = windows.length <= MAX_PAGES ? windows : [];
+  const none = drawBases(p, plan, b.bases, whole, k, area, fits);
+  pages.forEach((w, i) => { const x = area.x + (w.x - view.x) * k, y = area.y + (w.y - view.y) * k, ww = Math.min(w.w, view.x + view.w - w.x) * k, hh = Math.min(w.h, view.y + view.h - w.y) * k; p.box("UKURAN", x, y, ww, hh); p.text(x + 1, y + 3, `PV-008-${i + 2}`, { h: 2.2, b: true }); });
   if (b.pad) {
     const det = new Detail(p, { x: 21, y: 170, w: 200, h: 70 }, "Potongan satu alas pemberat", { x: -150, y: -80, w: 800, h: 320 }, [`Alas pelindung membran: ${b.pad}`, "Alas dudukan", "Blok pemberat", "Membran atap"], { dimsBelow: 0 });
     det.line("SEGMEN", [-150, 0], [650, 0]); det.hatch("concrete", -150, -60, 800, 60);
@@ -39,14 +84,20 @@ function ballastSheet(plan: Plan, b: BallastPlan): Draft {
   }
   const zones = (Object.keys(ZONE_LABEL) as Zone[]).map((z) => ({ z, own: b.bases.filter((q) => q.zone === z) })).filter((x) => x.own.length);
   const missing: Gap[] = [...b.missing.map((text) => ({ text, to: "layout" as const })), ...(b.kg ? [] : [{ text: "Berat satu blok pemberat", to: "layout" as const }])];
+  const key = "Kotak hitam: alas di sudut atap. Kotak abu: di tepi. Lingkaran: di tengah.";
   strip(p, [
-    "Kotak hitam: alas di sudut atap. Kotak abu: di tepi. Lingkaran: di tengah." + (numbered ? " Angka: jumlah blok di alas itu." : ""),
+    key + (fits ? " Angka: jumlah blok di alas itu." : pages.length ? ` Angka per alas ada di lembar PV-008-2 sampai PV-008-${pages.length + 1}.` : ` ${num(none)} alas tidak diberi angka sendiri karena terlalu rapat; jumlahnya menurut tanda zonanya di bawah ini.`),
     ...zones.map(({ z, own }) => `${ZONE_LABEL[z]}: ${num(own.length)} alas × ${own[0].blocks === null ? "belum ada" : num(own[0].blocks)} blok${own[0].blocks === null ? "" : ` = ${num(own.length * own[0].blocks)}`}.`),
     `Jumlah ${num(b.bases.length)} alas, ${b.blocks === null ? "jumlah blok belum lengkap" : `${num(b.blocks)} blok${b.kg ? `, ${num(b.blocks * b.kg)} kg` : ""}`}.`,
     ...(b.pad ? [`Di bawah tiap alas: ${b.pad}. Jangan menutup jalur air.`] : []),
     APPROVAL,
   ], missing);
-  return sheet("ballast", "PV-008", "Denah pemberat", p, missing, "Gambar tata letak");
+  const parts = pages.map((w, i) => {
+    const q = new Pen(), left = drawBases(q, plan, b.bases, w, big, AREA, true);
+    strip(q, [`Perbesaran bagian bertanda PV-008-${i + 2} di lembar PV-008.`, key + " Angka: jumlah blok di alas itu.", ...(left ? [`${num(left)} alas di lembar ini tidak diberi angka karena terlalu rapat; lihat jumlah per zona di PV-008.`] : [])], []);
+    return sheet(`ballast-${i + 2}`, `PV-008-${i + 2}`, `Denah pemberat, bagian ${i + 1}`, q, [], "Gambar tata letak");
+  });
+  return [sheet("ballast", "PV-008", "Denah pemberat", p, missing, "Gambar tata letak"), ...parts];
 }
 
 function ladderSheet(layout: SavedLayout | null): Draft {
@@ -93,5 +144,5 @@ function memberSheet(d: StudioDesign, layout: SavedLayout | null): Draft {
 
 export function extraSheets(d: StudioDesign, layout: SavedLayout | null, plan: Plan): Draft[] {
   const ballast = d.ground ? null : ballastPlan(layout, plan.supports);
-  return [...(ballast ? [ballastSheet(plan, ballast)] : []), ...(laddersOf(layout).length ? [ladderSheet(layout)] : []), ...(membersOf(layout) ? [memberSheet(d, layout)] : [])];
+  return [...(ballast ? ballastSheets(plan, ballast) : []), ...(laddersOf(layout).length ? [ladderSheet(layout)] : []), ...(membersOf(layout) ? [memberSheet(d, layout)] : [])];
 }
