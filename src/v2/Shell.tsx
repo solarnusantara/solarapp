@@ -7,6 +7,7 @@ import { stepInfo, withApproval, type Approval, type StepState } from "./approva
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { useAccount } from "./account";
 import { Avatar, Menu } from "./ui";
+import { Finder } from "./Finder";
 import type { StudioData } from "./useStudioData";
 
 interface Props {
@@ -72,6 +73,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
           </nav>
           <div className="s2-header-end">
             <PeerAvatars session={data.session} where={placeName} onPick={(at) => { const m = tabOf(at); if (m) go(m.id); }} />
+            <Finder active={active} inProject={!!(step && project)} go={go} />
             {account}
             {next
               ? <button type="button" className="s2-btn is-primary" onClick={() => go(next.tabs[0].id)}>Lanjut ke {next.label}<ArrowRight size={14} aria-hidden="true" /></button>
@@ -87,6 +89,7 @@ export function Header({ active, project, projects, user, isAdmin, data, go, ope
           </nav>
           <div className="s2-header-end">
             <button type="button" className="s2-btn is-primary" onClick={newProject}>Proyek baru<Plus size={14} aria-hidden="true" /></button>
+            <Finder active={active} inProject={!!(step && project)} go={go} />
             {account}
           </div>
         </>
