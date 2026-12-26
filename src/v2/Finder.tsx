@@ -1,3 +1,4 @@
+import { openMap } from "./roof/mapState";
 // Search over every screen: type what you want to do, land on the control that does it.
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
@@ -25,6 +26,7 @@ export function Finder({ active, inProject, go }: { active: ModuleId; inProject:
     if (!p) return;
     box.current?.close();
     if (p.to !== active) go(p.to);
+    if (p.map) openMap(p.map);
     if ((p.at || p.press) && !(await reveal(p))) setMiss(`${p.label} belum tampil di layar ini. Biasanya karena layout masih kosong atau belum ada yang dipilih.`);
   };
   return (
