@@ -112,7 +112,7 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
 /** A module that is not in the catalogue: only its power and size are known. */
 export const MANUAL_MODULE = "manual";
 
-export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, limit, onLimit, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, extra, limit, onLimit, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike;
   /** Nothing is drawn yet: these are the settings the first segment gets. */
   starter: boolean;
@@ -128,7 +128,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   /** Shade on this segment: undefined when nothing casts any. */
   shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
   /** Modules of this segment that are switched off. */
-  omitted: number; onRestore: () => void;
+  omitted: number; onRestore: () => void; extra?: ReactNode;
   /** Share of the direct sun a module may lose in a year, %. */
   limit: number; onLimit: (v: number) => void;
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
@@ -185,6 +185,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
         {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
+        {extra}
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
         <div className="s2-form-2">
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />

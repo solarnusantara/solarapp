@@ -3,6 +3,8 @@ import { generatePanelsForSegment } from "../../PVLayout";
 import { deriveDesign } from "../design";
 import { shadingOf } from "../shading";
 import { canShade, moduleLoss, parapetsOf, rackTables, rowShade } from "./shade";
+import { parapetEnds } from "../cad/mountingSheets";
+import { buildingOf } from "./building";
 
 const rack = (over: object = {}): any => {
   const s: any = { id: "a", name: "A", polygon: [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 9000 }, { x: 0, y: 9000 }], orientation: "landscape", tilt: 35, azimuth: 0, gap: 20, setback: 300, rowSpacing: 100, tableRows: 1, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true, ...over };
@@ -57,5 +59,15 @@ describe("parapets", () => {
   it("counts from the module plane once the gap under the modules is known, and old projects have none", () => {
     expect(parapetsOf({ ...wall(1000), settings: { siteData: { standOffMm: 100 } } })[0].heightM).toBeCloseTo(0.9);
     expect(parapetsOf(lay(rack()))).toEqual([]);
+  });
+});
+
+describe("building heights on the roof section", () => {
+  it("puts each parapet on the end of the slope it stands on, and survives a changed outline", () => {
+    const seg = rack({ parapets: [800, null, 500, null] });
+    expect(parapetEnds(seg, { x: 0, y: 1 })).toEqual({ eave: 800, ridge: 500 });
+    expect(parapetsOf(lay({ ...seg, parapets: [800, null] }))).toHaveLength(4);
+    expect(buildingOf({ settings: { survey: { heightM: 4 } } } as any).eaveM).toBe(4);
+    expect(buildingOf(null)).toEqual({ eaveM: undefined, ridgeM: undefined, gutterM: undefined });
   });
 });

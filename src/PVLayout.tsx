@@ -25,6 +25,7 @@ import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
 import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
 import { canShade, moduleLoss } from "./v2/roof/shade";
+import Heights from "./v2/roof/Heights";
 import RoofMarks from "./v2/roof/RoofMarks";
 import VariantTabs from "./v2/roof/VariantTabs";
 import { undoVariant } from "./v2/roof/variants";
@@ -146,6 +147,8 @@ export interface FieldSegment {
   panels: Panel[];
   /** Switched off: drawn hatched, never counted (v2/roof/omit.ts). */
   omitted?: OffModule[];
+  /** Parapet on each edge, mm (v2/roof/building.ts). */
+  parapets?: Array<number | null>;
   visible: boolean;
 }
 
@@ -3142,6 +3145,7 @@ export default function PVLayout({
               limit={shadeLimit}
               onLimit={setShadeLimit}
               omitted={offOf(activeSegment).length}
+              extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
               onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}
               onFillAll={() => fillSegments(segments)}
               onCopy={copyToAll}
