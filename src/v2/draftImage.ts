@@ -8,6 +8,8 @@ export interface DraftPicture {
   blob: Blob; w: number; h: number; pages: number; page: number;
   /** True width and height in millimetres, when the file states its units. */
   mm?: { w: number; h: number };
+  /** Corners of its lines, as a share of width and height, to draw onto exactly. */
+  corners?: Array<[number, number]>;
   /** What the user should know about the file. */
   note?: string;
 }
@@ -20,8 +22,26 @@ export const trueSize = (w: number, h: number, mmPerUnit: number | null): { mm?:
   return paper ? { paper } : { mm, paper };
 };
 
+const MAX_CORNERS = 1500;
+/** Ends and corners of the lines, longest lines first; points along a curve are not corners. */
+export function lineCorners(paths: Array<{ pts: Array<[number, number]> }>, at: (x: number, y: number) => [number, number]): Array<[number, number]> {
+  const found: Array<{ p: [number, number]; long: number }> = [];
+  for (const { pts } of paths) pts.forEach((p, i) => {
+    const a = pts[i - 1], b = pts[i + 1], u = a && [p[0] - a[0], p[1] - a[1]], v = b && [b[0] - p[0], b[1] - p[1]], lu = u ? Math.hypot(u[0], u[1]) : 0, lv = v ? Math.hypot(v[0], v[1]) : 0;
+    if (u && v && lu && lv && (u[0] * v[0] + u[1] * v[1]) / (lu * lv) > 0.94) return; // turns less than 20 degrees
+    found.push({ p, long: Math.max(lu, lv) });
+  });
+  const seen = new Set<string>(), out: Array<[number, number]> = [];
+  for (const { p } of found.sort((a, b) => b.long - a.long)) {
+    const [x, y] = at(p[0], p[1]).map((n) => Number(n.toFixed(6))), key = `${x},${y}`;
+    if (!seen.has(key)) { seen.add(key); out.push([x, y]); }
+    if (out.length === MAX_CORNERS) break;
+  }
+  return out;
+}
+
 /** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
-function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; note?: string } {
+function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
   const d = parseDxf(text), c = document.createElement("canvas"), g = c.getContext("2d")!;
   const pad = Math.max(d.box.w, d.box.h) * 0.01, w = d.box.w + 2 * pad, h = d.box.h + 2 * pad, k = LONG_SIDE_PX / Math.max(w, h);
   c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
@@ -33,7 +53,7 @@ function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w
   g.stroke();
   const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
   return {
-    c, pages: 1, mm: size.mm,
+    c, pages: 1, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
     note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek DXF tidak ditampilkan: ${left}.`].filter(Boolean).join(" ") || undefined,
   };
 }
@@ -88,7 +108,7 @@ export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
   }
   for (const q of [0.9, 0.75, 0.55]) {
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", q));
-    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, note: dxf?.note };
+    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, corners: dxf?.corners, note: dxf?.note };
   }
   throw new Error("Gambarnya terlalu besar. Perkecil atau potong dulu.");
 }

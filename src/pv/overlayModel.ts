@@ -24,6 +24,8 @@ export interface Overlay {
   visible: boolean;
   /** Degrees clockwise about its centre. */
   rot?: number;
+  /** Corners of the line work in a CAD draft, as a share of its width and height from the top left. */
+  corners?: Array<[number, number]>;
 }
 
 export interface OverlayFileLike {
@@ -123,5 +125,6 @@ export function normalizeOverlay(raw: unknown): Overlay | null {
     opacity,
     visible: o.visible !== false,
     ...(typeof o.rot === "number" && Number.isFinite(o.rot) && o.rot ? { rot: o.rot } : {}),
+    ...(Array.isArray(o.corners) && o.corners.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite)) ? { corners: o.corners } : {}),
   };
 }

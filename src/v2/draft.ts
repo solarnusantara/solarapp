@@ -170,6 +170,12 @@ export function overlayBox(o: Overlay) {
   const r = ((o.rot ?? 0) * Math.PI) / 180, w = Math.abs(o.w * Math.cos(r)) + Math.abs(o.h * Math.sin(r)), h = Math.abs(o.w * Math.sin(r)) + Math.abs(o.h * Math.cos(r));
   return { x: o.x + o.w / 2 - w / 2, y: o.y + o.h / 2 - h / 2, w, h };
 }
+/** Where the corners of a CAD draft lie on the canvas. */
+export function draftCorners(o: Overlay | undefined | null): Pt[] {
+  if (!o?.visible || !o.corners) return [];
+  const c = { x: o.x + o.w / 2, y: o.y + o.h / 2 };
+  return o.corners.map(([u, v]) => turn({ x: o.x + u * o.w, y: o.y + v * o.h }, c, o.rot ?? 0));
+}
 /** Gives edge `i` a typed length. A square corner at its end stays square, so a rectangle stays a rectangle. */
 export function setEdge(p: Pt[], i: number, length: number): Pt[] {
   const n = p.length, a = p[i], j = (i + 1) % n, b = p[j], k = (j + 1) % n, c = p[k], was = dist(a, b), d = length - was, ux = (b.x - a.x) / was, uy = (b.y - a.y) / was;
