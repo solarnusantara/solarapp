@@ -1,9 +1,10 @@
+import { conversionOf } from "./mlpe";
 import { Fragment, useState } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
 import { PeerAvatars } from "../collab/Peers";
 import { PROJECT_TYPE, dateTime, num } from "./format";
-import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
+import { stepInfo, withApproval, type Approval, type StepState, missingLabel } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { useAccount } from "./account";
 import { Avatar, Menu, WarningList } from "./ui";
@@ -11,6 +12,7 @@ import { Finder } from "./Finder";
 import { KeyList } from "./KeyList";
 import { DualButton } from "./Dual";
 import type { StudioData } from "./useStudioData";
+import { RoofTypeUndo } from "./RoofTypeAsk";
 
 interface Props {
   active: ModuleId;
@@ -107,7 +109,7 @@ function StepApproval({ step, data, user }: { step: StepId; data: StudioData; us
   if (data.layoutStatus !== "ok" || !data.session) return null;
   const save = async (a: Approval | null) => setFailed(!(await data.session!.patch((doc) => withApproval(doc as any, step, a) as any)));
   const approve = () => void save({ by: user.name, at: new Date().toISOString(), key });
-  const missing = open > 0 ? `, ${open} perlu data` : "";
+  const missing = open > 0 ? `, ${missingLabel(data.warnings.length, open)}` : "";
   return (
     <div className="s2-approval" role="status">
       {failed ? <span className="is-error">Belum tersimpan. Coba lagi.</span>
@@ -150,12 +152,13 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
       <Cell label="Energi P50" value={old + num(e ? e.p50Kwh / 1000 : null, 1)} unit="MWh/thn" />
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />
-      {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={`${warnings.length} perlu data`} button={<><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</>}><WarningList items={warnings} go={go} /></Menu></div>}
+      {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={missingLabel(warnings.length)} button={<><TriangleAlert size={14} aria-hidden="true" />{missingLabel(warnings.length)}</>}><WarningList items={warnings} go={go} /></Menu></div>}
+      <RoofTypeUndo projectId={data.project?.id ?? null} />
       <div className="s2-foot-end" role="status">
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>
           : energyStatus === "error" ? <><TriangleAlert size={14} aria-hidden="true" />Simulasi gagal<button type="button" className="s2-link" onClick={data.retry}>Coba lagi</button></>
           : e ? <><CircleCheck size={14} aria-hidden="true" />{e.engineLabel}{e.ranAt ? `, ${dateTime(e.ranAt)}` : `, ${e.weather}`}</>
-          : d.micro ? "Energi mikroinverter belum bisa dihitung" : "Belum dihitung"}
+          : conversionOf(d).kind === "unknown" ? "Isi datasheet untuk energi" : "Belum dihitung"}
       </div>
     </footer>
   );

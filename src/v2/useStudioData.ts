@@ -58,7 +58,11 @@ export interface StudioData {
 export function selfUseFor(e: Energy, engine: EngineResultSummary | null, sim: api.HourlySimResponse | null, load: LoadChoice, file: LoadFile | null): SelfUse | null {
   if (engine) {
     const made = Number(engine.output.annual_p50_kwh), used = Number(engine.output.annual_self_consumed_kwh);
-    return engine.load_id === load.id && made > 0 && used >= 0 ? selfUseOf(load.kwh, (used * e.p50Kwh) / made, e.p50Kwh) : null;
+    if (engine.load_id !== load.id || !(made > 0) || !(used >= 0)) return null;
+    // Another PR than the one Hitung ran with: more sun is partly exported, less sun is used at least in proportion.
+    // Without its hours only that lower limit is certain, so that is what is counted.
+    const f = e.p50Kwh / made, s = selfUseOf(load.kwh, used * Math.min(1, f), e.p50Kwh);
+    return Math.abs(f - 1) > 1e-6 ? { ...s, atLeast: true } : s;
   }
   if (!sim?.hourlyAcKwh || sim.utcOffsetH === undefined || !file || !(totalOf(sim.hourlyAcKwh) > 0)) return null;
   // The hours leave 29 February out, so they are scaled to the yearly figure on screen.
@@ -83,6 +87,8 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     setLayout((s) => (s.id === id ? { ...s, status: "loading" } : { id, data: null, status: "loading" }));
     // An empty server document can still have a local draft from before the project was synced.
     session.open()
+      // open() keeps answering with the first document it read; edits made since are in session.doc.
+      .then((first) => session.doc ?? first)
       .then((doc) => (doc && Object.keys(doc).length ? (doc as SavedLayout) : loadLayout(id)))
       .then((data) => live && setLayout({ id, data, status: "ok" }));
     const onSaved = (e: Event) => {
@@ -120,7 +126,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineResult = engineReady ? engine.data : null;
   // A run of another design, or one without its inputs, must not stand as this project's energy.
   const setAside = useMemo(() => engineNote(engineResult, current), [engineResult, current]);
-  const engineEnergy = useMemo(() => (setAside || design.micro ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses, design]);
+  const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses]);
 
   // A percentage somebody typed for this project goes before the calculation.
   const shading = useMemo(() => shadingOf(current, design), [current, design]);
@@ -175,7 +181,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside }), ...ruleWarnings(layout.data, design)] : []),
+    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design)] : []),
     [id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
   );
 

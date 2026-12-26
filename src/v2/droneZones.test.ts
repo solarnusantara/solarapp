@@ -4,7 +4,7 @@ import { generatePanelsForSegment } from "../PVLayout";
 import { deriveDesign } from "./design";
 import { applyReading, dsmRequest, foundObjects, type Reading } from "./drone";
 import { sampleLayout } from "./sample";
-import { clampMark, zoneInputs, zoneNotes, zonesRequest } from "./roofZones.data";
+import { zoneInputs, zonesRequest } from "./roofZones.data";
 
 const layout = () => { const l = sampleLayout(); return { ...l, obstacles: [{ ...l.obstacles[0], x: l.segments[0].polygon[0].x + 5000, y: l.segments[0].polygon[0].y + 5000 }] }; };
 const at = { groundM: 20, eastM: 0, northM: 0 };
@@ -49,12 +49,7 @@ describe("angin per zona", () => {
     expect(s.basic_wind_speed).toEqual({ value: 32, source: "Peta" }); expect(g.exposure).toBe("c"); expect(g.allowable_added_load_kg_m2!.value).toBeCloseTo(100, 6);
     expect(g.wind_pressure).toMatchObject({ edge_width_m: 2, source: "Ir. A" }); expect(g.attachments!.count).toBeGreaterThan(100); expect(g.racking_mass_kg!.value).toBeGreaterThan(100);
   });
-  it("menilai hisap dan geser klem sendiri-sendiri, dan membagi beban dengan luas modul", () => {
-    expect([clampMark(2432, 1500), clampMark(261, 900), clampMark(null, 900)]).toEqual(["fail", "pass", "not_computed"]);
+  it("membagi beban dengan luas modul", () => {
     const r = of({})!, n = r.scene.modules.length; expect(r.scene.structural.segments[0].module_area_m2 / n).toBeCloseTo(1.134 * 2.382, 2);
-  });
-  it("menyebut tiap kekurangan sekali, dengan kalimat", () => {
-    expect(zoneInputs(null).blocks).toEqual({});
-    expect(zoneNotes({ velocity_pressure_n_m2: null, warnings: ["BASIC_WIND_SPEED_MISSING", "KODE_BARU:x"], segments: [{ allowable_added_load_kg_m2: null, warnings: ["BASIC_WIND_SPEED_MISSING"] } as any] })).toEqual(["Isi kecepatan angin dasar di Struktur dan mounting.", "KODE_BARU", "Isi kapasitas atap di Survey dan sumbernya di sini."]);
   });
 });

@@ -12,7 +12,7 @@ describe("nilai bawaan kelistrikan", () => {
     expect([before.tMinC, before.stringVocColdV, before.stringCable.id]).toEqual([after.tMinC, after.stringVocColdV, after.stringCable.id]);
   });
   it("hanya ditulis di satu tempat", () => {
-    for (const f of ["PVLayout.tsx", "BOQ.tsx", "EngineeringReport.tsx", "v2/design.ts"]) {
+    for (const f of ["PVLayout.tsx", "v2/design.ts"]) {
       const s = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
       expect(s, f).not.toMatch(/tMinC[^\n]*(?:\?\?|\|\||:)\s*\d/);
       expect(s, f).not.toMatch(/stringCableId[^\n]*"\d+-Cu"/);

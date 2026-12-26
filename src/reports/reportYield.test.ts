@@ -10,7 +10,7 @@ const sim = (hours = 8784) => ({
   losses: { iamPct: 2.5, soilingPct: 1.6, shadingPct: 1.8, temperaturePct: 7.2, mismatchPct: 1.2, lidPct: 1, dcWiringPct: 1.5, inverterEffPct: 1.7, clippingPct: 0, acWiringPct: 1, availabilityPct: 1, totalLossPct: 18.9 },
   monthly: Array.from({ length: 12 }, (_, i) => ({ month: String(i + 1), monthIndex: i + 1, ghiKwhM2: i === 1 ? 158.2 : 155, poaKwhM2: 156, energyAcKwh: KWH / 12, pr: PR, avgDaytimeTempC: 29, avgWeightedCellTempC: 50, clippingKwh: 0 })),
 }) as unknown as HourlySimResponse;
-const base = simResponseToYield(sim(), -6.39, 108.35);
+const base = simResponseToYield(sim(), -6.39, 108.35, 1000);
 const impliedPr = (y: typeof base) => (y.annualEnergyMwh * 1000) / (y.capacityKwp * y.annualPoaTotalKwhM2!);
 
 describe("report yield", () => {
@@ -45,7 +45,8 @@ describe("report yield", () => {
   it("needs a plausible PR and a reason", () => {
     expect(reportPrError({ mode: "manual", pct: 76, basis: " " })).toContain("dasar");
     expect(reportPrError({ mode: "manual", pct: 7.6, basis: "x" })).toContain("50");
-    expect(reportPrError({ mode: "manual", pct: 76, basis: "x" })).toBeNull();
+    expect(reportPrError({ mode: "manual", pct: 76, basis: "-" })).toContain("dasar");
+    expect(reportPrError({ mode: "manual", pct: 76, basis: "Tim Ops" })).toBeNull();
     expect(parseReportPr({ mode: "manual", pct: 76 })).toEqual(AUTO_PR);
     expect(parseReportPr(undefined)).toEqual(AUTO_PR);
     expect(parseReportPr({ mode: "manual", pct: 76, basis: "Tim Ops" })).toEqual({ mode: "manual", pct: 76, basis: "Tim Ops" });

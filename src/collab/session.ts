@@ -68,7 +68,7 @@ export class LayoutSession {
 
   /** Resolves with the server document ({} when the project has no layout yet) once it can be reached. */
   open(): Promise<Doc | null> {
-    return (this.opened ??= new Promise((resolve) => {
+    const opened = (this.opened ??= new Promise((resolve) => {
       const attempt = async () => {
         if (this.closed) return resolve(null);
         const asked = this.sync();
@@ -103,6 +103,8 @@ export class LayoutSession {
       };
       void attempt();
     }));
+    // A later screen gets the document as it is now, not as it was when the first one asked.
+    return opened.then((first) => first && this.doc);
   }
 
   close() {

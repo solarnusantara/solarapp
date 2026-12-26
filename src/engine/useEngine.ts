@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { designKey } from "./designKey";
 import * as C from "./client";
 import { buildSimulationInput, nearestRegion } from "./inputBuilder";
+import { designedBattery, loadYearOf, warningTexts } from "../v2/battery";
 import { layoutToScene, type AdapterWarning } from "./sceneAdapter";
 import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
 import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
@@ -12,12 +13,15 @@ import { localLosses, lossesOf } from "../v2/losses";
 import { fetchStoredConditions } from "../reports/shared";
 import { deriveDesign } from "../v2/design";
 import { unequalMppts } from "../v2/electrical";
+import { conversionOf, decidedByMlpe, type Conversion, type MicroPlant } from "../v2/mlpe";
+import { microCircuit } from "./microCircuit";
 import { withManualStrings } from "./manualStrings";
 import { loadOf, readLoad } from "../v2/load";
 import type { SavedLayout } from "./layoutStore";
 import type {
   CircuitAutoRequest, CircuitAutoResult, ComponentSku, EngineInputs, EngineLink, EngineResultSummary, EngineStateResponse, WeatherChoice,
 } from "./types/local";
+import type { Scene } from "./types";
 
 export type EngineStatus = "idle" | "loading" | "unavailable" | "unlinked" | "ready" | "linking" | "running" | "error";
 
@@ -78,6 +82,31 @@ export function circuitRequest(inputs: Partial<EngineInputs>): CircuitAutoReques
   };
 }
 
+/**
+ * With optimisers the design strings can be longer than the module voltage allows, because optimisers hold the string
+ * voltage down. The engine adds up module voltages and would clip such a string, so it gets lengths the voltage allows.
+ * `vocColdV` is one module at the coldest temperature.
+ */
+export function stringInputs(conv: Conversion, inputs: Partial<EngineInputs>, vocColdV?: number, maxDcV?: number): Partial<EngineInputs> {
+  const most = conv.kind === "optimiser" && vocColdV && maxDcV ? Math.floor(maxDcV / vocColdV) : 0, max = numOrNull(inputs.string_len_max), min = numOrNull(inputs.string_len_min);
+  if (inputs.string_length_method !== "manual" || !most || max === null || min === null || max <= most) return inputs;
+  return { ...inputs, string_len_max: most, string_len_min: Math.min(min, most) };
+}
+
+/**
+ * The circuit with the module electronics in it. Microinverters replace it altogether. Optimisers keep the string circuit
+ * and get one node for all of them, from which the engine takes their efficiency.
+ */
+function withMlpe(conv: Conversion, scene: Scene, moduleName: string | undefined, strings: CircuitAutoResult | null): CircuitAutoResult | null {
+  if (conv.kind === "micro") return { circuit: microCircuit(scene, conv.plant, moduleName || "Modul"), stringing: [], issues: [] } as unknown as CircuitAutoResult;
+  if (conv.kind !== "optimiser" || !strings) return strings;
+  const node = { type: "mlpe" as const, id: "optimisers", mlpe_type: "optimizer", efficiency_pct: conv.effPct, module_ids: strings.circuit.nodes.filter((n) => n.type === "module").map((n) => n.id), verified: false, override_limits: false };
+  // The engine calls a node with no path to the grid orphaned: the link has no length, so it costs nothing.
+  const inverter = strings.circuit.nodes.find((n) => n.type === "inverter" || n.type === "hybrid_inverter")?.id;
+  const link = { id: "optimisers-link", conductor_type: "string" as const, from_node: node.id, to_node: inverter ?? node.id, length_m: 0, material: "copper" as const, cross_section_mm2: 4, num_conductors: 2 };
+  return { ...strings, circuit: { ...strings.circuit, nodes: [...strings.circuit.nodes, node], conductors: [...strings.circuit.conductors, link] } };
+}
+
 export function useEngine(args: {
   projectId: string | null;
   projectName: string;
@@ -93,8 +122,11 @@ export function useEngine(args: {
   const [circuit, setCircuit] = useState<CircuitAutoResult | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  // Named in the engine's refusals, which only say "Inverter".
+  const inverterName = useRef<string | undefined>(undefined);
+
   const fail = useCallback((e: unknown) => {
-    setError(C.engineErrorMessage(e));
+    setError(C.engineErrorMessage(e, inverterName.current));
     setStep("");
     setStatus(C.isUnavailable(e) ? "unavailable" : "error");
   }, []);
@@ -130,8 +162,16 @@ export function useEngine(args: {
     const sites = await C.getSites(signal);
     const regionId = adapter.latitude !== null && adapter.longitude !== null
       ? nearestRegion(adapter.latitude, adapter.longitude, sites) : null;
-    const inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
-    const built = buildSimulationInput({ projectName, adapter, inputs, regionId });
+    const design = deriveDesign(layout, null), conv = conversionOf(design);
+    if (conv.kind === "unknown") { setErrors([`Isi ${conv.missing.map((m) => m.text).join(", ")}.`]); setStatus("error"); setStep(""); return null; }
+    let inputs = (layout.engine_inputs ?? {}) as Partial<EngineInputs>;
+    // The microinverters are the inverter: a string inverter picked earlier must not lend them its curve.
+    if (conv.kind === "micro") inputs = { ...inputs, inverter_ac_kw: (conv.plant.units * conv.plant.unitW) / 1000, inverter_sku_id: undefined, inverter_characterization_id: undefined };
+    // An unreadable library entry leaves the check to the engine.
+    const part = (id?: string) => (id ? C.getSku(id, signal).catch(() => null) : Promise.resolve(null));
+    const [mod, invSku] = await Promise.all([part(inputs.module_characterization_id ? inputs.module_sku_id : undefined), part(inputs.inverter_sku_id)]);
+    inverterName.current = invSku ? `${invSku.manufacturer} ${invSku.model}` : undefined;
+    const built = buildSimulationInput({ projectName, adapter, inputs, regionId, nameplateW: mod?.nameplate_w });
     if (!built.input) { setErrors(built.errors); setStatus("error"); setStep(""); setError(null); return null; }
     setErrors([]);
 
@@ -143,7 +183,7 @@ export function useEngine(args: {
     }
     setStep("Menyinkronkan geometri (scene)");
     await C.saveSceneWithRetry(link.helio_design_id, adapter.scene, signal);
-    return { layout, link, input: built.input, adapter, inputs, sites, regionId: regionId as string, key: designKey(layout) };
+    return { layout, link, input: built.input, adapter, inputs, design, conv, sites, regionId: regionId as string, key: designKey(layout) };
   }, [projectId, projectName, getLayout, state, refresh]);
 
   const buildCircuit = useCallback(async () => {
@@ -152,6 +192,10 @@ export function useEngine(args: {
     try {
       const p = await prepare(ac.signal);
       if (!p) return false;
+      if (p.conv.kind === "micro") {
+        setCircuit(withMlpe(p.conv, p.adapter.scene, p.design.module?.model, null)); setStatus("ready"); setStep("");
+        return true;
+      }
       const req = circuitRequest(p.inputs);
       if (!req || "error" in req) {
         setErrors([req ? req.error : "Pilih modul dan inverter (beserta karakterisasinya) dulu."]);
@@ -176,9 +220,11 @@ export function useEngine(args: {
       }
       const p = await prepare(ac.signal);
       if (!p) return false;
-      const req = circuitRequest(p.inputs);
+      const micro: MicroPlant | null = p.conv.kind === "micro" ? p.conv.plant : null;
+      const req = micro ? null : circuitRequest(stringInputs(p.conv, p.inputs, p.design.solution?.vocColdPerMod, p.design.solution?.inverter.maxDcVoltageV));
       if (req && "error" in req) { setErrors([req.error]); setStatus("error"); setStep(""); return false; }
       const all = [...p.adapter.warnings.map(fmtAdapter)];
+      if (p.conv.kind === "optimiser") all.push("[OPTIMISER] Mesin hitung tidak memodelkan pengaturan tegangan oleh optimiser. Energi dihitung dengan string yang tidak melebihi batas tegangan modul, ditambah efisiensi optimiser. Susunan string di gambar tetap mengikuti optimiser.");
 
       // Weather: the source picked in the weather panel wins (series -> multi-year IAV/P90). Only when
       // nothing is picked does the run fetch a PVGIS TMY at the project point, or NASA POWER at the same
@@ -220,7 +266,8 @@ export function useEngine(args: {
       setStep("Menerapkan rugi-rugi proyek");
       const losses = lossesOf(p.layout, localLosses(projectId as string) ?? await fetchStoredConditions(projectId as string));
       const [stored, builtIn] = await Promise.all([C.getConditionSet(p.link.helio_condition_set_id, ac.signal), C.getConditionDefaults(p.link.helio_project_id, ac.signal)]);
-      const merged = mergeConditions(stored.params, wantedConditions(losses.condition, p.inputs.racking, builtIn.params), builtIn.params, state?.helio_last_result?.conditions_applied);
+      const merged = mergeConditions(stored.params, wantedConditions(losses.condition, p.inputs.racking, builtIn.params, p.conv, state?.helio_last_result?.conditions_applied), builtIn.params, state?.helio_last_result?.conditions_applied,
+        [...(micro ? ["inverter_efficiency_pct"] : []), ...decidedByMlpe(p.conv).map((k) => (k === "mismatchLossPct" ? "mismatch" : "dc_wiring"))]);
       if (merged.changed) await C.putConditionSet(p.link.helio_condition_set_id, merged.params, undefined, ac.signal);
       const applied: AppliedConditions = merged.applied;
       if (merged.kept.length) all.push(`[LOSSES_BY_HAND] Diisi sendiri di Asumsi simulasi, jadi tidak mengikuti proyek: ${merged.kept.join(", ")}.`);
@@ -228,7 +275,8 @@ export function useEngine(args: {
       if (shade) all.push(shade);
 
       let circuitRes: CircuitAutoResult | null = null;
-      const drawn = deriveDesign(p.layout, null).solution?.manualStrings;
+      // Strings drawn for optimisers are as long as the optimisers allow, which the engine cannot model (stringInputs).
+      const drawn = p.conv.kind === "optimiser" ? undefined : p.design.solution?.manualStrings;
       if (!req && drawn) all.push("[MANUAL_STRINGS_SKIPPED] String yang disusun sendiri tidak ikut dihitung, karena modul atau inverter proyek ini belum ada di perpustakaan perhitungan. Pilih tipe yang ada di sana, atau unggah berkasnya.");
       if (req) {
         setStep("Membuat sirkuit (SolarApp Engine)");
@@ -238,8 +286,14 @@ export function useEngine(args: {
           if (own) { await C.putCircuit(p.link.helio_design_id, own.circuit, ac.signal); circuitRes = own; all.push(`[MANUAL_STRINGS] Memakai ${drawn.length} string yang disusun sendiri di menu String.`); }
           else all.push("[MANUAL_STRINGS_SKIPPED] Susunan string manual tidak cocok dengan jumlah inverter atau MPPT di perhitungan ini, jadi string dibagi otomatis.");
         }
+        if (p.conv.kind === "optimiser") circuitRes = withMlpe(p.conv, p.adapter.scene, p.design.module?.model, circuitRes);
         setCircuit(circuitRes);
-        for (const i of circuitRes.issues ?? []) all.push(`[${i.code}] ${i.message}`);
+        for (const i of circuitRes!.issues ?? []) all.push(`[${i.code}] ${i.message}`);
+      }
+      if (micro) {
+        circuitRes = withMlpe(p.conv, p.adapter.scene, p.design.module?.model, null);
+        setCircuit(circuitRes);
+        all.push("[MICRO] Tiap mikroinverter dihitung sebagai inverter sendiri: dipotong per unit, efisiensi datasheet dipakai satu kali. Siaga malam dan bayangan antar modul seri tidak dimodelkan.");
       }
 
       setStep("Menjalankan simulasi 8760 jam");
@@ -248,12 +302,13 @@ export function useEngine(args: {
       // design but does not inject it. Without this the run falls back to the lump plant (one
       // inverter per plane, AC = inverter_ac_kw per plane) and gives badly wrong clipping/AC.
       const measured = loadOf(p.layout), load = measured && await readLoad(projectId as string, measured.id).catch(() => { throw new Error("Data beban proyek tidak terbaca dari server. Coba lagi, atau lepas datanya di Kalkulator daya."); });
+      const year = load ? loadYearOf(load.calendarYear, designedBattery(p.layout)) : null;
       const simInput = {
         ...p.input, ...(circuitRes?.circuit ? { circuit: circuitRes.circuit as typeof p.input.circuit } : {}),
-        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}` } } : {}),
+        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}`, ...(year ? { calendar_year: year } : {}) } } : {}),
       };
       const sim = await C.simulate(simInput, { condition_set_id: p.link.helio_condition_set_id }, { signal: ac.signal, onStatus: (s) => setStep(`Simulasi: ${s}`) });
-      for (const w of sim.warnings) all.push(w);
+      for (const w of sim.warnings) all.push(w === "LOAD_CALENDAR_YEAR_MISSING" ? `[${w}] ${warningTexts([w])[0]} Unggah ulang data beban satu tahun kalender, atau isi tahunnya di Baterai.` : w);
 
       let report: Awaited<ReturnType<typeof C.createReport>> | null = null;
       setStep("Membuat laporan");
@@ -281,6 +336,7 @@ export function useEngine(args: {
         design_key: p.key,
         conditions_applied: applied,
         load_id: measured?.id ?? null,
+        ...(p.conv.kind !== "string" && { mlpe: p.conv.kind as "micro" | "optimiser", set_by_mlpe: decidedByMlpe(p.conv) }),
         components: { module: await sku(p.inputs.module_sku_id), inverter: await sku(p.inputs.inverter_sku_id) },
       };
       setStep("Menyimpan hasil");

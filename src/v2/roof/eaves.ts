@@ -1,5 +1,6 @@
 // Ridge and gutter on the plan, only where somebody said the building has them by entering their height.
 import type { SavedLayout } from "../../engine/layoutStore";
+import { roofSlope } from "../../pv/roofPlanes";
 import { buildingOf } from "./building";
 
 export interface Eave { a: { x: number; y: number }; b: { x: number; y: number }; label: "Nok" | "Talang" }
@@ -9,7 +10,7 @@ export function eavesOf(layout: SavedLayout | null): Eave[] {
   if (!h.ridgeM && !h.gutterM) return out;
   for (const s of (layout?.segments ?? []) as any[]) {
     // Rows tilted on a flat roof have a pitch of their own, not of the roof.
-    if (s.visible === false || !(Number(s.tilt) > 0.5) || (s.rowSpacing ?? 0) > 0 || !Number.isFinite(Number(s.azimuth)) || (s.polygon?.length ?? 0) < 3) continue;
+    if (s.visible === false || !(Number(s.tilt) > 0.5) || roofSlope(layout, s) === 0 || !Number.isFinite(Number(s.azimuth)) || (s.polygon?.length ?? 0) < 3) continue;
     const a = ((Number(s.azimuth) + north) * Math.PI) / 180, up = { x: -Math.sin(a), y: Math.cos(a) }, poly = s.polygon as Array<{ x: number; y: number }>;
     const c = poly.reduce((m, p) => ({ x: m.x + p.x / poly.length, y: m.y + p.y / poly.length }), { x: 0, y: 0 });
     poly.forEach((p, i) => {

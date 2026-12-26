@@ -1,4 +1,5 @@
 // Everything a person may look for by name, and where it lives. One line per capability a user decides on.
+import type { MapKind } from "./roof/mapState";
 import { STEPS, TOP_NAV, stepOf, type ModuleId } from "./steps";
 
 export interface Place {
@@ -6,6 +7,7 @@ export interface Place {
   /** Other words people use, CAD and English names included. */ words?: string;
   /** Buttons that open the panel, by the text on them. */ press?: string[];
   /** Text of the heading, button or field to show. */ at?: string;
+  /** A map of the roof to open. */ map?: MapKind;
 }
 const kit = ["Perlengkapan"], draw = ["Gambar"], under = ["Gambar acuan"];
 const PLACES: Place[] = [
@@ -22,7 +24,9 @@ const PLACES: Place[] = [
   { label: "Varian layout", to: "layout", at: "Varian", words: "alternatif opsi variant bandingkan" },
   { label: "Jarak tepi per sisi", to: "layout", at: "Jarak tepi per sisi", words: "setback" },
   { label: "Tinggi bangunan dan parapet", to: "layout", at: "Tinggi bangunan dan parapet", words: "eave ridge gutter talang nok" },
-  { label: "Peta bayangan", to: "layout", at: "Peta bayangan", words: "heatmap warna merah kuning hijau solar access shading irradiance matahari" },
+  { label: "Peta kekuatan atap", to: "layout", map: "strength", words: "heatmap angin klem pemberat beban mati kapasitas uplift strength wind" },
+  { label: "Peta risiko kebakaran", to: "layout", map: "fire", words: "heatmap api fire jalur pemadam damkar asuransi" },
+  { label: "Peta bayangan", to: "layout", map: "sun", words: "heatmap warna merah kuning hijau solar access shading irradiance matahari" },
   { label: "Bayangan per modul", to: "layout", at: "Bayangan per modul", words: "shading teduh matikan modul" },
   { label: "Periksa jalur dan jarak tepi", to: "layout", press: kit, at: "Periksa jalur dan tepi", words: "pemadam kebakaran k3 fire access walkway" },
   { label: "Pemberat atap datar", to: "layout", press: kit, at: "Pemberat (atap datar)", words: "ballast blok beton membran" },
@@ -43,7 +47,11 @@ const PLACES: Place[] = [
   { label: "Optimiser atau mikroinverter", to: "string", at: "Optimiser atau mikroinverter", words: "optimizer mlpe microinverter" },
   { label: "Ruang bebas inverter", to: "string", at: "Ruang bebas inverter", words: "clearance jarak" },
   { label: "Penangkal petir", to: "protection", at: "Penangkal petir", words: "lightning lps spd 62305" },
+  { label: "Aliran daya dan hubung singkat", to: "kajian", words: "kajian pln load flow short circuit kA daya balik ekspor" },
+  { label: "Harmonisa dan TDD", to: "kajian", words: "harmonic thdi resonansi kapasitor" },
   { label: "Label dan penanda kabel", to: "sld", at: "Label dan penanda kabel", words: "tag marker cetak stiker" },
+  { label: "Baterai dan pangkas beban puncak", to: "battery", words: "bess battery storage peak shaving simpan energi cadangan padam ups hybrid wbp" },
+  { label: "Taruh kabinet baterai di denah", to: "layout", press: ["Kabel"], words: "bess lokasi posisi jarak bebas" },
   { label: "Penampang kabel string", to: "cable", at: "Penampang kabel string", words: "drop tegangan voltage kha" },
   { label: "Kop gambar, logo dan pemeriksa", to: "cad", at: "Kop gambar", words: "title block etiket perusahaan" },
   { label: "Ukuran kertas dan warna cetak", to: "cad", at: "Pilihan cetak", words: "a1 a2 a3 a4 pdf plot print" },

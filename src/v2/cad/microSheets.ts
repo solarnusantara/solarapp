@@ -11,8 +11,8 @@ import { joint, pole } from "./threeLine";
 import { num } from "../format";
 import { lightning } from "../lightning";
 import { sheet, strip, type Draft } from "./details";
-import { FRAME, STRIP_X, TITLE, table } from "./frame";
-import { fitScale, type Plan } from "../drawings";
+import { FRAME, STRIP_X, TITLE, sheetScale, table } from "./frame";
+import { type Plan } from "../drawings";
 import { Pen } from "./pen";
 import { SYMBOL } from "./sld";
 
@@ -39,7 +39,7 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
       p.line("KABEL_AC", [x, 118], [x, bus]);
     });
     p.box("BATAS_PANEL", 22, 106, STRIP_X - 34, 72); p.line("BUSBAR", [24, bus], [STRIP_X - 16, bus]);
-    p.text(STRIP_X - 18, bus - 2, `ACDB, ${m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa + N" : "1 fasa + N"}, ${v(m.vac, 0, "V")} per cabang`, { h: 1.8, a: "e" });
+    p.text(STRIP_X - 18, bus + 4, `ACDB, ${m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa + N" : "1 fasa + N"}, ${v(m.vac, 0, "V")} per cabang`, { h: 1.8, a: "e" });
     if (!page) {
       p.line("KABEL_AC", [40, bus], [40, 158]); SYMBOL.breaker(p, 40, 163); p.text(46, 164, `QA0 incomer ${v(m.incomerA, 0, "A")}`, { b: true });
       p.line("KABEL_AC", [40, 168], [40, 196]); p.text(46, 182, `WA0 ${mainText(m)}`, { h: 1.8 }); p.box("BELUM_ADA", 27, 196, 26, 14); p.text(40, 204, "LVMDP", { a: "m", b: true });
@@ -52,7 +52,7 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
 
   // Where each branch lies on the roof.
   const view = around(plan.modules), area = { x: FRAME.x0 + 8, y: FRAME.y0 + 8, w: STRIP_X - FRAME.x0 - 24, h: TITLE.y - FRAME.y0 - 16 };
-  const scale = fitScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
+  const scale = sheetScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
   for (const q of plan.modules) p.mBox("PV_MODUL", q);
   for (const b of m.branches) {
     p.mLine("STRING", b.units.map((u) => u.at));
@@ -77,7 +77,7 @@ const mainText = (m: Micro) => (m.service ? `${m.service.runs > 1 ? `${m.service
 function acRoute(d: StudioDesign, plan: Plan): Draft {
   const m = d.micro!, lvmdp = plan.pins.find((q) => q.kind === "lvmdp");
   const view = around([...plan.modules, ...(lvmdp ? [{ x: lvmdp.x, y: lvmdp.y, w: 0, h: 0 }] : []), ...(m.panel ? [{ ...m.panel, w: 0, h: 0 }] : [])]), area = { x: FRAME.x0 + 8, y: FRAME.y0 + 8, w: STRIP_X - FRAME.x0 - 24, h: TITLE.y - FRAME.y0 - 16 };
-  const scale = fitScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
+  const scale = sheetScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
   for (const q of plan.modules) p.mBox("PV_MODUL", q);
   for (const b of m.branches) {
     if (b.route) p.mLine("KABEL_AC", b.route.pts);

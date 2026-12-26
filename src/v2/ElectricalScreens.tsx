@@ -8,13 +8,14 @@ import { AUTHENTIC_INVERTERS } from "../pvDatabase";
 import type { ManualString } from "../electricalEngine";
 import CatalogPicker from "./CatalogPicker";
 import StringEditor, { EditStrings } from "./StringEditor";
-import { inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
+import { batteryFeeder, inverterRows, peSizeMm2, protection, type Check, type InverterRow, type ProtectionRow } from "./electrical";
 import { cableList, scheduleCsv, trayLegs } from "./cad/cables";
 import { IEC_DC_CABLES } from "../electricalEngine";
 import { DC_EXTRA_M } from "./stringRuns";
 import { num } from "./format";
 import { CableSize, PAPER_CSS, SheetSvg, saveDxf, useDrawings } from "./DrawingsScreen";
 import type { ModuleId } from "./steps";
+import GridLink from "./GridLink";
 import { Empty, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
@@ -263,6 +264,7 @@ export function CableScreen({ data, go }: Props) {
       </Section>
       <Section title="Total DC"><Row label={s.stringCable.label} value={`${num(dcTotal)} m`} /><p className="s2-note">Kutub plus dan minus, belum termasuk sisa potong.</p></Section>
       <Laying data={data} />
+      <GridLink data={data} go={go} about="flow" />
       <Section title="Tray">
         {!legs.length ? <p className="s2-note">Belum ada kabel yang lewat tray. Gambar tray di Layout.</p>
           : legs.map((t) => <Row key={t.name} label={`${t.name}, ${num(t.lengthM, 1)} m, ${num(t.dc + t.ac + t.pe)} kabel`} tone={t.check === "ok" ? undefined : "warn"}
@@ -288,6 +290,7 @@ export function CableScreen({ data, go }: Props) {
           { head: "Panjang", right: true, cell: (r) => `${num(r.acLengthM, 1)} m` }, { head: "Drop", right: true, cell: (r) => `${num(r.acDropPct, 2)} %` },
           { head: "Status", cell: (r) => <CheckMark v={r.acCheck} /> },
         ]} />
+        {(() => { const b = batteryFeeder(data.design, rows); return b && <Row label="Baterai ke ACDB" value={b.cable ? `${num(b.currentA, 1)} A, ${b.cable.label}${b.lengthM === null ? ", panjang belum ada: taruh di denah" : `, ${num(b.lengthM, 1)} m, drop ${num(b.dropPct!, 2)} %`}` : "belum ada kabel yang cukup"} />; })()}
         {!s.placed && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC memakai posisi inverter dan panel AC yang ditempatkan otomatis. Geser di Layout kalau di lapangan berbeda.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
       </Section>
       <EngineReport id={s.optimiser ? null : data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
@@ -320,6 +323,7 @@ export function ProtectionScreen({ data, go }: Props) {
           <Row label={<>Tahanan elektroda bumi<small className="s2-sub">PUIL</small></>} value="< 5,0 Ω" />
           <Row label={<>Pemutusan anti-islanding<small className="s2-sub">IEC 62116</small></>} value="< 2,0 s" />
         </Section>
+        <GridLink data={data} go={go} about="short" />
         {need > 0 && <p className="s2-note">{need} baris &quot;Perlu data&quot; belum punya sumber. Isinya tidak ditebak.</p>}
       </>}>
         <Title sub="Per inverter. Arus dan tegangan dari datasheet, string dan kabel proyek ini.">Proteksi, breaker dan grounding</Title>
@@ -347,6 +351,7 @@ export function SldScreen({ data, go }: Props) {
         <Row label="Feeder AC" value={s.acCable.label} /><Row label="PE feeder" value={`${peSizeMm2(s.acCable.sizeMm2)} mm²`} />
       </Section>
       <CableSize data={data} />
+      <GridLink data={data} go={go} about="short" />
       <GapList gaps={sheets[0].missing} go={go} />
       <TagLabels data={data} rows={rows} />
       <Section title="Ekspor">

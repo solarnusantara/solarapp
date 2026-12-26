@@ -1,5 +1,6 @@
 // Energy as the screens show it, from either source: the linked engine run when a project has one,
 // otherwise the 8,760-hour simulation. `source` travels with the numbers so the screen can say which.
+import { sourceText } from "../source";
 import type { HourlySimResponse } from "../api";
 import type { EngineResultSummary } from "../engine/types/local";
 import type { ConditionSetSettings } from "../gisSolarService";
@@ -31,10 +32,14 @@ export interface Energy {
   sigmaSource: string | null;
   /** Cut away because the site may not export; already gone from `p50Kwh` and `prPct`. Engine runs only. */
   exportCutKwh?: number | null;
+  /** The production that was left after that cut, before a PR set by hand changed it. More than this was never shown to be used. */
+  cutAtKwh?: number;
   /** Where the weather of an engine run came from. */
   weatherSource?: string | null;
   /** From before the engine worked out the direct light of NASA data itself; about a tenth too low. */
   weatherShort?: boolean;
+  /** What the figures leave out or simplify, for the loss list and the documents. */
+  notes?: string[];
 }
 
 const nn = (v: unknown): number | null => (isNum(v) ? v : null);
@@ -94,8 +99,18 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
   const parts = [c.weatherVariabilityPct, c.systemVariabilityPct].filter(isNum);
   const sigma = parts.length ? Math.hypot(...parts) : null;
   const p = (z: number) => (sigma === null ? null : sim.energyAcKwh * (1 - (z * sigma) / 100));
+  const x = sim.mlpe, micro = x?.kind === "micro", off = (label: string, key: string, why: string) => line(key, label, 0, why);
+  // The server applies one conversion figure; with optimisers it is two devices, told apart again here.
+  const conversion = !x ? [line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter")]
+    : micro ? [line("inverter", "Konversi mikroinverter", l.inverterEffPct, "Datasheet mikroinverter")]
+    : [line("optimiser", "Optimiser", 100 - x.effPct, "Datasheet optimiser"), line("inverter", "Inverter", 100 - x.stringEffPct!, "Datasheet inverter")];
+  const notes = !x ? undefined : [
+    "Bayangan dihitung sebagai bagian cahaya yang hilang per bidang atap. Rugi tambahan karena modul teduh dirangkai seri tidak dimodelkan, jadi manfaat elektronik di modul saat teduh tidak tampak di angka ini.",
+    ...(micro ? ["Clipping dihitung per bidang atap dengan jumlah daya semua unit. Unit yang tidak penuh tidak dihitung tersendiri.", "Daya siaga malam dan penurunan daya karena suhu unit tidak dihitung.", "Kabel modul ke mikroinverter dan drop per cabang tidak dihitung satu per satu; kabel AC memakai persentase proyek."]
+      : ["Efisiensi optimiser dipakai tetap sepanjang tahun."]),
+  ];
   return {
-    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
+    notes, source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
     p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
     poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months, heatmap: sim.heatmap12x24?.length === 12 ? sim.heatmap12x24 : null,
     losses: [
@@ -104,11 +119,11 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
       fromCond("soiling", "Debu", l.soilingPct, "soilingFlatPct"),
       shaded ? line("shading", "Bayangan", l.shadingPct, "Dari penghalang, parapet dan baris di depan") : fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
       line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
-      fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
+      micro || (x && l.mismatchPct === 0) ? off("Beda antar modul (mismatch)", "mismatch", "Tiap modul punya input sendiri") : fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
       fromCond("lid", "Penurunan awal modul (LID)", l.lidPct, "lidLossPct"),
-      fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
-      line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter"),
-      line("clipping", "Terpotong di inverter (clipping)", l.clippingPct, "Simulasi per jam"),
+      micro ? off("Kabel DC", "dc", "Tidak ada kabel string") : fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
+      ...conversion,
+      line("clipping", micro ? "Terpotong di mikroinverter (clipping)" : "Terpotong di inverter (clipping)", l.clippingPct, "Simulasi per jam"),
       fromCond("ac", "Kabel AC", l.acWiringPct, "acWiringLossPct"),
       fromCond("availability", "Ketersediaan sistem", l.availabilityPct, "availabilityPct"),
     ],
@@ -125,7 +140,7 @@ function scaled(e: Energy, f: number): Energy {
     ...e, p50Kwh: e.p50Kwh * f, specificYield: x(e.specificYield), prPct, monthlyKwh: e.monthlyKwh.map(x),
     heatmap: e.heatmap?.map((r) => r.map((v) => v * f)) ?? null, totalLossPct: prPct === null ? null : 100 - prPct,
     pValues: e.pValues.map((p) => ({ ...p, kwh: x(p.kwh) })),
-    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f } : {}),
+    ...(e.exportCutKwh ? { exportCutKwh: e.exportCutKwh * f, cutAtKwh: e.cutAtKwh ?? e.p50Kwh } : {}),
   };
 }
 
@@ -136,7 +151,7 @@ export function withOverrides(e: Energy, overrides: LossOverrides | null): Energ
   if (!overrides || e.source === "engine") return e;
   const { factor, used } = lossFactor(overrides, (k) => { const l = e.losses.find((x) => x.key === k); return l && -l.deltaPct; });
   if (factor === 1 && !used.length) return e;
-  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: overrides[key]?.evidence?.trim() || "Diisi untuk proyek", assumed: false });
+  const line = (key: string, label: string, pct: number): LossLine => ({ key, label, deltaPct: pct === 0 ? 0 : -pct, source: sourceText(overrides[key]?.evidence) || "Diisi untuk proyek", assumed: false });
   return {
     ...scaled(e, factor),
     losses: [

@@ -134,13 +134,13 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
                   <td className="r">{r.auto && r.quantity === null ? <button type="button" className="s2-link" title={r.from} onClick={() => go("site")}>Isi data</button> : r.auto ? <b>{num(r.quantity)}</b> : <Cell money label={`Qty ${r.description}`} value={num(r.quantity, (r.quantity ?? 0) % 1 ? 2 : 0)} onCommit={(v) => patch(r.id, { quantity: money(v) })} />}
                     {r.auto ? <small>{r.unit}</small> : <select className="s2-cell r" aria-label={`Satuan ${r.description}`} value={r.unit} onChange={(e) => patch(r.id, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>}</td>
                   <td className={r.quantity === null ? "is-need" : "is-soft"}>{r.replaced ? "Perkiraan awal, diganti BOM vendor. Tidak dijumlah." : r.from}</td>
-                  <td className="r"><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v), priceFrom: undefined })} />
+                  <td className="r">{r.priceFrom === "Menu Baterai" ? <><b>{num(r.unitPrice)}</b><small><button type="button" className="s2-link" onClick={() => go("battery")}>Menu Baterai</button></small></> : <><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v), priceFrom: undefined })} />
                     {offers.has(r.id) ? (
                       <select className="s2-cell r" aria-label={`Penawaran ${r.description}`} value="" onChange={(e) => { const q = offers.get(r.id)!.quotes[Number(e.target.value)]; patch(r.id, { unitPrice: q.price, priceFrom: quoteText(q) }); }}>
                         <option value="" disabled>{r.priceFrom ?? (r.unitPrice ? "Diketik. Lihat penawaran" : `Usulan ${num(offers.get(r.id)!.price)}`)}</option>
                         {offers.get(r.id)!.quotes.map((q, i) => <option key={i} value={i}>{num(q.price)}, {quoteText(q)}, {q.product}</option>)}
                       </select>
-                    ) : r.priceFrom && <small>{r.priceFrom}</small>}</td>
+                    ) : r.priceFrom && <small>{r.priceFrom}</small>}</>}</td>
                   <td className="r">{r.replaced ? "-" : num(total(r))}</td>
                   <td className="r">{!r.auto && <button type="button" className="s2-icon" aria-label={`Hapus ${r.description}`} onClick={() => change((x) => x.filter((y) => y.id !== r.id))}><Trash2 size={14} /></button>}</td>
                 </tr>

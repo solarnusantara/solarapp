@@ -26,6 +26,9 @@ function contents(step: StepId, d: StudioData): unknown {
 }
 const cache = new WeakMap<object, Partial<Record<StepId, string>>>();
 
+/** One list of missing data for the whole design. A place that shows part of it says so. */
+export const missingLabel = (total: number, here = total): string => (!here ? "" : here < total ? `${here} dari ${total} perlu data di langkah ini` : `${here} perlu data`);
+
 export function stepInfo(d: StudioData): Record<StepId, StepInfo> {
   const filled: Record<StepId, boolean> = {
     lokasi: !!d.design.coords,

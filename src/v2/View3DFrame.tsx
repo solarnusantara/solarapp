@@ -18,6 +18,7 @@ interface Props {
   saved: string | null; dem: { busy: boolean; note: string } | null;
   /** Keeps pictures of the model for the report; undefined when there is no project to keep them in. */
   onKeep?: (kind: "view" | "shade") => void; keep: { busy: boolean; note: string };
+  /** The roof map on the modules and its key. */ mapKey?: ReactNode;
   onDate: (d: string) => void; onHour: (h: number) => void; onPlay: () => void; onView: (v: View) => void; onZoom: (f: number) => void;
   onSurface: (s: string) => void; onRidge: (r: "NS" | "WE") => void; onFit: (f: "fit-panels" | "full-site") => void;
   onSize: (p: Partial<{ w: number; h: number; wall: number; pitch: number }>) => void; onDxf: (f: File) => void; dxfNote: string; onDem: () => void;
@@ -99,6 +100,7 @@ export default function View3DFrame(p: Props) {
         </div>
       </div>
       <aside className="s2-side" aria-label="Matahari">
+        {p.mapKey}
         <Section title="Matahari"><SunChart curves={p.curves} sun={p.sun} /></Section>
         <Section title="Tanggal acuan">
           <div className="s2-toggle">{[["03-21", "21 Mar"], ["06-21", "21 Jun"], ["12-21", "21 Des"]].map(([d, l]) => <button type="button" key={d} aria-pressed={p.date.slice(5) === d} onClick={() => p.onDate(`${year}-${d}`)}>{l}</button>)}</div>
@@ -113,7 +115,7 @@ export default function View3DFrame(p: Props) {
           <Row label="Kapasitas DC" value={`${num(p.kwp, 1)} kWp`} />
           <Row label="Penghalang" value={p.obstacles ? num(p.obstacles) : "belum ada"} />
         </Section>
-        <p className="s2-note">Energi ikut berkurang oleh penghalang di Layout yang tingginya sudah diisi, dihitung dengan atap yang dianggap datar. Bentuk bangunan di sini adalah pendekatan, bukan hasil ukur.</p>
+        <p className="s2-note">Energi ikut berkurang oleh penghalang di Layout yang tingginya sudah diisi, dihitung menurut kemiringan tiap segmen, dengan lisplang dianggap sama tinggi. Bentuk bangunan di sini adalah pendekatan, bukan hasil ukur.</p>
       </aside>
     </section>
   );

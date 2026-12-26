@@ -18,6 +18,7 @@ import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { num } from "./format";
 import { useBrand } from "./account";
+import RoofTypeAsk from "./RoofTypeAsk";
 
 type View = "production" | "calc" | "run";
 const VIEWS: Array<[View, string]> = [["production", "Laporan produksi"], ["calc", "Perhitungan teknik"], ["run", "Hitung"]];
@@ -44,13 +45,6 @@ type Props = { data: StudioData; go: (m: ModuleId) => void };
 /** Without a place of its own in the engine, an account from outside would share the runs of every client. */
 export default function CalcScreen(p: Props) {
   const full = useFullEngine();
-  // The calculation knows only string inverters: for microinverters it would draw one nobody has.
-  if (p.data.design.micro) return (
-    <Screen label="Perhitungan"><Title>Perhitungan</Title>
-      <Empty title="Tidak bisa dihitung untuk mikroinverter" body="Perhitungan penuh hanya mengenal inverter string. Hitungan listrik mikroinverter ada di lembar EL-004 dan di Laporan."
-        action={<button type="button" className="s2-btn is-primary" onClick={() => p.go("report")}>Buka Laporan</button>} />
-    </Screen>
-  );
   if (full) return <Full {...p} />;
   return (
     <Screen label="Perhitungan"><Title>Perhitungan</Title>
@@ -121,9 +115,11 @@ function Full({ data: d, go }: Props) {
         : !data.result ? (data.engine.status === "empty"
           ? <Empty title="Belum dihitung" body="Laporan ini hanya memuat hasil perhitungan proyek ini. Pilih modul dan inverter, lalu jalankan." action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung</button>} />
           : <Empty title="Hasil tidak bisa dimuat" body={data.engine.message ?? "Server perhitungan tidak menjawab."} action={<button type="button" className="s2-btn" onClick={data.reload}>Coba lagi</button>} />)
-        : note ? <Empty title={note.title} body={note.body} action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung ulang</button>} />
+        : note && !note.beforeRoofType ? <Empty title={note.title} body={note.body} action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung ulang</button>} />
         : <div className="rpt-root" data-report-ready={busy ? "false" : "true"}>
-            {stale && <p className="rpt-notice is-warn no-print" role="alert">{stale.message}</p>}
+            {/* A run from before the roof type says so on paper too. */}
+            {stale && <p className={`rpt-notice is-warn${note ? "" : " no-print"}`} role="alert">{stale.message}</p>}
+            {note && <div className="no-print"><RoofTypeAsk projectId={id} /></div>}
             {calc ? <EngineeringCalc data={data} projectId={id} project={project} /> : <ProductionReport data={data} projectId={id} project={project} />}
           </div>}
     </Screen>

@@ -16,3 +16,8 @@ describe("module count check", () => {
     expect(moduleCountMismatch(1200, null)).toBeNull();
   });
 });
+
+it("never says more modules out of fewer", () => {
+  const r = { production: { design: { module_count: 590 } } } as never;
+  expect(moduleCountMismatch(578, r)!.message).toContain("menghitung 590 modul, padahal layout sekarang 578 modul");
+});

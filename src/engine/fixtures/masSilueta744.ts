@@ -154,6 +154,7 @@ export function buildMasSilueta744Layout(): SavedLayout & { site: Site } {
   const areaHeight = (BOX_H_M + 2 * PAD_M) * 1000;
   const settings = {
     system: "Rooftop",
+    survey: { roofType: "Metal, bentang lebar" },
     areaWidth, areaHeight,
     moduleWidth: mw, moduleHeight: mh,
     gap: GAP_MM, rows: 4, cols: COLS,

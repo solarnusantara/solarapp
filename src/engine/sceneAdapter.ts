@@ -9,6 +9,7 @@
 // with A = site.boxes[0].rotationAngle (the exact angle; `site.rotationDeg` is Math.round'ed and
 // the user can edit it afterwards without moving the polygons), origin = site.coordinates and
 // minRx/maxRy recomputed from site.polygonPoints. No physics here, geometry only.
+import { heightAt, riseAt, roofPlanes, slopeGap } from "../pv/roofPlanes";
 import type { FieldSegment as HelioSegment, Keepout, ModuleInstance, Scene } from "./types";
 import type { SavedLayout } from "./layoutStore";
 import { isRacking } from "./racking";
@@ -217,7 +218,12 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
     warnings.push({ code: "PANELS_OUTSIDE_SEGMENT", message: `${unassigned} panel tidak berada di segmen yang terlihat dan tidak dikirim.` });
   }
 
+  // A sloping roof puts its modules and what stands on it at their height above the eaves; a flat one stays at 0.
+  const planes = roofPlanes(layout, (layout.settings as any)?.system === "Ground-mounted");
+  // Height is not guessed: a run would otherwise take an unknown roof as a flat one.
+  if (slopeGap(layout, (layout.settings as any)?.system === "Ground-mounted")) blocking.push({ code: "ROOF_SLOPE_UNKNOWN", message: "Kemiringan atap belum diisi: isi jenis atap atau kemiringannya, supaya tinggi modul dan bayangan diketahui." });
   for (const [segId, panels] of perSeg) {
+    const plane = planes.find((x) => x.id === String(segId));
     const seg = segById.get(segId)!;
     const az = normAzimuth(Number(seg.azimuth) || 0);
     const tilt = Number(seg.tilt) || 0;
@@ -238,7 +244,8 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
       modules.push({
         id: `${segId}-m${p.id}`,
         field_segment_id: segId,
-        center_enu: [e, n, rc[i].z], // height within its own table; the clearance above ground is not in the layout
+        // Height within its own table, or on its roof plane; the clearance above ground is not in the layout.
+        center_enu: [e, n, plane ? riseAt(plane, p.x + p.w / 2, p.y + p.h / 2) : rc[i].z],
         tilt_deg: tilt,
         azimuth_deg: az,
         orientation: p.h >= p.w ? "portrait" : "landscape",
@@ -259,7 +266,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
       id: `obs-${o.id}`,
       kind: "polygon",
       polygon_enu: rectRing(o.x, o.y, o.w, o.h).map((p) => frame.toEnu(p.x, p.y)),
-      height_m: hasH ? (o.heightM as number) : 0,
+      height_m: hasH ? (o.heightM as number) + (/pohon|tree/i.test(o.label ?? "") ? 0 : heightAt(planes, o.x + o.w / 2, o.y + o.h / 2)) : 0,
       label: o.label,
     });
   }

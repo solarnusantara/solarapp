@@ -9,6 +9,7 @@ import type { Racking } from "./types/Racking";
 import type { EngineInputs } from "./types/local";
 import type { SceneAdapterResult } from "./sceneAdapter";
 import { isRacking } from "./racking";
+import { wattMismatch } from "./client";
 
 export type BuildResult = { input: SimulationInput; errors?: undefined } | { input?: undefined; errors: string[] };
 
@@ -33,6 +34,8 @@ export function buildSimulationInput(args: {
   adapter: SceneAdapterResult;
   inputs: Partial<EngineInputs>;
   regionId: string | null;
+  /** Nameplate of the chosen library module: the engine accepts only that number. */
+  nameplateW?: number | null;
 }): BuildResult {
   const { adapter, inputs, projectName, regionId } = args;
   const errors: string[] = [];
@@ -49,6 +52,8 @@ export function buildSimulationInput(args: {
   if (!isNum(adapter.moduleWp) || adapter.moduleWp <= 0) {
     if (!adapter.blocking.some((b) => b.code === "MIXED_MODULE_POWER" || b.code === "NO_SEGMENTS")) errors.push("Daya modul (Wp) tidak dapat ditentukan dari layout.");
   }
+  const nameplate = isPos(args.nameplateW) ? args.nameplateW : null;
+  if (nameplate !== null && isPos(adapter.moduleWp) && Math.round(adapter.moduleWp) !== Math.round(nameplate)) errors.push(wattMismatch(adapter.moduleWp, nameplate));
   if (errors.length > 0 || adapter.latitude === null || adapter.longitude === null) {
     return { errors: errors.length ? errors : ["Lokasi proyek belum ditentukan."] };
   }
@@ -61,7 +66,7 @@ export function buildSimulationInput(args: {
     roof_area_m2: adapter.roofAreaM2,
     tilt_deg: adapter.tiltDeg,
     azimuth_deg: adapter.azimuthDeg,
-    module_power_wp: adapter.moduleWp as number,
+    module_power_wp: nameplate ?? (adapter.moduleWp as number),
     module_count: adapter.moduleCount,
     inverter_ac_kw: inputs.inverter_ac_kw as number,
     racking: inputs.racking as Racking,

@@ -10,9 +10,11 @@ import { SURVEY_FIELDS, surveyDone, surveyOf, type Finding, type Survey } from "
 import { Section, Status, Screen, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { buildingOf, setHeight } from "./roof/building";
+import { withRoofType } from "./RoofTypeAsk";
+import { ROOF_TYPES } from "../pv/roofPlanes";
 
 const OPTIONS = {
-  roofType: ["Metal, bentang lebar", "Metal, standing seam", "Dak beton", "Genteng", "Tanah", "Carport"],
+  roofType: ROOF_TYPES,
   covering: ["Zincalume", "Galvalum berlapis warna", "Beton", "Genteng beton", "Genteng keramik", "Lainnya"],
   condition: ["Baik", "Perlu perbaikan kecil", "Perlu perbaikan besar"],
   supply: ["400 V, 3 fase", "230 V, 1 fase", "20 kV, 3 fase"],
@@ -42,7 +44,8 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
     const ok = await session.patch((doc: any) => {
       const now: Survey = doc.settings?.survey ?? {}, next: Record<string, unknown> = { ...now, ...(typeof p === "function" ? p(now) : p) };
       for (const k of Object.keys(next)) if (next[k] === undefined || next[k] === "") delete next[k];
-      return { ...doc, settings: { ...doc.settings, survey: next } };
+      const typed = withRoofType(doc, String(next.roofType ?? ""));
+      return { ...typed, settings: { ...typed.settings, survey: next } };
     });
     setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
   };

@@ -10,6 +10,12 @@ export function num(v: unknown, digits = 0): string {
   if (!f) formats.set(digits, (f = new Intl.NumberFormat("id-ID", { minimumFractionDigits: digits, maximumFractionDigits: digits })));
   return f.format(v);
 }
+/** A figure read against limits: where rounding would put it on a limit it is not on, one more decimal is shown. */
+export function beside(v: number, digits: number, ...limits: Array<number | undefined>): string {
+  let d = digits;
+  while (d < digits + 4 && limits.some((l) => l !== undefined && Math.abs(v - l) > 1e-9 && num(v, d) === num(l, d))) d++;
+  return num(v, d);
+}
 export const signedPct = (v: unknown, digits = 1): string => {
   if (!isNum(v)) return DASH;
   const s = num(Math.abs(v), digits);

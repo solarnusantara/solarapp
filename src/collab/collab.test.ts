@@ -34,6 +34,16 @@ describe("layout changes", () => {
     expect(one.segments).toEqual([{ id: "a", tilt: 15, name: "Utara", polygon: [{ x: 0, y: 0 }], panels: [{ id: 2, x: 1, y: 0 }] }]);
   });
 
+  it("two people filling different fields of the same form both survive", () => {
+    const base: Doc = { settings: { survey: { roofType: "Dak beton", notes: "" }, siteData: { lvmdpM: 20 } } };
+    const mine = diff(base, { settings: { survey: { roofType: "Dak beton", notes: "catatan" }, siteData: { lvmdpM: 20, iscKa: 25 } } });
+    const theirs = diff(base, { settings: { survey: { roofType: "Dak beton", notes: "", surveyor: "B" }, siteData: {} } });
+    for (const d of [applyOps(applyOps(base, mine), theirs), applyOps(applyOps(base, theirs), mine)]) {
+      expect(d.settings.survey).toEqual({ roofType: "Dak beton", notes: "catatan", surveyor: "B" });
+      expect(d.settings.siteData).toEqual({ iscKa: 25 });
+    }
+  });
+
   it("replaces the module list in one go when an array is regenerated", () => {
     const next = base(); next.segments[0].panels = panels(900, 1000);
     const ops = diff(base(), next);
@@ -105,6 +115,16 @@ describe("shared session", () => {
     expect(same(a.doc, server.doc) && same(b.doc, server.doc)).toBe(true);
     expect(server.doc.segments[0]).toMatchObject({ tilt: 22, panels: [{ id: 2 }, { id: 3 }] });
     a.close(); b.close();
+  });
+
+  it("gives a screen that opens later the document as it is now", async () => {
+    fakeServer(base());
+    const a = new LayoutSession("p");
+    await a.open();
+    void edit(a, (d) => { d.segments[0].tilt = 33; });
+    expect((await a.open())?.segments[0].tilt).toBe(33);
+    await tick();
+    a.close();
   });
 
   it("does not send back what it received, even when saving with an older view", async () => {

@@ -1,10 +1,9 @@
-// The four project steps and their tabs, plus the routes each interface understands.
+// The four project steps and their tabs, plus where an old address leads.
 export type ModuleId =
   | "dashboard" | "projects" | "calculator" | "layout" | "layout3d" | "electrical" | "cable" | "protection"
   | "structure" | "cad" | "boq" | "economics" | "survey" | "tray" | "breaker" | "mounting" | "report"
   | "components" | "settings" | "admin"
-  // v2 only
-  | "location" | "string" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone" | "site";
+  | "location" | "string" | "battery" | "sld" | "energy" | "tools" | "calc" | "proposal" | "stringtest" | "asbuilt" | "drone" | "site" | "kajian";
 
 export type StepId = "lokasi" | "layout" | "listrik" | "hasil";
 export interface Tab { id: ModuleId; label: string }
@@ -28,7 +27,9 @@ export const STEPS: readonly Step[] = [
     { id: "string", label: "String" },
     { id: "cable", label: "Kabel" },
     { id: "protection", label: "Proteksi dan grounding" },
+    { id: "battery", label: "Baterai" },
     { id: "sld", label: "SLD" },
+    { id: "kajian", label: "Kajian PLN" },
     { id: "stringtest", label: "Uji string" },
   ] },
   { id: "hasil", label: "Hasil", tabs: [
@@ -58,11 +59,8 @@ export function nextStep(m: ModuleId): Step | null {
   return i >= 0 ? STEPS[i + 1] ?? null : null;
 }
 
-const TO_V1: Partial<Record<ModuleId, ModuleId>> = {
-  location: "calculator", site: "survey", string: "layout", sld: "cad", stringtest: "cad", asbuilt: "cad", drone: "layout", energy: "report", calc: "report", proposal: "report", tools: "dashboard", electrical: "layout",
-};
-const TO_V2: Partial<Record<ModuleId, ModuleId>> = {
+const MOVED: Partial<Record<ModuleId, ModuleId>> = {
   projects: "dashboard", electrical: "string", tray: "tools", breaker: "tools",
 };
-/** A link made in one interface opens the closest screen in the other. */
-export const moduleFor = (ui: "v1" | "v2", m: ModuleId): ModuleId => (ui === "v2" ? TO_V2 : TO_V1)[m] ?? m;
+/** Links made before a screen moved open the screen that replaced it. */
+export const moduleFor = (m: ModuleId): ModuleId => MOVED[m] ?? m;

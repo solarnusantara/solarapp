@@ -3,21 +3,22 @@ import { buildingOf, parapetMm } from "../roof/building";
 import { extraSheets } from "../roof/sheets";
 import { elevationSheet } from "../roof/elevation";
 import { banner } from "../roof/banner";
-import { roofTables, tableWarnings, tiltedOnFlat, type RoofTable } from "../roof/tables";
+import { roofTables, tableWarnings, type RoofTable } from "../roof/tables";
 import type { SavedLayout } from "../../engine/layoutStore";
+import { leanOf, roofSlope } from "../../pv/roofPlanes";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
-import { fitScale, type Plan } from "../drawings";
+import { type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
+import { frameOf, mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
 import { needs } from "../mountingSite";
 import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
 import { APPROVAL, attachSheet, inverterSheets, sheet, source, strip, supportSheets, type Draft } from "./details";
 import { Detail, dimText, mmText, runsText } from "./detailKit";
-import { STRIP_X, TITLE, scaleBar, table } from "./frame";
+import { STRIP_X, TITLE, saidScale, scaleBar, sheetScale, table } from "./frame";
 import { Pen, textW, type Pt, type View } from "./pen";
 
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
@@ -28,6 +29,9 @@ function blockPanels(d: StudioDesign, plan: Plan, block: number) {
   for (let i = 0; i < block; i++) from += plan.blocks[i].modules;
   return d.roofPanels.slice(from, from + plan.blocks[block].modules);
 }
+
+/** A rail's name stands this far above its line, clear of the supports on it, and needs this much to the next rail. */
+const RAIL_NAME_LIFT = 1.1, RAIL_NAME_PITCH = 3.2;
 
 /** Where to put a screw on the roof: every rail from the roof edge, every support from the start of its rail. */
 function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft[] {
@@ -40,7 +44,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   const flat = lines[0].flat, edges = roof ?? mods.flatMap((m) => [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y + m.h }]);
   const x0 = Math.min(...edges.map((q) => q.x)), y1 = Math.max(...edges.map((q) => q.y));
   const all = around([...mods, ...edges.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]);
-  const area = { x: 44, y: 14, w: STRIP_X - 54, h: TITLE.y - 97 }, scale = fitScale(all, area);
+  const area = { x: 44, y: 14, w: STRIP_X - 54, h: TITLE.y - 97 }, scale = sheetScale(all, area);
   const view: View = { scale, px: area.x + (area.w - all.w / scale) / 2, py: area.y + (area.h - all.h / scale) / 2, mx: all.x, my: all.y }, p = new Pen(view);
   if (roof) p.mLine("SEGMEN", roof, true);
   for (const m of mods) p.mBox("PV_MODUL", m);
@@ -51,13 +55,22 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   /** Distance along a rail, same references. */
   const along = (l: (typeof lines)[number], v: number) => { const q = turn(pointOn(l.r, v)); return flat ? q.x - x0 : y1 - q.y; };
   const ordered = [...lines].sort((a, c) => across(a) - across(c) || along(a, a.r.s0) - along(c, c.r.s0));
+  const named: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
   ordered.forEach((l, n) => {
     p.mLine("REL", [l.a, l.z]);
     for (const v of l.r.splices) { const q = p.at(turn(pointOn(l.r, v))); p.line("REL", [q.x - (flat ? 0 : 1), q.y - (flat ? 1 : 0)], [q.x + (flat ? 0 : 1), q.y + (flat ? 1 : 0)]); }
     for (const v of l.r.supports ?? []) { const q = p.at(turn(pointOn(l.r, v))); p.circle("DUDUKAN", q.x, q.y, 0.6, "#fff"); }
     // A name on every rail while they stand far enough apart to be read.
     const prev = n ? Math.abs(across(l) - across(ordered[n - 1])) / scale : 9;
-    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), l.r.name!, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
+    if (prev > RAIL_NAME_PITCH || prev < 0.01) {
+      const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }), name = l.r.name!;
+      // Above the rail, or under it where an earlier name is in the way; a rail left without one is still in the list.
+      for (const dy of flat ? [-RAIL_NAME_LIFT, RAIL_NAME_LIFT + 1.8] : [-1.2]) {
+        const x = q.x + (flat ? 0.6 : 0), y = q.y + dy, w = textW(name, 1.8) + 1, box = { x0: flat ? x - w : x - w / 2, x1: flat ? x : x + w / 2, y0: y - 1.8, y1: y };
+        if (named.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1)) continue;
+        named.push(box); p.text(x, y, name, { h: 1.8, a: flat ? "e" : "m", clear: true }); break;
+      }
+    }
   });
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
   const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at, rest = new Set(some.slice(2).map((v, i) => v - some[i + 1]));
@@ -78,17 +91,26 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     row = tight ? (row === 1 ? 2 : 1) : 0;
     dimText(p, flat ? "x" : "y", Q(g.a), Q(g.b), flat ? bottom + 6 + row * 5 : left - 6 - row * 5, flat ? bottom : left, t);
   }
-  // Rails alike in start, length, supports and joints are one row.
-  const kinds = new Map<string, { n: string[]; start: number; len: number; sup: string; cut: string }>();
+  // Rails alike in start, length, supports and joints share one pattern, P1 onwards. Every pattern is printed, and every rail names its own.
+  const pola = new Map<string, string>(), kinds = new Map<string, { n: string[]; start: number; len: number; sup: string; cut: string }>();
   ordered.forEach((l, n) => {
     const from = (v: number) => Math.abs(along(l, v) - Math.min(along(l, l.r.s0), along(l, l.r.s1))), sorted = (v: number[]) => v.map(from).sort((a, c) => a - c);
     const start = Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1))), len = Math.round(l.r.s1 - l.r.s0);
     const sup = l.r.supports ? runsText([0, ...sorted(l.r.supports)]) : "belum ada", cut = sorted(l.r.splices).map((v) => Math.round(v)).join(", ") || "tanpa";
     const key = `${start}|${len}|${sup}|${cut}`, row = kinds.get(key) ?? { n: [], start, len, sup, cut };
     row.n.push(`R${n + 1}`); kinds.set(key, row);
+    pola.set(l.r.name!, `P${[...kinds.keys()].indexOf(key) + 1}`);
   });
-  const rows = [...kinds.values()], shown = rows.slice(0, 11);
-  table(p, 24, TITLE.y - 61, STRIP_X - 28, { title: "Rel dan dudukannya", widths: [0.17, 0.11, 0.09, 0.4, 0.23], head: ["Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: shown.map((r) => [r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]) });
+  const rows = [...kinds.values()].map((r, i) => [`P${i + 1}`, r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]), shown = rows.slice(0, FIRST_PATTERNS);
+  const patterns = (at: Pen, y: number, list: string[][], title: string) => table(at, 24, y, STRIP_X - 28, { title, widths: [0.05, 0.16, 0.1, 0.08, 0.39, 0.22], head: ["Pola", "Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: list });
+  patterns(p, TITLE.y - 61, shown, "Rel dan dudukannya");
+  const names = ordered.map((l) => [l.r.name!, pola.get(l.r.name!)!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]);
+  const lists = railTables(b.name, names, flat, !!roof);
+  const more = Array.from({ length: Math.ceil((rows.length - shown.length) / MORE_PATTERNS) }, (_, i) => {
+    const q = new Pen(), no = `PV-003-${b.name}-${lists.length + 2 + i}`, from = shown.length + i * MORE_PATTERNS;
+    patterns(q, 14, rows.slice(from, from + MORE_PATTERNS), `Pola dudukan blok ${b.name}, lanjutan`);
+    return sheet(`setout-${b.name}-pola-${i + 1}`, no, `Pola dudukan blok ${b.name}`, q, [], "Tabel");
+  });
   const missing: Gap[] = [
     ...(d.ground || inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]),
     ...needs(d.site, "Panjang rel lewat dari modul dan kantilever terpanjang, dari manual rel", ["endOverhangMm", "cantileverPct"], "railSource"),
@@ -97,23 +119,24 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   ];
   strip(p, [
     `Ukur jarak rel dari ${flat ? (roof ? "tepi bawah atap (lisplang)" : "sisi bawah array") : roof ? "tepi kiri atap, dilihat dari bawah" : "sisi kiri array"}. Tandai dulu di atap, baru pasang.`,
-    ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain tidak muat di tabel, dudukannya belum tercetak.`] : []),
+    ...(more.length ? [`Pola ${rows[shown.length][0]}${rows.length > shown.length + 1 ? ` sampai ${rows.at(-1)![0]}` : ""} ada di lembar ${more.map((x) => x.no).join(", ")}.`] : []),
     ...(purlins.length ? ["Garis putus-putus adalah gording atap."] : []),
     ...takeoffOf(d.ground, panels, inputs).issues.map((x) => x.text),
     `Jarak tiap rel ada di tabel lembar PV-003-${b.name}-2.`,
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
-  p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
-  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"),
-    ...railTables(b.name, ordered.map((l) => [l.r.name!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]), flat, !!roof)];
+  p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${saidScale(scale)}`, { h: 2, a: "e" });
+  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"), ...lists, ...more];
 }
 
-/** Every rail with its distances, four lists beside each other. */
+/** Support patterns that fit under the plan, and on a sheet of their own. */
+const FIRST_PATTERNS = 11, MORE_PATTERNS = 48;
+/** Every rail with its pattern and distances, four lists beside each other. */
 function railTables(block: string, rows: string[][], flat: boolean, roof: boolean): Draft[] {
-  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
+  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", "Pola", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
   for (let from = 0, page = 2; from < rows.length; from += per * lists, page++) {
     const p = new Pen();
-    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.16, 0.34, 0.26, 0.24], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
+    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.14, 0.12, 0.32, 0.22, 0.2], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
     out.push(sheet(`setout-${block}-${page}`, `PV-003-${block}-${page}`, `Jarak rel blok ${block}`, p, [], "Tabel"));
   }
   return out;
@@ -124,7 +147,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   const frames = [...new Set(inputs.roofs?.values() ?? [])].filter((f) => f.zones && f.plan.length);
   const t = frames.length ? takeoffOf(false, d.roofPanels, inputs) : null;
   if (!t?.zones) return null;
-  const area = { x: 28, y: 16, w: STRIP_X - 42, h: TITLE.y - 73 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = fitScale(view0, area);
+  const area = { x: 28, y: 16, w: STRIP_X - 42, h: TITLE.y - 73 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = sheetScale(view0, area);
   const view: View = { scale, px: area.x + (area.w - view0.w / scale) / 2, py: area.y + (area.h - view0.h / scale) / 2, mx: view0.x, my: view0.y }, p = new Pen(view);
   for (const m of plan.modules) p.mBox("PV_MODUL", m);
   for (const f of frames) {
@@ -168,13 +191,28 @@ function holds(poly: Pt[], p: Pt): boolean {
   return on;
 }
 
-/** A cut down the slope of the largest roof: ground, wall, roof, parapet and the module rows where they are drawn. */
-function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
-  if (d.ground || !plan.blocks.length) return null;
-  const k = plan.blocks.reduce((a, b, i) => (b.modules > plan.blocks[a].modules ? i : a), 0), b = plan.blocks[k], panels = blockPanels(d, plan, k);
-  const frame = inputs.roofs?.get(panels[0]?.id);
+/** A cut down the slope of every roof area. Areas that come out identical share one sheet, named after all of them. */
+function roofSections(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft[] {
+  if (d.ground) return [];
+  const made = new Map<string, { names: string[]; draw: (names: string) => Draft }>();
+  plan.blocks.forEach((b, k) => {
+    const cut = cutOf(d, layout, inputs, plan, k);
+    if (!cut) return;
+    const same = made.get(cut.key);
+    if (same) same.names.push(b.name); else made.set(cut.key, { names: [b.name], draw: cut.draw });
+  });
+  return [...made.values()].map((x, i) => {
+    const out = x.draw(x.names.join(", "));
+    return made.size > 1 ? { ...out, id: i ? `roof-section-${x.names[0]}` : "roof-section", no: `PV-006-${String.fromCharCode(65 + i)}` } : out;
+  });
+}
+
+/** The section of one area: what it looks like, as a key, and how to draw it. */
+function cutOf(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan, k: number): { key: string; draw: (names: string) => Draft } | null {
+  const b = plan.blocks[k], panels = blockPanels(d, plan, k);
+  const frame = panels[0] && frameOf(inputs, panels[0]);
   if (!frame) return null;
-  const framed = tiltedOnFlat(layout, d).some((s) => s.id === frame.segment), tilt = framed ? 0 : b.tilt ?? 0, lean = framed ? b.tilt ?? 0 : 0, t = (tilt * Math.PI) / 180;
+  const seg = ((layout?.segments ?? []) as any[]).find((s) => s.id === frame.segment) ?? {}, slope = roofSlope(layout, seg), tilt = slope ?? 0, lean = leanOf(layout, seg), t = (tilt * Math.PI) / 180;
   const dot = (q: Pt) => q.x * frame.up.x + q.y * frame.up.y;
   const rows: Array<[number, number]> = [];
   for (const q of panels.map((x) => { const l = levelled(x); return [dot({ x: l.x, y: l.y }), dot({ x: l.x + l.w, y: l.y + l.h })].sort((u, v) => u - v) as [number, number]; }).sort((a, c) => a[0] - c[0])) {
@@ -190,13 +228,15 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   const par = ends ? Math.max(ends.eave, ends.ridge) : d.site.parapetMm ?? 0, parAt = (s: number) => (ends ? (s === ridge ? ends.ridge : ends.eave) : par);
   const pt = (s: number, off = 0): [number, number] => [(s - eave) * Math.cos(t) - off * Math.sin(t), hh + (s - eave) * Math.sin(t) + off * Math.cos(t)];
   const top = hh + L * Math.sin(t) + Math.max(par, stand + thick + (lean ? (rows[0][1] - rows[0][0]) * Math.sin((lean * Math.PI) / 180) : 0)) + 300, W = L * Math.cos(t);
+  const key = JSON.stringify([rows.map(([a, c]) => [Math.round((a - eave) / 10), Math.round((c - eave) / 10)]), Math.round(L / 10), slope, lean, par, ends, !!edge]);
+  const draw = (names: string): Draft => {
   const p = new Pen();
-  const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${b.name}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
+  const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${names}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
     ["Muka tanah", "Dinding bangunan", survey.roofType === "Dak beton" ? "Pelat dak beton" : `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(par)}`] : [])], { dimsBelow: 3 });
   det.line("TANAH", [-600, 0], [W + 600, 0]);
   for (const s of [0, W]) det.rect("RANGKA", s - (s ? 150 : 0), 0, 150, s ? hh + L * Math.sin(t) - 150 : hh - 150);
   det.poly("SEGMEN", [pt(eave), pt(ridge), pt(ridge, -150), pt(eave, -150)], "#fff");
-  if (framed || survey.roofType === "Dak beton") det.hatch("concrete", 0, hh - 150, W, 150);
+  if (survey.roofType === "Dak beton") det.hatch("concrete", 0, hh - 150, W, 150);
   if (par) for (const s of [eave, ridge]) { const [x, y] = pt(s); if (parAt(s)) det.rect("RANGKA", x - (s === ridge ? 150 : 0), y, 150, parAt(s), "#fff"); }
   for (const [a, c] of rows) {
     const l = (lean * Math.PI) / 180, len = c - a, base = pt(a, stand), end: [number, number] = lean ? [base[0] + len * Math.cos(l), base[1] + len * Math.sin(l)] : pt(c, stand);
@@ -213,11 +253,13 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   det.dimX(0, x(rows[0][0]), 0, num(rows[0][0] - eave)); det.dimX(x(rows[0][0]), x(rows[rows.length - 1][1]), 0, `baris modul ${num(rows[rows.length - 1][1] - rows[0][0])}`); det.dimX(x(rows[rows.length - 1][1]), W, 0, num(ridge - rows[rows.length - 1][1]));
   if (rows.length > 1) det.dimX(x(rows[0][0]), x(rows[1][0]), 0, `antar baris ${num(rows[1][0] - rows[0][0])}`, 1);
   det.dimX(0, W, 0, `${tilt > 0.5 ? "mendatar " : "atap "}${num(W)}`, 2);
-  det.note(W / 2, top - 150, tilt > 0.5 ? `Kemiringan atap ${num(tilt, 1)}°, panjang lereng ${num(L)}` : lean ? `Atap datar, modul miring ${num(lean, 1)}°` : "Atap datar", "m");
+  det.note(W / 2, top - 150, tilt > 0.5 ? `Kemiringan atap ${num(tilt, 1)}°, panjang lereng ${num(L)}${lean ? `, modul berdiri ${num(lean, 1)}° di atasnya` : ""}` : slope === null ? "Kemiringan atap belum diisi, digambar datar" : lean ? `Atap datar, modul miring ${num(lean, 1)}°` : "Atap datar", "m");
   det.end();
-  const missing: Gap[] = [...(height === null ? [{ text: "Tinggi atap, dari survey", to: "survey" as const }] : []), ...needs(d.site, ends ? "Jarak modul dari atap" : "Jarak modul dari atap dan tinggi parapet", ends ? ["standOffMm"] : ["standOffMm", "parapetMm"], "frameSource")];
+  const missing: Gap[] = [...(slope === null ? [{ text: `Kemiringan atap ${names}`, to: "structure" as const }] : []), ...(height === null ? [{ text: "Tinggi atap, dari survey", to: "survey" as const }] : []), ...needs(d.site, ends ? "Jarak modul dari atap" : "Jarak modul dari atap dan tinggi parapet", ends ? ["standOffMm"] : ["standOffMm", "parapetMm"], "frameSource")];
   strip(p, [...(bld.ridgeM ? [`Tinggi nok diisi ${mmText(Math.round(bld.ridgeM * 1000))}; dari kemiringan dan panjang lereng blok ini ${mmText(height === null ? null : Math.round(hh + L * Math.sin(t)))}.`] : []), edge ? "Panjang atap diambil dari garis atap di layout." : "Garis atap belum digambar, ujung atap di potongan ini perkiraan 500 mm dari modul.", "Parapet 0 berarti tidak ada parapet. Isi 0 kalau memang tidak ada.", source("Sumber data potongan", d.site.frameSource)], missing);
   return sheet("roof-section", "PV-006", "Potongan atap dengan baris modul", p, missing);
+  };
+  return { key, draw };
 }
 
 /** The parapet across the low and the high end of the slope, from the edges that run across it. */
@@ -269,6 +311,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const last = setouts.filter((x) => x.type !== "Tabel").at(-1);
   if (plan.blocks.length > n && last) last.pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), ...roofSections(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
   return out.filter((x): x is Draft => !!x);
 }

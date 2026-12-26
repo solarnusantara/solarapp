@@ -3,9 +3,8 @@ import { PlanEquipmentLayer, PlanEquipmentPanel } from "./v2/PlanEquipment";
 import { ModuleLayer } from "./pv/ModuleLayer";
 import { addModule, moveModules, type Edit } from "./pv/moduleEdit";
 import { modulesIn } from "./pv/pick";
-import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { CanvasPeers, PeerAvatars, toSite } from "./collab/Peers";
+import { CanvasPeers, toSite } from "./collab/Peers";
 import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
@@ -22,7 +21,6 @@ import { displacement, oneNumber, type Command } from "./v2/commands";
 import { keepoutsOf, roofSides, suggestedElectrical, siteCoords } from "./v2/design";
 import { pictureAt } from "./v2/roofMap";
 import { localName, shortName } from "./v2/format";
-import { readUi } from "./v2/flag";
 import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
 import WiringPane from "./v2/WiringPane";
@@ -44,6 +42,17 @@ import VariantTabs from "./v2/roof/VariantTabs";
 import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
 import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
+import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
+import { fireExtra, fireReport } from "./v2/roof/fire";
+import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
+import { MapLine, FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
+import { STRENGTH_CLASSES, strengthClass } from "./v2/roof/mapClass";
+import { SHADE_CLASSES, shadeSummary } from "./v2/roof/shadeClass";
+import { takeMap, type MapKind } from "./v2/roof/mapState";
+import { CHECK_LABEL, onlyCheck, type CheckKind, strength } from "./v2/roof/strength";
+import type { SavedLayout } from "./engine/layoutStore";
+import { deriveDesign } from "./v2/design";
+import { planOf } from "./v2/drawings";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
 import { turnBack, withoutService, type Service } from "./pv/service";
@@ -67,56 +76,14 @@ import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPa
 import { shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
-import { apart, around, asLine, covers, faces, lineOf, outline, overlap, placed, spin } from "./pv/turned";
+import { covers, lineOf, outline, overlap, placed, spin } from "./pv/turned";
 import { deleteFile, fileUrl, putFile } from "./v2/files";
 import {
-  Download,
-  Grid2X2,
-  MousePointer2,
-  RotateCcw,
-  Trash2,
-  WandSparkles,
-  ImagePlus,
-  Ruler,
-  X,
-  Globe,
   MapPin,
-  Undo2,
-  Redo2,
-  Copy,
-  RotateCw,
-  CheckSquare,
-  Zap,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-  Hand,
-  Plus,
-  Eye,
-  EyeOff,
-  Layers,
-  Ban,
-  Square,
-  Sliders,
-  Check,
-  Compass,
-  Table,
-  Activity,
-  CheckCircle2,
-  Save,
-  Share2,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen, TriangleAlert,
+  TriangleAlert,
 } from "lucide-react";
 import GoogleMapsModal from "./GoogleMapsModal";
-import * as api from "./api";
-import EngineRunPanel from "./engine/EngineRunPanel";
-import AdvancedPanel from "./engine/AdvancedPanel";
-import KeepoutsPanel, { type KeepoutPatch, type KeepoutTool } from "./pv/KeepoutsPanel";
-import { ElectricalWiringPanel } from "./pv/ElectricalWiringPanel";
-import { PreliminarySLD, downloadPreliminarySldDxf } from "./PreliminarySLD";
+import { type KeepoutPatch } from "./pv/KeepoutsPanel";
 import {
   recommendInverter,
   ELECTRICAL_DEFAULTS,
@@ -129,7 +96,7 @@ import {
   updateObstacleRect, updateWalkwayRect, isValidRect,
   type KeepoutRef,
 } from "./pv/keepoutModel";
-import { normalizeOverlay, updateOverlay, type Overlay } from "./pv/overlayModel";
+import { normalizeOverlay, type Overlay } from "./pv/overlayModel";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "./engine/types/local";
 import { AUTHENTIC_PV_MODULES, useCatalogVersion } from "./pvDatabase";
 
@@ -421,10 +388,15 @@ function edgeCrosses(a: { x: number; y: number }, b: { x: number; y: number }, l
   return t0 < t1 - 1e-9;
 }
 
+/** Module ids, never the same twice: not between two roofs filled in the same moment, and above any made earlier. */
+let lastPanelId = 0;
+const newPanelId = (above = 0): number => (lastPanelId = Math.max(lastPanelId + 1, above + 1, Date.now()));
+
 export function generatePanelsForSegment(
   seg: FieldSegment,
   obstacles: Obstacle[] = [],
-  walkways: Walkway[] = []
+  walkways: Walkway[] = [],
+  guard: Guard = { clear: [] }
 ): Panel[] {
   const boundary = seg.polygon && seg.polygon.length >= 3 ? seg.polygon : [
     { x: 0, y: 0 },
@@ -454,7 +426,6 @@ export function generatePanelsForSegment(
   const stepX = (modW + seg.gap) * seen.x;
   const stepY = (modH + seg.gap) * seen.y;
   const result: Panel[] = [];
-  let idCounter = Date.now() + Math.floor(Math.random() * 50000);
 
   const collidesWithObsOrWalk = (p: { x: number; y: number; w: number; h: number }) => {
     for (const obs of obstacles) if (blocks(obs, p)) return true;
@@ -467,12 +438,21 @@ export function generatePanelsForSegment(
   const path = seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0, perGroup = Math.max(1, Math.round(seg.groupCols || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   const eps = rot ? 2 : FIT_EPS_MM;
+  // A block of modules stops at the longest the rules allow, and a walkway of theirs follows.
+  let blockY = minY, lastY = -Infinity;
   for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
+    if (guard.widthMm && y + planH - blockY > guard.widthMm + eps) blockY = y = Math.max(y, lastY + guard.pathMm!);
+    if (y > maxY - planH + eps) break;
+    lastY = y + planH;
+    let blockX = minX, lastX = -Infinity;
     for (let x = minX, col = 1; x <= maxX - planW + eps; x += stepX + (col % perGroup ? 0 : path), col++) {
-      const flat: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
+      if (guard.lengthMm && x + planW - blockX > guard.lengthMm + eps) blockX = x = Math.max(x, lastX + guard.pathMm!);
+      if (x > maxX - planW + eps) break;
+      lastX = x + planW;
+      const flat: Panel = { id: newPanelId(), x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
       const candidate = placed(flat, rot);
-      if (!collidesWithObsOrWalk(candidate) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
+      if (!collidesWithObsOrWalk(candidate) && !tooNear(candidate, guard.clear) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
     }
   }
   return result;
@@ -518,8 +498,6 @@ function loadSaved(userId: string, projectId: string | null): any {
       if (richest) return richest;
     }
   } catch { /* ignore */ }
-  const defaultData = getProjectDefaultLayout(projectId);
-  if (defaultData) return defaultData as any;
   return null;
 }
 
@@ -545,7 +523,7 @@ export default function PVLayout({
   projectName = null,
   projectType = null,
   place = null,
-  onNavigateToReport, go, planScale,
+  go, planScale,
 }: {
   lang: Lang;
   userId: string;
@@ -564,11 +542,6 @@ export default function PVLayout({
   const isId = lang === "id";
   const [engineInputs, setEngineInputsState] = useState<EngineInputs>({ ...EMPTY_ENGINE_INPUTS, ...(saved?.engine_inputs ?? {}) });
   const engineInputsRef = useRef<EngineInputs>(engineInputs);
-  const setEngineInputs = (next: EngineInputs) => {
-    engineInputsRef.current = next;
-    setEngineInputsState(next);
-    saveDraftRef.current?.();
-  };
   const saveDraftRef = useRef<(() => void) | null>(null);
 
   // Shared editing. `sharedDoc` is the stored document that the state of this same render came from;
@@ -578,10 +551,6 @@ export default function PVLayout({
   const canvasRef = useRef<SVGGElement>(null);
   const pointerFilter = useRef({ x: new OneEuro(), y: new OneEuro() });
 
-    const [isSaving, setIsSaving] = useState(false);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [cloudSynced, setCloudSynced] = useState(false);
-  const [lastSavedTime, setLastSavedTime] = useState<string>("");
 
   const normalizeSite = (raw: any): Site | null => {
     if (!raw || typeof raw !== "object") return null;
@@ -659,13 +628,11 @@ export default function PVLayout({
     if (!projectId || !session) return;
 
     let isMounted = true;
-    setIsSyncing(true);
     setSharedDoc(null);
     let stopListening = () => {};
 
     session.open().then(async (remoteLayout) => {
       if (!isMounted || !remoteLayout) return;
-      setIsSyncing(false);
       setSharedDoc(remoteLayout);
       stopListening = session.onRemote(applyRemoteOps);
 
@@ -674,13 +641,11 @@ export default function PVLayout({
       if (remoteLayout && (Array.isArray(remoteLayout.segments) || Array.isArray(remoteLayout.panels))) {
         // PostgreSQL Cloud Server is always the single source of truth
         applyLayoutData(remoteLayout);
-        setCloudSynced(true);
-        if (remoteLayout.savedAt) setLastSavedTime(remoteLayout.savedAt);
+
         try {
           localStorage.setItem(storageKey(userId, projectId), JSON.stringify(remoteLayout));
           localStorage.setItem(projectStorageKey(projectId), JSON.stringify(remoteLayout));
         } catch {}
-        if (readUi() === "v1") setNotice(isId ? "✅ Desain terbaru berhasil disinkronkan dari Cloud Server Sonus." : "Latest layout synced from Sonus Cloud Server.");
       } else if (localCandidate && isLayoutRicher(localCandidate, remoteLayout)) {
         // Only upload local draft if server has no layout yet
         setNotice(isId ? "🔄 Menyimpan draft lokal ke Cloud Server..." : "Uploading local draft to Cloud Server...");
@@ -688,15 +653,12 @@ export default function PVLayout({
         setSharedDoc((prev) => applyOps(prev, ops));
         const ok = await done;
         if (ok && isMounted) {
-          setCloudSynced(true);
           const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-          setLastSavedTime(nowStr);
           setNotice(isId ? `✅ Desain berhasil disinkronkan ke Cloud Server (${nowStr})!` : `Design synced to Cloud Server (${nowStr})!`);
         }
       }
     }).catch(err => {
       console.warn("Could not sync remote layout:", err);
-      if (isMounted) setIsSyncing(false);
     });
 
     return () => { isMounted = false; stopListening(); };
@@ -747,28 +709,6 @@ export default function PVLayout({
     }
   };
 
-  const handleManualSave = async () => {
-    setIsSaving(true);
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const ok = await saveDraft(segments, obstacles, walkways, site, backgroundImage, backgroundOpacity);
-    setIsSaving(false);
-    setLastSavedTime(timeStr);
-    if (ok) {
-      setCloudSynced(true);
-      setNotice(isId ? `✅ Desain berhasil disimpan! Membuka Laporan Engineering...` : `Layout saved! Redirecting to Engineering Report...`);
-    } else {
-      setNotice(isId ? `💾 Desain tersimpan di komputer (${timeStr}). Membuka Laporan Engineering...` : `Saved locally (${timeStr}). Opening Engineering Report...`);
-    }
-    // Redirect into tab Laporan Engineering
-    setTimeout(() => {
-      if (onNavigateToReport) {
-        onNavigateToReport();
-      } else if (projectId) {
-        window.location.href = `/design/${projectId}/report`;
-      }
-    }, 350);
-  };
 
   const [settings, setSettings] = useState({
     ...defaults,
@@ -805,11 +745,6 @@ export default function PVLayout({
         panels: saved.panels,
         visible: true,
       }];
-    }
-    // Default 3 segments if fresh Mas Silueta project
-    if (projectId === "proj-mas-silueta-224kwp" || projectId?.includes("mas-silueta")) {
-      const defaultLayout = getProjectDefaultLayout(projectId) as any;
-      if (defaultLayout?.segments) return defaultLayout.segments;
     }
     // Standard fresh single segment
     return [{
@@ -886,9 +821,6 @@ export default function PVLayout({
       }
     } catch {}
   }, [activeStep]);
-  const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
-  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
-  const [electricalViewMode, setElectricalViewMode] = useState<"map" | "sld">("map");
   const [electricalConfig, setElectricalConfig] = useState<ElectricalDesignConfig>(() => electricalOf(saved));
   const suggestedConfig = useRef(electricalConfig);
   /** Whether a person picked the inverter. Comparing with the last suggestion is not enough: a save from an older render would then store the suggestion before it as a choice. */
@@ -902,10 +834,8 @@ export default function PVLayout({
   };
   const [draggingElecPin, setDraggingElecPin] = useState<{ kind: "inverter" | "mdp"; index?: number } | null>(null);
   const elecPinDragStartRef = useRef<{ mouseX: number; mouseY: number; initialX: number; initialY: number } | null>(null);
-  const [activeLeftTab, setActiveLeftTab] = useState<"segment" | "module">("segment");
   const [toolMode, setToolMode] = useState<Tool>("select");
   const [isMapsModalOpen, setIsMapsModalOpen] = useState(false);
-  const v2 = readUi() === "v2";
   const wrapRef = useRef<HTMLDivElement>(null);
   /** The segment as it was when a drag began, and whether its modules may be laid again while dragging. */
   const dragFrom = useRef<FieldSegment | null>(null);
@@ -924,7 +854,6 @@ export default function PVLayout({
   const [dxfReview, setDxfReview] = useState<Review | null>(null);
   const dxfInput = useRef<HTMLInputElement>(null), reloadInput = useRef<HTMLInputElement>(null), reloading = useRef("");
   const [notice, setNotice] = useState("");
-  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // Layers Visibility
   const [layers, setLayers] = useState<LayerState>({
@@ -1086,27 +1015,12 @@ export default function PVLayout({
   }, [segments]);
 
   // Aggregate Key Metrics
-  const totalModul = allPanels.length;
-  const totalCapacityKwp = useMemo(() => {
-    return segments.filter(s => s.visible).reduce((sum, s) => {
-      return sum + (s.panels.length * (s.moduleWatts || 580)) / 1000;
-    }, 0);
-  }, [segments]);
 
-  const totalModuleArea = useMemo(() => {
-    return segments.filter(s => s.visible).reduce((sum, s) => {
-      const areaPerMod = ((s.moduleWidth || 2278) * (s.moduleHeight || 1134)) / 1e6;
-      return sum + s.panels.length * areaPerMod;
-    }, 0);
-  }, [segments]);
 
   const totalRoofArea = useMemo(() => {
     return Math.max(1, (settings.areaWidth * settings.areaHeight) / 1e6);
   }, [settings.areaWidth, settings.areaHeight]);
 
-  const areaUtilizationPct = useMemo(() => {
-    return Math.min(100, (totalModuleArea / totalRoofArea) * 100);
-  }, [totalModuleArea, totalRoofArea]);
 
   // Auto-save layout with LocalStorage + Server Cloud Persistence
   const saveDraft = async (
@@ -1150,7 +1064,6 @@ export default function PVLayout({
       const { ops, done } = session.save(payload, sharedDoc);
       setSharedDoc((prev) => applyOps(prev, ops));
       const ok = await done;
-      setCloudSynced(ok);
       return ok;
     }
     return true;
@@ -1209,7 +1122,7 @@ export default function PVLayout({
         : target.obstacles.some((o) => o.id === prev.id);
       return exists ? prev : null;
     });
-    const under = v2 ? target.overlays : overlaysRef.current;
+    const under = target.overlays;
     if (under !== overlaysRef.current) { overlaysRef.current = under; setOverlays(under); }
     saveDraft(target.segments, target.obstacles, target.walkways, site, backgroundImage, backgroundOpacity, under);
   };
@@ -1228,8 +1141,8 @@ export default function PVLayout({
     setHistoryIndex(to.index);
   };
 
-  // --- Drawing, v2 -------------------------------------------------------------------------------
-  const starter = v2 && isStarter(segments);
+  // --- Drawing -------------------------------------------------------------------------------
+  const starter = isStarter(segments);
   const draft = overlays.find((o) => o.id === activeUnder) ?? [...overlays].reverse().find((o) => o.id.startsWith("draft-")) ?? null;
   const pickTool = (t: Tool) => {
     setUnderMode(null);
@@ -1237,6 +1150,7 @@ export default function PVLayout({
     if (t === "skylight" || t in LINE_KINDS) setActiveStep(6);
     if (t === "polygon" || t === "rectangle") setActiveStep(2);
     if (t === "keepout" || t === "walkway") setActiveStep(3);
+    if (t !== "select" && t !== "pan") setMapFields(true);
     if (t !== "pan") setSelectedIds(new Set());
     setMenu(null);
     setToolMode(t);
@@ -1253,14 +1167,17 @@ export default function PVLayout({
     ...(starter ? [] : segments.filter((s) => s.visible).flatMap((s) => middles(s.polygon))),
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => middles(rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h }))),
   ];
+  /** The project's rules on edges, skylights, the hatch and fire walls bind while modules are placed, not afterwards. */
+  const guardFor = (seg: { id: string; polygon: Pt[] }, list: Obstacle[]) => guardOf({ ...(sharedDoc as any), segments: [...segments.filter((s) => s.id !== seg.id), { ...segments.find((s) => s.id === seg.id), ...seg }], obstacles: list }, seg.id);
+  const generate = (seg: FieldSegment, o: Obstacle[] = [], w: Walkway[] = []) => generatePanelsForSegment(seg, o, w, guardFor(seg, o));
+  const keepClear = { obstacles, walkways, guard: (seg: FieldSegment) => guardFor(seg, obstacles) };
   /** Modules follow the segments that changed. */
-  const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = { obstacles, walkways }): FieldSegment[] => {
-    if (!v2) return next;
+  const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = keepClear): FieldSegment[] => {
     const was = history[historyIndex] ?? now, kept: string[] = [];
     const out = next.map((s) => {
       const before = segments.find((x) => x.id === s.id);
       if (!before || (before === s && was.obstacles === now.obstacles && was.walkways === now.walkways)) return s;
-      const r = follow(before, s, segments, was, now, generatePanelsForSegment);
+      const r = follow(before, s, segments, was, now, generate);
       if (r.kept) kept.push(shortName(s.name));
       return r.segment;
     });
@@ -1281,19 +1198,19 @@ export default function PVLayout({
   };
   const beginCornerDrag = (seg: FieldSegment) => {
     dragFrom.current = seg;
-    liveFill.current = v2 && seg.panels.length > 0 && seg.panels.length < 4000 && isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment);
+    liveFill.current = seg.panels.length > 0 && seg.panels.length < 4000 && isUntouched(seg, segments, keepClear, generate);
   };
   const settleDrag = () => {
     const from = dragFrom.current;
     dragFrom.current = null;
     setLivePanels(null);
-    if (!v2 || !from) { void saveDraft(segments, obstacles, walkways); pushHistory(segments, obstacles, walkways); return; }
+    if (!from) { void saveDraft(segments, obstacles, walkways); pushHistory(segments, obstacles, walkways); return; }
     const now = segments.find((s) => s.id === from.id);
     if (!now) return;
     const polygon = tidy(now.polygon), why = badArea(polygon);
     if (why) { setNotice(why); setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); void saveDraft(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
     if (polygon.length === from.polygon.length && polygon.every((p, i) => p.x === from.polygon[i].x && p.y === from.polygon[i].y)) { setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
-    const r = follow(from, { ...now, polygon }, segments, { obstacles, walkways }, { obstacles, walkways }, generatePanelsForSegment);
+    const r = follow(from, { ...now, polygon }, segments, keepClear, keepClear, generate);
     if (r.kept) setNotice(`Modul di ${shortName(now.name)} pernah diedit satu per satu, jadi tidak diisi ulang otomatis.`);
     store(renumber(segments.map((s) => (s.id === from.id ? r.segment : s))));
   };
@@ -1309,15 +1226,15 @@ export default function PVLayout({
   const areaFrom = (polygon: Pt[], rest: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] }) => {
     const base = activeSegment ?? segments[0];
     const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
-    const lay = (s: FieldSegment) => fill(s, rest, keep, generatePanelsForSegment);
+    const lay = (s: FieldSegment) => fill(s, rest, keep, generate);
     // Tables on the ground face the sun, whatever the plot looks like.
     return settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay);
   };
   /** A drawn outline becomes a segment. */
   const addArea = (polygon: Pt[]) => {
     const rest = starter ? [] : segments;
-    const rows = areaFrom(polygon, rest, { obstacles, walkways }), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
-    const alone = rest.length ? generatePanelsForSegment(seg, obstacles, walkways).length : seg.panels.length;
+    const rows = areaFrom(polygon, rest, keepClear), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
+    const alone = rest.length ? generate(seg, obstacles, walkways).length : seg.panels.length;
     const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
     if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
     store(renumber([...rest, seg]));
@@ -1348,13 +1265,13 @@ export default function PVLayout({
   const { geoms, loading: geomsLoading, failed: geomsFailed } = useGeoms(projectId ?? undefined, overlays);
   const underItems = useMemo(() => overlays.map((o) => ({ o, g: geoms.get(o.id) })), [overlays, geoms]);
   const placedUnder = useMemo(() => underItems.filter((u): u is Placed => !!u.g), [underItems]);
-  const under = useMemo(() => (v2 && placedUnder.length ? underOf(placedUnder) : undefined), [placedUnder]);
+  const under = useMemo(() => (placedUnder.length ? underOf(placedUnder) : undefined), [placedUnder]);
   const draftUnder = useMemo(() => { const u = placedUnder.filter((p) => p.o.id === draft?.id); return u.length ? underOf(u) : undefined; }, [placedUnder, draft?.id]);
   useEffect(() => { if (toolMode !== "select" || activeStep !== 1) setUnderMode(null); }, [toolMode, activeStep]);
   const draw = useDraw({
     under,
     zoomTo: (a, b) => zoomTo.current(a, b),
-    world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
+    world: drawWorld, generate: generate, otherTool: toolMode !== "select" && toolMode !== "pan",
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
     pickModules: (ids) => setSelectedIds(new Set(ids)), repeatTool: () => pickTool(lastTool.current), open: () => setActiveStep(7),
@@ -1372,23 +1289,31 @@ export default function PVLayout({
   };
   /** The same choice for a segment that already exists. Modules somebody placed by hand stay as they are. */
   const alignBest = (seg: FieldSegment) => {
-    const lay = (s: FieldSegment) => fill(s, segments, { obstacles, walkways }, generatePanelsForSegment);
-    if (seg.panels.length && !isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
+    const lay = (s: FieldSegment) => fill(s, segments, keepClear, generate);
+    if (seg.panels.length && !isUntouched(seg, segments, keepClear, generate)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
     const { segment, before } = bestRows(seg, north, lay), more = segment.panels.length - before;
     if (segment.rotation === seg.rotation) { setNotice(`Baris sudah sejajar sisi atap, ${before.toLocaleString("id-ID")} modul.`); return; }
     store(renumber(segments.map((s) => (s.id === seg.id ? segment : s))));
     setNotice(`Baris sejajar sisi atap, menghadap ${segment.azimuth.toLocaleString("id-ID")}°. ${segment.panels.length.toLocaleString("id-ID")} modul, ${more === 0 ? "sama banyak" : `${Math.abs(more).toLocaleString("id-ID")} ${more > 0 ? "lebih banyak" : "lebih sedikit"}`}.`);
   };
   const shade = useMemo(() => {
-    if (!v2 || !activeSegment?.panels.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
+    if (!activeSegment?.panels.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any;
     const { missing, obstacles: high } = shadeSources(here, ground);
     if (!missing.length && !canShade(here, ground, high)) return undefined;
     return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
-  }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  }, [segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
   const [shadeLimit, setShadeLimit] = useState(5);
   // The whole roof at once, only while the map is open; dragging keeps the last picture away instead of showing a wrong one.
-  const [sunMap, setSunMap] = useState(false);
+  const [map, setMap] = useState<MapKind | null>(takeMap), sunMap = map === "sun";
+  // While a map is on the inspector shows it, unless somebody asked for the object's own fields.
+  const [mapFields, setMapFields] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => { setMap((e as CustomEvent<MapKind>).detail); setMapFields(false); }, fields = () => setMapFields(true);
+    window.addEventListener("s2-map", on); window.addEventListener("s2-fields", fields);
+    return () => { window.removeEventListener("s2-map", on); window.removeEventListener("s2-fields", fields); };
+  }, []);
+  const [mapCheck, setMapCheck] = useState<CheckKind | null>(null);
   const sunlit = useMemo<Sunlit | null>(() => {
     if (!sunMap || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return null;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any, panels = segments.filter((s) => s.visible !== false).flatMap((s) => s.panels);
@@ -1396,17 +1321,32 @@ export default function PVLayout({
     const { missing, obstacles: high } = shadeSources(here, ground);
     return { panels, missing, lost: missing.length ? [] : moduleLoss(here, ground, panels, high, site.coordinates.lat, north) };
   }, [sunMap, segments, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const busy = !!(draggingKeepout || draggingSegmentId || draggingCorner);
+  // The maps read the very document the other screens read, with what is being edited here on top.
+  const mapDoc = useMemo(() => (!map || sunMap || busy ? null : ({ ...(sharedDoc as any), segments, obstacles, walkways, roofLines, site, settings: { ...settings, ...(sharedDoc as any)?.settings } } as SavedLayout)), [map, busy, sharedDoc, segments, obstacles, walkways, roofLines, site, settings]);
+  const mapProject = projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null;
+  const mapDesign = useMemo(() => (mapDoc ? deriveDesign(mapDoc, mapProject) : null), [mapDoc]);
+  const [trySpeed, setTrySpeed] = useState<number | null>(null), shownSpeed = useDeferredValue(trySpeed);
+  const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, shownSpeed ?? undefined) : null), [map, mapDoc, mapDesign, shownSpeed]);
+  const shown = useMemo(() => held && onlyCheck(held, mapCheck), [held, mapCheck]);
+  const fire = useMemo(() => {
+    if (map !== "fire" || !mapDoc) return null;
+    return { findings: fireReport(mapDoc, mapDesign!, fireExtra(mapDesign!, planOf(mapDesign!, mapDoc))), clear: clearances(mapDoc) };
+  }, [map, mapDoc, mapDesign]);
+  const jump = (j: Jump) => {
+    if (j.to === "layout") { setActiveStep(6); setMapFields(true); } else go?.(j.to);
+    if (j.at) void reveal(j);
+  };
   const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
     if (!activeSegment || !shade || !site?.coordinates) return;
-    const k = { obstacles, walkways }, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generatePanelsForSegment) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generatePanelsForSegment) : null;
-    const from = whole ?? activeSegment.panels;
+    const k = keepClear, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generate) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generate) : null;
     // The shaded ones stay on the drawing, switched off; under a power limit a sunnier place can take over.
     const dark = new Set(activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > percent).map((p) => p.id));
     let [cut] = omitModules([activeSegment], dark);
     if (whole) {
-      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generatePanelsForSegment), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
+      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generate), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
       const lost = moduleLoss(here, ground, more, shadeSources(here, ground).obstacles, site.coordinates.lat, north);
       cut = { ...cut, panels: more.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)) };
     }
@@ -1449,10 +1389,10 @@ export default function PVLayout({
       { label: "Geser yang dipilih", names: ["m", "move", "geser"], takes: "2,5 0", run: (rest) => {
         const d = displacement(rest);
         if (!d) return "Tulis jarak ke kanan dan ke atas dalam meter, misalnya M 2,5 0, atau panjang<sudut: M 2,5<90.";
-        if (selectedIds.size) { applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways })); return; }
+        if (selectedIds.size) { applyEdit(moveModules(segments, selectedIds, d, keepClear)); return; }
         const list = chosen();
         if (!list.length) return none;
-        store(moveTogether(segments, new Set(list.map((s) => s.id)), d, { obstacles, walkways }, generatePanelsForSegment));
+        store(moveTogether(segments, new Set(list.map((s) => s.id)), d, keepClear, generate));
       } },
       { label: "Salin", names: ["co", "copy", "cp", "salin"], run: () => { if (!selectedKeepout && starter) return none; copyPicked(); } },
       { label: "Hapus yang dipilih", names: ["e", "erase", "del", "hapus"], run: () => {
@@ -1500,9 +1440,9 @@ export default function PVLayout({
     const c = clip.current;
     if (!c || "refs" in c) return;
     if ("segment" in c) {
-      const src = c.segment, k = { obstacles, walkways }, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
+      const src = c.segment, k = keepClear, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
       const seg: FieldSegment = { ...src, id, name: nextName(segments.map((s) => s.name)), color: SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length], polygon };
-      seg.panels = src.panels.length ? fill(seg, segments, k, generatePanelsForSegment) : [];
+      seg.panels = src.panels.length ? fill(seg, segments, k, generate) : [];
       store(renumber([...segments, seg]));
       setActiveSegmentId(id); setActiveStep(2);
     } else {
@@ -1673,10 +1613,10 @@ export default function PVLayout({
   // An empty drawing opens ready to draw.
   const opened = useRef(false);
   useEffect(() => {
-    if (!v2 || opened.current || (projectId && !sharedDoc)) return;
+    if (opened.current || (projectId && !sharedDoc)) return;
     opened.current = true;
     if (starter) { showLocation(); pickTool("polygon"); }
-  }, [v2, projectId, sharedDoc, starter]);
+  }, [projectId, sharedDoc, starter]);
   // The point may still be on its way to the server when this opens.
   useEffect(() => { if (suggested.current) showLocation(); }, [place?.lat, place?.lng]);
   // A picture or a copied segment can be pasted, a file can be dropped (LayoutFrame).
@@ -1690,13 +1630,12 @@ export default function PVLayout({
     },
   };
   useEffect(() => {
-    if (!v2) return;
     const on = (e: ClipboardEvent) => latest.current.paste(e);
     window.addEventListener("paste", on);
     return () => window.removeEventListener("paste", on);
-  }, [v2]);
+  }, []);
   /** Drawing keys. True when the key was used. */
-  const keysV2 = (e: KeyboardEvent): boolean => {
+  const keys = (e: KeyboardEvent): boolean => {
     const k = e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
       const drawnRefs = (k === "c" || k === "d") && !window.getSelection()?.toString() ? drawnClip() : null;
@@ -1714,7 +1653,7 @@ export default function PVLayout({
     if (way && selectedIds.size && toolMode === "select") {
       // Along the rows, also when they are turned.
       const step = e.shiftKey ? 500 : 50, rot = segments.find((s) => s.panels.some((p) => selectedIds.has(p.id)))?.rotation || 0;
-      applyEdit(moveModules(segments, selectedIds, spin({ x: way[0] * step, y: way[1] * step }, rot), { obstacles, walkways }));
+      applyEdit(moveModules(segments, selectedIds, spin({ x: way[0] * step, y: way[1] * step }, rot), keepClear));
       return true;
     }
     if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
@@ -1760,7 +1699,7 @@ export default function PVLayout({
       }
       if (selectedIds.size > 1) items.push([`Matikan ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, () => omitPicked()]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
-      if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, { obstacles, walkways }), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
+      if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, keepClear), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
       if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
@@ -1804,7 +1743,7 @@ export default function PVLayout({
   const applyOverlays = (next: Overlay[]) => {
     overlaysRef.current = next;
     setOverlays(next);
-    if (v2) pushHistory(segments, obstacles, walkways);
+    pushHistory(segments, obstacles, walkways);
     saveDraft(segments, obstacles, walkways, site, backgroundImage, backgroundOpacity, next);
   };
 
@@ -1858,22 +1797,6 @@ export default function PVLayout({
     settleKeepouts(liveObstacles, liveWalkways);
   };
 
-  const toggleKeepoutVisibility = (ref: KeepoutRef) => {
-    const current = keepoutViews.find((v) => sameKeepout(v, ref));
-    if (!current) return;
-    const nextVisible = !current.visible;
-    if (ref.kind === "walkway") {
-      const nextWalkways = updateWalkwayRect(walkways, String(ref.id), { visible: nextVisible });
-      setWalkways(nextWalkways);
-      pushHistory(segments, obstacles, nextWalkways);
-      saveDraft(segments, obstacles, nextWalkways);
-    } else {
-      const nextObstacles = updateObstacleRect(obstacles, Number(ref.id), { visible: nextVisible });
-      setObstacles(nextObstacles);
-      pushHistory(segments, nextObstacles, walkways);
-      saveDraft(segments, nextObstacles, walkways);
-    }
-  };
 
   const createKeepoutFromRect = (kind: "keepout" | "walkway" | "skylight", x: number, y: number, w: number, h: number) => {
     if (kind === "walkway") {
@@ -1903,7 +1826,6 @@ export default function PVLayout({
     }
     setSelectedIds(new Set());
     // A roof has many of these: the tool stays on until Esc.
-    if (!v2) setToolMode("select");
   };
 
   const beginKeepoutDrag = (e: React.PointerEvent, view: { kind: "walkway" | "obstacle"; id: string | number; x: number; y: number; w: number; h: number }) => {
@@ -1939,46 +1861,7 @@ export default function PVLayout({
   };
 
   // --- Segment Management ---
-  const handleAddSegment = () => {
-    const letter = String.fromCharCode(65 + segments.length);
-    const color = SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length];
-    const newId = `seg-${Date.now()}`;
-    const offset = (segments.length * 8000) % Math.max(10000, settings.areaHeight - 10000);
-    const newSeg: FieldSegment = {
-      id: newId,
-      name: `${isId ? "Segmen" : "Segment"} ${letter}`,
-      color,
-      polygon: [
-        { x: 3000, y: 2000 + offset },
-        { x: Math.max(10000, settings.areaWidth - 3000), y: 2000 + offset },
-        { x: Math.max(10000, settings.areaWidth - 3000), y: Math.min(settings.areaHeight - 2000, 8000 + offset) },
-        { x: 3000, y: Math.min(settings.areaHeight - 2000, 8000 + offset) },
-      ],
-      orientation: "landscape",
-      tilt: 10,
-      azimuth: 0,
-      gap: 20,
-      setback: 300,
-      moduleWatts: 580,
-      moduleWidth: 2278,
-      moduleHeight: 1134,
-      panels: [],
-      visible: true,
-    };
-    const next = [...segments, newSeg];
-    setSegments(next);
-    setActiveSegmentId(newId);
-    pushHistory(next, obstacles, walkways);
-    saveDraft(next);
-    setNotice(isId ? `Segmen baru (${newSeg.name}) berhasil ditambahkan.` : `New segment (${newSeg.name}) added.`);
-  };
 
-  const handleUpdateActiveSegment = (key: keyof FieldSegment, value: any) => {
-    if (!activeSegment) return;
-    const next = segments.map(s => s.id === activeSegment.id ? { ...s, [key]: value } : s);
-    setSegments(next);
-    saveDraft(next);
-  };
 
   const handleSelectModulePreset = (moduleId: string) => {
     const mod = AUTHENTIC_PV_MODULES.find(m => m.id === moduleId);
@@ -2001,7 +1884,7 @@ export default function PVLayout({
     const settled = refit(next);
     setSettings(nextSettings);
     setSegments(settled);
-    if (v2) pushHistory(settled, obstacles, walkways);
+    pushHistory(settled, obstacles, walkways);
     saveDraft(settled, obstacles, walkways, site, backgroundImage, backgroundOpacity, overlays, nextSettings);
   };
 
@@ -2036,12 +1919,12 @@ export default function PVLayout({
     ];
     const next = refit(segments.map(s => s.id === activeSegment.id ? { ...s, polygon: newPoly } : s));
     setSegments(next);
-    if (v2) pushHistory(next, obstacles, walkways);
+    pushHistory(next, obstacles, walkways);
     saveDraft(next);
   };
 
   const handleDeleteSegment = (segId: string) => {
-    if (segments.length <= 1 && v2) {
+    if (segments.length <= 1) {
       // Back to an empty drawing, ready for the first segment.
       const next = [{ ...segments[0], id: "seg-a", name: "Segment A", panels: [], polygon: starterPolygon(settings.areaWidth, settings.areaHeight) }];
       setSegments(next); setActiveSegmentId("seg-a");
@@ -2073,25 +1956,25 @@ export default function PVLayout({
   const handleGenerateSegmentPanels = (segId: string) => {
     const found = segments.find(s => s.id === segId);
     if (!found) return;
-    const target = v2 ? seenFromAbove(found) : found;
-    const generated = v2 ? fill(target, segments, { obstacles, walkways }, generatePanelsForSegment) : generatePanelsForSegment(target, obstacles, walkways);
-    const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = v2 ? renumber(filled) : filled;
+    const target = seenFromAbove(found);
+    const generated = fill(target, segments, keepClear, generate);
+    const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = renumber(filled);
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
-    setNotice(v2 ? `${generated.length.toLocaleString("id-ID")} modul di ${shortName(target.name)}.` : isId ? `⚡ ${generated.length} modul berhasil digenerate untuk ${target.name}.` : `⚡ ${generated.length} modules generated for ${target.name}.`);
+    setNotice(`${generated.length.toLocaleString("id-ID")} modul di ${shortName(target.name)}.`);
   };
 
   /** Fills several segments in one step, so one undo takes it back. */
   const fillSegments = (list: FieldSegment[]) => {
     const visible = list.filter((s) => s.visible !== false);
-    // Ids are made per segment from the clock; numbering them together keeps them apart.
-    let id = Math.max(Date.now(), ...list.flatMap((s) => s.panels.map((p) => p.id)));
+    // Numbered above every module there is, whoever made it.
+    const above = list.reduce((m, s) => s.panels.reduce((n, p) => Math.max(n, p.id), m), 0);
     // One after the other, so two outlines that overlap never put two modules in the same place.
     const done: FieldSegment[] = [];
     const next = list.map((s) => {
       if (!visible.includes(s)) return s;
-      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, { obstacles, walkways }, generatePanelsForSegment).map((p) => ({ ...p, id: ++id })) };
+      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: newPanelId(above) })) };
       done.push(full);
       return full;
     });
@@ -2183,7 +2066,6 @@ export default function PVLayout({
     pushHistory(nextSegments, obstacles, walkways);
     saveDraft(nextSegments, obstacles, walkways, nextSite, data.imageSrc, backgroundOpacity, overlays, nextSettings);
     setActiveStep(2);
-    setActiveLeftTab("segment");
     setNotice(
       isId
         ? "✅ Titik lokasi & citra satelit berhasil di-crop! Silakan atur atau edit bidang atap di Field Segment."
@@ -2200,11 +2082,10 @@ export default function PVLayout({
       if (e.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (v2) { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); }
-        else handleManualSave();
+        void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis.");
         return;
       }
-      if (v2 && keysV2(e)) { e.preventDefault(); return; }
+      if (keys(e)) { e.preventDefault(); return; }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (e.key === "Escape") { setPick(null); setSelectedIds(new Set()); setPickedSegments(new Set()); setSelectedKeepout(null); return; }
         if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
@@ -2276,10 +2157,10 @@ export default function PVLayout({
   // Equipment keeps clear of obstacles; while one is dragged the places may lag a frame behind.
   const heldObstacles = useDeferredValue(obstacles), heldWalkways = useDeferredValue(walkways), keepouts = useMemo(() => keepoutsOf({ obstacles: heldObstacles, walkways: heldWalkways }), [heldObstacles, heldWalkways]);
   // Electrical Auto-Sizing, Stringing, Spatial Clustering & IEC Conductor Solution
-  // Until somebody picks an inverter, v2 follows the suggestion the Listrik screens show for this many modules.
+  // Until somebody picks an inverter, the plan follows the suggestion the Listrik screens show for this many modules.
   const layoutKwp = useMemo(() => segments.reduce((n, g) => n + (g.visible ? g.panels.length * (g.moduleWatts || 0) : 0), 0) / 1000, [segments]);
   useEffect(() => {
-    if (readUi() !== "v2" || !layoutKwp || inverterChosen.current) return;
+    if (!layoutKwp || inverterChosen.current) return;
     const seg = segments[0];
     suggestedConfig.current = suggestedElectrical({
       panels: sidedPanels, watts: seg.moduleWatts || 580, widthMm: seg.moduleWidth || 2278, heightMm: seg.moduleHeight || 1134,
@@ -2313,21 +2194,6 @@ export default function PVLayout({
     return room;
   }, [electricalSolution]);
 
-  const handleAutoRecommendInverter = () => {
-    const dcKwp = (allPanels.length * (activeSegment?.moduleWatts || 580)) / 1000 || 10;
-    const rec = recommendInverter(dcKwp);
-    inverterChosen.current = true;
-    setElectricalConfig(prev => ({
-      ...prev,
-      inverterId: rec.inverter.id,
-      inverterCount: rec.count,
-      manualModulesPerString: null,
-      inverterPins: [],
-    }));
-    setNotice(isId
-      ? `⚡ Auto-Sizing: ${rec.count}× ${rec.inverter.manufacturer} ${rec.inverter.model} (${rec.inverter.ratedPowerKw * rec.count} kWac)`
-      : `⚡ Auto-Sized: ${rec.count}× ${rec.inverter.model}`);
-  };
 
   // Export CAD DXF
   const exportParts = () => ({
@@ -2420,17 +2286,6 @@ export default function PVLayout({
   const barUnits = barM * 1000 * scale * zoom;
 
   // Background image upload
-  const handleBackgroundUpload = (file?: File) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = e => {
-      const src = e.target?.result as string;
-      setBackgroundImage(src);
-      saveDraft(segments, obstacles, walkways, site, src);
-      setNotice(isId ? "Citra latar satelit berhasil diunggah." : "Satellite background uploaded.");
-    };
-    reader.readAsDataURL(file);
-  };
 
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ x: number; y: number; d: number; zoom: number; pan: { x: number; y: number }; inv: DOMMatrix } | null>(null);
@@ -2446,7 +2301,7 @@ export default function PVLayout({
   };
 
   /** With underlays, they are painted on a canvas of their own, between the map picture and the drawing. */
-  const underCanvas = v2 && overlays.length > 0;
+  const underCanvas = overlays.length > 0;
   const satellite = (clip = "site-boundary-clip") => layers.satellite && backgroundImage && (() => {
                   const rotDeg = site?.rotationDeg || 0;
                   const centerX = site?.imageCenterMm ? originX + site.imageCenterMm.x * scale : originX + (siteW * scale) / 2;
@@ -2480,7 +2335,7 @@ export default function PVLayout({
           <div
             className="pv-canvas-wrap"
             ref={wrapRef}
-            onContextMenu={e => { if (v2) openMenu(e); }}
+            onContextMenu={openMenu}
             style={{
               flex: 1,
               position: "relative",
@@ -2541,7 +2396,7 @@ export default function PVLayout({
                 setSelectedKeepout(null);
                 const at = e.button === 0 && !draggingElecPin && toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale);
                 // No pointer capture yet: a press without movement must still reach the module as a click.
-                const grab = at && v2 && !e.shiftKey && selectedIds.size ? segments.filter((s) => s.visible).flatMap((s) => s.panels).find((p) => selectedIds.has(p.id) && covers(p, at))?.id : undefined;
+                const grab = at && !e.shiftKey && selectedIds.size ? segments.filter((s) => s.visible).flatMap((s) => s.panels).find((p) => selectedIds.has(p.id) && covers(p, at))?.id : undefined;
                 if (at) pickFrom.current = { clientX: e.clientX, clientY: e.clientY, x: Math.round(at.x), y: Math.round(at.y), grab };
               }
             }}
@@ -2620,25 +2475,13 @@ export default function PVLayout({
               } else if (draggingCorner) {
                 const dx = (e.clientX - dragCornerStartRef.current.mouseX) * mmPerPx();
                 const dy = (e.clientY - dragCornerStartRef.current.mouseY) * mmPerPx();
-                if (v2) {
-                  const seg = segments.find(s => s.id === draggingCorner.segId);
-                  if (!seg) return;
-                  const start = dragCornerStartRef.current.initialPt, own = seg.polygon.filter((_, i) => i !== draggingCorner.cornerIndex);
-                  const at = snap({ x: start.x + dx, y: start.y + dy }, { points: [], targets: [...own, ...cornersOf(seg.id)], tol: 9 * mmPerPx(), off: e.ctrlKey || e.metaKey }).at;
-                  const next = { ...seg, polygon: seg.polygon.map((p, i) => (i === draggingCorner.cornerIndex ? at : p)) };
-                  setSegments(prev => prev.map(s => (s.id === seg.id ? { ...s, polygon: next.polygon } : s)));
-                  if (liveFill.current && !badArea(next.polygon)) setLivePanels({ id: seg.id, panels: fill(next, segments, { obstacles, walkways }, generatePanelsForSegment) });
-                  return;
-                }
-                setSegments(prev => prev.map(s => {
-                  if (s.id !== draggingCorner.segId) return s;
-                  const newPoly = [...s.polygon];
-                  newPoly[draggingCorner.cornerIndex] = {
-                    x: Math.round(dragCornerStartRef.current.initialPt.x + dx),
-                    y: Math.round(dragCornerStartRef.current.initialPt.y + dy),
-                  };
-                  return { ...s, polygon: newPoly };
-                }));
+                const seg = segments.find(s => s.id === draggingCorner.segId);
+                if (!seg) return;
+                const start = dragCornerStartRef.current.initialPt, own = seg.polygon.filter((_, i) => i !== draggingCorner.cornerIndex);
+                const at = snap({ x: start.x + dx, y: start.y + dy }, { points: [], targets: [...own, ...cornersOf(seg.id)], tol: 9 * mmPerPx(), off: e.ctrlKey || e.metaKey }).at;
+                const next = { ...seg, polygon: seg.polygon.map((p, i) => (i === draggingCorner.cornerIndex ? at : p)) };
+                setSegments(prev => prev.map(s => (s.id === seg.id ? { ...s, polygon: next.polygon } : s)));
+                if (liveFill.current && !badArea(next.polygon)) setLivePanels({ id: seg.id, panels: fill(next, segments, keepClear, generate) });
               }
             }}
             onPointerCancel={endDrag}
@@ -2649,7 +2492,7 @@ export default function PVLayout({
                 const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale), d = at ? { x: at.x - picking.x, y: at.y - picking.y } : moving;
                 setMoving(null);
                 justMoved.current = true; window.setTimeout(() => { justMoved.current = false; }, 0);
-                applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways }, e.ctrlKey || e.metaKey ? undefined : { lead: picking.grab, tol: Math.min(400, 12 * mmPerPx()) }));
+                applyEdit(moveModules(segments, selectedIds, d, keepClear, e.ctrlKey || e.metaKey ? undefined : { lead: picking.grab, tol: Math.min(400, 12 * mmPerPx()) }));
                 try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
                 return;
               }
@@ -2664,8 +2507,8 @@ export default function PVLayout({
                 setDrawingRect(null);
                 setDrawingKind(null);
                 if (kind === "pick") {
-                  const whole = v2 && drawingRect.currentX >= drawingRect.startX, hit = modulesIn(segments, { x: x1, y: y1, w, h }, whole);
-                  if (v2) draw.box({ x: drawingRect.startX, y: drawingRect.startY }, { x: drawingRect.currentX, y: drawingRect.currentY }, e.shiftKey);
+                  const whole = drawingRect.currentX >= drawingRect.startX, hit = modulesIn(segments, { x: x1, y: y1, w, h }, whole);
+                  draw.box({ x: drawingRect.startX, y: drawingRect.startY }, { x: drawingRect.currentX, y: drawingRect.currentY }, e.shiftKey);
                   setSelectedIds((prev) => new Set(e.shiftKey ? [...prev, ...hit] : hit));
                 } else if (kind === "keepout" || kind === "walkway") {
                   if (isValidRect({ x: x1, y: y1, w, h }) && w > 200 && h > 200) {
@@ -2743,19 +2586,13 @@ export default function PVLayout({
               try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
             }}
             onWheel={e => {
-              if (readUi() === "v2") {
-                const m = svgRef.current?.getScreenCTM();
-                if (!m) return;
-                const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-                const next = Math.min(MAX_ZOOM, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.0015)));
-                const about = (at: number, mid: number, off: number) => at - mid - (next / zoom) * (at - mid - off);
-                setZoom(next);
-                setPan({ x: about(p.x, viewBoxW / 2, pan.x), y: about(p.y, viewBoxH / 2, pan.y) });
-              } else if (e.shiftKey) {
-                e.preventDefault();
-                const delta = e.deltaY < 0 ? 0.1 : -0.1;
-                setZoom(prev => Math.min(3.5, Math.max(0.4, Number((prev + delta).toFixed(2)))));
-              }
+              const m = svgRef.current?.getScreenCTM();
+              if (!m) return;
+              const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+              const next = Math.min(MAX_ZOOM, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.0015)));
+              const about = (at: number, mid: number, off: number) => at - mid - (next / zoom) * (at - mid - off);
+              setZoom(next);
+              setPan({ x: about(p.x, viewBoxW / 2, pan.x), y: about(p.y, viewBoxH / 2, pan.y) });
             }}
           >
             {underCanvas && <>
@@ -2930,12 +2767,14 @@ export default function PVLayout({
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
                 {layers.pvModules && segments.map(seg => seg.visible && (
-                  <g key={seg.id} opacity={v2 && seeThrough && isTracing(activeStep, toolMode) && overlays.some((o) => o.visible) ? 0.3 : undefined} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
+                  <g key={seg.id} opacity={seeThrough && isTracing(activeStep, toolMode) && overlays.some((o) => o.visible) ? 0.3 : undefined} transform={draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
                     <ModuleLayer panels={livePanels?.id === seg.id ? livePanels.panels : seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
                   </g>
                 ))}
 
                 {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
+                {shown && <StrengthLayer data={shown} px={px} scale={scale} originX={originX} originY={originY} />}
+                {fire && <FireLayer findings={fire.findings} clear={fire.clear} px={px} scale={scale} originX={originX} originY={originY} />}
                 {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
@@ -2952,7 +2791,7 @@ export default function PVLayout({
                   return (
                     <g key={`tag-${seg.id}`}>
                       {layers.segmentLabels !== false && (isActive || (w > wide + 12 && h > 30)) && (
-                        <g transform={`translate(${x} ${isActive && v2 && w < 250 ? y - 18 * px : y}) scale(${px})`} pointerEvents="none">
+                        <g transform={`translate(${x} ${isActive && w < 250 ? y - 18 * px : y}) scale(${px})`} pointerEvents="none">
                           <rect x={isActive ? 0 : 3} y={isActive ? -24 : 3} width={wide} height={17} rx={2} fill="#0c100f" fillOpacity={0.85} />
                           <text x={(isActive ? 0 : 3) + wide / 2} y={isActive ? -11.5 : 15.5} textAnchor="middle" fill={isActive ? "#b8f36b" : "#cfdad3"} fontSize={12} fontWeight={500}>{tag}</text>
                         </g>
@@ -3010,7 +2849,7 @@ export default function PVLayout({
                     />
                   ))}
                 {/* 8. Electrical Wiring Overlay: DC/AC Routing + Draggable Inverter (AC/DC) & MDP Pins */}
-                {(activeStep === 4 || (v2 && layers.equipment !== false && allPanels.length > 0)) && (
+                {(activeStep === 4 || (layers.equipment !== false && allPanels.length > 0)) && (
                   <g className="electrical-wiring-layer" pointerEvents={toolMode === "select" ? undefined : "none"}>
                     {/* DC String Routing Lines (panel cluster -> inverter) */}
                     {activeStep === 4 && allPanels.map((p) => {
@@ -3147,10 +2986,10 @@ export default function PVLayout({
                         </g>
                       );
                     })()}
-                    {v2 && <PlanEquipmentLayer doc={sharedDoc} solution={electricalSolution} session={session} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} size={pin} mmPerPx={mmPerPx} />}
+                    <PlanEquipmentLayer doc={sharedDoc} solution={electricalSolution} session={session} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} size={pin} mmPerPx={mmPerPx} />
                   </g>
                 )}
-                {v2 && !starter && toolMode === "select" && activeSegment?.visible && activeStep !== 4 && layers.fieldSegments && !draggingSegmentId && (
+                {!starter && toolMode === "select" && activeSegment?.visible && activeStep !== 4 && layers.fieldSegments && !draggingSegmentId && (
                   <AreaHandles key={activeSegment.id} polygon={activeSegment.polygon} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} host={wrapRef.current} dragging={!!draggingCorner}
                     onLength={(i, mm) => reshape(activeSegment, setEdge(activeSegment.polygon, i, mm))}
                     onSplit={(e, i, at) => {
@@ -3162,15 +3001,15 @@ export default function PVLayout({
                       wrapRef.current?.setPointerCapture(e.pointerId);
                     }} />
                 )}
-                {v2 && isDraftTool(toolMode) && (
+                {isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
                     host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} under={draw.snapOn ? under : undefined} scaleUnder={draw.snapOn ? draftUnder : undefined} kinds={draw.snaps} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} scaleName={draft?.name} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
-                {v2 && <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
-                  idle={!underMode && toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />}
-                {v2 && dxfReview && <DxfBackMarks review={dxfReview} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} />}
-                {v2 && underMode && draft && <UnderlayTool key={`${underMode}:${draft.id}`} mode={underMode} target={{ o: draft, g: geoms.get(draft.id) }} others={placedUnder.filter((u) => u.o.id !== draft.id && u.o.visible)} targets={cornersOf(null).filter((p) => !draftCorners(draft).some((q) => q.x === p.x && q.y === p.y))}
+                <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
+                  idle={!underMode && toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />
+                {dxfReview && <DxfBackMarks review={dxfReview} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} />}
+                {underMode && draft && <UnderlayTool key={`${underMode}:${draft.id}`} mode={underMode} target={{ o: draft, g: geoms.get(draft.id) }} others={placedUnder.filter((u) => u.o.id !== draft.id && u.o.visible)} targets={cornersOf(null).filter((p) => !draftCorners(draft).some((q) => q.x === p.x && q.y === p.y))}
                   X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} px={px} locate={locateRef.current.fn} mmPerPx={mmPerPx} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
                   onMove={(dx, dy) => { applyOverlays(overlays.map((o) => (o.id === draft.id ? { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : o))); setUnderMode(null); }} onTake={takeUnder} onLeave={() => setUnderMode(null)}
                   onAlign={(p, q, fit) => {
@@ -3204,7 +3043,7 @@ export default function PVLayout({
           </div>
   );
   const keepoutItem = keepoutViews.find((v) => sameKeepout(v, selectedKeepout)) ?? null;
-  const keepoutPane = readUi() === "v2" ? (
+  const keepoutPane = (
             <>
             <KeepoutInspector key={keepoutItem?.key} item={keepoutItem} onRemove={() => keepoutItem && deleteKeepout(keepoutItem)}
               onChange={(patch) => { if (keepoutItem) { patchKeepout(keepoutItem, patch); commitKeepoutEdit(); } }} />
@@ -3223,51 +3062,6 @@ export default function PVLayout({
               </>}
             </Section>}
             </>
-  ) : (
-            <KeepoutsPanel
-              walkways={walkways}
-              obstacles={obstacles}
-              selected={selectedKeepout}
-              toolMode={toolMode}
-              onTool={(tool: KeepoutTool) => setToolMode(tool)}
-              onFocus={focusKeepout}
-              onToggleVisibility={toggleKeepoutVisibility}
-              onDelete={deleteKeepout}
-              onUpdate={patchKeepout}
-              onCommit={commitKeepoutEdit}
-            />
-  );
-  const wiringPane = (
-            <ElectricalWiringPanel
-              config={electricalConfig}
-              solution={electricalSolution}
-              onChange={changeElectrical}
-              onAutoRecommend={handleAutoRecommendInverter}
-              onResetPins={() => {
-                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null }));
-                setNotice(isId ? "Posisi inverter dan panel AC kembali otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
-              }}
-            />
-  );
-  const enginePane = (
-            <EngineRunPanel
-              projectId={projectId}
-              projectName={projectName ?? ""}
-              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
-              inputs={engineInputs}
-              onInputs={setEngineInputs}
-              section="electrical"
-            />
-  );
-  const advancedPane = (
-            <AdvancedPanel
-              projectId={projectId}
-              layout={{ settings, segments, walkways, obstacles, site, backgroundImage, overlays }}
-              inputs={engineInputs}
-              onInputs={setEngineInputs}
-              overlays={overlays}
-              onOverlays={applyOverlays}
-            />
   );
   const mapModal = (
       <GoogleMapsModal
@@ -3285,1419 +3079,134 @@ export default function PVLayout({
       />
   );
 
-  if (v2) {
-    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
-    const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
-    const patchSegment = (patch: Partial<FieldSegment>) => {
-      if (!activeSegment) return;
-      const next = refit(segments.map((s) => (s.id === activeSegment.id || (group.has(s.id) && !("polygon" in patch || "name" in patch || "panels" in patch)) ? { ...s, ...patch } : s)));
-      store(next);
-    };
-    const imagePane = (
-      <>
-        <Section title="Gambar acuan">
-          <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null} seeThrough={seeThrough} onSeeThrough={setSeeThrough}
-            onPick={(id) => { if (toolMode === "scale" && id !== draft?.id) pickTool("select"); setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder} onRefs={(id, files) => void addRefs(id, files)} onAlign={(id) => startUnder(id, "align")}
-            onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
-            onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
-            onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />
-        </Section>
-        <Section title="Ubahan dari CAD">
-          <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
-        </Section>
-        <Section title="Citra peta">
-          <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />{backgroundImage ? "Ubah area peta" : "Ambil dari peta"}</button>
-          {backgroundImage && <>
-            <label className="s2-field">Opasitas {Math.round(backgroundOpacity * 100)}%
-              <input type="range" min="0.1" max="1" step="0.05" value={backgroundOpacity} onChange={(e) => setBackgroundOpacity(Number(e.target.value))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
-            </label>
-            {site && <NumberField label="Putar" unit="°" digits={1} min={0} max={360} value={site.rotationDeg || 0} onCommit={(v) => setSiteAndSave({ ...site, rotationDeg: v % 360 })} />}
-            <button type="button" className="s2-link" onClick={() => { setBackgroundImage(""); saveDraft(segments, obstacles, walkways, site, ""); }}>Hapus citra</button>
-          </>}
-        </Section>
-      </>
-    );
-    return (
-      <>
-        <LayoutFrame
-          session={session}
-          segments={starter ? [] : segments}
-          keepouts={keepoutViews}
-          activeSegment={activeSegment?.id ?? null}
-          activeKeepout={selectedKeepout}
-          areaM2={totalRoofArea}
-          coords={site?.coordinates ? `${site.coordinates.lat.toFixed(4)}, ${site.coordinates.lng.toFixed(4)}` : null}
-          tool={toolMode}
-          pane={pane}
-          layers={layers as unknown as Record<string, boolean>}
-          zoom={zoom}
-          canUndo={historyIndex > 0}
-          canRedo={historyIndex < history.length - 1}
-          hasImage={!!backgroundImage}
-          notice={notice}
-          canvas={canvas}
-          picked={selectedIds.size}
-          onDeletePicked={deleteSelected}
-          onOmitPicked={() => omitPicked()}
-          onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <><WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
-            onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /><PlanEquipmentPanel doc={sharedDoc} solution={electricalSolution} session={session} /></> : pane === "kit" ? (
-            <>
-            <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
-              onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
-              onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
-              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} /></>
-          ) : activeSegment && (
-            <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
-            <SegmentInspector
-              key={activeSegment.id}
-              seg={activeSegment}
-              bounds={segBounds}
-              starter={starter}
-              boxy={activeSegment.polygon.length === 4 && activeSegment.polygon.every((p, i, all) => { const q = all[(i + 1) % 4]; return p.x === q.x || p.y === q.y; })}
-              onChange={(key, value) => patchSegment({ [key]: value })}
-              onPatch={patchSegment}
-              others={segments.length - 1}
-              lat={site?.coordinates?.lat ?? null}
-              ground={settings.system === "Ground-mounted"}
-              north={north}
-              shade={shade}
-              onShadeTrim={trimShade}
-              limit={shadeLimit}
-              onLimit={setShadeLimit}
-              omitted={offOf(activeSegment).length}
-              extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
-              onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}
-              onFillAll={() => fillSegments(segments)}
-              onCopy={copyToAll}
-              onFitMap={site ? fitSegmentToMap : undefined}
-              onModule={handleSelectModulePreset}
-              onSize={handleUpdateSegmentGeometry}
-              onMove={(x, y) => reshape(activeSegment, moveBy(activeSegment.polygon, x * 1000 - segBounds.x, y * 1000 - segBounds.y))}
-              onFill={() => handleGenerateSegmentPanels(activeSegment.id)}
-              onClear={() => handleClearSegmentPanels(activeSegment.id)}
-              onRemove={() => handleDeleteSegment(activeSegment.id)}
-              onToggle={() => handleToggleSegmentVisibility(activeSegment.id)}
-            /></>
-          )}
-          onTool={pickTool}
-          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}
-          group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
-          onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
-          onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
-          onAdd={() => pickTool("polygon")}
-          onZoom={(next) => setZoom(Math.min(MAX_ZOOM, Math.max(0.4, next)))}
-          onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-          onUndo={() => { draw.cancel(); handleUndo(); }}
-          onRedo={() => { draw.cancel(); handleRedo(); }}
-          sunMap={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setSunMap(false)} /> : null}
-          onSunMap={() => setSunMap(!sunMap)}
-          onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
-          onMap={() => setIsMapsModalOpen(true)}
-          starter={starter}
-          onDraft={(file) => void addDraft(file)}
-          onCopy={copyPicked}
-          canCopy={!!selectedKeepout || !starter}
-          overlay={<>{!sunMap && roof.broken.length > 0 && activeStep !== 6 && toolMode === "select" && selectedIds.size === 0 && <button type="button" className="s2-rule-chip" title={roof.broken.join(" ")} onClick={() => { setActiveStep(6); void reveal({ at: "Periksa jalur dan tepi" }); }}><TriangleAlert size={14} aria-hidden="true" />{roof.broken.length > 1 ? `${roof.broken.length} aturan atap dilanggar` : roof.broken[0]}<b>Lihat</b></button>}{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
-            <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
-          onDxf={handleExportDxf}
-          onDwg={() => void handleExportDwg()}
-          onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
-          onCsv={handleExportCsv}
-        />
-        {mapModal}
-      </>
-    );
-  }
-
+  const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
+  const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
+  const patchSegment = (patch: Partial<FieldSegment>) => {
+    if (!activeSegment) return;
+    const next = refit(segments.map((s) => (s.id === activeSegment.id || (group.has(s.id) && !("polygon" in patch || "name" in patch || "panels" in patch)) ? { ...s, ...patch } : s)));
+    store(next);
+  };
+  const imagePane = (
+    <>
+      <Section title="Gambar acuan">
+        <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null} seeThrough={seeThrough} onSeeThrough={setSeeThrough}
+          onPick={(id) => { if (toolMode === "scale" && id !== draft?.id) pickTool("select"); setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder} onRefs={(id, files) => void addRefs(id, files)} onAlign={(id) => startUnder(id, "align")}
+          onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
+          onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
+          onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />
+      </Section>
+      <Section title="Ubahan dari CAD">
+        <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
+      </Section>
+      <Section title="Citra peta">
+        <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />{backgroundImage ? "Ubah area peta" : "Ambil dari peta"}</button>
+        {backgroundImage && <>
+          <label className="s2-field">Opasitas {Math.round(backgroundOpacity * 100)}%
+            <input type="range" min="0.1" max="1" step="0.05" value={backgroundOpacity} onChange={(e) => setBackgroundOpacity(Number(e.target.value))} onPointerUp={() => saveDraft()} onKeyUp={() => saveDraft()} />
+          </label>
+          {site && <NumberField label="Putar" unit="°" digits={1} min={0} max={360} value={site.rotationDeg || 0} onCommit={(v) => setSiteAndSave({ ...site, rotationDeg: v % 360 })} />}
+          <button type="button" className="s2-link" onClick={() => { setBackgroundImage(""); saveDraft(segments, obstacles, walkways, site, ""); }}>Hapus citra</button>
+        </>}
+      </Section>
+    </>
+  );
   return (
-    <section className="pv-studio-wrap">
-      {/* ─── TOP APP BAR / HEADER & STATS ─── */}
-      <div className="pv-studio-topbar">
-        <div className="pv-studio-title-area">
-          <div className="pv-studio-tag">
-            <span className="dot" />
-            <span>PV LAYOUT 2D STUDIO</span>
-          </div>
-          <h1 className="pv-studio-project-name">
-            {projectName ? `Project: ${projectName}` : "Project: Proyek PLTS"}
-          </h1>
-        </div>
-
-        {/* 4 Key Stat Badges */}
-        <div className="pv-studio-kpis">
-          <div className="pv-kpi-badge">
-            <div className="icon-wrap"><Grid2X2 size={16} /></div>
-            <div className="kpi-info">
-              <span className="kpi-label">Total Modul</span>
-              <strong className="kpi-val">{totalModul} modul</strong>
-            </div>
-          </div>
-
-          <div className="pv-kpi-badge">
-            <div className="icon-wrap"><Zap size={16} /></div>
-            <div className="kpi-info">
-              <span className="kpi-label">Kapasitas DC</span>
-              <strong className="kpi-val" style={{ color: "var(--green, #b8f36b)" }}>
-                {totalCapacityKwp.toFixed(2)} kWp
-              </strong>
-            </div>
-          </div>
-
-          <div className="pv-kpi-badge">
-            <div className="icon-wrap"><Maximize2 size={16} /></div>
-            <div className="kpi-info">
-              <span className="kpi-label">Luas Modul</span>
-              <strong className="kpi-val" style={{ color: "#38bdf8" }}>
-                {totalModuleArea.toFixed(2)} m²
-              </strong>
-            </div>
-          </div>
-
-          <div className="pv-kpi-badge">
-            <div className="icon-wrap"><Activity size={16} /></div>
-            <div className="kpi-info">
-              <span className="kpi-label">Utilisasi Area</span>
-              <strong className="kpi-val" style={{ color: areaUtilizationPct > 70 ? "#10b981" : "#f59e0b" }}>
-                {areaUtilizationPct.toFixed(1)} %
-              </strong>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── 5-STEP WORKFLOW RIBBON ─── */}
-      <nav className="pv-step-ribbon">
-        <button
-          type="button"
-          className={`pv-step-btn ${activeStep === 1 ? "is-active" : ""}`}
-          onClick={() => {
-            setActiveStep(1);
-            setIsMapsModalOpen(true);
-          }}
-        >
-          <span className="pv-step-num">1</span>
-          <MapPin size={14} />
-          <span>Site (GIS)</span>
-        </button>
-
-        <button
-          type="button"
-          className={`pv-step-btn ${activeStep === 2 ? "is-active" : ""}`}
-          onClick={() => setActiveStep(2)}
-        >
-          <span className="pv-step-num">2</span>
-          <Grid2X2 size={14} />
-          <span>Mechanical</span>
-        </button>
-
-        <button
-          type="button"
-          className={`pv-step-btn ${activeStep === 3 ? "is-active" : ""}`}
-          onClick={() => {
-            setActiveStep(3);
-            setToolMode("keepout");
-            setNotice(isId ? "Mode Rintangan / Keepout aktif. Klik kanvas untuk menandai rintangan." : "Keepout mode active.");
-          }}
-        >
-          <span className="pv-step-num">3</span>
-          <Ban size={14} />
-          <span>Keepouts</span>
-        </button>
-
-        <button
-          type="button"
-          className={`pv-step-btn ${activeStep === 4 ? "is-active" : ""}`}
-          onClick={() => {
-            setActiveStep(4);
-            setNotice(isId ? "Electrical Stringing: 16-18 modul/string terkonfigurasi otomatis." : "Electrical stringing view.");
-          }}
-        >
-          <span className="pv-step-num">4</span>
-          <Share2 size={14} />
-          <span>Electrical</span>
-        </button>
-
-        <button
-          type="button"
-          className={`pv-step-btn ${activeStep === 5 ? "is-active" : ""}`}
-          onClick={() => {
-            setActiveStep(5);
-            setNotice(isId ? "Pengaturan Lanjutan: Koefisien Shading, Derating, & LCOE." : "Advanced settings.");
-          }}
-        >
-          <span className="pv-step-num">5</span>
-          <Sliders size={14} />
-          <span>Advanced</span>
-        </button>
-
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
-          {readUi() === "v1" && <PeerAvatars session={session} where={() => "proyek ini"} />}
-          {isSyncing ? (
-            <span style={{ fontSize: 11, color: "#94a3b8", display: "flex", alignItems: "center", gap: 5 }}>
-              <RotateCw size={12} className="animate-spin" />
-              Sinkronisasi Cloud...
-            </span>
-          ) : cloudSynced ? (
-            <span
-              style={{
-                fontSize: 10,
-                color: "#6ee7b7",
-                background: "#064e3b44",
-                border: "1px solid #05966955",
-                padding: "3px 8px",
-                borderRadius: 4,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                fontWeight: 700,
-              }}
-              title="Tersinkronisasi dengan Cloud Server Sonus (Semua anggota tim dapat melihat hasil ini)"
-            >
-              <Globe size={11} />
-              Cloud Synced
-            </span>
-          ) : null}
-          {lastSavedTime && (
-            <span style={{ fontSize: 11, color: "var(--green, #b8f36b)", display: "flex", alignItems: "center", gap: 4, fontWeight: 700 }}>
-              <Check size={13} />
-              Tersimpan {lastSavedTime}
-            </span>
-          )}
-          <button
-            type="button"
-            className="primary-button"
-            onClick={handleManualSave}
-            disabled={isSaving}
-            style={{
-              padding: "5px 14px",
-              fontSize: 11,
-              fontWeight: 800,
-              background: "var(--green, #b8f36b)",
-              color: "#09140c",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              borderRadius: 6,
-              cursor: "pointer",
-              boxShadow: "0 2px 8px rgba(184, 243, 107, 0.25)",
-            }}
-            title="Simpan desain ke Cloud Server Sonus & Komputer (Ctrl+S)"
-          >
-            <Save size={13} />
-            {isSaving ? "Menyimpan..." : "Simpan Desain"}
-          </button>
-        </div>
-      </nav>
-
-      {/* ─── 3-COLUMN STUDIO WORKSPACE (COLLAPSIBLE SIDEBARS) ─── */}
-      <div
-        className="pv-studio-grid"
-        style={{
-          gridTemplateColumns:
-            leftPanelOpen && rightPanelOpen
-              ? "300px minmax(0, 1fr) 268px"
-              : leftPanelOpen && !rightPanelOpen
-                ? "300px minmax(0, 1fr)"
-                : !leftPanelOpen && rightPanelOpen
-                  ? "minmax(0, 1fr) 268px"
-                  : "minmax(0, 1fr)",
-        }}
-      >
-        {/* ════ LEFT COLUMN: CONTEXTUAL INSPECTOR ════ */}
-        {leftPanelOpen && (
-        <aside className="panel" style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
-          {activeStep === 3 ? (
-            keepoutPane
-          ) : activeStep === 4 ? (
-            wiringPane
-          ) : (
+    <>
+      <LayoutFrame
+        session={session}
+        segments={starter ? [] : segments}
+        keepouts={keepoutViews}
+        activeSegment={activeSegment?.id ?? null}
+        activeKeepout={selectedKeepout}
+        areaM2={totalRoofArea}
+        coords={site?.coordinates ? `${site.coordinates.lat.toFixed(4)}, ${site.coordinates.lng.toFixed(4)}` : null}
+        tool={toolMode}
+        pane={pane}
+        layers={layers as unknown as Record<string, boolean>}
+        zoom={zoom}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        hasImage={!!backgroundImage}
+        notice={notice}
+        canvas={canvas}
+        picked={selectedIds.size}
+        onDeletePicked={deleteSelected}
+        onOmitPicked={() => omitPicked()}
+        onUnpick={() => setSelectedIds(new Set())}
+        side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <><WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
+          onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /><PlanEquipmentPanel doc={sharedDoc} solution={electricalSolution} session={session} /></> : pane === "kit" ? (
           <>
-          {/* Top Tab Bar: [ Field Segment ] [ PV Module ] */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, background: "#0b120d", padding: 3, borderRadius: 8, border: "1px solid #1a2a1f" }}>
-            <button
-              type="button"
-              style={{
-                background: activeLeftTab === "segment" ? "var(--green, #b8f36b)" : "transparent",
-                color: activeLeftTab === "segment" ? "#0a130c" : "#8da092",
-                fontWeight: activeLeftTab === "segment" ? 800 : 600,
-                border: "none",
-                borderRadius: 6,
-                padding: "7px 10px",
-                fontSize: 11.5,
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-              onClick={() => setActiveLeftTab("segment")}
-            >
-              Field Segment
-            </button>
-            <button
-              type="button"
-              style={{
-                background: activeLeftTab === "module" ? "var(--green, #b8f36b)" : "transparent",
-                color: activeLeftTab === "module" ? "#0a130c" : "#8da092",
-                fontWeight: activeLeftTab === "module" ? 800 : 600,
-                border: "none",
-                borderRadius: 6,
-                padding: "7px 10px",
-                fontSize: 11.5,
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-              onClick={() => setActiveLeftTab("module")}
-            >
-              PV Module
-            </button>
-          </div>
-
-          {activeLeftTab === "segment" ? (
-            <>
-              {/* Field Segments List Header & Add Button */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: "#edf5ef" }}>
-                  Field Segments ({segments.length})
-                </span>
-                <button
-                  type="button"
-                  style={{
-                    background: "rgba(184, 243, 107, 0.15)",
-                    border: "1px solid var(--green, #b8f36b)",
-                    color: "var(--green, #b8f36b)",
-                    borderRadius: 6,
-                    padding: "4px 10px",
-                    fontSize: 11,
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                  }}
-                  onClick={handleAddSegment}
-                >
-                  <Plus size={13} /> Add Segment
-                </button>
-              </div>
-
-              {/* Segment Cards */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 240, overflowY: "auto" }}>
-                {segments.map(seg => {
-                  const isActive = seg.id === activeSegment?.id;
-                  const kwp = ((seg.panels.length * (seg.moduleWatts || 580)) / 1000).toFixed(2);
-                  const segXs = (seg.polygon || []).map(pt => pt.x);
-                  const segYs = (seg.polygon || []).map(pt => pt.y);
-                  const segWm = segXs.length >= 2 ? ((Math.max(...segXs) - Math.min(...segXs)) / 1000).toFixed(1) : "0.0";
-                  const segHm = segYs.length >= 2 ? ((Math.max(...segYs) - Math.min(...segYs)) / 1000).toFixed(1) : "0.0";
-                  return (
-                    <div
-                      key={seg.id}
-                      className={`pv-segment-card ${isActive ? "is-active" : ""}`}
-                      onClick={() => setActiveSegmentId(seg.id)}
-                    >
-                      <div className="pv-segment-info">
-                        <div className="pv-segment-color-tag" style={{ background: seg.color }} />
-                        <div>
-                          <div style={{ fontSize: 12.5, fontWeight: 800, color: "#edf5ef" }}>{seg.name}</div>
-                          <div style={{ fontSize: 10, color: "#8ca293", marginTop: 2 }}>
-                            {segWm}×{segHm} m · {seg.panels.length} modul · {kwp} kWp
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="pv-segment-actions" onClick={e => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="pv-icon-btn"
-                          title={seg.visible ? "Sembunyikan Segmen" : "Tampilkan Segmen"}
-                          onClick={() => handleToggleSegmentVisibility(seg.id)}
-                        >
-                          {seg.visible ? <Eye size={13} /> : <EyeOff size={13} style={{ color: "#ef4444" }} />}
-                        </button>
-                        <button
-                          type="button"
-                          className="pv-icon-btn"
-                          title="Hapus Segmen"
-                          onClick={() => handleDeleteSegment(seg.id)}
-                        >
-                          <Trash2 size={13} style={{ color: "#f87171" }} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Selected Segment Parameters */}
-              {activeSegment && (
-                <div style={{ background: "#0e1611", border: "1.5px solid #233728", borderRadius: 8, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, color: "var(--green, #b8f36b)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span>Pengaturan Segment ({activeSegment.name})</span>
-                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: activeSegment.color }} />
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Nama Segment</label>
-                    <input
-                      type="text"
-                      value={activeSegment.name}
-                      onChange={e => handleUpdateActiveSegment("name", e.target.value)}
-                      style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "6px 9px", color: "#edf5ef", fontSize: 11 }}
-                    />
-                  </div>
-
-                  {/* Orientation Toggle: Portrait vs Landscape */}
-                  <div>
-                    <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Orientasi Modul</label>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                      <button
-                        type="button"
-                        style={{
-                          background: activeSegment.orientation === "portrait" ? "var(--green, #b8f36b)" : "#131f16",
-                          color: activeSegment.orientation === "portrait" ? "#071109" : "#8ea394",
-                          fontWeight: 700,
-                          border: "1px solid #2a4531",
-                          borderRadius: 6,
-                          padding: "6px",
-                          fontSize: 11,
-                          cursor: "pointer",
-                        }}
-                        onClick={() => handleUpdateActiveSegment("orientation", "portrait")}
-                      >
-                        Portrait
-                      </button>
-                      <button
-                        type="button"
-                        style={{
-                          background: activeSegment.orientation === "landscape" ? "var(--green, #b8f36b)" : "#131f16",
-                          color: activeSegment.orientation === "landscape" ? "#071109" : "#8ea394",
-                          fontWeight: 700,
-                          border: "1px solid #2a4531",
-                          borderRadius: 6,
-                          padding: "6px",
-                          fontSize: 11,
-                          cursor: "pointer",
-                        }}
-                        onClick={() => handleUpdateActiveSegment("orientation", "landscape")}
-                      >
-                        Landscape
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Tilt & Azimuth */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <div>
-                      <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Tilt (°)</label>
-                      <input
-                        type="number"
-                        value={activeSegment.tilt}
-                        onChange={e => handleUpdateActiveSegment("tilt", Number(e.target.value))}
-                        style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Azimuth (°)</label>
-                      <input
-                        type="number"
-                        value={activeSegment.azimuth}
-                        onChange={e => handleUpdateActiveSegment("azimuth", Number(e.target.value))}
-                        style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Spacing & Setback */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <div>
-                      <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Jarak antar modul (m)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={(activeSegment.gap / 1000).toFixed(2)}
-                        onChange={e => handleUpdateActiveSegment("gap", Math.round(Number(e.target.value) * 1000))}
-                        style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Setback tepi (m)</label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        value={(activeSegment.setback / 1000).toFixed(2)}
-                        onChange={e => handleUpdateActiveSegment("setback", Math.round(Number(e.target.value) * 1000))}
-                        style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Dimensi & Posisi Box Area Segmen (m) */}
-                  <div style={{ borderTop: "1px solid #1f3325", paddingTop: 8, marginTop: 2 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                      <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--green, #b8f36b)" }}>
-                        Dimensi &amp; Posisi Box Area (m)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const padM = Number(site?.cropPaddingM ?? 5);
-                          const gisW = Number(site?.boxes?.[0]?.widthM) || Math.max(5, settings.areaWidth / 1000 - padM * 2);
-                          const gisH = Number(site?.boxes?.[0]?.heightM) || Math.max(5, settings.areaHeight / 1000 - padM * 2);
-                          const ox = Math.max(0, (settings.areaWidth / 1000 - gisW) / 2);
-                          const oy = Math.max(0, (settings.areaHeight / 1000 - gisH) / 2);
-                          handleUpdateSegmentGeometry(ox, oy, gisW, gisH);
-                          setNotice(isId ? `✅ Ukuran segmen di-fit ke area crop GIS (${gisW.toFixed(1)}m × ${gisH.toFixed(1)}m).` : `✅ Segment fitted to GIS crop (${gisW.toFixed(1)}m × ${gisH.toFixed(1)}m).`);
-                        }}
-                        style={{
-                          background: "#132619",
-                          border: "1px solid #2b5438",
-                          color: "#b8f36b",
-                          borderRadius: 4,
-                          padding: "2px 6px",
-                          fontSize: 9.5,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                        title="Samakan P × L segmen dengan ukuran area crop dari Site (GIS)"
-                      >
-                        Fit Crop GIS
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 9.5, color: "#8aa092", background: "#0b130e", border: "1px solid #1b2e21", borderRadius: 5, padding: "4px 7px", marginBottom: 6, display: "flex", justifyContent: "space-between" }}>
-                      <span>Crop GIS:</span>
-                      <strong style={{ color: "#d4e6da" }}>
-                        {(() => {
-                          const padM = Number(site?.cropPaddingM ?? 5);
-                          const gisW = Number(site?.boxes?.[0]?.widthM) || Math.max(0, settings.areaWidth / 1000 - padM * 2);
-                          const gisH = Number(site?.boxes?.[0]?.heightM) || Math.max(0, settings.areaHeight / 1000 - padM * 2);
-                          return `${gisW.toFixed(1)} × ${gisH.toFixed(1)} m (Kanvas ${(settings.areaWidth / 1000).toFixed(0)}×${(settings.areaHeight / 1000).toFixed(0)}m)`;
-                        })()}
-                      </strong>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 6 }}>
-                      <div>
-                        <label style={{ fontSize: 9.5, color: "#8aa092", display: "block", marginBottom: 2 }}>Panjang / X (m)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={(segBounds.w / 1000).toFixed(1)}
-                          onChange={e => handleUpdateSegmentGeometry(segBounds.x / 1000, segBounds.y / 1000, Number(e.target.value), segBounds.h / 1000)}
-                          style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "4px 7px", color: "#edf5ef", fontSize: 11 }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: 9.5, color: "#8aa092", display: "block", marginBottom: 2 }}>Lebar / Y (m)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={(segBounds.h / 1000).toFixed(1)}
-                          onChange={e => handleUpdateSegmentGeometry(segBounds.x / 1000, segBounds.y / 1000, segBounds.w / 1000, Number(e.target.value))}
-                          style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "4px 7px", color: "#edf5ef", fontSize: 11 }}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <div>
-                        <label style={{ fontSize: 9.5, color: "#8aa092", display: "block", marginBottom: 2 }}>Posisi X (m)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={(segBounds.x / 1000).toFixed(1)}
-                          onChange={e => handleUpdateSegmentGeometry(Number(e.target.value), segBounds.y / 1000, segBounds.w / 1000, segBounds.h / 1000)}
-                          style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "4px 7px", color: "#edf5ef", fontSize: 11 }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: 9.5, color: "#8aa092", display: "block", marginBottom: 2 }}>Posisi Y (m)</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={(segBounds.y / 1000).toFixed(1)}
-                          onChange={e => handleUpdateSegmentGeometry(segBounds.x / 1000, Number(e.target.value), segBounds.w / 1000, segBounds.h / 1000)}
-                          style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "4px 7px", color: "#edf5ef", fontSize: 11 }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
-                    <button
-                      type="button"
-                      style={{
-                        background: "var(--green, #b8f36b)",
-                        color: "#0a150d",
-                        border: "none",
-                        borderRadius: 7,
-                        padding: "9px 12px",
-                        fontSize: 12,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 6,
-                        boxShadow: "0 2px 10px rgba(184, 243, 107, 0.3)",
-                      }}
-                      onClick={() => handleGenerateSegmentPanels(activeSegment.id)}
-                    >
-                      <Zap size={14} /> Generate Panel ({activeSegment.name})
-                    </button>
-
-                    <button
-                      type="button"
-                      style={{
-                        background: "transparent",
-                        color: "#f87171",
-                        border: "1px solid #4a2222",
-                        borderRadius: 6,
-                        padding: "6px 10px",
-                        fontSize: 11,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 5,
-                      }}
-                      onClick={() => handleClearSegmentPanels(activeSegment.id)}
-                    >
-                      <Trash2 size={13} /> Hapus Panel Segment
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            /* Tab 2: PV Module Specifications */
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: "#edf5ef" }}>Katalog Modul Surya</span>
-              </div>
-              <div>
-                <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 4 }}>Pilih Model Presets</label>
-                <select
-                  value={activeSegment?.moduleId || settings.moduleId || ""}
-                  style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "7px 9px", color: "#edf5ef", fontSize: 11 }}
-                  onChange={e => handleSelectModulePreset(e.target.value)}
-                >
-                  <option value="" disabled>— Pilih Modul PV —</option>
-                  {AUTHENTIC_PV_MODULES.filter(m => m.widthMm !== undefined && m.heightMm !== undefined).map(m => (
-                    <option key={m.id} value={m.id}>
-                      {`${m.manufacturer} ${m.model} (${m.powerWp}W · ${m.heightMm}×${m.widthMm} mm)`}
-                    </option>
-                  ))}
-                </select>
-                {AUTHENTIC_PV_MODULES.some(m => m.widthMm === undefined || m.heightMm === undefined) && (
-                  <div style={{ fontSize: 10, color: "#f59e0b", marginTop: 4 }}>
-                    {AUTHENTIC_PV_MODULES.filter(m => m.widthMm === undefined || m.heightMm === undefined).length} modul katalog tidak ditampilkan: dimensi tidak ada di datasheet — lengkapi di Katalog Komponen.
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div>
-                  <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Panjang (mm)</label>
-                  <input
-                    type="number"
-                    value={activeSegment?.moduleWidth || 2382}
-                    onChange={e => handleUpdateActiveSegment("moduleWidth", Number(e.target.value))}
-                    style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Lebar (mm)</label>
-                  <input
-                    type="number"
-                    value={activeSegment?.moduleHeight || 1134}
-                    onChange={e => handleUpdateActiveSegment("moduleHeight", Number(e.target.value))}
-                    style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ fontSize: 10, color: "#8aa092", display: "block", marginBottom: 3 }}>Daya Nominal (Wp)</label>
-                <input
-                  type="number"
-                  value={activeSegment?.moduleWatts || 620}
-                  onChange={e => handleUpdateActiveSegment("moduleWatts", Number(e.target.value))}
-                  style={{ width: "100%", background: "#080d09", border: "1px solid #1f3325", borderRadius: 6, padding: "5px 8px", color: "#edf5ef", fontSize: 11 }}
-                />
-              </div>
-
-              {/* Apply to All Segments Button */}
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ width: "100%", fontSize: 11, padding: "8px 10px", background: "#132719", border: "1px solid #23472d", color: "#b8f36b", fontWeight: 700, borderRadius: 6 }}
-                onClick={() => {
-                  const targetW = activeSegment?.moduleWidth || 2382;
-                  const targetH = activeSegment?.moduleHeight || 1134;
-                  const targetWatts = activeSegment?.moduleWatts || 620;
-                  setSegments(prev => prev.map(s => ({
-                    ...s,
-                    moduleWidth: targetW,
-                    moduleHeight: targetH,
-                    moduleWatts: targetWatts,
-                  })));
-                  setNotice(isId ? `✅ Modul ${targetWatts} Wp diterapkan ke semua ${segments.length} segmen!` : `✅ Module ${targetWatts} Wp applied to all ${segments.length} segments!`);
-                  setTimeout(() => setNotice(""), 4000);
-                }}
-              >
-                🚀 Terapkan Spesifikasi ke Semua Segmen ({segments.length})
-              </button>
-
-              <div style={{ background: "#111a14", border: "1px solid #1f3024", borderRadius: 6, padding: "10px", fontSize: 11, color: "#8ca093", lineHeight: 1.4 }}>
-                💡 Spesifikasi aktif: <strong>{activeSegment?.moduleWatts || 580} Wp</strong> ({activeSegment?.moduleWidth || 2278} × {activeSegment?.moduleHeight || 1134} mm). Klik <strong>Terapkan Spesifikasi</strong> lalu <strong>Generate Panel</strong> untuk memperbarui susunan modul.
-              </div>
-            </div>
-          )}
-          </>
-          )}
-        </aside>
+          <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
+            onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
+            onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
+            onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} /></>
+        ) : activeSegment && (
+          <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
+          <SegmentInspector
+            key={activeSegment.id}
+            seg={activeSegment}
+            bounds={segBounds}
+            starter={starter}
+            boxy={activeSegment.polygon.length === 4 && activeSegment.polygon.every((p, i, all) => { const q = all[(i + 1) % 4]; return p.x === q.x || p.y === q.y; })}
+            onChange={(key, value) => patchSegment({ [key]: value })}
+            onPatch={patchSegment}
+            others={segments.length - 1}
+            lat={site?.coordinates?.lat ?? null}
+            ground={settings.system === "Ground-mounted"}
+            north={north}
+            shade={shade}
+            onShadeTrim={trimShade}
+            limit={shadeLimit}
+            onLimit={setShadeLimit}
+            omitted={offOf(activeSegment).length}
+            extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
+            onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}
+            onFillAll={() => fillSegments(segments)}
+            onCopy={copyToAll}
+            onFitMap={site ? fitSegmentToMap : undefined}
+            onModule={handleSelectModulePreset}
+            onSize={handleUpdateSegmentGeometry}
+            onMove={(x, y) => reshape(activeSegment, moveBy(activeSegment.polygon, x * 1000 - segBounds.x, y * 1000 - segBounds.y))}
+            onFill={() => handleGenerateSegmentPanels(activeSegment.id)}
+            onClear={() => handleClearSegmentPanels(activeSegment.id)}
+            onRemove={() => handleDeleteSegment(activeSegment.id)}
+            onToggle={() => handleToggleSegmentVisibility(activeSegment.id)}
+          /></>
         )}
-
-        {/* ════ CENTER COLUMN: CANVAS & TOOLBAR ════ */}
-        <div className="panel pv-canvas-panel" style={{ display: "flex", flexDirection: "column" }}>
-          {/* Top Canvas Toolbar (Unified Figma/CAD style) */}
-          <div className="pv-canvas-toolbar" style={{ flexWrap: "wrap", padding: "7px 10px", background: "#0a110c", borderBottom: "1.5px solid #1d2e22", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              {/* Toggle Left Inspector */}
-              <button
-                type="button"
-                onClick={() => setLeftPanelOpen(prev => !prev)}
-                title={leftPanelOpen ? "Sembunyikan Panel Kiri" : "Tampilkan Panel Kiri"}
-                style={{
-                  background: "#111a14",
-                  border: "1px solid #233527",
-                  color: leftPanelOpen ? "#b8f36b" : "#8da294",
-                  borderRadius: 6,
-                  padding: "4px 7px",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                }}
-              >
-                {leftPanelOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
-              </button>
-
-              {/* Core Navigation Tools: Select (V) & Hand/Pan (H) */}
-              <div style={{ display: "flex", background: "#111a14", padding: 2, borderRadius: 6, border: "1px solid #233527", gap: 2 }}>
-                <button
-                  type="button"
-                  title="Select Tool (V) — Klik & geser objek"
-                  onClick={() => setToolMode("select")}
-                  style={{
-                    background: toolMode === "select" ? "var(--green, #b8f36b)" : "transparent",
-                    color: toolMode === "select" ? "#0b140e" : "#8da294",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 10,
-                    fontWeight: 700,
-                  }}
-                >
-                  <MousePointer2 size={13} />
-                </button>
-
-                <button
-                  type="button"
-                  title="Hand / Pan Tool (H atau tahan Space) — Geser kanvas"
-                  onClick={() => setToolMode("pan")}
-                  style={{
-                    background: toolMode === "pan" ? "var(--green, #b8f36b)" : "transparent",
-                    color: toolMode === "pan" ? "#0b140e" : "#8da294",
-                    border: "none",
-                    borderRadius: 4,
-                    padding: "4px 8px",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 10,
-                    fontWeight: 700,
-                  }}
-                >
-                  <Hand size={13} />
-                </button>
-
-                {/* Contextual Mechanical Drawing Tools (Step 2) */}
-                {activeStep === 2 && (
-                  <>
-                    <span style={{ width: 1, background: "#233527", margin: "2px 2px" }} />
-                    <button
-                      type="button"
-                      title="Gambar Kotak Segmen (Rectangle Atap)"
-                      onClick={() => setToolMode("rectangle")}
-                      style={{
-                        background: toolMode === "rectangle" ? "var(--green, #b8f36b)" : "transparent",
-                        color: toolMode === "rectangle" ? "#0b140e" : "#8da294",
-                        border: "none",
-                        borderRadius: 4,
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Square size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      title="Gambar Poligon Segmen (Bentuk Bebas)"
-                      onClick={() => setToolMode("polygon")}
-                      style={{
-                        background: toolMode === "polygon" ? "var(--green, #b8f36b)" : "transparent",
-                        color: toolMode === "polygon" ? "#0b140e" : "#8da294",
-                        border: "none",
-                        borderRadius: 4,
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Square size={13} style={{ transform: "rotate(45deg)" }} />
-                    </button>
-                    <button
-                      type="button"
-                      title="Auto-Generate Semua Segmen"
-                      onClick={() => {
-                        const next = segments.map(seg => ({
-                          ...seg,
-                          panels: generatePanelsForSegment(seg, obstacles, walkways),
-                        }));
-                        setSegments(next);
-                        pushHistory(next, obstacles, walkways);
-                        saveDraft(next);
-                        setNotice("⚡ Seluruh segmen berhasil di-generate secara otomatis!");
-                      }}
-                      style={{
-                        background: "transparent",
-                        color: "var(--green, #b8f36b)",
-                        border: "none",
-                        borderRadius: 4,
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      <WandSparkles size={13} />
-                    </button>
-                  </>
-                )}
-
-                {/* Contextual Keepout / Walkway Tools (Step 3) */}
-                {activeStep === 3 && (
-                  <>
-                    <span style={{ width: 1, background: "#233527", margin: "2px 2px" }} />
-                    <button
-                      type="button"
-                      title="Gambar Keepout / Obstacle (Skylight, Chiller, Pohon)"
-                      onClick={() => setToolMode("keepout")}
-                      style={{
-                        background: toolMode === "keepout" ? "#ef4444" : "transparent",
-                        color: toolMode === "keepout" ? "#ffffff" : "#8da294",
-                        border: "none",
-                        borderRadius: 4,
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Ban size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      title="Gambar Walkway (Jalur Inspeksi / Maintenance)"
-                      onClick={() => setToolMode("walkway")}
-                      style={{
-                        background: toolMode === "walkway" ? "#ea580c" : "transparent",
-                        color: toolMode === "walkway" ? "#ffffff" : "#8da294",
-                        border: "none",
-                        borderRadius: 4,
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Table size={13} />
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {/* Zoom Controls */}
-              <div style={{ display: "flex", alignItems: "center", gap: 3, background: "#111a14", padding: "2px 4px", borderRadius: 6, border: "1px solid #233527" }}>
-                <button
-                  type="button"
-                  onClick={() => setZoom(prev => Math.max(0.4, Number((prev - 0.15).toFixed(2))))}
-                  style={{ background: "transparent", border: "none", color: "#a5b8ad", padding: 3, cursor: "pointer" }}
-                  title="Zoom Out"
-                >
-                  <ZoomOut size={13} />
-                </button>
-                <span style={{ fontSize: 10, fontFamily: "monospace", color: "#edf5ef", minWidth: 38, textAlign: "center" }}>
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom(prev => Math.min(3.5, Number((prev + 0.15).toFixed(2))))}
-                  style={{ background: "transparent", border: "none", color: "#a5b8ad", padding: 3, cursor: "pointer" }}
-                  title="Zoom In"
-                >
-                  <ZoomIn size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-                  style={{ background: "transparent", border: "none", color: "#8da294", padding: 3, cursor: "pointer", borderLeft: "1px solid #233527", marginLeft: 2 }}
-                  title="Fit to Screen"
-                >
-                  <Maximize2 size={12} />
-                </button>
-              </div>
-
-              {/* Undo / Redo */}
-              <div style={{ display: "flex", alignItems: "center", gap: 3, borderLeft: "1px solid #233527", paddingLeft: 6 }}>
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={historyIndex <= 0}
-                  style={{ background: "transparent", border: "none", color: historyIndex > 0 ? "#edf5ef" : "#445548", cursor: historyIndex > 0 ? "pointer" : "default", padding: 3 }}
-                  title="Undo (Ctrl+Z)"
-                >
-                  <Undo2 size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={historyIndex >= history.length - 1}
-                  style={{ background: "transparent", border: "none", color: historyIndex < history.length - 1 ? "#edf5ef" : "#445548", cursor: historyIndex < history.length - 1 ? "pointer" : "default", padding: 3 }}
-                  title="Redo (Ctrl+Y)"
-                >
-                  <Redo2 size={13} />
-                </button>
-              </div>
-            </div>
-
-            {/* GPS Coordinates Pill (+ Map / SLD Switcher on Electrical step) */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {activeStep === 4 && (
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 2, background: "#0e1711", border: "1px solid #243b2c", borderRadius: 6, padding: 2 }}>
-                  <button
-                    type="button"
-                    onClick={() => setElectricalViewMode("map")}
-                    style={{
-                      background: electricalViewMode === "map" ? "var(--green, #b8f36b)" : "transparent",
-                      color: electricalViewMode === "map" ? "#09120c" : "#9db3a5",
-                      border: "none",
-                      borderRadius: 4,
-                      padding: "3px 8px",
-                      fontSize: 10,
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setElectricalViewMode("sld")}
-                    style={{
-                      background: electricalViewMode === "sld" ? "var(--green, #b8f36b)" : "transparent",
-                      color: electricalViewMode === "sld" ? "#09120c" : "#9db3a5",
-                      border: "none",
-                      borderRadius: 4,
-                      padding: "3px 8px",
-                      fontSize: 10,
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    SLD
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadPreliminarySldDxf(electricalSolution, projectName || "Proyek PLTS")}
-                    style={{
-                      background: "transparent",
-                      color: "#b8f36b",
-                      border: "none",
-                      borderLeft: "1px solid #243b2c",
-                      padding: "3px 8px",
-                      fontSize: 10,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Export DXF
-                  </button>
-                </div>
-              )}
-              <div style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: "#142419",
-                border: "1px solid #2b4733",
-                padding: "3px 9px",
-                borderRadius: 20,
-                fontSize: 10,
-                color: "var(--green, #b8f36b)",
-                fontFamily: "monospace",
-                fontWeight: 700,
-              }}>
-                <MapPin size={11} />
-                <span>
-                  Koordinat (
-                  {site?.coordinates ? site.coordinates.lat.toFixed(4) : "—"},{" "}
-                  {site?.coordinates ? site.coordinates.lng.toFixed(4) : "—"}
-                  )
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRightPanelOpen(prev => !prev)}
-                title={rightPanelOpen ? "Sembunyikan Panel Layers" : "Tampilkan Panel Layers"}
-                style={{
-                  background: "#111a14",
-                  border: "1px solid #233527",
-                  color: rightPanelOpen ? "#b8f36b" : "#8da294",
-                  borderRadius: 6,
-                  padding: "4px 7px",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                }}
-              >
-                {rightPanelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-              </button>
-            </div>
-          </div>
-
-          {/* SVG Canvas Viewport (or Preliminary SLD Viewer when in Electrical SLD mode) */}
-          {activeStep === 4 && electricalViewMode === "sld" ? (
-            <div style={{ flex: 1, minHeight: 480, overflow: "auto", background: "#f8fafc" }}>
-              <PreliminarySLD
-                solution={electricalSolution}
-                projectName={projectName || "Proyek PLTS"}
-              />
-            </div>
-          ) : (
-          canvas
-          )}
-
-          {/* Canvas Footer Bar */}
-          <div className="pv-canvas-footer" style={{ background: "#0a110c", borderTop: "1.5px solid #1c2b20" }}>
-            <span>
-              <i className="pv-legend-dot" /> {totalModul} modules ({totalCapacityKwp.toFixed(2)} kWp) across {segments.length} segments
-            </span>
-            <span>
-              {isId ? "Klik segmen untuk edit · Seret untuk geser kanvas · Shift + Scroll untuk zoom kanvas" : "Click segment to edit · Drag to pan · Scroll to zoom"}
-            </span>
-          </div>
-          {notice && <div className="pv-notice">{notice}</div>}
-          {activeStep === 4 && (
-            enginePane
-          )}
-          {activeStep === 5 && (
-            advancedPane
-          )}
-        </div>
-
-        {/* ════ RIGHT COLUMN: LAYERS & DESIGN SUMMARY (COLLAPSIBLE) ════ */}
-        {rightPanelOpen && (
-        <aside style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Card 1: Layers Controller */}
-          <div className="panel" style={{ padding: "14px 16px" }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: "#edf5ef", display: "flex", alignItems: "center", gap: 7, marginBottom: 12 }}>
-              <Layers size={16} style={{ color: "var(--green, #b8f36b)" }} />
-              <span>Layers</span>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, siteBoundary: !prev.siteBoundary }))}>
-                <label>
-                  <input type="checkbox" checked={layers.siteBoundary} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#22c55e" }} />
-                  <span>Boundary Site</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, fieldSegments: !prev.fieldSegments }))}>
-                <label>
-                  <input type="checkbox" checked={layers.fieldSegments} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#8b5cf6" }} />
-                  <span>Field Segments</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, pvModules: !prev.pvModules }))}>
-                <label>
-                  <input type="checkbox" checked={layers.pvModules} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#3b82f6" }} />
-                  <span>PV Modules</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, keepouts: !prev.keepouts }))}>
-                <label>
-                  <input type="checkbox" checked={layers.keepouts} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#ef4444" }} />
-                  <span>Keepouts / Obstacle</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, walkway: !prev.walkway }))}>
-                <label>
-                  <input type="checkbox" checked={layers.walkway} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#f97316" }} />
-                  <span>Walkway</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, roofBuilding: !prev.roofBuilding }))}>
-                <label>
-                  <input type="checkbox" checked={layers.roofBuilding} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#64748b" }} />
-                  <span>Roof / Building</span>
-                </label>
-              </div>
-
-              <div className="pv-layer-row" onClick={() => setLayers(prev => ({ ...prev, satellite: !prev.satellite }))}>
-                <label>
-                  <input type="checkbox" checked={layers.satellite} onChange={() => {}} />
-                  <span className="pv-layer-dot" style={{ background: "#06b6d4" }} />
-                  <span>Citra Satelit</span>
-                </label>
-              </div>
-            </div>
-
-            {/* Satellite Background Upload / Remove */}
-            <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid #1a2a1f", display: "flex", flexDirection: "column", gap: 8 }}>
-              <input ref={imageInputRef} type="file" accept="image/*" style={{ display: "none" }} onChange={e => { handleBackgroundUpload(e.target.files?.[0]); e.currentTarget.value = ""; }} />
-              <button
-                type="button"
-                className="secondary-button"
-                style={{ width: "100%", fontSize: 11, padding: "7px 10px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-                onClick={() => imageInputRef.current?.click()}
-              >
-                <ImagePlus size={14} /> {isId ? "Unggah Screenshot Atap" : "Upload Satellite Image"}
-              </button>
-
-              {backgroundImage && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <label style={{ fontSize: 10, color: "#8da294", flex: 1 }}>
-                      Opacity: {Math.round(backgroundOpacity * 100)}%
-                      <input
-                        type="range"
-                        min="0.1"
-                        max="1"
-                        step="0.05"
-                        value={backgroundOpacity}
-                        onChange={e => {
-                          const val = Number(e.target.value);
-                          setBackgroundOpacity(val);
-                          saveDraft(segments, obstacles, walkways, site, backgroundImage, val);
-                        }}
-                        style={{ width: "100%", marginTop: 2, accentColor: "var(--green, #b8f36b)" }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="pv-icon-btn"
-                      title="Hapus Citra"
-                      onClick={() => {
-                        setBackgroundImage("");
-                        saveDraft(segments, obstacles, walkways, site, "");
-                      }}
-                    >
-                      <X size={14} style={{ color: "#ef4444" }} />
-                    </button>
-                  </div>
-
-                  {/* Fine-tune Satellite Map Rotation Live */}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "#0c140f", padding: "4px 8px", borderRadius: 5, border: "1px solid #1f3022" }}>
-                    <span style={{ fontSize: 10, color: "#8da294" }}>Rotasi Satelit:</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                      <button
-                        type="button"
-                        aria-label="Putar satelit -1 derajat"
-                        onClick={() => {
-                          const cur = site?.rotationDeg || 0;
-                          const nextSite = site ? { ...site, rotationDeg: (cur - 1 + 360) % 360 } : null;
-                          setSite(nextSite);
-                          saveDraft(segments, obstacles, walkways, nextSite);
-                        }}
-                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10.5, padding: "2px 6px", borderRadius: 4, cursor: "pointer" }}
-                        title="Putar -1°"
-                      >
-                        -1°
-                      </button>
-                      <input
-                        type="number"
-                        className="no-spinner"
-                        aria-label="Rotasi satelit dalam derajat"
-                        min="0"
-                        max="360"
-                        value={site?.rotationDeg || 0}
-                        onChange={e => {
-                          const deg = Number(e.target.value);
-                          const nextSite = site ? { ...site, rotationDeg: deg } : null;
-                          setSite(nextSite);
-                          saveDraft(segments, obstacles, walkways, nextSite);
-                        }}
-                        style={{ width: 52, background: "#162319", border: "1px solid #2b4432", color: "var(--green, #b8f36b)", fontSize: 11.5, fontWeight: 700, textAlign: "center", padding: "2px 4px", borderRadius: 4 }}
-                      />
-                      <span style={{ fontSize: 10.5, color: "var(--green, #b8f36b)", fontWeight: 700 }}>°</span>
-                      <button
-                        type="button"
-                        aria-label="Putar satelit +1 derajat"
-                        onClick={() => {
-                          const cur = site?.rotationDeg || 0;
-                          const nextSite = site ? { ...site, rotationDeg: (cur + 1) % 360 } : null;
-                          setSite(nextSite);
-                          saveDraft(segments, obstacles, walkways, nextSite);
-                        }}
-                        style={{ background: "#162319", border: "1px solid #233527", color: "#edf5ef", fontSize: 10.5, padding: "2px 6px", borderRadius: 4, cursor: "pointer" }}
-                        title="Putar +1°"
-                      >
-                        +1°
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Card 2: Ringkasan Desain (Design Summary Table) */}
-          <div className="panel" style={{ padding: "14px 16px" }}>
-            <div style={{ fontSize: 13, fontWeight: 800, color: "#edf5ef", display: "flex", alignItems: "center", gap: 7, marginBottom: 12 }}>
-              <Table size={16} style={{ color: "var(--green, #b8f36b)" }} />
-              <span>Ringkasan Desain</span>
-            </div>
-
-            <div style={{ maxHeight: "280px", overflowY: "auto", overflowX: "hidden", borderBottom: "1px solid #1f3024" }}>
-              <table className="pv-summary-table" style={{ tableLayout: "fixed", width: "100%" }}>
-                <thead>
-                  <tr>
-                    <th style={{ width: "44%", textAlign: "left" }}>Segment</th>
-                    <th style={{ width: "16%", textAlign: "right" }} title="Jumlah Modul">Modul</th>
-                    <th style={{ width: "22%", textAlign: "right" }} title="Kapasitas (kWp)">kWp</th>
-                    <th style={{ width: "18%", textAlign: "right" }} title="Luas Modul (m²)">m²</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {segments.map(seg => {
-                    const kwp = ((seg.panels.length * (seg.moduleWatts || 580)) / 1000).toFixed(2);
-                    const areaM2 = (seg.panels.length * ((seg.moduleWidth || 2278) * (seg.moduleHeight || 1134)) / 1e6).toFixed(1);
-                    const cleanName = seg.name.replace(/Segment\s+/i, "Seg ").split("·")[0].trim();
-                    return (
-                      <tr key={seg.id}>
-                        <td
-                          style={{
-                            maxWidth: 0,
-                            overflow: "hidden",
-                            whiteSpace: "normal",
-                            wordBreak: "break-word",
-                            lineHeight: 1.25,
-                            textAlign: "left",
-                            paddingTop: 6,
-                            paddingBottom: 6,
-                          }}
-                          title={seg.name}
-                        >
-                          <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: seg.color, marginRight: 5, verticalAlign: "middle", flexShrink: 0 }} />
-                          <span style={{ fontWeight: 700, verticalAlign: "middle" }}>{cleanName}</span>
-                        </td>
-                        <td style={{ textAlign: "right" }}>{seg.panels.length}</td>
-                        <td style={{ textAlign: "right", color: "var(--green, #b8f36b)", fontWeight: 700 }}>{kwp}</td>
-                        <td style={{ textAlign: "right", color: "#94a3b8" }}>{areaM2}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <table className="pv-summary-table" style={{ tableLayout: "fixed", width: "100%", marginTop: 4 }}>
-              <tfoot>
-                <tr>
-                  <td style={{ width: "44%", textAlign: "left" }}>Total</td>
-                  <td style={{ width: "16%", textAlign: "right" }}>{totalModul}</td>
-                  <td style={{ width: "22%", textAlign: "right" }}>{totalCapacityKwp.toFixed(2)}</td>
-                  <td style={{ width: "18%", textAlign: "right" }}>{totalModuleArea.toFixed(1)}</td>
-                </tr>
-              </tfoot>
-            </table>
-
-            {/* Ekspor Buttons (Save is centralized in top-right header) */}
-            <div style={{ marginTop: 12 }}>
-              <button
-                type="button"
-                style={{
-                  width: "100%",
-                  background: "var(--green, #b8f36b)",
-                  color: "#08120a",
-                  border: "none",
-                  borderRadius: 7,
-                  padding: "9px 12px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 7,
-                  boxShadow: "0 2px 10px rgba(184, 243, 107, 0.3)",
-                }}
-                onClick={handleExportDxf}
-              >
-                <Download size={15} /> Ekspor CAD (DXF)
-              </button>
-
-              <button
-                type="button"
-                style={{
-                  width: "100%",
-                  marginTop: 6,
-                  background: "#121d15",
-                  color: "#edf5ef",
-                  border: "1px solid #233527",
-                  borderRadius: 6,
-                  padding: "7px 10px",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                }}
-                onClick={handleExportCsv}
-              >
-                <Download size={13} /> Ekspor CSV (BoQ)
-              </button>
-            </div>
-          </div>
-        </aside>
-        )}
-      </div>
-
-      {/* Google Maps Scanner Modal */}
+        onTool={pickTool}
+        onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}
+        group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
+        onSegment={(id, add) => { setMapFields(true); pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
+        onKeepout={(k) => { setMapFields(true); focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
+        onAdd={() => pickTool("polygon")}
+        onZoom={(next) => setZoom(Math.min(MAX_ZOOM, Math.max(0.4, next)))}
+        onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+        onUndo={() => { draw.cancel(); handleUndo(); }}
+        onRedo={() => { draw.cancel(); handleRedo(); }}
+        map={map}
+        onPickMap={(k) => { setMap(k); setMapFields(false); setMapCheck(null); setTrySpeed(null); }}
+        showFields={mapFields}
+        onShowFields={setMapFields}
+        mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : undefined} onOpen={() => setMapFields(false)} />
+          : shown ? <MapLine title={`${mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"}${shown.rail.length ? ", susunan rel gagal" : ""}`} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
+            : fire ? <MapLine title="Risiko kebakaran" note={`${fire.findings.filter((f) => f.level === "fail").length} dilanggar, ${fire.findings.filter((f) => f.level === "missing").length} belum ada data`} onOpen={() => setMapFields(false)} /> : null}
+        mapPanel={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />
+          : held && mapDoc ? <StrengthPanel data={held} view={shown!} check={mapCheck} onCheck={setMapCheck} design={mapDesign!} layout={mapDoc} project={mapProject} picked={selectedIds.size === 1 ? [...selectedIds][0] : null} speed={trySpeed} onSpeed={setTrySpeed} onApply={(fix) => { variantStep(fix.forth, fix.back); setNotice(`${fix.label}. Ctrl+Z untuk membatalkan.`); }} onGo={jump} onClose={() => setMap(null)} />
+            : fire && mapDoc ? <FirePanel findings={fire.findings} layout={mapDoc} session={session} onShow={(boxes) => { const xs = boxes.flatMap((b) => [b.x, b.x + b.w]), ys = boxes.flatMap((b) => [b.y, b.y + b.h]); zoomTo.current({ x: Math.min(...xs) - 3000, y: Math.min(...ys) - 3000 }, { x: Math.max(...xs) + 3000, y: Math.max(...ys) + 3000 }); }} onGo={jump} onClose={() => setMap(null)} /> : null}
+        onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
+        onMap={() => setIsMapsModalOpen(true)}
+        starter={starter}
+        onDraft={(file) => void addDraft(file)}
+        onCopy={copyPicked}
+        canCopy={!!selectedKeepout || !starter}
+        overlay={<>{!sunMap && roof.broken.length > 0 && activeStep !== 6 && toolMode === "select" && selectedIds.size === 0 && <button type="button" className="s2-rule-chip" title={roof.broken.join(" ")} onClick={() => { setActiveStep(6); void reveal({ at: "Periksa jalur dan tepi" }); }}><TriangleAlert size={14} aria-hidden="true" />{roof.broken.length > 1 ? `${roof.broken.length} aturan atap dilanggar` : roof.broken[0]}<b>Lihat</b></button>}<VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} /><input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+          <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
+        onDxf={handleExportDxf}
+        onDwg={() => void handleExportDwg()}
+        onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}
+        onCsv={handleExportCsv}
+      />
       {mapModal}
-    </section>
+    </>
   );
 }

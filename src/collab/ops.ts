@@ -9,6 +9,8 @@ export interface Op { p: string[]; v?: unknown; d?: true; /** The value before t
 const LISTS = new Set(["segments", "obstacles", "walkways", "overlays"]);
 /** Written as one value: their parts only make sense together. */
 const WHOLE = new Set(["site"]);
+/** Settings that are forms of many fields: two people filling different fields must both be kept. */
+const FORMS = new Set(["survey", "siteData"]);
 /** `panels` is derived from the segments by the server; the others describe the save, not the design. */
 const SKIP = new Set(["panels", "projectId", "savedAt"]);
 /** Regenerating an array changes every module; one value is then cheaper than a list of changes. */
@@ -44,6 +46,7 @@ function diffFields(path: string[], a: Doc, b: Doc, out: Op[]) {
     const p = [...path, k];
     if (b[k] === undefined) out.push({ p, d: true });
     else if (path[0] === "segments" && k === "panels") diffPanels(p, a[k], b[k], out);
+    else if (path[0] === "settings" && FORMS.has(k) && isObj(a[k]) && isObj(b[k])) diffFields(p, a[k], b[k], out);
     else out.push({ p, v: b[k] });
   }
 }

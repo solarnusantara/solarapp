@@ -10,6 +10,7 @@ import { buildSimRequest, deriveDesign } from "./design";
 import { lossesOf } from "./losses";
 import { collectWarnings } from "./warnings";
 import { inverterRows, protection } from "./electrical";
+import { divides } from "./mlpe";
 import { starterLayout } from "./quickStart";
 
 const layout = (site: object, kwp = 100) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };
@@ -99,7 +100,7 @@ describe("microinverter sheets and energy", () => {
     expect(text("EL-007")).toContain("WT1");
     expect(microCalc(d).rows.find((r) => r[0] === "Voc per input, dingin")![5]).toBe("Lolos");
     expect(buildSimRequest(d, lossesOf(l as any, null).condition, null)).toBeNull();
-    expect(collectWarnings({ design: d, energy: null, energyFailed: false, losses: lossesOf(l as any, null), shading: { state: "none" } as never }).map((w) => w.id)).toContain("micro-energy");
+    expect(collectWarnings({ design: d, energy: null, energyFailed: false, losses: lossesOf(l as any, null), shading: { state: "none" } as never }).map((w) => w.id)).toContain("mlpe-data");
   });
 });
 
@@ -174,5 +175,26 @@ describe("derived hand-over text", () => {
     const done = words(layout({ earthRods: 3, earthMm2: 50 }), "EL-003");
     expect(done).toContain("3 batang");
     expect(done).toContain("50 mm² Cu");
+  });
+});
+
+describe("optimiser string division", () => {
+  const opt2 = { mlpe: "Optimiser", optPer: 2, optInVmax: 125, optInImax: 20, optInPmax: 1300, optOutImax: 18, optStringV: 750, optMin: 8, optMax: 25, optStringPmax: 30000 };
+  const lengths = (d: ReturnType<typeof deriveDesign>) => d.solution!.stringGroups.flatMap((g) => g.slots.map((x) => x.modules));
+  it("never leaves a last string below the minimum while another division works", () => {
+    for (let kwp = 20; kwp <= 140; kwp += 7) {
+      const d = deriveDesign(layout(opt2, kwp), null), min = 15;
+      if (d.solution!.stringGroups.every((g) => (g.sides ?? []).every((c) => !c || divides(c, { min, max: 50 })))) {
+        expect({ kwp, short: lengths(d).filter((l) => l < min), loose: d.solution!.stringGroups.reduce((a, g) => a + g.remainderModules, 0) }).toEqual({ kwp, short: [], loose: 0 });
+      }
+    }
+  }, 60000);
+  it("says which counts would work when none does", () => {
+    expect(divides(14, { min: 15, max: 20 })).toBe(false);
+    expect(divides(23, { min: 15, max: 20 })).toBe(false);
+    expect(divides(30, { min: 15, max: 20 })).toBe(true);
+    const d = deriveDesign(layout(opt2, 6), null), check = d.solution!.validations.find((v) => v.id === "opt-string")!;
+    expect(check.status).toBe("fail");
+    expect(check.detail).toMatch(/Yang bisa: (\d+ atau )?15 modul/);
   });
 });

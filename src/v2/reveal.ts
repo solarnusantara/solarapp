@@ -16,9 +16,10 @@ async function seek(css: string, text: string): Promise<HTMLElement | null> {
 }
 /** Opens the panel, brings the control into view and marks it for a moment. False when it is not on the screen now. */
 export async function reveal(p: Pick<Place, "at" | "press">): Promise<boolean> {
+  window.dispatchEvent(new Event("s2-fields"));
   document.querySelectorAll(".s2-found").forEach((e) => e.classList.remove("s2-found"));
   for (const b of p.press ?? []) {
-    const e = await seek(".s2-rail button, .s2-left button, .s2-toggle button, .gb-tabs button", b);
+    const e = await seek(".s2-rail button, .s2-left button, .s2-toggle button, .gb-tabs button, .s2-section header button", b);
     if (!e) return false;
     e.click(); await wait(150);
   }

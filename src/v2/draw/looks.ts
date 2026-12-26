@@ -6,7 +6,8 @@ import type { DimMode, Obj, Pt, Tick, Unit, World } from "./model";
 type Dim = Extract<Obj, { t: "dim" }>;
 type Table = Extract<Obj, { t: "table" }>;
 
-export const textHeight = (o: { h: number; style?: string }, w: World): number => { const s = o.style ? w.drawStyles[o.style] : undefined; return s?.kind === "text" ? s.h : o.h; };
+/** Letter height on paper, mm. `u` is how many mm of roof one mm of paper takes, which only lettering sized on the roof needs. */
+export const textHeight = (o: { h: number; rh?: number; style?: string }, w: World, u: number): number => { const s = o.style ? w.drawStyles[o.style] : undefined; return s?.kind === "text" ? s.h : o.rh ? o.rh / u : o.h; };
 
 export interface DimLook { h: number; dp: number | undefined; unit: Unit; tick: Tick }
 /** What was set on the dimension itself, else its style, else millimetres without decimals and a slanted tick. */

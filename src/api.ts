@@ -1,4 +1,3 @@
-import { REAL_PROJECTS } from "./defaultProjectsData";
 import { upsertHelioCatalog } from "./pvDatabase";
 import {
   saveHelioDatasheet, uploadHelioCharacterization,
@@ -219,10 +218,7 @@ export async function fetchProjects(): Promise<Project[]> {
     }
   } catch {}
 
-  if (getCurrentUser().accountType === "external") {
-    return [];
-  }
-  return REAL_PROJECTS;
+  return [];
 }
 
 export async function saveLocalProjects(projects: Project[]) {
@@ -465,14 +461,18 @@ export type HourlySimRequest = {
   availabilityPct?: number;
   weatherYear?: number;
   /** Roof directions, simulated one by one. Shade is the part without sun, by month and hour of solar time. */
-  planes?: Array<{ tiltDeg: number; azimuthDeg: number; kwp: number; beamShade?: number[][]; diffuseShade?: number }>;
+  planes?: Array<{ tiltDeg: number; azimuthDeg: number; kwp: number; beamShade?: number[][]; diffuseShade?: number; /** Microinverters on this direction, kW. Not sent: each direction is then asked for on its own. */ acKw?: number }>;
+  /** Module electronics behind the figures above, to name the losses. Not sent. */
+  mlpe?: SimMlpe;
   /** One year of hourly weather; the server uses NASA POWER for `weatherYear` without it. */
   weather?: { name: string; utcOffsetH: number; instantH: number; ghi: number[]; dni: number[]; dhi: number[]; temp: number[]; wind: number[] };
   /** Ask for the energy of every hour as well. */
   includeHourly?: boolean;
 };
 
+export type SimMlpe = { kind: "micro" | "optimiser"; effPct: number; /** The string inverter's own efficiency, with optimisers. */ stringEffPct: number | null };
 export type HourlySimResponse = {
+  mlpe?: SimMlpe;
   ok: boolean;
   source: string;
   weatherYear: number;
