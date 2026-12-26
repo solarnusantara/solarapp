@@ -21,6 +21,7 @@ import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
 import MlpePanel from "./MlpePanel";
+import RacewayRows from "./RacewayRows";
 import MicroScreen from "./MicroScreen";
 import JoinPanel from "./JoinPanel";
 import OptimiserLimits from "./OptimiserLimits";
@@ -266,6 +267,7 @@ export function CableScreen({ data, go }: Props) {
         {!legs.length ? <p className="s2-note">Belum ada kabel yang lewat tray. Gambar tray di Layout.</p>
           : legs.map((t) => <Row key={t.name} label={`${t.name}, ${num(t.lengthM, 1)} m, ${num(t.dc + t.ac + t.pe)} kabel`} tone={t.check === "ok" ? undefined : "warn"}
             value={t.fillPct === null ? "Perlu data" : `${num(t.fillPct)} %${t.check === "warn" ? ", lewat batas" : t.check === "error" ? ", tidak muat" : ""}`} />)}
+        <RacewayRows data={data} list={list} />
         {legs.some((t) => t.check === "need") && <button type="button" className="s2-link" onClick={() => go("site")}>Isi ukuran tray dan batas isinya</button>}
       </Section>
     </>}>

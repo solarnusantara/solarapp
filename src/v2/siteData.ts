@@ -12,7 +12,7 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
   dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
-  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number; earthRods?: number;
+  trayFillPct?: number; trayFillSource?: string; traySizes?: string; conduitFillPct?: number; conduitFillSource?: string; conduitIdMm?: number; conduitSizes?: string; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number; earthRods?: number;
   purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
@@ -54,6 +54,12 @@ export const GROUPS: Group[] = [
     { key: "dropRoute", label: "Jalur turun dari atap", kind: "text" }, { key: "trayWmm", label: "Lebar tray", kind: "number", unit: "mm", min: 25, max: 2000 }, { key: "trayHmm", label: "Tinggi tray", kind: "number", unit: "mm", min: 15, max: 500 },
     { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] },
     { key: "trayFillPct", label: "Batas isi tray", kind: "number", unit: "%", min: 1, max: 100, hint: "Luas kabel dibanding luas penampang tray. Ikuti standar atau konsultan Anda." },
+    { key: "trayFillSource", label: "Sumber batas isi tray", kind: "text", hint: "Standar dan pasalnya, atau nama yang menetapkan." },
+    { key: "traySizes", label: "Lebar tray yang dijual (mm)", kind: "text", hint: "Dari katalog pemasok, dipisah spasi. Dipakai memilih lebar usulan." },
+    { key: "conduitFillPct", label: "Batas isi konduit", kind: "number", unit: "%", min: 1, max: 100, hint: "Ikuti standar atau konsultan Anda." },
+    { key: "conduitFillSource", label: "Sumber batas isi konduit", kind: "text" },
+    { key: "conduitIdMm", label: "Diameter dalam konduit", kind: "number", unit: "mm", digits: 1, min: 5, max: 300, hint: "Dari katalog konduit yang dipakai." },
+    { key: "conduitSizes", label: "Diameter dalam konduit yang dijual (mm)", kind: "text", hint: "Dari katalog pemasok, dipisah spasi." },
     { key: "outsideTray", label: "Kabel di luar tray", kind: "choice", options: ["Dalam konduit PVC", "Dalam konduit baja", "Dalam konduit fleksibel", "Tanam langsung"] },
     { key: "conduit", label: "Ukuran konduit", kind: "text" },
     { key: "dcExtraM", label: "Tambahan naik turun per kabel DC", kind: "number", unit: "m", digits: 1, min: 0, max: 100, hint: "Kosong berarti 4 m." },

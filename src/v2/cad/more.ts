@@ -1,5 +1,6 @@
 // The sheets for building, checking and handing over: site plan, set-out dimensions, DC routes, cable schedule,
 // notes, signs, materials and the document list.
+import { conduitText, conduits, sourceText } from "../raceway";
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { corners, spin } from "../../pv/turned";
@@ -146,7 +147,7 @@ function routeSheets({ design: d, plan, list, legs, turn }: MoreInput): MoreShee
   const used = legs.filter((t) => t.dc + t.ac + t.pe > 0);
   if (used.length) out.push(...paged({ id: "tray", no: "EL-006-T", title: "Isi tray per ruas", type: "Tabel" }, { title: "Isi tray per ruas", widths: [0.08, 0.1, 0.07, 0.07, 0.07, 0.13, 0.13, 0.1, 0.11, 0.14], head: ["Ruas", "Panjang", "Kabel DC", "Kabel AC", "PE", "Ukuran (mm)", "Luas kabel (mm²)", "Isi", "Lebar paling kecil", "Hasil"],
     rows: used.map((t) => [t.name, `${num(t.lengthM, 1)} m`, num(t.dc), num(t.ac), num(t.pe), size(t), t.areaMm2 === null ? "diameter belum ada" : num(t.areaMm2), t.fillPct === null ? "-" : `${num(t.fillPct)} %`, t.needWidthMm === null ? "-" : `${num(t.needWidthMm)} mm`, FILL[t.check]]) },
-    (q, at) => { q.lines(FRAME.x0 + 4, at, 300, `Isi adalah jumlah luas lingkaran kabel dibanding lebar × tinggi tray. Batasnya ${d.site.trayFillPct ? `${num(d.site.trayFillPct)} %, diisi di Data lapangan` : "belum diisi"}. ${OD_SOURCES}`); }, 3));
+    (q, at) => { q.lines(FRAME.x0 + 4, at, 300, `Isi adalah jumlah luas lingkaran kabel dibanding lebar × tinggi tray. Batasnya ${d.site.trayFillPct ? `${num(d.site.trayFillPct)} %, ${d.site.trayFillSource ? sourceText(d.site.trayFillSource) : "diisi di Data lapangan"}` : "belum diisi"}. ${OD_SOURCES}${d.site.conduitFillPct || d.site.conduitIdMm ? ` ${conduits(d.site, list).map((c) => conduitText(c, d.site)).join(". ")}. Batas isi konduit ${d.site.conduitFillPct ? `${num(d.site.conduitFillPct)} %, ${sourceText(d.site.conduitFillSource)}` : "belum diisi"}.` : ""}`); }, 3));
   return out;
 }
 

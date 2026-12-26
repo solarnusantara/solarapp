@@ -4,6 +4,7 @@ import type { StudioDesign } from "./design";
 import { dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
+import { racewayLines } from "./raceway";
 import { breaking, BUILT_IN } from "./siteData";
 import { lightning } from "./lightning";
 import { joinList } from "./joins";
@@ -103,7 +104,8 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
-  return vendorBomOf(layout) ? out.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") ? { ...l, replaced: true } : l)) : out;
+  const sized = racewayLines(out, d, layout) as Line[];
+  return vendorBomOf(layout) ? sized.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") ? { ...l, replaced: true } : l)) : sized;
 }
 
 /** Microinverters and what connects them; there is no DC cable, isolator or DC surge protection. */
