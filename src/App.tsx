@@ -120,12 +120,15 @@ const moduleIcons: Record<ModuleId, any> = {
 };
 
 
-const VALID_MODULES: ModuleId[] = [
+const VALID_MODULES = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone"
-];
+  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site"
+] as const satisfies readonly ModuleId[];
+const isModule = (id: string): id is ModuleId => (VALID_MODULES as readonly string[]).includes(id);
+// Fails to compile when a screen is added and its address would open another one.
+const EVERY: Exclude<ModuleId, (typeof VALID_MODULES)[number]> extends never ? true : never = true; void EVERY;
 
 interface Route { module: ModuleId; project: Project | null; openNewModal: boolean; /** The address names a project that is not in the list. */ missing?: string }
 
@@ -160,7 +163,7 @@ function readRoute(projs: Project[]): Route {
       return { module: "layout", project: foundProj, openNewModal: false };
     }
 
-    if (VALID_MODULES.includes(single as ModuleId)) {
+    if (isModule(single)) {
       return { module: single as ModuleId, project: null, openNewModal: false };
     }
     return { module: "dashboard", project: null, openNewModal: false, missing: single };
@@ -169,7 +172,7 @@ function readRoute(projs: Project[]): Route {
   if (parts.length >= 2) {
     const [projId, modId] = parts;
     const foundProj = projs.find(p => p.id === projId) ?? null;
-    const validMod = VALID_MODULES.includes(modId as ModuleId) ? (modId as ModuleId) : "layout";
+    const validMod = isModule(modId) ? modId : "layout";
     return foundProj ? { module: validMod, project: foundProj, openNewModal: false } : { module: "dashboard", project: null, openNewModal: false, missing: projId };
   }
 
@@ -971,6 +974,7 @@ export default function App() {
               projectType={activeProject ? (activeProject.type === "Ground-mounted" ? "Ground-mounted" : "Rooftop") : null}
               place={place}
               onNavigateToReport={() => navigateTo("report", activeProject)}
+              go={openModule}
             />
           ) : active === "layout3d" ? (
             <PVLayout3D
