@@ -5,6 +5,7 @@ import * as api from "../api";
 import { CATEGORY, UNITS, boqCsv, boqTotals, counted, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
 import { download } from "./download";
 import { num, rupiah } from "./format";
+import { getCurrentUser } from "../api";
 import { fetchQuotes, quoteText, suggestions, wantedPrices, type Quote } from "./prices";
 import { mountingInputs } from "./mounting";
 import { NumberField } from "./LayoutFrame";
@@ -36,9 +37,12 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
   const [showOld, setShowOld] = useState(false);
 
   const wanted = useMemo(() => JSON.stringify(wantedPrices(data.design, rows)), [data.design, rows]);
+  const outside = getCurrentUser().accountType === "external";
   const [quotes, setQuotes] = useState<Quote[] | null | "wait" | "failed">("wait");
   useEffect(() => {
     let live = true;
+    // Vendor prices are the purchase prices of Sonus; nobody outside gets them, so there is nothing to ask for.
+    if (outside) return setQuotes(null);
     setQuotes("wait");
     fetchQuotes(JSON.parse(wanted)).then((q) => { if (live) setQuotes(q); }, () => { if (live) setQuotes("failed"); });
     return () => { live = false; };
@@ -94,7 +98,7 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
       {risks.length > 1 && <p className="s2-note">Cadangan tiap item berbeda. Mengisi angka ini menyamakannya.</p>}
       <Section title="Harga">
         {open > 0 && <button type="button" className="s2-btn is-wide is-primary" onClick={fillPrices}>Isi {num(open)} harga dari penawaran</button>}
-        <p className="s2-note">{quotes === "wait" ? "Mencari harga di penawaran vendor." : quotes === "failed" ? "Penawaran vendor belum bisa dibuka. Harga bisa diketik." : quotes === null ? "Harga vendor hanya terbuka untuk tim yang boleh melihat katalog SCM. Harga bisa diketik." : "Harga diambil dari penawaran vendor yang tercatat di ERP. Yang sudah diketik tidak diganti."} {t.priced < rows.length && `${num(rows.length - t.priced)} item belum berharga, jadi jumlah di atas belum lengkap.`}</p>
+        <p className="s2-note">{quotes === "wait" ? "Mencari harga di penawaran vendor." : quotes === "failed" ? "Penawaran vendor belum bisa dibuka. Harga bisa diketik." : quotes === null ? outside ? "Ketik harga satuan dari pemasok Anda." : "Harga vendor hanya terbuka untuk tim yang boleh melihat katalog SCM. Harga bisa diketik." : "Harga diambil dari penawaran vendor yang tercatat di ERP. Yang sudah diketik tidak diganti."} {t.priced < rows.length && `${num(rows.length - t.priced)} item belum berharga, jadi jumlah di atas belum lengkap.`}</p>
       </Section>
       <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text}</p>
       <button type="button" className="s2-btn is-wide" onClick={() => go("economics")}>Pakai di Ekonomi</button>
