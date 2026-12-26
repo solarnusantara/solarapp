@@ -26,9 +26,12 @@ import RoofKitPanel from "./v2/RoofKitPanel";
 import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
 import { canShade, moduleLoss } from "./v2/roof/shade";
 import Heights from "./v2/roof/Heights";
+import RoofExtras from "./v2/roof/RoofExtras";
+import { useRoofChecks } from "./v2/roof/useRoofChecks";
+import { laddersOf, putLadder } from "./v2/roof/ladder";
 import RoofMarks from "./v2/roof/RoofMarks";
 import VariantTabs from "./v2/roof/VariantTabs";
-import { undoVariant } from "./v2/roof/variants";
+import { addVariant, doVariant, removeVariant, switchVariant, undoVariant } from "./v2/roof/variants";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
@@ -983,7 +986,7 @@ export default function PVLayout({
     setNotice(`${LINE_KINDS[kind].label} ditambahkan.`);
   };
   const proposeKit = () => {
-    if (new Set(shownLines.map((l) => l.kind)).size === Object.keys(LINE_KINDS).length) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
+    if (new Set(shownLines.filter((l) => l.kind !== "fence").map((l) => l.kind)).size === 3) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
     const t = Date.now(), as = (list: FieldSegment[]) => ({ settings, segments: list, site, roofLines: linesRef.current }) as any;
     // First the room for the lines, then the modules, as on a real roof.
     const needs = serviceNeeds(as(segments)), next = needs.size ? refit(segments.map((s) => (needs.has(s.id) ? { ...s, service: needs.get(s.id) } : s))) : segments;
@@ -1315,6 +1318,7 @@ export default function PVLayout({
     return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
   }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
   const [shadeLimit, setShadeLimit] = useState(5);
+  const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
     if (!activeSegment || !shade || !site?.coordinates) return;
@@ -1381,6 +1385,8 @@ export default function PVLayout({
       { label: "Sejajarkan modul ke sisi atap", names: ["al", "align", "sejajar"], run: () => { const list = chosen(); if (!list.length) return none; if (list.length > 1) return "Pilih satu segmen saja."; alignBest(list[0]); } },
       ...(draft ? [tool("Atur skala draft", "scale", "sc", "scale", "skala")] : []),
       ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
+      ...(session ? [{ label: "Varian layout baru (new variant)", names: ["varian", "variant"], run: () => { const from = (session.doc as any)?.variantId ?? "v0", id = Date.now(); void doVariant(session, (d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`)); setNotice("Varian baru dibuat. Ganti di tab kiri atas."); } }] : []),
+      { label: "Periksa jalur, pemberat, tangga (walkway rule, ballast, ladder)", names: ["aturan", "pemberat", "ballast", "tangga", "ladder"], run: () => { pickTool("select"); setActiveStep(6); } },
       { label: "Matikan modul terpilih (omit)", names: ["matikan", "omit"], run: () => { if (!selectedIds.size) return "Pilih modulnya dulu di gambar."; omitPicked(); } },
       { label: "Nyalakan semua modul (restore)", names: ["nyalakan", "restore"], run: () => { if (!offModules(segments).length) return "Tidak ada modul yang dimatikan."; store(restoreModules(segments)); } },
       { label: "Pilih semua modul", names: ["all", "semua"], run: () => { pickTool("select"); setSelectedIds(new Set(allPanels.map((p) => p.id))); } },
@@ -1593,6 +1599,7 @@ export default function PVLayout({
       if (settings.system !== "Ground-mounted") items.push(["Sejajarkan modul ke sisi atap", () => alignBest(seg)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
+      if (session) items.push(["Taruh tangga di sini", () => void session.patch((d) => putLadder(d, t.at, `ladder-${Date.now()}`))]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
       items.push(null, ["Hapus segmen", () => handleDeleteSegment(seg.id)]);
     }
@@ -2729,7 +2736,7 @@ export default function PVLayout({
                   </g>
                 ))}
 
-                {layers.pvModules && <RoofMarks off={offModules(segments)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
+                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={roof.flagged} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
 
@@ -3122,10 +3129,11 @@ export default function PVLayout({
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
           side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+            <><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} />
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
               onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
-              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} />
+              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /></>
           ) : activeSegment && (
             <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             <SegmentInspector

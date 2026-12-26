@@ -134,7 +134,7 @@ export interface LayoutParts {
   draw?: World;
 }
 /** Drawing layer of each kind of line. */
-export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL" } as const satisfies Record<LineKind, Layer>;
+export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL", fence: "PAGAR" } as const satisfies Record<LineKind, Layer>;
 /** A switched-off module: its outline and hatching, on a layer of its own. */
 export function hatched(p: Pen, b: Rect) {
   const c = corners(b), at = (i: number, f: number) => ({ x: c[i].x + (c[(i + 1) % 4].x - c[i].x) * f, y: c[i].y + (c[(i + 1) % 4].y - c[i].y) * f });

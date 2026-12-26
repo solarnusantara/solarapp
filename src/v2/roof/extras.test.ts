@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { generatePanelsForSegment } from "../../PVLayout";
+import { designLines } from "../boq";
+import { drawingSet } from "../cad/set";
+import { deriveDesign } from "../design";
+import { planOf } from "../drawings";
+import { ruleWarnings } from "./warn";
+import { ballastPlan } from "./ballast";
+import { ladderOf, laddersOf, onEdge, putLadder } from "./ladder";
+import { applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
+import { readVendorBom, vendorGeometry } from "./vendor";
+
+const polygon = [{ x: 0, y: 0 }, { x: 14000, y: 0 }, { x: 14000, y: 9000 }, { x: 0, y: 9000 }];
+const seg: any = { id: "a", name: "A", polygon, orientation: "landscape", tilt: 10, azimuth: 0, gap: 20, setback: 500, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true };
+seg.panels = generatePanelsForSegment(seg).map((p, i) => ({ ...p, id: i + 1 }));
+const doc = (settings: object = {}, over: object = {}): any => ({ segments: [seg], site: { coordinates: { lat: -6, lng: 107 } }, settings: { mounting: { supportSpacingM: 1.5 }, ...settings }, ...over });
+const lines = (l: any) => designLines(deriveDesign(l, null), l);
+const setOf = (l: any) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!;
+const text = (l: any, no: string) => setOf(l).sheets.find((s) => s.no === no)?.ents.map((e) => (e.k === "text" ? e.t : "")).join(" ");
+const ballasted = doc({ roofZones: { edgeM: 1.5, ballastKg: 20, engineer: "Ir. Contoh" }, ballast: { per: { corner: 4, edge: 3, interior: 2 }, pad: "Karet 10 mm" } });
+
+describe("ballast", () => {
+  const plan = ballastPlan(ballasted, planOf(deriveDesign(ballasted, null), ballasted)!.supports)!;
+  it("places blocks on every base by zone and the bill carries the same sum", () => {
+    expect(plan.bases.length).toBeGreaterThan(10);
+    expect(new Set(plan.bases.map((b) => b.zone))).toEqual(new Set(["corner", "edge", "interior"]));
+    const sum = plan.bases.reduce((n, b) => n + b.blocks!, 0);
+    expect(plan.blocks).toBe(sum);
+    expect(lines(ballasted).find((l) => l.id === "sync-ballast")!.quantity).toBe(sum);
+    expect(lines(ballasted).find((l) => l.id === "sync-pad")!.quantity).toBe(plan.bases.length);
+    expect(text(ballasted, "PV-008")).toContain(`${sum.toLocaleString("id-ID")} blok`);
+  });
+  it("asks instead of guessing when a zone has no number, and is absent from old projects", () => {
+    const half = doc({ roofZones: { edgeM: 1.5 }, ballast: { per: { interior: 2 } } });
+    expect(lines(half).find((l) => l.id === "sync-ballast")!.quantity).toBeNull();
+    expect(lines(doc()).some((l) => l.id === "sync-ballast" || l.id === "sync-pad" || l.id === "sync-ladder")).toBe(false);
+    expect(setOf(doc()).sheets.some((s) => ["PV-008", "PV-009", "PV-010"].includes(s.no))).toBe(false);
+  });
+  it("warns when a base is nearer the edge than asked", () => {
+    const l = doc({ ...ballasted.settings, rules: { padEdgeM: 3 } });
+    expect(ruleWarnings(l, deriveDesign(l, null)).map((w) => w.id)).toContain("rule-drain");
+  });
+});
+
+describe("access ladder", () => {
+  it("stands on the roof edge and reaches the plan, its sheet and the bill", () => {
+    expect(onEdge(doc(), { x: 5000, y: 300 })).toEqual({ x: 5000, y: 0 });
+    const l = putLadder(doc({ building: { eaveM: 6 }, ladder: { type: "cage", widthMm: 500 } }), { x: -200, y: 4000 }, "l1");
+    expect(laddersOf(l)).toMatchObject([{ x: 0, y: 4000, tag: "TG1" }]);
+    expect(text(l, "PV-001")).toContain("TG1");
+    expect(text(l, "PV-009")).toContain("naik 6000");
+    expect(lines(l).find((x) => x.id === "sync-ladder")).toMatchObject({ quantity: 1, specification: "Tetap, dengan sangkar pengaman, tinggi 6,00 m" });
+    expect(ladderOf(null)).toEqual({});
+  });
+});
+
+describe("vendor span table", () => {
+  const csv = "angin_ms;zona;bentang_m\n30;tengah;1,8\n30;tepi;1,4\n30;sudut;1,0\n40;tengah;1,2\n40;tepi;1,0\n40;sudut;0,8";
+  const { table } = parseSpanCsv(csv, "Rel X") as any;
+  it("takes the next wind speed up and never reads past the table", () => {
+    expect(spansFor(table, 33)).toEqual({ windMs: 40, spans: { interior: 1.2, edge: 1, corner: 0.8 } });
+    expect(spansFor(table, 50)).toBeNull();
+  });
+  it("fills the spacings and prints the table name on the mounting sheet", () => {
+    const { doc: l } = applySpanTable(doc({ mounting: { windMs: 28 } }), table);
+    expect(l.settings.mounting.supportSpacingM).toBe(1.8);
+    expect(l.settings.roofZones.cornerSpacingM).toBe(1);
+    expect(spanNote(l)).toContain("Rel X, angin 30 m/s");
+    expect(text(l, "PV-003")).toContain("Rel X");
+  });
+  it("says what is wrong with a file it cannot read", () => {
+    expect(parseSpanCsv("a,b\n1,2", "x")).toHaveProperty("error");
+    expect(parseSpanCsv("wind_ms,zone,span_m\n30,atas,1", "x")).toHaveProperty("error");
+  });
+});
+
+describe("racking vendor round trip", () => {
+  const d = deriveDesign(doc(), null), g = vendorGeometry(d, doc());
+  const bom = { vendor: "V", geometryId: g.geometryId, moduleCount: g.moduleCount, rows: [{ code: "R1", description: "Rel 4 m", unit: "btg", quantity: 24 }] };
+  it("takes the maker's rows into the bill", () => {
+    const got = readVendorBom(JSON.stringify(bom), "b.json", g) as any;
+    const l = doc({ vendorBom: got.bom });
+    expect(lines(l).find((x) => x.id === "sync-vendor-0")).toMatchObject({ description: "Rel 4 m", quantity: 24, from: "BOM V" });
+  });
+  it("refuses a bill for another drawing and marks one that has gone stale", () => {
+    expect(readVendorBom(JSON.stringify({ ...bom, moduleCount: g.moduleCount - 1 }), "b", g)).toHaveProperty("error");
+    expect(readVendorBom(JSON.stringify({ ...bom, geometryId: "x" }), "b", g)).toHaveProperty("error");
+    expect(readVendorBom("code,qty", "b", g)).toHaveProperty("error");
+    const moved = doc({ vendorBom: bom }, { segments: [{ ...seg, panels: seg.panels.slice(1) }] });
+    expect(lines(moved).find((x) => x.id === "sync-vendor-0")!.from).toContain("layout sudah berubah");
+  });
+});
+
+describe("frame and footing sheet", () => {
+  it("shows profile and footing sizes with the engineer's name", () => {
+    const l = doc({ members: { column: "CNP 100", footingL: 500, footingW: 500, footingD: 700 }, roofZones: { engineer: "Ir. Contoh" } });
+    const t = text(l, "PV-010")!;
+    for (const x of ["CNP 100", "panjang 500", "dalam 700", "Ir. Contoh"]) expect(t).toContain(x);
+  });
+});

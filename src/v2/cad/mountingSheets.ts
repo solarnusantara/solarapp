@@ -1,5 +1,6 @@
 // The mounting drawings beyond the rail plan: setting out, wind zones, roof and frame sections, then the details.
 import { buildingOf, parapetMm } from "../roof/building";
+import { extraSheets } from "../roof/sheets";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
@@ -257,6 +258,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
   if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan)];
   return out.filter((x): x is Draft => !!x);
 }

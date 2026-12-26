@@ -7,6 +7,8 @@ import { LINE_KINDS } from "../roofKit";
 import { layingText, inverterRows, peSizeMm2, protection, serviceCable } from "../electrical";
 import { num } from "../format";
 import { variantsOf } from "../roof/variants";
+import { findings } from "../roof/rules";
+import { spanNote } from "../roof/span";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
 import { reportMeta } from "../report";
@@ -55,6 +57,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       { id: "spare", label: "Semua modul masuk string", status: strings.spare.length ? "warn" : "pass", detail: strings.spare.length ? `${strings.spare.length} modul belum tersambung ke string` : `${num(d.modules)} modul` },
       { id: "parallel", label: "String paralel sama panjang", status: odd.length ? "warn" : "pass", detail: odd.length ? `String ${names(odd)} lebih pendek dari pasangannya di MPPT yang sama` : "Per MPPT" },
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : [])];
+  checks.push(...findings(layout, plan.supports).map((f) => ({ id: `rule-${f.code}`, label: "Jalur dan jarak tepi", status: "warn", detail: f.text })));
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void };
@@ -109,6 +112,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
       d.ground ? "Meja digambar sebesar ukuran datasheet. Lebar meja di tanah dan jarak bebasnya ada di tabel potongan." : flat ? "Blok lama digambar sebesar ukuran datasheet, belum dipendekkan oleh kemiringan." : "Denah adalah proyeksi datar. Modul di bidang miring tampak lebih pendek dari ukuran datasheetnya.",
       ...(plan.off?.length ? [`${num(plan.off.length)} modul diarsir dimatikan: tidak masuk jumlah, string, maupun daftar material.`] : []),
+      ...findings(layout, plan.supports).map((f) => `PERIKSA: ${f.text}`),
       ...(d.coords ? [`Titik proyek ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : []),
       `Modul ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}.`,
       ...(plan.away ? [`${plan.away} penghalang atau jalur jalan lebih dari 5 m di luar array tidak digambar.`] : []),
@@ -154,6 +158,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
       inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
       ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
       ...takeoffOf(d.ground, d.roofPanels, inputs).issues.map((x) => x.text),
+      ...[spanNote(layout)].filter((x): x is string => !!x),
       ...(!d.ground && kinds.includes(true) ? ["Rel searah lereng memotong gording atap, jadi dudukan bisa jatuh di tiap gording."] : []),
       ...(!d.ground && kinds.includes(false) ? ["Rel melintang lereng sejajar gording atap. Beban satu rel jatuh ke satu gording, jadi letak gording harus dicek dulu."] : []),
       ...(d.ground ? (d.site.frame ? [`Profil rangka: ${d.site.frame}.`] : []) : gap.purlin.length ? [] : [`Gording atap ${d.site.purlinDir!.toLowerCase()}, tiap ${num(d.site.purlinPitchMm)} mm, yang pertama ${num(d.site.purlinFirstMm)} mm dari tepi.`]),
