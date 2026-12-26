@@ -39,3 +39,4 @@
 .gb-pick-list{display:grid;gap:10px;max-height:260px;overflow:auto;padding:4px 0}
 .gb-pick fieldset{display:grid;gap:4px;margin:0;padding:0;border:0}.gb-pick fieldset>label+label{padding-left:18px}
 .gb-client{display:grid;gap:8px;justify-items:start}.gb-client>.s2-paper{justify-self:stretch}.gb-fields{display:flex;flex-wrap:wrap;gap:6px}
+.gb-ask{display:flex;gap:6px;margin:0 0 8px}.gb-ask .s2-input{flex:1;max-width:420px}

@@ -22,7 +22,7 @@ export interface OwnSheet { id: string; seq: number; title: string; group: Group
 type Base = { id: string; sheet: string; z: number; pw?: number };
 export const STAMPS = ["SUDAH DIPERIKSA", "UNTUK PERSETUJUAN", "UNTUK KONSTRUKSI", "BELUM UNTUK KONSTRUKSI", "AS-BUILT"] as const;
 /** An arrow from `a`, where its words stand, to what it points at. */
-export type ArrowItem = Base & { t: "arrow"; a: Pt; b: Pt; text: string };
+export type ArrowItem = Base & { t: "arrow"; a: Pt; b: Pt; /** Bends between them, from the words to the point. */ via?: Pt[]; text: string };
 export type StampItem = Base & { t: "stamp"; x: number; y: number; text: string };
 export type ViewItem = Base & { t: "view"; x: number; y: number; w: number; h: number; show: Content; scale: number; cx: number; cy: number };
 export type NoteItem = Base & { t: "note"; x: number; y: number; w: number; title: string; text: string };
@@ -40,7 +40,7 @@ export function onPaper(i: Item, width: number): Item {
   const P = <T extends Pt>(p: T): T => ({ ...p, x: p.x * k, y: p.y * k }), pw = width;
   if (i.t === "line") return { ...i, pw, pts: i.pts.map(P) };
   if (i.t === "dim") return { ...i, pw, a: P(i.a), b: P(i.b), at: P(i.at) };
-  if (i.t === "arrow") return { ...i, pw, a: P(i.a), b: P(i.b) };
+  if (i.t === "arrow") return { ...i, pw, a: P(i.a), b: P(i.b), ...(i.via && { via: i.via.map(P) }) };
   if (i.t === "text") return { ...i, pw, at: P(i.at) };
   if (i.t === "stamp") return { ...P(i), pw };
   if (i.t === "note" || i.t === "table") return { ...P(i), pw, w: i.w * k };
@@ -55,7 +55,7 @@ export function validItem(v: any): v is Item {
     case "note": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.text === "string" && typeof v.title === "string";
     case "table": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.title === "string" && Array.isArray(v.rows) && v.rows.length > 0 && v.rows.every((r: unknown) => Array.isArray(r) && r.length > 0 && r.every((c) => typeof c === "string"));
     case "image": return finite(v.x, v.y, v.w, v.h) && v.w > 0 && v.h > 0 && isPicture(v.data, PHOTO_MAX) && typeof v.name === "string";
-    case "arrow": return !!v.a && !!v.b && finite(v.a.x, v.a.y, v.b.x, v.b.y) && typeof v.text === "string";
+    case "arrow": return !!v.a && !!v.b && finite(v.a.x, v.a.y, v.b.x, v.b.y) && typeof v.text === "string" && (v.via === undefined || (Array.isArray(v.via) && v.via.every((p: any) => finite(p?.x, p?.y))));
     case "stamp": return finite(v.x, v.y) && typeof v.text === "string" && v.text.length > 0;
     case "line": case "text": case "dim": return validObj({ layer: "0", ...v });
     default: return false;
@@ -182,10 +182,10 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
       table(p, it.x, it.y, it.w, { title: it.title, head: pad(it.rows[0]), rows: it.rows.slice(1).map(pad), widths: Array(n).fill(1 / n) }, 4.5);
     } else if (it.t === "arrow") {
       const from = p.ents.length;
-      const { a, b } = it, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = (b.x - a.x) / l, v = (b.y - a.y) / l, back = (s: number): Pt => ({ x: b.x - u * 3 + -v * s, y: b.y - v * 3 + u * s });
-      p.ents.push({ k: "line", l: "GAMBAR", pts: [a, b] }, { k: "line", l: "GAMBAR", pts: [b, back(1), back(-1)], close: true, fill: "solid" });
+      const { a, b, via = [] } = it, from_ = via.at(-1) ?? a, first = via[0] ?? b, l = Math.hypot(b.x - from_.x, b.y - from_.y) || 1, u = (b.x - from_.x) / l, v = (b.y - from_.y) / l, back = (s: number): Pt => ({ x: b.x - u * 3 + -v * s, y: b.y - v * 3 + u * s });
+      p.ents.push({ k: "line", l: "GAMBAR", pts: [a, ...via, b] }, { k: "line", l: "GAMBAR", pts: [b, back(1), back(-1)], close: true, fill: "solid" });
       // The words stand on the far side of the tail from the point.
-      it.text.split("\n").forEach((t, k, all) => p.text(a.x + (b.x >= a.x ? -1 : 1), a.y + 1 + (k - (all.length - 1) / 2) * 4, t, { h: 2.5, a: b.x >= a.x ? "e" : undefined, clear: true }));
+      it.text.split("\n").forEach((t, k, all) => p.text(a.x + (first.x >= a.x ? -1 : 1), a.y + 1 + (k - (all.length - 1) / 2) * 4, t, { h: 2.5, a: first.x >= a.x ? "e" : undefined, clear: true }));
       for (const e of p.ents.slice(from)) e.cad = { t: "leader", id: it.id };
     } else if (it.t === "stamp") {
       const { w, h } = stampSize(it.text);
