@@ -184,13 +184,16 @@ function noteSheets({ layout }: MoreInput): MoreSheet[] {
 function signSheets(c: MoreInput): MoreSheet[] {
   const signs = signList(c), { plan, design: d } = c;
   if (!signs.length) return [];
-  const view = fit([...plan.modules.flatMap(cornersOf), ...plan.inverters, ...plan.panels, ...plan.pins], { x: FRAME.x0 + 10, y: FRAME.y0 + 10, w: STRIP_X - FRAME.x0 - 30, h: TITLE.y - 121 }), p = new Pen(view);
+  // Every marker stands on the thing it belongs to, so the things are drawn.
+  const things = [...plan.inverters.map((q) => ({ x: q.x, y: q.y, tag: q.label })), ...plan.panels.map((q) => ({ x: q.x, y: q.y, tag: q.label })), ...(d.micro?.panel ? [{ ...d.micro.panel, tag: "ACDB" }] : []), ...plan.pins.filter((q) => ["lvmdp", "meter", "trafo", "isolator", "access"].includes(q.kind))];
+  const view = fit([...plan.modules.flatMap(cornersOf), ...things], { x: FRAME.x0 + 10, y: FRAME.y0 + 10, w: STRIP_X - FRAME.x0 - 30, h: TITLE.y - 121 }), p = new Pen(view);
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
   for (const t of d.solution?.trays ?? []) p.mLine("TRAY_KABEL", t);
   // The numbers of one place stand beside each other.
   const spots: Array<{ x: number; y: number; nos: number[] }> = [];
   signs.forEach((s, i) => { for (const q of s.at) if (q) { const x = p.X(q.x), y = p.Y(q.y), here = spots.find((o) => Math.hypot(o.x - x, o.y - y) < 4); if (!here) spots.push({ x, y, nos: [i + 1] }); else if (!here.nos.includes(i + 1)) here.nos.push(i + 1); } });
-  for (const o of spots) o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y, 2.2, "#fff"); p.text(x, o.y + 0.8, String(n), { h: 2.2, a: "m", b: true }); });
+  for (const q of things) { const x = p.X(q.x), y = p.Y(q.y); p.box("INVERTER", x - 2, y - 2, 4, 4, "#fff"); p.text(x, y + 5, q.tag, { h: 2, a: "m", b: true, clear: true }); }
+  for (const o of spots) { const up = things.some((q) => Math.hypot(p.X(q.x) - o.x, p.Y(q.y) - o.y) < 4) ? 4.6 : 0; o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y - up, 2.2, "#fff"); p.text(x, o.y - up + 0.8, String(n), { h: 2.2, a: "m", b: true }); }); }
   panes(p, TITLE.y);
   const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);

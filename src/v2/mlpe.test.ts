@@ -142,3 +142,21 @@ describe("microinverter set", () => {
     expect(typical.at(-1)!).toBeLessThan(typical[Math.floor(typical.length / 2)] * 3);
   });
 });
+
+describe("AC route to the main panel", () => {
+  const sitePins = { a: { kind: "lvmdp", x: 90000, y: 40000 }, b: { kind: "meter", x: 95000, y: 40000 } };
+  it("gives its drawn length to the schedule and stops asking for it", () => {
+    for (const site of [{}, micro]) {
+      const l = { ...layout(site), sitePins }, d = deriveDesign(l, null), wa0 = cableList(d).cables.find((c) => c.tag === "WA0")!;
+      expect(wa0.lengthM).toBeGreaterThan(20);
+      expect(wa0.route).not.toBeNull();
+      const set = drawingSet({ design: d, layout: l, project: null })!;
+      expect(set.sheets.flatMap((s) => s.missing.map((m) => m.text)).join("|")).not.toContain("Panjang kabel ACDB ke LVMDP");
+    }
+  });
+  it("draws the equipment under the markers of the safety sheet", () => {
+    const l = { ...layout({}), sitePins }, sheet = drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!.sheets.find((s) => s.no === "SG-001")!;
+    const words = sheet.ents.flatMap((e) => (e.k === "text" ? [e.t] : []));
+    expect(words).toEqual(expect.arrayContaining(["LVMDP", "kWh"]));
+  });
+});

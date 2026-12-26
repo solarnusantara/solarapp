@@ -1,4 +1,4 @@
-import { cableRun } from "../pv/cableRoute";
+import { cablePath } from "../pv/cableRoute";
 import { firstPin } from "./pins";
 import { REPLACED, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
@@ -195,12 +195,13 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
   if (design.solution && isMicro(design.site)) {
-    const s = design.solution, c = design.config!, mdp = c.mdpPin ?? (design.pins && firstPin(design.pins, "lvmdp")) ?? null;
-    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: mdp ? { x: mdp.x, y: mdp.y } : null, trays: trayPaths(layout) });
+    const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;
+    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });
     design.solution = null;
     // Onward to the main panel: a typed length, or the run from the AC panel to its mark along the tray.
-    const u = design.micro, to = design.pins && firstPin(design.pins, "lvmdp"), from = c.mdpPin ? u.panel : null;
-    const m = design.site.lvmdpM ?? (to && from ? Math.max(5, cableRun(from, to, trayPaths(layout)).mm / 1000 + 5) : null);
+    const u = design.micro, to = design.pins && firstPin(design.pins, "lvmdp");
+    u.mainRoute = to && u.panel ? cablePath(u.panel, to, trayPaths(layout)) : null;
+    const m = design.site.lvmdpM ?? (u.mainRoute ? Math.max(5, u.mainRoute.mm / 1000 + 5) : null);
     if (u.vac && u.threePhase !== null) u.service = serviceFor(design, { m, amps: u.busyA, threePhase: u.threePhase, vac: u.threePhase && u.vac < 300 ? Math.round(u.vac * Math.sqrt(3)) : u.vac, incomerA: u.incomerA });
     return design;
   }

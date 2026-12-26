@@ -48,7 +48,7 @@ export interface MicroBranch {
 }
 export interface Micro {
   model: string | null; per: number | null; units: MicroUnit[]; branches: MicroBranch[]; acKw: number | null; vac: number | null; threePhase: boolean | null;
-  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** Units on a branch as wired, and the most that keeps every branch within the drop when this does not. */ size: number; fit: number | null; /** AC panel to the main panel. */ service: ServiceCable | null; /** One module, coldest Voc, as each input sees it. */ module: { vocColdV: number; isc: number; wp: number }; checks: Verdict[]; missing: Gap[];
+  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** Units on a branch as wired, and the most that keeps every branch within the drop when this does not. */ size: number; fit: number | null; /** AC panel to the main panel. */ service: ServiceCable | null; mainRoute: ReturnType<typeof cablePath> | null; /** One module, coldest Voc, as each input sees it. */ module: { vocColdV: number; isc: number; wp: number }; checks: Verdict[]; missing: Gap[];
 }
 export function microDesign(c: {
   panels: Array<{ x: number; y: number; w: number; h: number }>; blocks: number[]; site: SiteData; config: ElectricalDesignConfig; vocColdV: number; isc: number; wp: number;
@@ -108,7 +108,7 @@ export function microDesign(c: {
         () => named(branches.filter((b) => !b.cable), "tidak punya kabel di daftar yang menahan drop 2 %"), () => `Paling besar ${num(Math.max(0, ...branches.map((b) => b.dropPct ?? 0)), 2)} %, batas 2 %`),
   ];
   const acKw = per && s.microW ? (units.length * s.microW) / 1000 : null;
-  return { model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, size, fit, service: null, panel: c.panel, incomerA, busyA: busy, module: { vocColdV: c.vocColdV, isc: c.isc, wp: c.wp }, checks,
+  return { model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, size, fit, service: null, mainRoute: null, panel: c.panel, incomerA, busyA: busy, module: { vocColdV: c.vocColdV, isc: c.isc, wp: c.wp }, checks,
     missing: [...missingOf(s, MICRO_GROUP), ...(c.panel ? [] : [{ text: "Letak panel AC (LVMDP), tandai di Gambar", to: "cad" as const }])] };
 }
 export const isMicro = (s: SiteData) => s.mlpe === MICRO;

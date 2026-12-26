@@ -5,7 +5,7 @@ import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { KIT_LAYER, fitScale, planOf, type Plan } from "../drawings";
 import { LINE_KINDS } from "../roofKit";
-import { layingText, inverterRows, peSizeMm2, protection, serviceCable } from "../electrical";
+import { layingText, inverterRows, peSizeMm2, protection, serviceCable, mainRouteM } from "../electrical";
 import { num } from "../format";
 import { variantsOf } from "../roof/variants";
 import { findings } from "../roof/rules";
@@ -78,7 +78,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   if (strings && s?.optimiser?.per) strings.per = s.optimiser.per;
   const date = (meta.date ? new Date(meta.date) : new Date()).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
   const placeNote = proposed ? ["Posisi inverter dan ACDB adalah usulan otomatis, belum dikonfirmasi."] : [], placeGap: Gap[] = proposed ? [{ text: "Konfirmasi posisi inverter dan panel AC", to: "cad" }] : [];
-  const many = (s?.acPanels.length ?? 1) > 1, gap = siteGaps(d.site, { many }), service = many || !rows.length ? null : serviceCable(d, rows, prot[0].incomerA);
+  const many = (s?.acPanels.length ?? 1) > 1, gap = siteGaps({ ...d.site, lvmdpM: d.site.lvmdpM ?? mainRouteM(d) ?? undefined }, { many }), service = many || !rows.length ? null : serviceCable(d, rows, prot[0].incomerA);
 
   // What the solver checks, and what only shows once every module has its string.
   const odd = strings ? unequal(strings.strings) : [], mixed = strings?.strings.filter((x) => x.mixed) ?? [];

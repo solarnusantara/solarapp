@@ -86,7 +86,7 @@ function acRoute(d: StudioDesign, plan: Plan): Draft {
   }
   if (m.panel) { const a = p.at(m.panel); p.box("INVERTER", a.x - 2, a.y - 2, 4, 4, "#fff"); p.text(a.x, a.y + 5, "ACDB", { h: 2, a: "m", b: true }); }
   if (lvmdp) { const a = p.at(lvmdp); p.box("SIMBOL", a.x - 2, a.y - 2, 4, 4, "#fff"); p.text(a.x, a.y + 5, "LVMDP", { h: 2, a: "m", b: true }); }
-  if (m.panel && lvmdp) p.mLine("KABEL_AC", cablePath(m.panel, lvmdp, []).pts);
+  if (m.mainRoute) p.mLine("KABEL_AC", m.mainRoute.pts);
   const missing: Gap[] = [...(m.panel ? [] : [{ text: "Letak panel AC (LVMDP), tandai di Gambar", to: "cad" as const }]), ...(m.service ? [] : [{ text: "Panjang ACDB ke LVMDP", key: "lvmdpM" as const }])];
   strip(p, ["Garis merah: kabel AC tiap cabang (WA) dari unit pertama ke ACDB.", `WA0, ACDB ke LVMDP: ${mainText(m)}.`], missing);
   return { ...sheet("cable", "EL-002", "Jalur kabel AC", p, missing, "Gambar tata letak"), scale: scale as never };

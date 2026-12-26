@@ -1,3 +1,4 @@
+import { PlanEquipmentLayer, PlanEquipmentPanel } from "./v2/PlanEquipment";
 import { ModuleLayer } from "./pv/ModuleLayer";
 import { addModule, moveModules, type Edit } from "./pv/moduleEdit";
 import { modulesIn } from "./pv/pick";
@@ -3107,6 +3108,7 @@ export default function PVLayout({
                         </g>
                       );
                     })()}
+                    {v2 && <PlanEquipmentLayer doc={sharedDoc} solution={electricalSolution} session={session} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} size={pin} mmPerPx={mmPerPx} />}
                   </g>
                 )}
                 {v2 && !starter && toolMode === "select" && activeSegment?.visible && activeStep !== 4 && layers.fieldSegments && !draggingSegmentId && (
@@ -3299,7 +3301,7 @@ export default function PVLayout({
           onDeletePicked={deleteSelected}
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}<PlanEquipmentPanel doc={sharedDoc} solution={electricalSolution} session={session} />{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
             <>
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}

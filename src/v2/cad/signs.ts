@@ -29,7 +29,7 @@ export function signList({ design: d, layout, plan, rows, list, legs }: SignInpu
   return [
     sign("dc", "BAHAYA TEGANGAN DC. Tetap bertegangan walaupun inverter dimatikan.", "Di tiap inverter, sisi masukan DC", at(inverters, rows.length), rows.length),
     sign("dctray", "KABEL DC SURYA. Jangan diputus saat berbeban.", "Di tiap ruas tray yang berisi kabel DC", legs.filter((t) => t.dc > 0).map((t) => ({ x: (t.a.x + t.b.x) / 2, y: (t.a.y + t.b.y) / 2 }))),
-    sign("isolator", "PEMISAH DC PV. Posisi ON dan OFF.", "Di tiap pemisah DC", at(inverters, rows.length), rows.length),
+    sign("isolator", "PEMISAH DC PV. Posisi ON dan OFF.", "Di tiap pemisah DC", [...at(inverters, rows.length), ...pin("isolator")], rows.length + pin("isolator").length),
     sign("acdb", "PANEL AC PLTS. Bertegangan dari dua sumber.", "Di pintu ACDB", at(panels, s!.acPanels.length)),
     ...ends,
     sign("strings", "Nomor string", "Di kedua konektor ujung tiap string", [], 2 * list.strings.length),
