@@ -44,6 +44,17 @@ import VariantTabs from "./v2/roof/VariantTabs";
 import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
 import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
+import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
+import { fireExtra, fireReport } from "./v2/roof/fire";
+import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
+import { MapLine, FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
+import { STRENGTH_CLASSES, strengthClass } from "./v2/roof/mapClass";
+import { SHADE_CLASSES, shadeSummary } from "./v2/roof/shadeClass";
+import { takeMap, type MapKind } from "./v2/roof/mapState";
+import { CHECK_LABEL, onlyCheck, type CheckKind, strength } from "./v2/roof/strength";
+import type { SavedLayout } from "./engine/layoutStore";
+import { deriveDesign } from "./v2/design";
+import { planOf } from "./v2/drawings";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
 import { turnBack, withoutService, type Service } from "./pv/service";
@@ -424,7 +435,8 @@ function edgeCrosses(a: { x: number; y: number }, b: { x: number; y: number }, l
 export function generatePanelsForSegment(
   seg: FieldSegment,
   obstacles: Obstacle[] = [],
-  walkways: Walkway[] = []
+  walkways: Walkway[] = [],
+  guard: Guard = { clear: [] }
 ): Panel[] {
   const boundary = seg.polygon && seg.polygon.length >= 3 ? seg.polygon : [
     { x: 0, y: 0 },
@@ -467,12 +479,21 @@ export function generatePanelsForSegment(
   const path = seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0, perGroup = Math.max(1, Math.round(seg.groupCols || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   const eps = rot ? 2 : FIT_EPS_MM;
+  // A block of modules stops at the longest the rules allow, and a walkway of theirs follows.
+  let blockY = minY, lastY = -Infinity;
   for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
+    if (guard.widthMm && y + planH - blockY > guard.widthMm + eps) blockY = y = Math.max(y, lastY + guard.pathMm!);
+    if (y > maxY - planH + eps) break;
+    lastY = y + planH;
+    let blockX = minX, lastX = -Infinity;
     for (let x = minX, col = 1; x <= maxX - planW + eps; x += stepX + (col % perGroup ? 0 : path), col++) {
+      if (guard.lengthMm && x + planW - blockX > guard.lengthMm + eps) blockX = x = Math.max(x, lastX + guard.pathMm!);
+      if (x > maxX - planW + eps) break;
+      lastX = x + planW;
       const flat: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
       const candidate = placed(flat, rot);
-      if (!collidesWithObsOrWalk(candidate) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
+      if (!collidesWithObsOrWalk(candidate) && !tooNear(candidate, guard.clear) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
     }
   }
   return result;
@@ -1237,6 +1258,7 @@ export default function PVLayout({
     if (t === "skylight" || t in LINE_KINDS) setActiveStep(6);
     if (t === "polygon" || t === "rectangle") setActiveStep(2);
     if (t === "keepout" || t === "walkway") setActiveStep(3);
+    if (t !== "select" && t !== "pan") setMapFields(true);
     if (t !== "pan") setSelectedIds(new Set());
     setMenu(null);
     setToolMode(t);
@@ -1253,14 +1275,18 @@ export default function PVLayout({
     ...(starter ? [] : segments.filter((s) => s.visible).flatMap((s) => middles(s.polygon))),
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => middles(rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h }))),
   ];
+  /** The project's rules on edges, skylights, the hatch and fire walls bind while modules are placed, not afterwards. */
+  const guardFor = (seg: { id: string; polygon: Pt[] }, list: Obstacle[]) => guardOf({ ...(sharedDoc as any), segments: [...segments.filter((s) => s.id !== seg.id), { ...segments.find((s) => s.id === seg.id), ...seg }], obstacles: list }, seg.id);
+  const generate = (seg: FieldSegment, o: Obstacle[] = [], w: Walkway[] = []) => generatePanelsForSegment(seg, o, w, guardFor(seg, o));
+  const keepClear = { obstacles, walkways, guard: (seg: FieldSegment) => guardFor(seg, obstacles) };
   /** Modules follow the segments that changed. */
-  const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = { obstacles, walkways }): FieldSegment[] => {
+  const refit = (next: FieldSegment[], now: { obstacles: Obstacle[]; walkways: Walkway[] } = keepClear): FieldSegment[] => {
     if (!v2) return next;
     const was = history[historyIndex] ?? now, kept: string[] = [];
     const out = next.map((s) => {
       const before = segments.find((x) => x.id === s.id);
       if (!before || (before === s && was.obstacles === now.obstacles && was.walkways === now.walkways)) return s;
-      const r = follow(before, s, segments, was, now, generatePanelsForSegment);
+      const r = follow(before, s, segments, was, now, generate);
       if (r.kept) kept.push(shortName(s.name));
       return r.segment;
     });
@@ -1281,7 +1307,7 @@ export default function PVLayout({
   };
   const beginCornerDrag = (seg: FieldSegment) => {
     dragFrom.current = seg;
-    liveFill.current = v2 && seg.panels.length > 0 && seg.panels.length < 4000 && isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment);
+    liveFill.current = v2 && seg.panels.length > 0 && seg.panels.length < 4000 && isUntouched(seg, segments, keepClear, generate);
   };
   const settleDrag = () => {
     const from = dragFrom.current;
@@ -1293,7 +1319,7 @@ export default function PVLayout({
     const polygon = tidy(now.polygon), why = badArea(polygon);
     if (why) { setNotice(why); setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); void saveDraft(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
     if (polygon.length === from.polygon.length && polygon.every((p, i) => p.x === from.polygon[i].x && p.y === from.polygon[i].y)) { setSegments(segments.map((s) => (s.id === from.id ? { ...s, polygon: from.polygon } : s))); return; }
-    const r = follow(from, { ...now, polygon }, segments, { obstacles, walkways }, { obstacles, walkways }, generatePanelsForSegment);
+    const r = follow(from, { ...now, polygon }, segments, keepClear, keepClear, generate);
     if (r.kept) setNotice(`Modul di ${shortName(now.name)} pernah diedit satu per satu, jadi tidak diisi ulang otomatis.`);
     store(renumber(segments.map((s) => (s.id === from.id ? r.segment : s))));
   };
@@ -1309,15 +1335,15 @@ export default function PVLayout({
   const areaFrom = (polygon: Pt[], rest: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] }) => {
     const base = activeSegment ?? segments[0];
     const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
-    const lay = (s: FieldSegment) => fill(s, rest, keep, generatePanelsForSegment);
+    const lay = (s: FieldSegment) => fill(s, rest, keep, generate);
     // Tables on the ground face the sun, whatever the plot looks like.
     return settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay);
   };
   /** A drawn outline becomes a segment. */
   const addArea = (polygon: Pt[]) => {
     const rest = starter ? [] : segments;
-    const rows = areaFrom(polygon, rest, { obstacles, walkways }), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
-    const alone = rest.length ? generatePanelsForSegment(seg, obstacles, walkways).length : seg.panels.length;
+    const rows = areaFrom(polygon, rest, keepClear), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
+    const alone = rest.length ? generate(seg, obstacles, walkways).length : seg.panels.length;
     const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
     if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
     store(renumber([...rest, seg]));
@@ -1354,7 +1380,7 @@ export default function PVLayout({
   const draw = useDraw({
     under,
     zoomTo: (a, b) => zoomTo.current(a, b),
-    world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
+    world: drawWorld, generate: generate, otherTool: toolMode !== "select" && toolMode !== "pan",
     outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
     picked: selectedIds.size, commit: commitDraw, notify: setNotice,
     pickModules: (ids) => setSelectedIds(new Set(ids)), repeatTool: () => pickTool(lastTool.current), open: () => setActiveStep(7),
@@ -1372,8 +1398,8 @@ export default function PVLayout({
   };
   /** The same choice for a segment that already exists. Modules somebody placed by hand stay as they are. */
   const alignBest = (seg: FieldSegment) => {
-    const lay = (s: FieldSegment) => fill(s, segments, { obstacles, walkways }, generatePanelsForSegment);
-    if (seg.panels.length && !isUntouched(seg, segments, { obstacles, walkways }, generatePanelsForSegment)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
+    const lay = (s: FieldSegment) => fill(s, segments, keepClear, generate);
+    if (seg.panels.length && !isUntouched(seg, segments, keepClear, generate)) { setNotice(`Modul di ${shortName(seg.name)} pernah diedit satu per satu, jadi arah barisnya tidak diubah.`); return; }
     const { segment, before } = bestRows(seg, north, lay), more = segment.panels.length - before;
     if (segment.rotation === seg.rotation) { setNotice(`Baris sudah sejajar sisi atap, ${before.toLocaleString("id-ID")} modul.`); return; }
     store(renumber(segments.map((s) => (s.id === seg.id ? segment : s))));
@@ -1388,7 +1414,15 @@ export default function PVLayout({
   }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
   const [shadeLimit, setShadeLimit] = useState(5);
   // The whole roof at once, only while the map is open; dragging keeps the last picture away instead of showing a wrong one.
-  const [sunMap, setSunMap] = useState(false);
+  const [map, setMap] = useState<MapKind | null>(takeMap), sunMap = map === "sun";
+  // While a map is on the inspector shows it, unless somebody asked for the object's own fields.
+  const [mapFields, setMapFields] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => { setMap((e as CustomEvent<MapKind>).detail); setMapFields(false); }, fields = () => setMapFields(true);
+    window.addEventListener("s2-map", on); window.addEventListener("s2-fields", fields);
+    return () => { window.removeEventListener("s2-map", on); window.removeEventListener("s2-fields", fields); };
+  }, []);
+  const [mapCheck, setMapCheck] = useState<CheckKind | null>(null);
   const sunlit = useMemo<Sunlit | null>(() => {
     if (!sunMap || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return null;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any, panels = segments.filter((s) => s.visible !== false).flatMap((s) => s.panels);
@@ -1396,17 +1430,33 @@ export default function PVLayout({
     const { missing, obstacles: high } = shadeSources(here, ground);
     return { panels, missing, lost: missing.length ? [] : moduleLoss(here, ground, panels, high, site.coordinates.lat, north) };
   }, [sunMap, segments, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const busy = !!(draggingKeepout || draggingSegmentId || draggingCorner);
+  // The maps read the very document the other screens read, with what is being edited here on top.
+  const mapDoc = useMemo(() => (!map || sunMap || busy ? null : ({ ...(sharedDoc as any), segments, obstacles, walkways, roofLines, site, settings: { ...settings, ...(sharedDoc as any)?.settings } } as SavedLayout)), [map, busy, sharedDoc, segments, obstacles, walkways, roofLines, site, settings]);
+  const mapProject = projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null;
+  const mapDesign = useMemo(() => (mapDoc ? deriveDesign(mapDoc, mapProject) : null), [mapDoc]);
+  const [trySpeed, setTrySpeed] = useState<number | null>(null), shownSpeed = useDeferredValue(trySpeed);
+  const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, shownSpeed ?? undefined) : null), [map, mapDoc, mapDesign, shownSpeed]);
+  const shown = useMemo(() => held && onlyCheck(held, mapCheck), [held, mapCheck]);
+  const fire = useMemo(() => {
+    if (map !== "fire" || !mapDoc) return null;
+    return { findings: fireReport(mapDoc, mapDesign!, fireExtra(mapDesign!, planOf(mapDesign!, mapDoc))), clear: clearances(mapDoc) };
+  }, [map, mapDoc, mapDesign]);
+  const jump = (j: Jump) => {
+    if (j.to === "layout") { setActiveStep(6); setMapFields(true); } else go?.(j.to);
+    if (j.at) void reveal(j);
+  };
   const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
     if (!activeSegment || !shade || !site?.coordinates) return;
-    const k = { obstacles, walkways }, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generatePanelsForSegment) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generatePanelsForSegment) : null;
+    const k = keepClear, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generate) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generate) : null;
     const from = whole ?? activeSegment.panels;
     // The shaded ones stay on the drawing, switched off; under a power limit a sunnier place can take over.
     const dark = new Set(activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > percent).map((p) => p.id));
     let [cut] = omitModules([activeSegment], dark);
     if (whole) {
-      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generatePanelsForSegment), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
+      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generate), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
       const lost = moduleLoss(here, ground, more, shadeSources(here, ground).obstacles, site.coordinates.lat, north);
       cut = { ...cut, panels: more.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)) };
     }
@@ -1449,10 +1499,10 @@ export default function PVLayout({
       { label: "Geser yang dipilih", names: ["m", "move", "geser"], takes: "2,5 0", run: (rest) => {
         const d = displacement(rest);
         if (!d) return "Tulis jarak ke kanan dan ke atas dalam meter, misalnya M 2,5 0, atau panjang<sudut: M 2,5<90.";
-        if (selectedIds.size) { applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways })); return; }
+        if (selectedIds.size) { applyEdit(moveModules(segments, selectedIds, d, keepClear)); return; }
         const list = chosen();
         if (!list.length) return none;
-        store(moveTogether(segments, new Set(list.map((s) => s.id)), d, { obstacles, walkways }, generatePanelsForSegment));
+        store(moveTogether(segments, new Set(list.map((s) => s.id)), d, keepClear, generate));
       } },
       { label: "Salin", names: ["co", "copy", "cp", "salin"], run: () => { if (!selectedKeepout && starter) return none; copyPicked(); } },
       { label: "Hapus yang dipilih", names: ["e", "erase", "del", "hapus"], run: () => {
@@ -1500,9 +1550,9 @@ export default function PVLayout({
     const c = clip.current;
     if (!c || "refs" in c) return;
     if ("segment" in c) {
-      const src = c.segment, k = { obstacles, walkways }, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
+      const src = c.segment, k = keepClear, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
       const seg: FieldSegment = { ...src, id, name: nextName(segments.map((s) => s.name)), color: SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length], polygon };
-      seg.panels = src.panels.length ? fill(seg, segments, k, generatePanelsForSegment) : [];
+      seg.panels = src.panels.length ? fill(seg, segments, k, generate) : [];
       store(renumber([...segments, seg]));
       setActiveSegmentId(id); setActiveStep(2);
     } else {
@@ -1714,7 +1764,7 @@ export default function PVLayout({
     if (way && selectedIds.size && toolMode === "select") {
       // Along the rows, also when they are turned.
       const step = e.shiftKey ? 500 : 50, rot = segments.find((s) => s.panels.some((p) => selectedIds.has(p.id)))?.rotation || 0;
-      applyEdit(moveModules(segments, selectedIds, spin({ x: way[0] * step, y: way[1] * step }, rot), { obstacles, walkways }));
+      applyEdit(moveModules(segments, selectedIds, spin({ x: way[0] * step, y: way[1] * step }, rot), keepClear));
       return true;
     }
     if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
@@ -1760,7 +1810,7 @@ export default function PVLayout({
       }
       if (selectedIds.size > 1) items.push([`Matikan ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, () => omitPicked()]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
-      if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, { obstacles, walkways }), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
+      if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, keepClear), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
       if (t.corner !== undefined && seg.polygon.length > 3) items.push(["Hapus sudut ini", () => reshape(seg, seg.polygon.filter((_, i) => i !== t.corner))]);
       if (t.edge) items.push(["Sejajarkan modul ke tepi ini", () => alignTo(seg, t.edge!.edge)]);
@@ -2074,7 +2124,7 @@ export default function PVLayout({
     const found = segments.find(s => s.id === segId);
     if (!found) return;
     const target = v2 ? seenFromAbove(found) : found;
-    const generated = v2 ? fill(target, segments, { obstacles, walkways }, generatePanelsForSegment) : generatePanelsForSegment(target, obstacles, walkways);
+    const generated = v2 ? fill(target, segments, keepClear, generate) : generate(target, obstacles, walkways);
     const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = v2 ? renumber(filled) : filled;
     setSegments(next);
     pushHistory(next, obstacles, walkways);
@@ -2091,7 +2141,7 @@ export default function PVLayout({
     const done: FieldSegment[] = [];
     const next = list.map((s) => {
       if (!visible.includes(s)) return s;
-      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, { obstacles, walkways }, generatePanelsForSegment).map((p) => ({ ...p, id: ++id })) };
+      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: ++id })) };
       done.push(full);
       return full;
     });
@@ -2627,7 +2677,7 @@ export default function PVLayout({
                   const at = snap({ x: start.x + dx, y: start.y + dy }, { points: [], targets: [...own, ...cornersOf(seg.id)], tol: 9 * mmPerPx(), off: e.ctrlKey || e.metaKey }).at;
                   const next = { ...seg, polygon: seg.polygon.map((p, i) => (i === draggingCorner.cornerIndex ? at : p)) };
                   setSegments(prev => prev.map(s => (s.id === seg.id ? { ...s, polygon: next.polygon } : s)));
-                  if (liveFill.current && !badArea(next.polygon)) setLivePanels({ id: seg.id, panels: fill(next, segments, { obstacles, walkways }, generatePanelsForSegment) });
+                  if (liveFill.current && !badArea(next.polygon)) setLivePanels({ id: seg.id, panels: fill(next, segments, keepClear, generate) });
                   return;
                 }
                 setSegments(prev => prev.map(s => {
@@ -2649,7 +2699,7 @@ export default function PVLayout({
                 const at = toSite(canvasRef, e.clientX, e.clientY, originX, originY, scale), d = at ? { x: at.x - picking.x, y: at.y - picking.y } : moving;
                 setMoving(null);
                 justMoved.current = true; window.setTimeout(() => { justMoved.current = false; }, 0);
-                applyEdit(moveModules(segments, selectedIds, d, { obstacles, walkways }, e.ctrlKey || e.metaKey ? undefined : { lead: picking.grab, tol: Math.min(400, 12 * mmPerPx()) }));
+                applyEdit(moveModules(segments, selectedIds, d, keepClear, e.ctrlKey || e.metaKey ? undefined : { lead: picking.grab, tol: Math.min(400, 12 * mmPerPx()) }));
                 try { (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
                 return;
               }
@@ -2936,6 +2986,8 @@ export default function PVLayout({
                 ))}
 
                 {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
+                {shown && <StrengthLayer data={shown} px={px} scale={scale} originX={originX} originY={originY} />}
+                {fire && <FireLayer findings={fire.findings} clear={fire.clear} px={px} scale={scale} originX={originX} originY={originY} />}
                 {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
@@ -3383,15 +3435,23 @@ export default function PVLayout({
           onTool={pickTool}
           onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}
           group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
-          onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
-          onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
+          onSegment={(id, add) => { setMapFields(true); pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
+          onKeepout={(k) => { setMapFields(true); focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}
           onZoom={(next) => setZoom(Math.min(MAX_ZOOM, Math.max(0.4, next)))}
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
           onUndo={() => { draw.cancel(); handleUndo(); }}
           onRedo={() => { draw.cancel(); handleRedo(); }}
-          sunMap={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setSunMap(false)} /> : null}
-          onSunMap={() => setSunMap(!sunMap)}
+          map={map}
+          onPickMap={(k) => { setMap(k); setMapFields(false); setMapCheck(null); setTrySpeed(null); }}
+          showFields={mapFields}
+          onShowFields={setMapFields}
+          mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : undefined} onOpen={() => setMapFields(false)} />
+            : shown ? <MapLine title={`${mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"}${shown.rail.length ? ", susunan rel gagal" : ""}`} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
+              : fire ? <MapLine title="Risiko kebakaran" note={`${fire.findings.filter((f) => f.level === "fail").length} dilanggar, ${fire.findings.filter((f) => f.level === "missing").length} belum ada data`} onOpen={() => setMapFields(false)} /> : null}
+          mapPanel={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />
+            : held && mapDoc ? <StrengthPanel data={held} view={shown!} check={mapCheck} onCheck={setMapCheck} design={mapDesign!} layout={mapDoc} project={mapProject} picked={selectedIds.size === 1 ? [...selectedIds][0] : null} speed={trySpeed} onSpeed={setTrySpeed} onApply={(fix) => { variantStep(fix.forth, fix.back); setNotice(`${fix.label}. Ctrl+Z untuk membatalkan.`); }} onGo={jump} onClose={() => setMap(null)} />
+              : fire && mapDoc ? <FirePanel findings={fire.findings} layout={mapDoc} session={session} onShow={(boxes) => { const xs = boxes.flatMap((b) => [b.x, b.x + b.w]), ys = boxes.flatMap((b) => [b.y, b.y + b.h]); zoomTo.current({ x: Math.min(...xs) - 3000, y: Math.min(...ys) - 3000 }, { x: Math.max(...xs) + 3000, y: Math.max(...ys) + 3000 }); }} onGo={jump} onClose={() => setMap(null)} /> : null}
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
           starter={starter}
@@ -4171,7 +4231,7 @@ export default function PVLayout({
                       onClick={() => {
                         const next = segments.map(seg => ({
                           ...seg,
-                          panels: generatePanelsForSegment(seg, obstacles, walkways),
+                          panels: generate(seg, obstacles, walkways),
                         }));
                         setSegments(next);
                         pushHistory(next, obstacles, walkways);

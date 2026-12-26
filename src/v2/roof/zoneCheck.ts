@@ -1,38 +1,45 @@
-// The wind, clamp and ballast verdicts come from the server, which the sheets cannot call. The last answer is kept
-// with a fingerprint of what was asked, so a sheet prints it only while it still describes this design.
+// What a sheet prints about wind, clamps and ballast: worked out from the design when the sheet is made.
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import { clampMark, zoneInputs, zonesRequest, type ZonesReport } from "../roofZones.data";
-import { deadLoad } from "./deadLoad";
+import { zoneInputs } from "../roofZones.data";
+import { strength, strengthFails } from "./strength";
+import { structuralView } from "./view";
 
-export interface ZoneCheck { key: string; fails: string[] }
-
-/** FNV-1a; only tells whether the question changed. */
+/** FNV-1a; only tells whether the inputs changed. */
 export function fingerprint(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
 }
 
-/** What failed, apart from the roof capacity which the dead load says itself. */
-export function zoneFails(r: ZonesReport, label: (segmentId: string) => string): string[] {
-  return r.segments.flatMap((s) => {
-    const at = `Blok ${label(s.field_segment_id)}`, a = s.attachment, out: string[] = [];
-    if (s.ballast?.status === "fail") out.push(`${at}: pemberat kurang berat, perlu ${num(s.ballast.required_kg_per_block ?? NaN, 1)} kg per blok, ada ${num(s.ballast.provided_kg_per_block ?? NaN, 1)} kg.`);
-    if (a && clampMark(a.uplift_n_per_attachment, a.uplift_capacity_n) === "fail") out.push(`${at}: hisap angin per klem ${num(a.uplift_n_per_attachment!)} N melebihi kapasitas ${num(a.uplift_capacity_n!)} N.`);
-    if (a && clampMark(a.shear_n_per_attachment, a.shear_capacity_n) === "fail") out.push(`${at}: gaya geser per klem ${num(a.shear_n_per_attachment!)} N melebihi kapasitas ${num(a.shear_capacity_n!)} N.`);
-    return out;
-  });
+/** The engineer's sign-off of these very inputs. */
+export interface SignOff { key: string; name: string; reg: string; date: string }
+/** Raised when the arithmetic changes: a signature given for other sums does not carry over. */
+const METHOD = 2;
+export function signKey(d: StudioDesign, layout: SavedLayout | null): string {
+  return fingerprint(JSON.stringify([METHOD, structuralView(layout), d.ground, d.moduleWatts, d.moduleWidthMm, d.moduleHeightMm, d.module?.weightKg, d.coords]));
+}
+/** Lapses by itself: it counts only while the inputs are the ones it was given for. */
+export function signOff(d: StudioDesign, layout: SavedLayout | null): { signed: SignOff; valid: boolean } | null {
+  const signed = (layout?.settings as any)?.roofZones?.signed as SignOff | undefined;
+  return signed?.key ? { signed, valid: signed.key === signKey(d, layout) } : null;
 }
 
-export const blockLabel = (d: StudioDesign, layout: SavedLayout | null) => { const by = new Map(deadLoad(d, layout).parts.map((p) => [p.id, p.label])); return (id: string) => by.get(id) ?? id; };
+/** The purlin line of the dead load sheet; null where there are no purlins to speak of. */
+export function purlinLine(d: StudioDesign, layout: SavedLayout | null): string | null {
+  const s = strength(d, layout);
+  if (!s.modules.some((m) => m.checks.purlin !== "na")) return null;
+  const p = s.purlin;
+  return p && !s.modules.some((m) => m.checks.purlin !== "na" && m.checks.purlin.need.length)
+    ? `Gording terberat: tegangan ${num(p.stress, 1)} MPa dari ${num(p.limit)} MPa, lendutan ${num(p.sag, 1)} mm dari ${num(p.sagLimit, 1)} mm, beban ${num(p.line, 2)} kN/m${p.stress > p.limit || p.sag > p.sagLimit ? ". LEWAT BATAS" : ""}.`
+    : "Gording belum diperiksa: data gording atau beban angin belum lengkap.";
+}
 
-/** The lines a sheet prints about the server's check. Empty while nothing was ever set up for it, or all passed. */
+/** The lines a sheet prints. Empty while nothing was ever set up for it, or all passed; unknown is said, never passed. */
 export function zoneLines(d: StudioDesign, layout: SavedLayout | null): string[] {
-  const set = (layout?.settings ?? {}) as any, saved = set.zoneCheck as ZoneCheck | undefined, request = zonesRequest(layout, d);
-  if (!request) return [];
-  if (saved && Array.isArray(saved.fails) && saved.key === fingerprint(JSON.stringify(request))) return saved.fails.filter((x) => typeof x === "string");
   const z = zoneInputs(layout);
-  return set.roofZones && (z.ballastKg || z.clampUpliftN || Object.keys(z.coef).length) ? ["Cek angin, klem dan pemberat belum dijalankan untuk data terakhir. Buka Beban struktur."] : [];
+  if (d.ground || !(z.ballastKg || z.clampUpliftN !== null || Object.keys(z.coef).length)) return [];
+  const s = strength(d, layout);
+  return [...strengthFails(s), ...(s.missing || s.gaps.length ? [`Cek angin, klem dan pemberat belum lengkap: ${s.gaps.map((g) => g.text.toLowerCase()).join("; ") || "data di Beban struktur"}.`] : [])];
 }
