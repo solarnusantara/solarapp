@@ -1,5 +1,5 @@
 // The battery as the other result screens show it. Every number comes from the one ready result.
-import { batteryRows, designedBattery } from "./battery";
+import { BILL_LEAVES_OUT, batteryRows, designedBattery, fullYear, pvSavingOf, warningTexts } from "./battery";
 import { State } from "./BatteryScreen";
 import { useBattery } from "./batteryStore";
 import { num, rupiah } from "./format";
@@ -22,37 +22,40 @@ export function BatteryEnergy({ data, go }: Props) {
         ["PLTS langsung dan lepasan baterai", mwh(result.study.base.selfKwh), mwh(result.row.selfKwh)],
         ["Diekspor", mwh(result.study.base.exportKwh), result.row.exportKwh === null ? "belum bisa dihitung" : mwh(result.row.exportKwh)],
         ["Rugi isi dan lepas baterai", "-", mwh(result.row.lossKwh)],
-      ] as Array<[string, string, string]>} cols={[{ head: "Setahun, dari mesin hitung", cell: (r) => r[0] }, { head: "PLTS saja", right: true, cell: (r) => r[1] }, { head: "PLTS + baterai", right: true, cell: (r) => r[2] }]} />}
+      ] as Array<[string, string, string]>} cols={[{ head: fullYear(result.measured) ? "Setahun, dari mesin hitung" : "12 bulan, perkiraan mesin hitung", cell: (r) => r[0] }, { head: "PLTS saja", right: true, cell: (r) => r[1] }, { head: "PLTS + baterai", right: true, cell: (r) => r[2] }]} />}
     </Section>
   );
 }
 
 /** The battery as its own money line, beside the PV alone. */
-export function BatteryMoney({ data, go, pvCapex, pvSaving }: Props & { pvCapex: number; pvSaving: number }) {
+export function BatteryMoney({ data, go, pvCapex }: Props & { pvCapex: number }) {
   const { result, retry } = useBattery(data);
   if (result.state === "none") return null;
+  const pv = pvSavingOf(result);
   return (
     <Section title="Baterai, dihitung terpisah" end={<button type="button" className="s2-link" onClick={() => go("battery")}>Buka Baterai</button>}>
       <State result={result} go={go} retry={retry} />
       {result.state === "ready" && <>
         <Table label="PLTS saja dan dengan baterai" empty="" rowKey={(r) => r[0]} rows={[
           ["Biaya", pvCapex > 0 ? rupiah(pvCapex) : "isi capex", result.capex === null ? "isi harga" : rupiah(result.capex), pvCapex > 0 && result.capex !== null ? rupiah(pvCapex + result.capex) : "-"],
-          ["Hemat tahun pertama", rupiah(pvSaving), rupiah(result.saving.total), rupiah(pvSaving + result.saving.total)],
+          // Both columns come from the engine's bills, so they can be added.
+          [fullYear(result.measured) ? "Hemat tahun pertama" : "Perkiraan hemat 12 bulan", pv === null ? "belum bisa dihitung" : rupiah(pv), rupiah(result.saving.total), pv === null ? "-" : rupiah(pv + result.saving.total)],
         ] as Array<[string, string, string, string]>} cols={[{ head: "", cell: (r) => r[0] }, { head: "PLTS saja", right: true, cell: (r) => r[1] }, { head: "Baterai", right: true, cell: (r) => r[2] }, { head: "Jumlah", right: true, cell: (r) => r[3] }]} />
-        {batteryRows(result).filter(([k]) => k.startsWith("Balik modal") || k.startsWith("Tambah daya")).map(([k, v]) => <Row key={k} label={k} value={v} />)}
-        <p className="s2-note">Hemat PLTS memakai tarif di layar ini; hemat baterai memakai tagihan dari mesin hitung. NPV, IRR, payback dan LCOE di layar ini untuk PLTS saja.</p>
+        {batteryRows(result).filter(([k]) => ["Data beban", "Umur baterai", "Balik modal baterai", "NPV baterai", "Tambah daya"].includes(k)).map(([k, v]) => <Row key={k} label={k} value={v} />)}
+        {warningTexts(result.study.warnings, result.study.base.warnings).map((w) => <p key={w} className="s2-note is-warn">{w}</p>)}
+        <p className="s2-note">Hemat PLTS dan baterai sama-sama dari tagihan mesin hitung. NPV, IRR, payback dan LCOE di bagian Kelayakan investasi untuk PLTS saja. {BILL_LEAVES_OUT}</p>
       </>}
     </Section>
   );
 }
 
 /** Report page and proposal slide: the computed lines, or what is designed with no number that is not computed. */
-export function useBatteryPrint(data: StudioData): { rows: Array<[string, string]>; ready: boolean } | null {
+export function useBatteryPrint(data: StudioData): { rows: Array<[string, string]>; ready: boolean; period: string; /** The PV saving as the engine billed it. */ pvSaving: number | null } | null {
   const { result } = useBattery(data);
   const b = data.design.battery, d = designedBattery(data.layout);
   if (!d || !b) return null;
   const spec: Array<[string, string]> = [["Baterai", `${num(b.count)} × ${b.name}`], ["Kapasitas", `${num(b.capacityKwh, 1)} kWh`], ["Daya", `${num(b.powerKw, 1)} kW`], ["Sambungan", b.bus === "panel-ac" ? "Sisi AC, panel ACDB" : b.bus ? "Sisi DC, inverter hybrid" : "Belum ada: inverter bukan hybrid"]];
   // The engine has no DC path for the circuit built here, so a DC design is printed with what its numbers really are.
   const as: Array<[string, string]> = b.bus === "inverter-dc" ? [["Cara dihitung", "Energi dihitung seperti sambungan AC"]] : [];
-  return result.state === "ready" ? { rows: [...spec, ...as, ...batteryRows(result).slice(1)], ready: true } : { rows: spec, ready: false };
+  return result.state === "ready" ? { rows: [...spec, ...as, ...batteryRows(result).slice(1)], ready: true, period: fullYear(result.measured) ? "one full year of measured load data" : `${num(result.measured)} hours of measured load data, with the rest of the year filled from the same pattern`, pvSaving: pvSavingOf(result) } : { rows: spec, ready: false, period: "", pvSaving: null };
 }

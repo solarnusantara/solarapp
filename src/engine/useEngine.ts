@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { designKey } from "./designKey";
 import * as C from "./client";
 import { buildSimulationInput, nearestRegion } from "./inputBuilder";
+import { designedBattery, loadYearOf, warningTexts } from "../v2/battery";
 import { layoutToScene, type AdapterWarning } from "./sceneAdapter";
 import { choiceFromDataset, planWeather, weatherRefOf } from "./weather";
 import { mergeConditions, shadeNote, wantedConditions, type AppliedConditions } from "./projectConditions";
@@ -248,12 +249,13 @@ export function useEngine(args: {
       // design but does not inject it. Without this the run falls back to the lump plant (one
       // inverter per plane, AC = inverter_ac_kw per plane) and gives badly wrong clipping/AC.
       const measured = loadOf(p.layout), load = measured && await readLoad(projectId as string, measured.id).catch(() => { throw new Error("Data beban proyek tidak terbaca dari server. Coba lagi, atau lepas datanya di Kalkulator daya."); });
+      const year = load ? loadYearOf(load.calendarYear, designedBattery(p.layout)) : null;
       const simInput = {
         ...p.input, ...(circuitRes?.circuit ? { circuit: circuitRes.circuit as typeof p.input.circuit } : {}),
-        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}` } } : {}),
+        ...(load ? { consumption: { hourly_kwh: load.hourly, steps_per_hour: 1, source: `Data meter ${load.name}`, ...(year ? { calendar_year: year } : {}) } } : {}),
       };
       const sim = await C.simulate(simInput, { condition_set_id: p.link.helio_condition_set_id }, { signal: ac.signal, onStatus: (s) => setStep(`Simulasi: ${s}`) });
-      for (const w of sim.warnings) all.push(w);
+      for (const w of sim.warnings) all.push(w === "LOAD_CALENDAR_YEAR_MISSING" ? `[${w}] ${warningTexts([w])[0]} Unggah ulang data beban satu tahun kalender, atau isi tahunnya di Baterai.` : w);
 
       let report: Awaited<ReturnType<typeof C.createReport>> | null = null;
       setStep("Membuat laporan");

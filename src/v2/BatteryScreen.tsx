@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getHourly, getSku, searchComponents } from "../engine/client";
-import { DEFAULTS, DEFAULT_SOURCE, GOALS, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, misfits, moneyOf, newBattery, upgradeOf, upgradeText, FEES, pickDays, savingOf, siteAc, verdict, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
+import { BILL_LEAVES_OUT, DEFAULTS, DEFAULT_SOURCE, GOALS, UPGRADE_MARGIN_PCT, fullYear, lifeText, paybackText, periodText, warningTexts, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, misfits, moneyOf, newBattery, upgradeText, FEES, pickDays, savingOf, siteAc, verdict, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
 import { DayChart, FlowPicture, INK, Legend, MonthPeaks, monthName } from "./BatteryCharts";
 import { useBattery } from "./batteryStore";
 import { reveal } from "./reveal";
@@ -100,8 +100,8 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
   const n = (label: string, key: keyof BatteryUnit, u: string, o: { digits?: number; max?: number; shown?: number } = {}) => (
     <NumberField label={label} unit={u} digits={o.digits ?? 1} min={0} max={o.max ?? 1e9} value={(d.unit[key] as number | null) ?? o.shown ?? NaN} onCommit={(v) => unit({ [key]: v })} onClear={() => unit({ [key]: null })} />
   );
-  const golongan = (data.engineResult?.input?.pln_tariff_code as string | undefined) ?? null;
-  const present = data.engineResult?.input?.contracted_power_kva || null;
+  const golongan = result.state === "ready" ? result.bill.tariff : (data.engineResult?.input?.pln_tariff_code as string | undefined) ?? null;
+  const present = result.state === "ready" ? result.bill.kva || null : data.engineResult?.input?.contracted_power_kva || null;
   const site = siteAc(design.solution ? unitAt(design.solution, 0) : null), noDc = dcRefused(site), wrong = misfits(d, site);
   const study = result.state === "ready" ? result.study : null;
 
@@ -167,6 +167,7 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
           <NumberField label="Pemasangan dan lainnya" unit="Rp" digits={0} min={0} max={1e13} value={d.installIdr ?? NaN} onCommit={(v) => set({ installIdr: v })} onClear={() => set({ installIdr: null })} />
           <NumberField label="Ganti baterai di tahun" digits={0} min={2} max={35} value={d.replaceYear ?? NaN} onCommit={(v) => set({ replaceYear: Math.round(v) })} onClear={() => set({ replaceYear: null })} />
           <NumberField label="Biaya ganti" unit="Rp" digits={0} min={0} max={1e13} value={d.replaceIdr ?? NaN} onCommit={(v) => set({ replaceIdr: v })} onClear={() => set({ replaceIdr: null })} />
+          <NumberField label="O&M baterai" unit="Rp/tahun" digits={0} min={0} max={1e12} value={d.omIdr ?? NaN} onCommit={(v) => set({ omIdr: v })} onClear={() => set({ omIdr: null })} />
           <NumberField label="Biaya beban kontrak" unit="Rp/kVA/bln" digits={0} min={0} max={1e8} value={d.demandIdrPerKva ?? NaN} onCommit={(v) => set({ demandIdrPerKva: v })} onClear={() => set({ demandIdrPerKva: null })} />
           <Text label="Sumber biaya beban" value={d.demandSource} hint="kontrak, tanggal" onCommit={(v) => set({ demandSource: v })} />
         </div>
@@ -176,6 +177,7 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
         <div className="s2-form-2">
           <NumberField label="Rencana tanpa baterai" unit="kVA" digits={1} min={1} max={1e6} value={d.upgradeKva ?? NaN} onCommit={(v) => set({ upgradeKva: v })} onClear={() => set({ upgradeKva: null })} />
           <NumberField label="Faktor daya pelanggan" digits={2} min={0.1} max={1} value={d.powerFactor ?? NaN} onCommit={(v) => set({ powerFactor: v })} onClear={() => set({ powerFactor: null })} />
+          <NumberField label="Cadangan aman" unit="%" digits={0} min={0} max={100} value={d.marginPct ?? UPGRADE_MARGIN_PCT} hint="Angka kami, bukan aturan." onCommit={(v) => set({ marginPct: v })} onClear={() => set({ marginPct: null })} />
         </div>
         <label className="s2-field"><span>Biaya penyambungan</span><select value={d.feeBand ?? ""} onChange={(e) => set({ feeBand: (e.target.value || null) as BatteryDesign["feeBand"] })}>
           <option value="">Pilih tarif</option>{FEES.map((f) => <option key={f.id} value={f.id}>{f.label}: Rp {num(f.idr)}/VA</option>)}<option value="own">Isi sendiri</option></select></label>
@@ -183,7 +185,7 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
           <NumberField label="Tarif sendiri" unit="Rp/VA" digits={0} min={1} max={1e6} value={d.feeIdrPerVa ?? NaN} onCommit={(v) => set({ feeIdrPerVa: v })} onClear={() => set({ feeIdrPerVa: null })} />
           <Text label="Sumber tarif" value={d.feeSource} hint="surat PLN, tanggal" onCommit={(v) => set({ feeSource: v })} />
         </div>}
-        <p className="s2-note">Angka per VA dari <Source of="fees" />, tahun 2017; cek ke PLN apakah masih berlaku. Direksi PLN boleh mengalikan faktor sampai 1,5 menurut daerah dan menetapkan tata cara hitungnya; di sini tarif dikalikan selisih daya. Selisih rekening minimum tidak ikut dihitung.</p>
+        <p className="s2-note">Angka per VA dari <Source of="fees" />, tahun 2017; cek ke PLN apakah masih berlaku. Direksi PLN boleh mengalikan faktor sampai 1,5 menurut daerah dan menetapkan tata cara hitungnya; di sini tarif dikalikan selisih daya, paling banyak sampai puncak terukur. Butuh data 15 menit setahun penuh. Hasilnya potensi bersyarat, tidak masuk hemat atau balik modal. Selisih rekening minimum tidak ikut dihitung.</p>
       </Fold>}
       <Fold title="Lokasi dan kebakaran" state={place}>
         <p className="s2-note">Jarak bebas di denah hanya yang Anda ambil dari datasheet.</p>
@@ -208,36 +210,47 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
       <Title sub={GOALS.find((g) => g.id === d.goal)!.hint}>Baterai</Title>
       {note && <p className="s2-note is-error" role="status">{note}</p>}
       {!load ? <><div className="s2-next"><span><b>Langkah berikutnya: unggah data beban pelanggan.</b></span></div><LoadUpload data={data} go={go} /></>
-        : result.state === "ready" ? <p className="s2-batt-verdict" role="status">{verdict(result, golongan)}</p>
+        : result.state === "ready" ? <p className="s2-batt-verdict" role="status">{verdict(result)}</p>
           : <State result={result} go={go} retry={retry} />}
-      {result.state === "ready" && result.upgrade.state !== "off" && <Row label="Tambah daya yang tidak perlu" value={upgradeText(result.upgrade)} tone={result.upgrade.state === "yes" ? undefined : "warn"} />}
+      <div>
+      {result.state === "ready" && result.upgrade.state !== "off" && <Row label="Tambah daya (di luar hemat dan balik modal)" value={upgradeText(result.upgrade)} tone="warn" />}
+      {result.state === "ready" && <>
+        <Row label="Umur baterai" value={lifeText(result.row)} />
+        <Row label="Balik modal baterai" value={paybackText(result, result.row, !!d.replaceYear)} tone={result.money?.paybackYears != null ? undefined : "warn"} />
+        <Row label="NPV baterai" value={result.money ? rupiah(result.money.npv) : `belum bisa dihitung: ${result.gap}`} tone={result.money ? undefined : "warn"} />
+        {!fullYear(result.measured) && <p className="s2-note is-warn">Angka rupiah di sini perkiraan: {periodText(result.measured)}.</p>}
+        {warningTexts(result.study.warnings, result.study.base.warnings).map((w) => <p key={w} className="s2-note is-warn">{w}</p>)}
+        <p className="s2-note">{BILL_LEAVES_OUT}</p>
+      </>}
+      </div>
+      {load && !load.calendarYear && <NumberField label="Tahun data beban" digits={0} min={2000} max={2100} value={d.loadYear ?? NaN} hint="Berkas memuat dua tahun, atau diunggah sebelum tahun dicatat." onCommit={(v) => set({ loadYear: Math.round(v) })} onClear={() => set({ loadYear: null })} />}
       {d.goal === "peak" && <TariffPlain golongan={golongan} demand={d.demandIdrPerKva} />}
       {study && <Days d={d} study={study} />}
-      {study && <div className="s2-cols"><Results d={d} study={study} assume={assume} choose={(count) => set({ count })} sweep={sweep} present={present} /></div>}
+      {study && <div className="s2-cols"><Results d={d} study={study} assume={assume} choose={(count) => set({ count })} sweep={sweep} measured={load?.measured ?? 0} /></div>}
     </Screen>
   );
 }
 
 type Metric = "cut" | "self" | "saving" | "payback";
-function Results({ d, study, assume, choose, sweep, present }: { present: number | null; d: BatteryDesign; study: Study; assume: Assumptions | null; choose: (n: number) => void; sweep: () => void }) {
+function Results({ d, study, assume, choose, sweep, measured }: { measured: number; d: BatteryDesign; study: Study; assume: Assumptions | null; choose: (n: number) => void; sweep: () => void }) {
   const peak = d.goal === "peak";
   const [metric, setMetric] = useState<Metric>(peak ? "cut" : "self");
   const rows = study.rows.map((r) => {
     const s = savingOf(r, study.base, d.demandIdrPerKva), capex = capexOf(d, r.count);
-    const m = moneyOf(d, r, s.total, capex, assume, upgradeOf(d, r, present));
+    const m = moneyOf(d, r, s.total, capex, assume, measured);
     return { r, s, capex, m, p: yearPeak(r), failed: r.failed.length };
   });
   const picked = rows.find((x) => x.r.count === d.count);
   // Without a fixed target the engine has nothing a day could fail against.
   const fixed = d.target.mode !== "auto";
-  const values = rows.map((x) => metric === "cut" ? x.p?.cut ?? null : metric === "self" ? (x.r.selfKwh - study.base.selfKwh) / 1000 : metric === "saving" ? x.s.total / 1e6 : x.m?.paybackYears ?? null);
-  const names: Array<[Metric, string]> = [...(peak ? [["cut", "Puncak turun, kW"] as [Metric, string]] : []), ["self", "Dipasok baterai, MWh"], ["saving", "Hemat per tahun, juta Rp"], ["payback", "Balik modal, tahun"]];
+  const values = rows.map((x) => metric === "cut" ? x.p?.cut ?? null : metric === "self" ? (x.r.selfKwh - study.base.selfKwh) / 1000 : metric === "saving" ? x.s.total / 1e6 : x.m.money?.paybackYears ?? null);
+  const names: Array<[Metric, string]> = [...(peak ? [["cut", "Puncak turun, kW"] as [Metric, string]] : []), ["self", "Dipasok baterai, MWh"], ["saving", fullYear(measured) ? "Hemat per tahun, juta Rp" : "Perkiraan hemat 12 bulan, juta Rp"], ["payback", "Balik modal, tahun"]];
   return (
     <>
       <div>
       {peak && picked?.p && (
         <Section title="Seberapa pasti puncaknya turun">
-          <p className="s2-note">{!fixed ? "Mode otomatis menghitung target baru tiap hari dari 24 jam sebelumnya, jadi tidak ada hari gagal yang bisa dihitung dan baterai lebih besar belum tentu lebih rendah puncaknya. Untuk tahu hari yang gagal, pilih target bulanan atau batas kW." : picked.failed ? `Dengan ${picked.r.count} unit, pada tahun data terukur target gagal dijaga di ${num(picked.failed)} hari, di ${picked.r.months.filter((m) => m.failed).map((m) => monthName(m.month)).join(", ")}. Puncak bulan dihitung dari hari terburuknya, jadi satu hari gagal bisa menghapus hemat puncak bulan itu.` : `Dengan ${picked.r.count} unit, target terjaga di semua hari pada tahun data terukur. Tahun depan bisa berbeda.`}</p>
+          <p className="s2-note">{!fixed ? "Mode otomatis menghitung target baru tiap hari dari 24 jam sebelumnya, jadi tidak ada hari gagal yang bisa dihitung dan baterai lebih besar belum tentu lebih rendah puncaknya. Untuk tahu hari yang gagal, pilih target bulanan atau batas kW." : picked.failed ? `Dengan ${picked.r.count} unit, pada data beban itu target gagal dijaga di ${num(picked.failed)} hari, di ${picked.r.months.filter((m) => m.failed).map((m) => monthName(m.month)).join(", ")}. Puncak bulan dihitung dari hari terburuknya, jadi satu hari gagal bisa menghapus hemat puncak bulan itu.` : `Dengan ${picked.r.count} unit, target terjaga di semua hari pada data beban itu. Waktu lain bisa berbeda.`}</p>
           <Legend items={[["Tanpa baterai", "var(--border-strong)"], ["Dengan baterai", INK.grid]]} />
           <MonthPeaks months={picked.r.months} />
           {picked.failed > 0 && <Table label="Hari gagal" empty="" rows={[...picked.r.failed].sort((a, b) => b.peak_after_kw - a.peak_after_kw).slice(0, 6)} rowKey={(f) => String(f.day_of_year)} cols={[
@@ -252,16 +265,16 @@ function Results({ d, study, assume, choose, sweep, present }: { present: number
       <div>
       <Section title="Bandingkan ukuran" end={<button type="button" className="s2-btn" onClick={sweep} title="Menghitung 1, 2, 3, 4 dan 6 unit. Sekitar satu menit.">Cari ukuran</button>}>
         <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Ukuran yang digambar">{names.map(([id, l]) => <button key={id} type="button" aria-pressed={metric === id} onClick={() => setMetric(id)}>{l}</button>)}</div>
-        {metric === "payback" && values.every((v) => v === null) ? <p className="s2-note">{d.unit.priceIdr ? "Belum balik modal dalam umur sistem untuk ukuran mana pun." : "Belum bisa dihitung: isi harga per unit."}</p>
+        {metric === "payback" && values.every((v) => v === null) ? <p className="s2-note">{rows[0]?.m.gap ? `Belum bisa dihitung: ${rows[0].m.gap}.` : "Tidak ada ukuran yang balik modal sebelum umur baterai atau sistem habis."}</p>
           : values.some((v) => v !== null && v < 0) ? <p className="s2-note">Sebagian ukuran bernilai minus; lihat tabel. Minus berarti tagihan malah naik karena rugi isi dan lepas.</p>
           : <Bars label={names.find(([id]) => id === metric)![1]} height={170} labels={rows.map((x) => `${x.r.count} unit`)} values={values} format={(v) => num(v, v < 10 ? 1 : 0)} />}
         <Table label="Hasil per jumlah unit" empty="Belum ada hasil." rows={rows} rowKey={(x) => String(x.r.count)} cols={[
           { head: "Unit", cell: (x) => <><button type="button" className="s2-link" aria-pressed={d.count === x.r.count} onClick={() => choose(x.r.count)}>{num(x.r.count)} unit{d.count === x.r.count ? " (dipilih)" : ""}</button><small className="s2-batt-kwh">{num(x.r.usableKwh)} kWh</small></> },
-          ...(peak ? [{ head: "Puncak setahun", right: true, cell: (x: (typeof rows)[number]) => (x.p ? `${num(x.p.before)} ke ${num(x.p.after)} kW` : "-") }, { head: "Hari gagal", right: true, cell: (x: (typeof rows)[number]) => (fixed ? num(x.failed) : "-") }] : []),
-          { head: "Hemat per tahun", right: true, cell: (x) => rupiah(x.s.total) },
-          { head: "Balik modal", right: true, cell: (x) => (x.capex === null ? "isi harga" : x.m?.paybackYears != null ? `${num(x.m.paybackYears, 1)} th` : "tidak") },
+          ...(peak ? [{ head: "Puncak tertinggi", right: true, cell: (x: (typeof rows)[number]) => (x.p ? `${num(x.p.before)} ke ${num(x.p.after)} kW` : "-") }, { head: "Hari gagal", right: true, cell: (x: (typeof rows)[number]) => (fixed ? num(x.failed) : "-") }] : []),
+          { head: fullYear(measured) ? "Hemat per tahun" : "Perkiraan hemat", right: true, cell: (x) => rupiah(x.s.total) },
+          { head: "Balik modal", right: true, cell: (x) => (x.capex === null ? "isi harga" : x.m.money === null ? "belum bisa" : x.m.money.paybackYears != null ? `${num(x.m.money.paybackYears, 1)} th` : "tidak") },
         ]} />
-        <p className="s2-note">Hemat = tagihan tanpa baterai dikurangi tagihan dengan baterai, tahun pertama{d.goal === "peak" && d.demandIdrPerKva ? ", ditambah selisih puncak bulanan × biaya beban (kW dibaca sebagai kVA)" : ""}. Balik modal memakai kenaikan tarif dan diskonto dari Ekonomi dan penurunan kapasitas dari mesin hitung; ini perkiraan.{d.replaceYear ? "" : " Biaya ganti baterai belum dimasukkan."}{peak && !d.demandIdrPerKva ? " Tanpa biaya beban, puncak yang turun tidak bernilai rupiah." : ""} Tidak ada ukuran yang kami sebut terbaik.</p>
+        <p className="s2-note">Hemat = tagihan tanpa baterai dikurangi tagihan dengan baterai, {fullYear(measured) ? "tahun pertama" : "12 bulan (perkiraan)"}{d.goal === "peak" && d.demandIdrPerKva ? ", ditambah selisih puncak bulanan × biaya beban (kW dibaca sebagai kVA)" : ""}. Balik modal memakai kenaikan tarif dan diskonto dari Ekonomi serta penurunan kapasitas dan akhir umur dari mesin hitung; sesudah akhir umur hemat tidak dihitung. Ini perkiraan.{d.replaceYear ? "" : " Ganti baterai tidak dimasukkan."}{d.omIdr === null ? " O&M baterai tidak dimasukkan." : ""}{d.installIdr === null ? " Biaya pemasangan tidak dimasukkan." : ""}{peak && !d.demandIdrPerKva ? " Tanpa biaya beban, puncak yang turun tidak bernilai rupiah." : ""} Tidak ada ukuran yang kami sebut terbaik.</p>
       </Section>
       </div>
     </>
@@ -304,9 +317,10 @@ function Days({ d, study }: { d: BatteryDesign; study: Study }) {
         <div>
           <p className="s2-note">Jam {String(hour).padStart(2, "0")}.00 sampai {String(hour + 1).padStart(2, "0")}.00, rata-rata kW</p>
           <FlowPicture hour={hours[hour]} />
+          {hours[hour].netted && <p className="s2-note">Dalam jam ini baterai mengisi dan melepas bergantian; yang digambar selisihnya.</p>}
         </div>
       </div>
-      <p className="s2-note">Grafik memakai rata-rata per jam; puncak bulanan diperiksa per {num(study.minutes ?? 60)} menit, jadi bisa lebih tinggi dari batang di sini. Jam setempat.</p>
+      <p className="s2-note">Grafik memakai rata-rata per jam{d.goal === "peak" ? `; puncak bulanan diperiksa per ${num(study.minutes ?? 60)} menit, jadi bisa lebih tinggi dari batang di sini` : ""}. Jam setempat.</p>
     </Section>
   );
 }

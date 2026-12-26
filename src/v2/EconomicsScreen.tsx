@@ -3,6 +3,8 @@ import { ArrowRight, Download } from "lucide-react";
 import { whileSaving } from "../collab/busy";
 import * as api from "../api";
 import { BatteryMoney } from "./BatterySections";
+import { billRate, pvSavingOf } from "./battery";
+import { noteAssumptions, useBattery } from "./batteryStore";
 import { boqTotals, designLines, mergeBoq } from "./boq";
 import { assumptionsFrom, economics, economicsCsv, type Assumptions } from "./economics";
 import { download } from "./download";
@@ -47,6 +49,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     if (!id || !latest.current) return;
     const next = latest.current = { ...latest.current, ...p };
     setA(next);
+    noteAssumptions(id, next);
     queue.current = queue.current.then(async () => {
       let ok = false;
       for (const wait of [0, 2, 5, 15]) {
@@ -67,7 +70,10 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     if (t.beforeTax > 0) save({ capexIdr: Math.round(t.beforeTax) });
     else setNote({ text: "Belum ada harga di BoQ.", bad: true });
   };
-  const use = data.selfUse, e = useMemo(() => (energy && a ? economics(energy.p50Kwh, a, use?.share) : null), [energy, a, use?.share]);
+  const use = data.selfUse, battery = useBattery(data);
+  // With an engine bill there is one price for the whole screen: what that bill says a used kWh is worth.
+  const rate = energy ? billRate(pvSavingOf(battery.result), energy.p50Kwh, use?.share) : null;
+  const e = useMemo(() => (energy && a ? economics(energy.p50Kwh, rate === null ? a : { ...a, tariffIdr: rate }, use?.share) : null), [energy, a, use?.share, rate]);
   if (!energy || !a || !e) return (
     <Screen label="Ekonomi"><Title>Ekonomi</Title>
       {failed ? <Empty title="Asumsi belum bisa dibuka" body="Server tidak menjawab atau sesi berakhir. Tidak ada yang diubah." action={<button type="button" className="s2-btn" onClick={() => setTick((n) => n + 1)}>Coba lagi</button>} />
@@ -98,7 +104,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     <Screen label="Ekonomi" side={side}>
       <div className="s2-cols">
         <div>
-          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""} dan tarif Rp ${num(a.tariffIdr, 2)}/kWh.`}>Ekonomi</Title>
+          <Title sub={`Dari energi P50 ${num(energy.p50Kwh / 1000, 1)} MWh${use ? `, ${num(use.usedKwh / 1000, 1)} MWh terpakai sendiri,` : ""} ${rate === null ? `dan tarif Rp ${num(a.tariffIdr, 2)}/kWh` : `dan tagihan dari mesin hitung, setara Rp ${num(rate, 2)}/kWh; tarif rata di Asumsi tidak dipakai`}.`}>Ekonomi</Title>
           <div className="s2-big"><b key={Math.round(e.years[0].savings / 1e6)} className="s2-tick">{rupiah(e.years[0].savings)}</b><span>hemat tagihan, tahun pertama</span></div>
           <Section title="Hemat kumulatif" end={<span className="s2-unit">Rp miliar</span>}>
             <Bars label="Hemat kumulatif per tahun dalam miliar rupiah" tickEvery={5} labels={e.years.map((y) => String(y.year))} values={e.years.map((y) => y.cumulativeSavings / 1e9)} format={(v) => num(v, v < 10 ? 2 : 1)} />
@@ -114,7 +120,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
               <Card label="LCOE" value={num(e.lcoe)} unit="Rp/kWh" />
             </div>
           </Section>
-          <BatteryMoney data={data} go={go} pvCapex={a.capexIdr} pvSaving={e.years[0].savings} />
+          <BatteryMoney data={data} go={go} pvCapex={a.capexIdr} />
           <div className={`s2-capex ${capex ? "is-set" : ""}`}>
             <b>{capex ? `Capex ${rupiah(a.capexIdr)}` : "Isi capex untuk menghitung kelayakan"}</b>
             <p>Isi biaya per kWp, dikalikan {num(kwp, 1)} kWp, atau ambil jumlah dari BoQ sebelum PPN.</p>
@@ -127,7 +133,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
             {editing ? <div className="s2-form-2 s2-swap-in">{FIELDS.map((f) => <NumberField key={f.key} label={f.label} unit={f.unit} digits={f.digits} min={f.min} max={f.max} value={a[f.key]} onCommit={(v) => save({ [f.key]: v })} />)}</div>
               : <div>{FIELDS.map((f) => <Row key={f.key} label={f.label} value={`${num(a[f.key], a[f.key] % 1 ? 2 : 0)} ${f.unit}`} />)}</div>}
           </Section>
-          <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? "Tarif awal Rp 1.114,74/kWh. Cocokkan dengan golongan pelanggan."}</p>
+          <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? (rate === null ? "Tarif awal Rp 1.114,74/kWh. Cocokkan dengan golongan pelanggan." : "Tarif listrik di atas tidak dipakai selama hemat dihitung dari tagihan mesin hitung.")}</p>
         </div>
       </div>
     </Screen>

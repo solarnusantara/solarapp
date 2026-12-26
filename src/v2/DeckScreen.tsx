@@ -3,6 +3,7 @@ import { Pencil, Printer } from "lucide-react";
 import * as api from "../api";
 import type { EconomicsData } from "../api";
 import { designLines, mergeBoq, type BoqItem } from "./boq";
+import { billRate } from "./battery";
 import { calculatorOf } from "./calculator";
 import { DeckViewContext, SlideView, elementsOf } from "./DeckElements";
 import { EditBar, Handles, elementAt } from "./DeckEditor";
@@ -95,7 +96,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const deck = deckMeta(layout), report = reportMeta(layout), survey = surveyOf(layout);
   const bills = read?.bills ? calculatorOf(read.bills, project) : null;
   const boq = read && boqCost(mergeBoq(lines, read.boq)), value = projectValue(deck, boq, read?.economics?.capexIdr ?? null);
-  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, tariffIdr: read?.economics?.tariffIdr ?? null, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
+  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, tariffIdr: billRate(battery?.pvSaving ?? null, e.p50Kwh, data.selfUse?.share) ?? read?.economics?.tariffIdr ?? null, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
 
   const view = picturesOf(layout).find((p) => p.kind === "view" && p.modules === d.modules), viewSrc = view ? fileUrl(project.id, view.id) : null;
   // Without a cropped map picture the coordinates are enough for a plain one.
