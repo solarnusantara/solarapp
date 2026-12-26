@@ -8,7 +8,8 @@ export interface MountSite {
   attachName?: string; ribPitchMm?: number; ribHeightMm?: number; sheetMinMm?: number; seamPitchMm?: number; seamHeightMm?: number; seamTorqueNm?: number;
   rafterWidthMm?: number; tileClearMm?: number; screwSpec?: string; anchorDepthMm?: number; basePlateMm?: number; edgeMinMm?: number; membrane?: string; waterproof?: string; attachSource?: string;
   standOffMm?: number; parapetMm?: number; frameClearMm?: number; frameSource?: string;
-  traySpanM?: number; trayLenM?: number; trayRunM?: number; traySource?: string;
+  traySpanM?: number; trayLenM?: number; trayRunM?: number; traySpliceExtra?: number; traySource?: string;
+  acdbWmm?: number; acdbHmm?: number; acdbDmm?: number; acdbFrontMm?: number; acdbMountMm?: number; acdbSource?: string;
   invWmm?: number; invHmm?: number; invDmm?: number; invSideMm?: number; invTopMm?: number; invBottomMm?: number; invMountMm?: number; invTiltDeg?: number; invWall?: string; invSource?: string;
   walkMaterial?: string; walkThkMm?: number; walkSupportMm?: number; walkSource?: string;
   anchorRatingKn?: number; anchorFix?: string; fallClearM?: number; anchorSource?: string;
@@ -48,11 +49,14 @@ export const MOUNT_GROUPS: Group[] = [
     num("standOffMm", "Jarak bawah modul ke permukaan atap", "mm", 20, 1000, { when: roof }), num("parapetMm", "Tinggi parapet", "mm", 0, 5000, { when: roof }),
     num("frameClearMm", "Jarak tepi bawah modul ke dak", "mm", 20, 3000, { when: on("concrete") }), text("frameSource", "Sumber data potongan", { when: roof })] },
   { id: "traysupport", title: "Penyangga tray", from: "katalog pabrik tray", fields: [
-    num("traySpanM", "Jarak penyangga paling jauh", "m", 0.3, 6, { digits: 2 }), num("trayLenM", "Panjang batang tray", "m", 1, 8, { digits: 2 }), num("trayRunM", "Tray menerus sebelum sambungan muai", "m", 3, 200, { digits: 1 }), text("traySource", "Sumber data tray")] },
+    num("traySpanM", "Jarak penyangga paling jauh", "m", 0.3, 6, { digits: 2 }), num("trayLenM", "Panjang batang tray", "m", 1, 8, { digits: 2 }), num("trayRunM", "Tray menerus sebelum sambungan muai", "m", 3, 200, { digits: 1 }), num("traySpliceExtra", "Penyangga tambahan di tiap sambungan", "pcs", 0, 4, { hint: "Dari katalog, kalau sambungan minta ditopang sendiri." }), text("traySource", "Sumber data tray")] },
   { id: "invwall", title: "Pemasangan inverter", from: "manual inverter", fields: [
     num("invWmm", "Lebar inverter, kalau beda dari katalog", "mm", 100, 3000), num("invHmm", "Tinggi inverter, kalau beda dari katalog", "mm", 100, 3000), num("invDmm", "Tebal inverter, kalau beda dari katalog", "mm", 50, 2000),
     num("invSideMm", "Ruang bebas samping", "mm", 0, 3000), num("invTopMm", "Ruang bebas atas", "mm", 0, 3000), num("invBottomMm", "Ruang bebas bawah", "mm", 0, 3000),
     num("invMountMm", "Tinggi sisi bawah inverter dari lantai", "mm", 0, 3000), num("invTiltDeg", "Miring ke belakang paling banyak", "°", 0, 90), text("invWall", "Jenis dinding atau rangka"), text("invSource", "Sumber data inverter")] },
+  { id: "acdb", title: "Panel ACDB", from: "pembuat panel", fields: [
+    num("acdbWmm", "Lebar panel", "mm", 100, 6000), num("acdbHmm", "Tinggi panel", "mm", 100, 3000), num("acdbDmm", "Tebal panel", "mm", 50, 2000),
+    num("acdbFrontMm", "Ruang kerja di depan panel", "mm", 0, 3000), num("acdbMountMm", "Tinggi sisi bawah panel dari lantai", "mm", 0, 3000), text("acdbSource", "Sumber data panel")] },
   { id: "walk", title: "Jalur jalan di atap", from: "pabrik grating", fields: [
     { key: "walkMaterial", label: "Bahan", kind: "choice", options: WALK_MATERIALS }, num("walkThkMm", "Tebal grating", "mm", 2, 100), num("walkSupportMm", "Jarak tumpuan", "mm", 100, 3000), text("walkSource", "Sumber data grating")] },
   { id: "anchor", title: "Angkur tali pengaman", from: "ahli K3 dan ahli struktur", fields: [

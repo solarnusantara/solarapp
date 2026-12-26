@@ -20,6 +20,7 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
+import InverterSpacing from "./InverterSpacing";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
 
@@ -174,6 +175,7 @@ export function StringScreen({ data, go }: Props) {
       <Screen label="String" side={<>
         <InverterForm data={data} />
         <StringRoutePanel data={data} />
+        <InverterSpacing data={data} go={go} />
         <Section title={`${inv.manufacturer} ${inv.model}`}>
           <Row label="Daya AC" value={`${num(inv.ratedPowerKw)} kW`} />
           <Row label="Jendela MPPT" value={`${num(inv.mpptVoltageRangeV[0])} sampai ${num(inv.mpptVoltageRangeV[1])} V`} />

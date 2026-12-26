@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
+import { drawingSet } from "./cad/set";
+import { tightInverters } from "./cad/spacing";
 import { tagLabelsHtml, tagList } from "./cad/tags";
 import { deriveDesign } from "./design";
 import { inverterRows } from "./electrical";
@@ -33,5 +35,28 @@ describe("bill of quantities", () => {
   it("says which field a missing quantity waits for", () => {
     const gaps = of(layout(200)).lines.filter((l) => l.quantity === null);
     expect(gaps.every((l) => /^(Isi|Pilih)/.test(l.from))).toBe(true);
+  });
+});
+
+describe("equipment elevation", () => {
+  const sheets = (l: any) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!.sheets;
+  const words = (l: any, no: string) => sheets(l).find((s) => s.no === no)?.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join(" ") ?? "";
+  it("draws every inverter, four to a sheet, and the panel once its size is known", () => {
+    const l = layout(1000, { acdbWmm: 800, acdbHmm: 1200, acdbDmm: 300 }), n = deriveDesign(l, null).solution!.inverterCount;
+    expect(n).toBeGreaterThan(4);
+    expect(words(l, "CV-001-2")).toContain("INV-5");
+    expect(words(l, "CV-003")).toContain("ACDB");
+    expect(sheets(layout(200)).some((s) => s.no === "CV-003")).toBe(false);
+  });
+  it("warns when an inverter stands in the free room of another", () => {
+    const l = layout(1000, { invSideMm: 3000 }), d = deriveDesign(l, null), pins = d.solution!.inverterPins;
+    const close = { ...l, electricalConfig: { inverterId: d.solution!.inverter.id, inverterCount: pins.length, inverterPins: pins.map((p, i) => ({ ...p, x: i * 500, y: 0, userDragged: true })) } };
+    expect(tightInverters(deriveDesign(close, null)).length).toBeGreaterThan(0);
+    expect(words(close, "GN-001")).toContain("Ruang bebas inverter");
+    expect(tightInverters(deriveDesign(layout(1000), null))).toEqual([]);
+  });
+  it("adds supports at tray joints only when the maker says so", () => {
+    const tray = { a: { kind: "tray", points: [{ x: 0, y: 0 }, { x: 30000, y: 0 }] } }, q = (more: object) => designLines(deriveDesign({ ...layout(200, { traySpanM: 1.5, trayLenM: 3, ...more }), roofLines: tray }, null), { ...layout(200, { traySpanM: 1.5, trayLenM: 3, ...more }), roofLines: tray }).find((x) => x.id === "sync-mp-tray-support")!.quantity!;
+    expect(q({ traySpliceExtra: 1 }) - q({})).toBe(9);
   });
 });

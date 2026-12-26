@@ -10,7 +10,7 @@ import { needs } from "../mountingSite";
 import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
-import { APPROVAL, attachSheet, inverterSheet, sheet, source, strip, supportSheets, type Draft } from "./details";
+import { APPROVAL, attachSheet, inverterSheets, sheet, source, strip, supportSheets, type Draft } from "./details";
 import { Detail, dimText, mmText, runsText } from "./detailKit";
 import { STRIP_X, scaleBar, table } from "./frame";
 import { Pen, textW, type Pt, type View } from "./pen";
@@ -239,6 +239,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
   if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx)];
   return out.filter((x): x is Draft => !!x);
 }
