@@ -1,4 +1,6 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { addMountingParts } from "./building3d";
 import { generatePanelsForSegment } from "../../PVLayout";
 import { drawingSet } from "../cad/set";
 import { deriveDesign } from "../design";
@@ -46,5 +48,17 @@ describe("ladders", () => {
     const spots = ladderSpots(doc());
     expect(spots.map((s) => s.label).join()).toContain("sisi bawah");
     expect(words(putLadder(doc({ ladder: { type: "cage" } }), spots[0], "l1"), "PV-009")).toContain("POTONGAN SAMPING");
+  });
+});
+
+describe("inverter elevation and 3D parts", () => {
+  it("prints the clearances that were entered", () => {
+    const text = words(doc({ siteData: { invSideMm: 150, invTopMm: 400, invBottomMm: 350, invMountMm: 900, invTiltDeg: 10, invWall: "Rangka hollow" } }), "CV-001");
+    expect(text).toContain("samping 150, atas 400, bawah 350");
+  });
+  it("adds rails and ladders to the 3D scene", () => {
+    const l = putLadder(doc(), { x: 15000, y: 18000 }, "l1"), scene = new THREE.Scene();
+    addMountingParts(scene, l, (p) => ({ x: p.x / 1000, z: p.y / 1000 }), () => 8, 0x888888);
+    expect(scene.children.length).toBeGreaterThan(20);
   });
 });

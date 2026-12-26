@@ -33,7 +33,7 @@ describe("drone", () => {
     const none = applyReading(full, reading(), { roofs: [], heights: false, objects: [] }).doc;
     expect(none.segments![0].tilt).toBe(l.segments[0].tilt); expect(none.obstacles).toEqual(full.obstacles); expect(none.segments![0].panels).toHaveLength(full.segments[0].panels.length);
     const p = full.segments[0].panels[40], { doc } = applyReading(full, reading(), { roofs: ["seg-contoh"], heights: true, objects: [{ roof: "seg-contoh", x: p.x, y: p.y, w: 3000, h: 3000, heightM: 1, areaM2: 9 }] });
-    expect(doc.segments![0]).toMatchObject({ tilt: 6, azimuth: 180 }); expect(doc.obstacles!.map((o: any) => [o.id, o.heightM])).toEqual([[1, 2.46], [2, 1]]);
+    expect(doc.segments![0]).toMatchObject({ tilt: 6, azimuth: 180 }); expect(doc.obstacles!.map((o: any) => [o.id, o.heightM])).toEqual([[1, 2.46], [2, 1]]); expect((doc.obstacles![1] as any).label).toBe("Dari drone 1");
     expect(doc.segments![0].panels.length).toBeLessThan(full.segments[0].panels.length);
   });
 });
