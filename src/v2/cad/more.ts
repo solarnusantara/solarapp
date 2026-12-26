@@ -160,22 +160,27 @@ function scheduleSheets({ list }: MoreInput): MoreSheet[] {
 }
 
 // Notes --------------------------------------------------------------------------------------------
-function noteSheets({ layout }: MoreInput): MoreSheet[] {
+function noteSheets(c: MoreInput): MoreSheet[] {
   const out: MoreSheet[] = [], W = 184, bottom = 236;
   let p = new Pen(), col = 0, y = FRAME.y0 + 8;
   const push = () => { const n = out.length; out.push({ id: n ? `notes-${n + 1}` : "notes", no: n ? `GN-004-${n + 1}` : "GN-004", title: "Catatan umum dan lingkup", type: "Catatan", scale: null, missing: [], pen: p }); };
   const room = (h: number) => { if (y + h <= bottom) return; if (col === 0) col = 1; else { push(); p = new Pen(); col = 0; } y = FRAME.y0 + 8; };
   const x = () => FRAME.x0 + 4 + col * (W + 10);
-  for (const key of Object.keys(NOTE_KEYS) as NoteKey[]) {
-    const text = noteOf(layout, key).trim();
-    if (!text) continue;
+  // Said in the tags of the single line diagram, so it is right for this plant and never typed by hand.
+  const d = c.design, steps = d.micro ? microShutdown(d.micro.branches.length) : d.solution && c.rows.length ? [...shutdownSteps(c.rows, d.solution.acPanels.length), ...(d.solution.optimiser ? ["Ada optimiser di bawah modul. Tegangan kabel string setelah inverter mati mengikuti manual optimiser; uji bebas tegangan."] : [])] : [];
+  const block = (title: string, items: string[]) => {
     room(14);
-    p.text(x(), y, NOTE_KEYS[key].label.toUpperCase(), { h: 3, b: true }); y += 6;
-    text.split("\n").filter((l) => l.trim()).forEach((l, i) => {
-      for (const [k, line] of wrapText(l.trim(), W - 8, 2.2).entries()) { room(4); if (!k) p.text(x(), y, `${i + 1}.`, { h: 2.2 }); p.text(x() + 6, y, line, { h: 2.2 }); y += 3.8; }
+    p.text(x(), y, title, { h: 3, b: true }); y += 6;
+    items.forEach((l, i) => {
+      for (const [k, line] of wrapText(l, W - 8, 2.2).entries()) { room(4); if (!k) p.text(x(), y, `${i + 1}.`, { h: 2.2 }); p.text(x() + 6, y, line, { h: 2.2 }); y += 3.8; }
       y += 0.8;
     });
     y += 5;
+  };
+  if (steps.length) block("URUTAN PEMUTUSAN DARURAT (USULAN, TANDA MENURUT EL-001)", steps);
+  for (const key of Object.keys(NOTE_KEYS) as NoteKey[]) {
+    const text = noteOf(c.layout, key).trim();
+    if (text) block(NOTE_KEYS[key].label.toUpperCase(), text.split("\n").map((l) => l.trim()).filter(Boolean));
   }
   push();
   return out;

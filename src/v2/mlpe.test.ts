@@ -160,3 +160,19 @@ describe("AC route to the main panel", () => {
     expect(words).toEqual(expect.arrayContaining(["LVMDP", "kWh"]));
   });
 });
+
+describe("derived hand-over text", () => {
+  const words = (l: any, no: string) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!.sheets.filter((s) => s.no.startsWith(no)).flatMap((s) => s.ents.flatMap((e) => (e.k === "text" ? [e.t] : []))).join(" ");
+  it("writes the shutdown order in the tags of the single line diagram", () => {
+    expect(words(layout({}), "GN-004")).toContain("QA1");
+    const l = layout(micro);
+    expect(words(l, "GN-004")).toContain("QB1");
+    expect(words(l, "GN-004")).not.toContain("QD1");
+  });
+  it("fills the earthing sheet from what was entered and keeps the rest as not there", () => {
+    expect(words(layout({}), "EL-003")).toContain("belum ada");
+    const done = words(layout({ earthRods: 3, earthMm2: 50 }), "EL-003");
+    expect(done).toContain("3 batang");
+    expect(done).toContain("50 mm² Cu");
+  });
+});

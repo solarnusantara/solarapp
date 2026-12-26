@@ -1,3 +1,4 @@
+import { cableList } from "./cad/cables";
 import { lightning } from "./lightning";
 // The figures printed on the cable, grounding and structure sheets. A value nobody supplied is null and
 // prints as "-" with the data it needs; nothing here fills a gap with a typical number.
@@ -41,16 +42,19 @@ export function cableTable(d: StudioDesign, rows: InverterRow[], layout: SavedLa
 
 export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows: InverterRow[]): SheetTable {
   const t = takeoffOf(d.ground, d.roofPanels, mountingInputs(layout)), rail = d.ground ? "gording" : "rel", g = groundingInputs(layout), r = rodOhm(g), s = d.solution;
-  const known = rows.length ? rows.reduce((a, x) => a + x.acLengthM, 0) : null;
-  const pe = s ? peSizeMm2(s.acCable.sizeMm2) : null;
+  const micro = d.micro;
+  const known = rows.length ? rows.reduce((a, x) => a + x.acLengthM, 0) : micro?.branches.every((b) => b.runM !== null) ? micro.branches.reduce((a, b) => a + b.runM!, 0) || null : null;
+  const pe = s ? peSizeMm2(s.acCable.sizeMm2) : micro?.branches.every((b) => b.cable) && micro.branches.length ? Math.max(...micro.branches.map((b) => peSizeMm2(b.cable!.sizeMm2))) : null;
+  const rods = d.pins?.filter((q) => q.kind === "electrode").length || d.site.earthRods || 0, g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
   const lps = lightning(d.site);
   return {
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
     rows: [
       [`Bonding ${rail} ke PE`, "Tembaga 6 mm²", `${num(t.rails)} titik`, `IEC 62548, satu titik tiap jalur ${rail}`],
       [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices + t.breaks)} pcs`, `Satu tiap sambungan ${rail}`],
-      ["PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
-      ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
+      [micro ? "PE cabang ke panel AC" : "PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
+      ["Elektroda bumi", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "belum ada", rods ? `${num(rods)} batang` : "belum ada", r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Satu batang ${num(r, 1)} Ω, tanah ${num(g.soilOhmM)} Ω·m seragam`],
+      ["Penghantar rel PE ke elektroda", d.site.earthMm2 ? `${num(d.site.earthMm2)} mm² Cu` : "belum ada", g1?.lengthM ? `${num(g1.lengthM, 0)} m` : "belum ada", g1?.lengthM ? "Jalur di denah" : "Tandai elektroda di Gambar"],
     ],
     notes: [
       `Tahanan bumi harus di bawah ${EARTH_MAX_OHM} Ω (PUIL), dibuktikan dengan pengukuran di lapangan.`,
