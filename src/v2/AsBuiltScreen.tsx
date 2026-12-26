@@ -1,0 +1,122 @@
+import { useMemo, useRef, useState } from "react";
+import { Camera, Lock, Printer, X } from "lucide-react";
+import { asBuiltOf, changesOf, freeze, reasonFor, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, type Change, type Frozen, type Mod } from "./asBuilt";
+import { fileUrl } from "./files";
+import { num } from "./format";
+import { storePicture } from "./photos";
+import { esc, printDocument } from "./print";
+import { reportMeta } from "./report";
+import type { ModuleId } from "./steps";
+import { projectStrings } from "./stringTest";
+import { Empty, Row, Screen, Section, Title } from "./ui";
+import type { StudioData } from "./useStudioData";
+
+const MAX_REASON = 500;
+const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }); };
+
+/** Colours also differ in line and fill, so the drawing reads on a black and white print. */
+const CSS = `.ab-map{display:block;width:100%;max-height:60vh;background:#fff;border-radius:6px}.ab-map path{vector-effect:non-scaling-stroke;stroke-width:1}.ab-roof{fill:none;stroke:#111}.ab-same{fill:#e5e7eb;stroke:#9ca3af}.ab-gone{fill:none;stroke:#be123c;stroke-dasharray:3 2}.ab-moved{fill:#fcd34d;stroke:#92400e}.ab-added{fill:#166534;stroke:#052e16}`;
+const turned = ({ x, y, w, h, rot }: Mod) => {
+  const c = Math.cos((rot * Math.PI) / 180), s = Math.sin((rot * Math.PI) / 180), cx = x + w / 2, cy = y + h / 2;
+  return `M${[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const a = (i * w) / 2, b = (j * h) / 2; return `${Math.round(cx + a * c - b * s)} ${Math.round(cy + a * s + b * c)}`; }).join("L")}Z`;
+};
+function DiffMap({ was, now }: { was: Frozen; now: Frozen }) {
+  const { roofs, box } = useMemo(() => {
+    const list = roofDiffs(was, now).filter((r) => r.same.length + r.moved.length + r.gone.length + r.added.length);
+    const xy = list.flatMap((r) => [...(r.was?.outline ?? []), ...(r.now?.outline ?? [])]), at = (k: number) => xy.filter((_, i) => i % 2 === k);
+    const edge = (k: number) => at(k).reduce<[number, number]>(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]), [x0, x1] = edge(0), [y0, y1] = edge(1);
+    return { roofs: list, box: xy.length ? [x0 - 500, y0 - 500, x1 - x0 + 1000, y1 - y0 + 1000] : null };
+  }, [was, now]);
+  if (!box) return null;
+  const outline = (o?: number[]) => (o?.length ? `M${Array.from({ length: o.length / 2 }, (_, i) => `${o[2 * i]} ${o[2 * i + 1]}`).join("L")}Z` : "");
+  const all = (f: (r: (typeof roofs)[number]) => Mod[]) => roofs.flatMap(f).map(turned).join("");
+  return (
+    <svg className="ab-map" viewBox={box.join(" ")} role="img" aria-label="Perbandingan letak modul">
+      <path className="ab-roof" d={roofs.map((r) => outline((r.now ?? r.was)?.outline)).join("")} />
+      <path className="ab-same" d={all((r) => r.same)} /><path className="ab-moved" d={all((r) => r.moved.map(([, m]) => m))} />
+      <path className="ab-added" d={all((r) => r.added)} /><path className="ab-gone" d={all((r) => [...r.gone, ...r.moved.map(([m]) => m)])} />
+    </svg>
+  );
+}
+const LEGEND = "Abu-abu tetap, kuning digeser, hijau ditambah, garis putus merah letak lama atau dihapus.";
+
+export default function AsBuiltScreen({ data, go, person }: { data: StudioData; go: (m: ModuleId) => void; person: string }) {
+  const { design, layout, session, project } = data, saved = asBuiltOf(layout), reasons = reasonsOf(layout), photos = Object.entries(sitePhotosOf(layout));
+  const now = useMemo(() => freeze(design, layout, projectStrings(design, layout)), [design, layout]);
+  const changes = useMemo(() => (saved ? changesOf(saved.base, now) : []), [saved, now]);
+  const [picked, setPicked] = useState<string[]>([]), [text, setText] = useState(""), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null), map = useRef<HTMLDivElement>(null);
+  const meta = reportMeta(layout), name = project?.name ?? "Proyek";
+  const act = async (work: () => Promise<boolean | undefined>, then?: () => void) => {
+    setBusy(true); setNote(null);
+    try { if (await work()) then?.(); else setNote("Belum tersimpan. Periksa koneksi atau izin akun ini, lalu coba lagi."); } catch (e) { setNote((e as Error).message); }
+    setBusy(false);
+  };
+  const patch = async (f: (doc: any) => any) => session?.patch(f) ?? false;
+  const stamp = () => ({ by: person, at: new Date().toISOString() });
+  const issue = () => void act(() => patch((doc) => { const { asBuiltReasons: _r, asBuiltPhotos: _p, ...rest } = doc; return { ...rest, asBuilt: { base: now, rev: meta.rev || "0", ...stamp() } }; }), () => setPicked([]));
+
+  if (!saved) return (
+    <Screen label="As-built"><Title>As-built</Title>
+      {design.modules ? <Empty title="Desain konstruksi belum dibekukan"
+        body={<>Bekukan desain ini saat gambarnya terbit untuk konstruksi. Setelah pemasangan, ubah Layout dan Listrik sesuai kondisi di lapangan. Semua bedanya muncul di sini untuk diberi alasan dan foto. Desainnya sendiri tetap bisa diubah.{note && <><br /><span role="alert">{note}</span></>}</>}
+        action={<button type="button" className="s2-btn is-primary" disabled={busy || !session} onClick={issue}><Lock size={14} aria-hidden="true" />Bekukan desain ini, revisi {meta.rev || "0"}</button>} />
+        : <Empty title="Belum ada desain" body="As-built membandingkan pemasangan dengan desain. Mulai dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />}
+    </Screen>
+  );
+
+  const done = saved.done ?? null, drifted = !!done && !sameChanges(done.changes, changes), shown = done ? done.changes : changes;
+  const missing = changes.filter((c) => !reasonFor(c, reasons)), chosen = changes.filter((c) => picked.includes(c.key));
+  const photosOf = (c: Change) => photos.filter(([, p]) => p.key === c.key);
+  const saveReason = () => { const t = text.trim(); void act(() => patch((doc) => ({ ...doc, asBuiltReasons: { ...doc.asBuiltReasons, ...Object.fromEntries(chosen.map((c) => [c.key, { detail: c.detail, text: t, ...stamp() }])) } })), () => { setText(""); setPicked([]); }); };
+  const addPhoto = (c: Change, file: File) => void act(async () => { const id = await storePicture(project!.id, file); return patch((doc) => ({ ...doc, asBuiltPhotos: { ...doc.asBuiltPhotos, [id]: { key: c.key, ...stamp() } } })); });
+  const dropPhoto = (id: string) => void act(() => patch((doc) => { const { [id]: _old, ...rest } = doc.asBuiltPhotos ?? {}; return { ...doc, asBuiltPhotos: rest }; }));
+  const print = () => printDocument(`As-built ${name}`, `@page{size:A4;margin:14mm}body{margin:0;font:9pt/1.4 Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}h1{font-size:17pt;margin:0 0 1mm}h2{font-size:11pt;margin:6mm 0 2mm}table{width:100%;border-collapse:collapse}th,td{padding:1.4mm;border-bottom:.2mm solid #ccc;text-align:left;vertical-align:top}tr,figure{break-inside:avoid}.g{display:grid;grid-template-columns:1fr 1fr;gap:4mm}figure{margin:0}img{width:100%;max-height:75mm;object-fit:contain}.sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8mm;margin-top:26mm}.sign div{border-top:.2mm solid #111;padding-top:1mm}${CSS}.ab-map{max-height:110mm}`,
+    `<h1>Laporan as-built</h1><div>${esc(name)}</div><p>Dibandingkan dengan desain konstruksi revisi ${esc(saved.rev)}, dibekukan ${esc(day(saved.at))} oleh ${esc(saved.by)}. ${done ? `Diselesaikan ${esc(day(done.at))} oleh ${esc(done.by)}.` : "<b>Belum diselesaikan.</b>"}</p>
+    ${drifted ? "" : `${map.current?.innerHTML ?? ""}<p>${LEGEND}</p>`}
+    <h2>${shown.length ? `${num(shown.length)} perubahan` : "Terpasang sesuai desain, tanpa perubahan"}</h2>${shown.length ? `<table><thead><tr><th>Bagian</th><th>Perubahan</th><th>Alasan</th></tr></thead><tbody>${shown.map((c) => { const r = reasonFor(c, reasons); return `<tr><td><b>${esc(c.subject)}</b></td><td>${esc(c.detail)}</td><td>${r ? `${esc(r.text)}<br><small>${esc(r.by)}, ${esc(day(r.at))}</small>` : "Belum ada alasan"}</td></tr>`; }).join("")}</tbody></table>` : ""}
+    ${shown.some((c) => photosOf(c).length) ? `<h2>Foto</h2><div class="g">${shown.flatMap((c) => photosOf(c).map(([id]) => `<figure><img src="${esc(fileUrl(project!.id, id))}"><figcaption>${esc(c.subject)}</figcaption></figure>`)).join("")}</div>` : ""}
+    <div class="sign"><div>Dipasang oleh</div><div>Diperiksa oleh</div><div>Disetujui oleh</div></div>`);
+
+  const side = (
+    <>
+      <Section title="Pembanding">
+        <Row label="Revisi" value={saved.rev} /><Row label="Dibekukan" value={day(saved.at)} /><Row label="Oleh" value={saved.by} />
+        {!done && <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => { if (confirm("Ganti pembanding dengan desain sekarang? Pembanding lama, alasan dan foto as-built di sini hilang.")) issue(); }}>Bekukan ulang dari desain sekarang</button>}
+      </Section>
+      {!done && changes.length > 0 && <Section title="Beri alasan">
+        <p className="s2-note">{chosen.length ? `Untuk ${num(chosen.length)} perubahan yang dicentang.` : "Centang satu atau beberapa perubahan dulu."}</p>
+        <label className="s2-field">Alasan<textarea className="s2-input" rows={3} maxLength={MAX_REASON} value={text} onChange={(e) => setText(e.target.value)} /></label>
+        <button type="button" className="s2-btn is-wide is-primary" disabled={busy || !chosen.length || !text.trim()} onClick={saveReason}>Simpan alasan</button>
+      </Section>}
+      <Section title="Selesai">
+        {done ? <>
+          <Row label="Diselesaikan" value={day(done.at)} /><Row label="Oleh" value={done.by} />
+          <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: null } })))}>Buka lagi</button>
+        </> : <>
+          <p className="s2-note">{missing.length ? `${num(missing.length)} perubahan belum punya alasan.` : "Semua perubahan sudah punya alasan."}</p>
+          <button type="button" className="s2-btn is-wide is-primary" disabled={busy || !session || missing.length > 0} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: { ...stamp(), changes } } })), () => setPicked([]))}>Selesaikan as-built</button>
+        </>}
+        <button type="button" className="s2-btn is-wide" onClick={print}><Printer size={14} aria-hidden="true" />Laporan as-built, PDF</button>
+        {note && <p className="s2-note is-error" role="alert">{note}</p>}
+      </Section>
+    </>
+  );
+  return (
+    <Screen label="As-built" side={side}>
+      <Title sub={shown.length ? `${num(shown.length)} perubahan dari desain konstruksi revisi ${saved.rev}.` : `Sama dengan desain konstruksi revisi ${saved.rev}. Ubah Layout atau Listrik sesuai pemasangan, bedanya muncul di sini.`}>As-built</Title>
+      {drifted && <p className="s2-note is-warn" role="alert">Desain berubah lagi setelah as-built diselesaikan. Daftar di bawah adalah yang diselesaikan. Buka lagi untuk memperbaruinya.</p>}
+      <style>{CSS}</style>
+      <div ref={map}><DiffMap was={saved.base} now={now} /></div>
+      <p className="s2-note">{LEGEND}</p>
+      <div className="ab-list">{shown.map((c) => { const r = reasonFor(c, reasons); return (
+        <div key={c.key} className="ab-item" data-change={c.key}>
+          <label>{!done && <input type="checkbox" className="s2-check" checked={picked.includes(c.key)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.key] : p.filter((k) => k !== c.key)))} />}<span><b>{c.subject}</b><br />{c.detail}</span></label>
+          <p className={`s2-note ${r ? "" : "is-warn"}`}>{r ? `${r.text} (${r.by}, ${day(r.at)})` : reasons[c.key] ? `Perubahannya sudah berbeda dari alasan sebelumnya: ${reasons[c.key].text}` : "Belum ada alasan"}</p>
+          <div className="ab-photos">
+            {photosOf(c).map(([id]) => <figure key={id}><a href={fileUrl(project!.id, id)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, id)} alt={`Foto ${c.subject}`} /></a>{!done && <button type="button" aria-label="Hapus foto" disabled={busy} onClick={() => dropPhoto(id)}><X size={12} aria-hidden="true" /></button>}</figure>)}
+            {!done && session && project && <label className="s2-btn"><Camera size={14} aria-hidden="true" />Foto<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPhoto(c, f); }} /></label>}
+          </div>
+        </div>); })}</div>
+    </Screen>
+  );
+}

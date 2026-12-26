@@ -505,3 +505,10 @@ img.s2-avatar{display:block;object-fit:cover}
 .rl-item>button:first-child{display:flex;gap:8px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}
 .rl-item span{overflow-wrap:anywhere}.rl-item.is-on>button:first-child span{font-weight:600}.rl-item small{overflow-wrap:anywhere;opacity:.75}
 .rl-acts{display:flex;flex-wrap:wrap;gap:8px}.rl-form{display:grid;gap:8px}
+.ab-list{display:grid}
+.ab-item{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--border)}
+.sv2 .ab-item>label{color:var(--text);font-size:13px;font-weight:400;display:flex;gap:10px;align-items:flex-start;overflow-wrap:anywhere}
+.ab-item input.s2-check{flex:none;margin-top:2px}
+.ab-photos{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ab-photos figure{position:relative;margin:0}.ab-photos img{display:block;width:72px;height:54px;object-fit:cover;border-radius:4px}
+.ab-photos figure button{position:absolute;top:2px;right:2px;display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:#111;color:#fff;cursor:pointer}

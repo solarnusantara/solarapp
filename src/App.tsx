@@ -112,6 +112,7 @@ const moduleIcons: Record<ModuleId, any> = {
   calc: Sun,
   proposal: FileText,
   stringtest: FileText,
+  asbuilt: FileText,
   tools: Calculator,
 };
 
@@ -120,7 +121,7 @@ const VALID_MODULES: ModuleId[] = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest"
+  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt"
 ];
 
 interface Route { module: ModuleId; project: Project | null; openNewModal: boolean; /** The address names a project that is not in the list. */ missing?: string }
@@ -436,7 +437,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
-    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string",
+    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string", asbuilt: "As-built",
   };
 
     function openModule(id: ModuleId) {

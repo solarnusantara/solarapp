@@ -1,0 +1,128 @@
+// As-built: the design as it stands on the roof against the one frozen when it was issued for construction.
+// One change per thing the site can explain in one sentence, so a moved row does not ask for sixty reasons.
+import type { SavedLayout } from "../engine/layoutStore";
+import type { StudioDesign } from "./design";
+import { num } from "./format";
+import type { PvString } from "./cad/strings";
+
+interface FrozenRoof { name: string; tilt: number | null; azimuth: number | null; /** x, y, x, y */ outline: number[]; /** x, y, w, h, turn of each module */ modules: number[] }
+export interface Frozen {
+  module: string; inverter: string; stringCable: string; acCable: string;
+  roofs: Record<string, FrozenRoof>; keepouts: Record<string, { label: string; box: number[] }>;
+  /** modules, inverter from 0, MPPT */
+  strings: Record<string, [number, number, number]>; equipment: Record<string, [number, number]>;
+}
+export interface Change { key: string; subject: string; detail: string }
+export interface Reason { detail: string; text: string; by: string; at: string }
+export interface SitePhoto { key: string; by: string; at: string }
+export interface AsBuilt { base: Frozen; rev: string; by: string; at: string; done?: { by: string; at: string; changes: Change[] } | null }
+
+const map = (v: unknown): Record<string, any> => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, any> : {});
+export const asBuiltOf = (l: SavedLayout | null): AsBuilt | null => { const a = (l as any)?.asBuilt; return a?.base?.roofs ? a : null; };
+export const reasonsOf = (l: SavedLayout | null): Record<string, Reason> => map((l as any)?.asBuiltReasons);
+export const sitePhotosOf = (l: SavedLayout | null): Record<string, SitePhoto> => map((l as any)?.asBuiltPhotos);
+
+const R = Math.round, deg = (v: unknown) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null);
+
+export function freeze(d: StudioDesign, layout: SavedLayout | null, strings: PvString[]): Frozen {
+  const s = d.solution, cable = (c: { sizeMm2: number; material: string }) => `${num(c.sizeMm2)} mm² ${c.material}`;
+  const boxes = (kind: string, name: string, list: any[] | undefined) => (list ?? []).map((o, i) => [`${kind}-${o.id}`, { label: String(o.label || `${name} ${i + 1}`), box: [o.x, o.y, o.w, o.h].map(R) }] as const);
+  return {
+    module: d.module && d.moduleChosen ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`,
+    inverter: s ? [[s.inverterCount, s.inverter] as const, [s.secondaryInverterCount, s.secondaryInverter] as const].flatMap(([n, i]) => (i && n > 0 ? [`${num(n)} × ${i.manufacturer} ${i.model}`] : [])).join(" + ") : "",
+    stringCable: s ? cable(s.stringCable) : "", acCable: s ? cable(s.acCable) : "",
+    roofs: Object.fromEntries((layout?.segments ?? []).map((g) => [g.id, {
+      name: g.name, tilt: deg(g.tilt), azimuth: deg(g.azimuth), outline: g.polygon.flatMap((p) => [R(p.x), R(p.y)]), modules: g.panels.flatMap((p) => [R(p.x), R(p.y), R(p.w), R(p.h), R((p.rot ?? 0) * 10) / 10]),
+    }])),
+    keepouts: Object.fromEntries([...boxes("o", "Penghalang", layout?.obstacles), ...boxes("w", "Jalur jalan", layout?.walkways)]),
+    strings: Object.fromEntries(strings.map((x) => [x.name, [x.at.length, x.inverter, x.mppt]])),
+    equipment: s ? Object.fromEntries([...s.inverterPins, s.mdpPin].map((p): [string, [number, number]] => [p.label, [R(p.x), R(p.y)]])) : {},
+  };
+}
+
+export interface Mod { x: number; y: number; w: number; h: number; rot: number }
+const modsOf = (r?: FrozenRoof): Mod[] => { const m = r?.modules ?? []; return Array.from({ length: Math.floor(m.length / 5) }, (_, i) => ({ x: m[i * 5], y: m[i * 5 + 1], w: m[i * 5 + 2], h: m[i * 5 + 3], rot: m[i * 5 + 4] })); };
+const mid = (m: Mod) => ({ x: m.x + m.w / 2, y: m.y + m.h / 2 });
+const alike = (a: Mod, b: Mod) => Math.abs(a.w - b.w) <= 10 && Math.abs(a.h - b.h) <= 10 && Math.abs(a.rot - b.rot) <= 0.2;
+
+/** Pairs each module of `a` with the nearest free one of `b` within `reach` mm. */
+function pair(a: Mod[], b: Mod[], reach: number, ok: (a: Mod, b: Mod) => boolean) {
+  const cells = new Map<string, number[]>(), used = new Set<number>(), pairs: Array<[Mod, Mod]> = [], left: Mod[] = [], at = (v: number) => Math.floor(v / reach);
+  b.forEach((m, i) => { const c = mid(m), k = `${at(c.x)},${at(c.y)}`; cells.get(k)?.push(i) ?? cells.set(k, [i]); });
+  for (const m of a) {
+    const c = mid(m); let best = -1, near = reach;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const k of cells.get(`${at(c.x) + i},${at(c.y) + j}`) ?? []) {
+      if (used.has(k) || !ok(m, b[k])) continue;
+      const o = mid(b[k]), far = Math.hypot(o.x - c.x, o.y - c.y);
+      if (far <= near) { near = far; best = k; }
+    }
+    if (best < 0) left.push(m); else { used.add(best); pairs.push([m, b[best]]); }
+  }
+  return { pairs, left, free: b.filter((_, i) => !used.has(i)) };
+}
+/** Below this a module has not moved; positions are kept in whole millimetres. */
+const STILL_MM = 10;
+export interface ModuleDiff { same: Mod[]; moved: Array<[Mod, Mod]>; gone: Mod[]; added: Mod[] }
+export function compareModules(a: Mod[], b: Mod[]): ModuleDiff {
+  const still = pair(a, b, STILL_MM, alike);
+  if (!still.left.length || !still.free.length) return { same: still.pairs.map(([, m]) => m), moved: [], gone: still.left, added: still.free };
+  // Further than half a module it is another place, not the same module moved.
+  const half = Math.max(STILL_MM, Math.min(...[...still.left, ...still.free].map((m) => Math.min(m.w, m.h))) / 2), near = pair(still.left, still.free, half, () => true);
+  return { same: still.pairs.map(([, m]) => m), moved: near.pairs, gone: near.left, added: near.free };
+}
+/** Every roof of both designs, for the drawing. */
+export const roofDiffs = (was: Frozen, now: Frozen) => [...new Set([...Object.keys(was.roofs), ...Object.keys(now.roofs)])].map((id) => ({ id, was: was.roofs[id], now: now.roofs[id], ...compareModules(modsOf(was.roofs[id]), modsOf(now.roofs[id])) }));
+
+const sameNums = (a: readonly number[], b: readonly number[], tol = STILL_MM) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= tol);
+const some = (names: string[]) => `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` dan ${num(names.length - 5)} lainnya` : ""}`;
+
+export function changesOf(was: Frozen, now: Frozen): Change[] {
+  const out: Change[] = [], add = (key: string, subject: string, parts: string[]) => { if (parts.length) out.push({ key, subject, detail: parts.join("; ") }); };
+  const swap = (key: string, subject: string, a: string, b: string) => add(key, subject, a === b ? [] : [`${a || "kosong"} menjadi ${b || "kosong"}`]);
+  swap("modul", "Tipe modul", was.module, now.module);
+  swap("inverter", "Inverter", was.inverter, now.inverter);
+  swap("kabel-string", "Kabel string", was.stringCable, now.stringCable);
+  swap("kabel-ac", "Kabel AC", was.acCable, now.acCable);
+  for (const r of roofDiffs(was, now)) {
+    const a = r.was, b = r.now, before = r.same.length + r.moved.length + r.gone.length, after = r.same.length + r.moved.length + r.added.length;
+    // A roof nobody put a module on is a sketch.
+    if (!before && !after) continue;
+    const parts: string[] = [], turn = (label: string, x: number | null, y: number | null) => { if (x !== y) parts.push(`${label} ${x === null ? "kosong" : `${num(x, 1)}°`} menjadi ${y === null ? "kosong" : `${num(y, 1)}°`}`); };
+    if (!a) parts.push(`atap baru, ${num(after)} modul`);
+    else if (!b) parts.push(`atap dihapus, ${num(before)} modul`);
+    else {
+      const relaid = !r.same.length && !r.moved.length && before > 0 && after > 0;
+      if (relaid) parts.push("semua modul disusun ulang");
+      if (r.gone.length && !relaid) parts.push(`${num(r.gone.length)} modul dihapus`);
+      if (r.added.length && !relaid) parts.push(`${num(r.added.length)} modul ditambah`);
+      if (r.moved.length) {
+        const far = Math.max(...r.moved.map(([x, y]) => Math.hypot(mid(x).x - mid(y).x, mid(x).y - mid(y).y)));
+        parts.push(far > STILL_MM ? `${num(r.moved.length)} modul digeser, paling jauh ${num(far / 1000, 2)} m` : `${num(r.moved.length)} modul diputar atau ganti ukuran`);
+      }
+      if (before !== after) parts.push(`total ${num(before)} menjadi ${num(after)}`);
+      turn("kemiringan", a.tilt, b.tilt); turn("azimut", a.azimuth, b.azimuth);
+      if (!sameNums(a.outline, b.outline)) parts.push("batas atap berubah");
+    }
+    add(`atap:${r.id}`, b?.name ?? a.name, parts);
+  }
+  const names = Object.keys(now.strings), old = Object.keys(was.strings), kept = names.filter((n) => n in was.strings);
+  const fresh = names.filter((n) => !(n in was.strings)), lost = old.filter((n) => !(n in now.strings)), length = kept.filter((n) => was.strings[n][0] !== now.strings[n][0]), input = kept.filter((n) => was.strings[n][1] !== now.strings[n][1] || was.strings[n][2] !== now.strings[n][2]);
+  add("string", "String", [
+    ...(fresh.length ? [`ditambah ${some(fresh)}`] : []), ...(lost.length ? [`dihapus ${some(lost)}`] : []),
+    ...(length.length ? [`jumlah modul berubah: ${some(length.map((n) => `${n} dari ${was.strings[n][0]} ke ${now.strings[n][0]}`))}`] : []),
+    ...(input.length ? [`pindah input: ${some(input)}`] : []),
+  ]);
+  for (const k of new Set([...Object.keys(was.equipment), ...Object.keys(now.equipment)])) {
+    const a = was.equipment[k], b = now.equipment[k], far = a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0;
+    add(`alat:${k}`, k, !a ? ["ditambah"] : !b ? ["dihapus"] : far > 100 ? [`dipindah ${num(far / 1000, 2)} m`] : []);
+  }
+  for (const k of new Set([...Object.keys(was.keepouts), ...Object.keys(now.keepouts)])) {
+    const a = was.keepouts[k], b = now.keepouts[k];
+    add(`area:${k}`, b?.label ?? a.label, !a ? ["ditambah"] : !b ? ["dihapus"] : sameNums(a.box, b.box) ? [] : ["posisi atau ukurannya berubah"]);
+  }
+  return out;
+}
+
+/** A reason was given for one exact change; when the change moves on, the reason no longer explains it. */
+export const reasonFor = (c: Change, reasons: Record<string, Reason>): Reason | null => (reasons[c.key]?.detail === c.detail ? reasons[c.key] : null);
+export const sameChanges = (a: Change[], b: Change[]) => a.length === b.length && a.every((c, i) => c.key === b[i].key && c.detail === b[i].detail);
