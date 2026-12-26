@@ -38,6 +38,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
+  if (kind === "mounting") for (const l of plan.purlins) p.mLine("FONDASI", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
   if (kind === "mounting" || kind === "earth") for (const l of plan.rails) p.mLine("REL", [{ x: l.x1, y: l.y1 }, { x: l.x2, y: l.y2 }]);
   if (kind === "mounting") {
     for (const s of plan.splices) { const x = p.X(s.x), y = p.Y(s.y), u = -Math.sin(s.along) * 0.8, v = Math.cos(s.along) * 0.8; p.line("REL", [x - u, y - v], [x + u, y + v]); }
@@ -141,7 +142,7 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
 }
 
 /** Four modules at a larger scale: module size, joint, and on the mounting sheet the rails. */
-export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string }): number {
+export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null; title: string; offset?: number | null }): number {
   const gap = b.gap ?? 0, W = 2 * b.moduleW + gap, H = 2 * b.moduleH + gap, scale = [25, 50, 75, 100, 125, 150].find((s) => W / s <= 74 && H / s <= 42) ?? 200;
   y = heading(p, y, `${o.title}, skala 1:${scale}`);
   const x0 = STRIP_X + 14, y0 = y + 8, w = b.moduleW / scale, h = b.moduleH / scale, g = gap / scale;
@@ -150,10 +151,10 @@ export function detail(p: Pen, y: number, b: Block, o: { rails: "x" | "y" | null
   dimension(p, "y", y0, y0 + h, x0 - 4, x0, b.moduleH); dimension(p, "y", y0 + h + g, y0 + 2 * h + g, x0 - 4, x0, b.moduleH);
   const right = x0 + 2 * w + g, low = y0 + 2 * h + g;
   if (o.rails) {
-    const long = o.rails === "x", side = long ? b.moduleH : b.moduleW, s = side / scale;
-    for (const k of [0, 1]) for (const f of [0.25, 0.75]) { const at = (long ? y0 : x0) + k * (s + g) + f * s; if (long) p.line("REL", [x0 - 1.5, at], [right + 1.5, at]); else p.line("REL", [at, y0 - 1.5], [at, low + 1.5]); }
-    if (long) { dimension(p, "y", y0, y0 + s * 0.25, right + 5, right, side * 0.25); dimension(p, "y", y0 + s * 0.25, y0 + s * 0.75, right + 5, right, side * 0.5); }
-    else { dimension(p, "x", x0, x0 + s * 0.25, low + 5, low, side * 0.25); dimension(p, "x", x0 + s * 0.25, x0 + s * 0.75, low + 5, low, side * 0.5); }
+    const long = o.rails === "x", side = long ? b.moduleH : b.moduleW, s = side / scale, q = o.offset && o.offset < side / 2 ? o.offset / side : 0.25;
+    for (const k of [0, 1]) for (const f of [q, 1 - q]) { const at = (long ? y0 : x0) + k * (s + g) + f * s; if (long) p.line("REL", [x0 - 1.5, at], [right + 1.5, at]); else p.line("REL", [at, y0 - 1.5], [at, low + 1.5]); }
+    if (long) { dimension(p, "y", y0, y0 + s * q, right + 5, right, side * q); dimension(p, "y", y0 + s * q, y0 + s * (1 - q), right + 5, right, side * (1 - 2 * q)); }
+    else { dimension(p, "x", x0, x0 + s * q, low + 5, low, side * q); dimension(p, "x", x0 + s * q, x0 + s * (1 - q), low + 5, low, side * (1 - 2 * q)); }
   }
   // The joint is too narrow to stand between ticks, so it gets a leader.
   if (b.gap !== null) { p.line("UKURAN", [x0 + w + g / 2, y0 + h + g / 2], [right + 6, y0 + h * 0.6], [right + 8, y0 + h * 0.6]); p.text(right + 8.6, y0 + h * 0.6 + 0.8, `celah ${num(b.gap)}`, { h: 1.8 }); }

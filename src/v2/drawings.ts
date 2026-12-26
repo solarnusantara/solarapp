@@ -3,7 +3,7 @@ import { around, spin, type TurnedBox } from "../pv/turned";
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
-import { mountingInputs } from "./mounting";
+import { mountingInputs, pointOn, railLayout, purlinLines, toPlan } from "./mounting";
 import { onRoof } from "../pv/slope";
 import { toDxf } from "./cad/dxfOut";
 import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
@@ -26,6 +26,11 @@ export interface Plan {
   rails: Line[];
   /** Where one bar of rail ends and the next begins. */
   splices: Array<{ x: number; y: number; along: number }>;
+  /** Where the clamps sit on the rails. */
+  /** Roof purlins from "Data lapangan", cut to the roof edge. */
+  purlins: Line[];
+  mids: Array<{ x: number; y: number; along: number }>;
+  ends: Array<{ x: number; y: number; along: number }>;
   /** Roof supports, once their spacing is known. */
   supports: Array<{ x: number; y: number }>;
   inverters: Array<{ x: number; y: number; label: string; strings: number; modules: number }>;
@@ -78,18 +83,16 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   // Leftovers far from the array would only shrink the drawing; the sheet says how many were left out.
   const core = around([...modules, ...blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]), NEAR = 5000;
   const keepouts = everything.filter((k) => k.x < core.x + core.w + NEAR && k.x + k.w > core.x - NEAR && k.y < core.y + core.h + NEAR && k.y + k.h > core.y - NEAR);
-  const runs = runsOf(d.ground, d.panels.map((p, at) => ({ ...p, at })));
   const posts = d.ground ? (segs.length ? segs.map((x) => x.panels as Rect[]) : [d.panels]).flatMap((x) => postPoints(groundTables(runsOf(true, x)), inputs)) : [];
-  const rails: Line[] = [], splices: Plan["splices"] = [], supports: Plan["supports"] = [];
-  for (const r of runs) {
-    // Bars and supports are counted along the real rail, which a slope makes shorter on the map.
-    const m = r.panels[0] as Rect & { at: number }, b = blocks[modules[m.at].block], f = !b ? 1 : r.along === "x" ? m.w / b.moduleW : m.h / b.moduleH, len = r.to - r.from;
-    for (const k of [0.25, 0.75]) {
-      const at = r.at + r.depth * k, on = (v: number) => spin(r.along === "x" ? { x: r.from + v, y: at } : { x: at, y: r.from + v }, r.rot ?? 0), p = on(0), q = on(len);
-      rails.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
-      for (let v = inputs.railStockM * 1000 * f; v < len - 1; v += inputs.railStockM * 1000 * f) splices.push({ ...on(v), along: Math.atan2(q.y - p.y, q.x - p.x) });
-      if (inputs.supportSpacingM && !d.ground) { const n = Math.ceil(len / f / 1000 / inputs.supportSpacingM - 1e-9); for (let i = 0; i <= n; i++) supports.push(on((len * i) / n)); }
-    }
+  // The same rails as the quantities, laid on the roof at real size and brought back to the drawing.
+  const rails: Line[] = [], splices: Plan["splices"] = [], supports: Plan["supports"] = [], mids: Plan["mids"] = [], ends: Plan["ends"] = [];
+  for (const r of railLayout(runsOf(d.ground, d.roofPanels), inputs).rails) {
+    const on = (v: number) => toPlan(r.roof, pointOn(r, v), r.rot ?? 0), p = on(r.s0), q = on(r.s1), along = Math.atan2(q.y - p.y, q.x - p.x);
+    rails.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y });
+    for (const v of r.splices) splices.push({ ...on(v), along });
+    if (!d.ground) for (const v of r.supports ?? []) supports.push(on(v));
+    for (const v of r.mids) mids.push({ ...on(v), along });
+    for (const v of r.ends) ends.push({ ...on(v), along });
   }
   // Where nobody placed the equipment this is the proposal of the solver, and the sheets say so.
   const inverters = s ? s.stringGroups.flatMap((g, i) => (s.inverterPins[i] ? [{ x: s.inverterPins[i].x, y: s.inverterPins[i].y, label: g.inverterLabel, strings: g.stringCount, modules: g.totalModules }] : [])) : [];
@@ -99,7 +102,8 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const spots = [...inverters, ...panels, ...kit.flatMap((l) => l.points)].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
-  return { draw: worldOf(layout), site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  const purlins = d.ground ? [] : [...new Set(inputs.roofs?.values() ?? [])].flatMap((f) => purlinLines(f).map(([a, b]) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
+  return { draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {

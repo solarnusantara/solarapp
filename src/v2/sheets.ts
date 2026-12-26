@@ -8,6 +8,7 @@ import { num } from "./format";
 import { letter } from "./drawings";
 import { onRoof } from "../pv/slope";
 import { FOUNDATIONS, groundParts, groundTakeoff, takeoffOf } from "./ground";
+import { loadNotes } from "./mountingParts";
 import { mountingInputs, velocityPressure } from "./mounting";
 import { surveyOf } from "./survey";
 
@@ -53,7 +54,7 @@ export function groundingTable(d: StudioDesign, layout: SavedLayout | null, rows
     title: "Grounding", widths: [0.27, 0.27, 0.16, 0.3], head: ["Bagian", "Ukuran", "Jumlah", "Dasar"],
     rows: [
       [`Bonding ${rail} ke PE`, "Tembaga 6 mm²", `${num(t.rails)} titik`, `IEC 62548, satu titik tiap jalur ${rail}`],
-      [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices)} pcs`, `Satu tiap sambungan ${rail}`],
+      [`Jumper sambungan ${rail}`, "Tembaga 6 mm²", `${num(t.splices + t.breaks)} pcs`, `Satu tiap sambungan ${rail}`],
       ["PE inverter ke panel AC", pe === null ? "-" : `${num(pe, pe % 1 ? 1 : 0)} mm²`, known === null ? "-" : `${num(known, 0)} m`, "IEC 60364-5-54, mengikuti kabel AC"],
       ["Elektroda bumi, satu batang", g.rodM && g.rodMm ? `${num(g.rodM, 1)} m, diameter ${num(g.rodMm, 1)} mm` : "-", r === null ? "-" : `${num(r, 1)} Ω`, r === null ? "Butuh resistivitas tanah dan ukuran batang" : `Tanah ${num(g.soilOhmM)} Ω·m, hitungan tanah seragam`],
     ],
@@ -109,6 +110,7 @@ export function loadTable(d: StudioDesign, layout: SavedLayout | null): SheetTab
       ...(kg === null ? [oneType ? "Berat modul tidak ada di datasheet." : "Berat modul kosong karena ada lebih dari satu tipe modul."] : []),
       ...(inputs.railKgPerM ? [] : [`Berat ${d.ground ? "gording" : "rel"} belum diisi di Struktur dan mounting, jadi beban mati belum lengkap.`]),
       d.ground ? "Rangka, tiang, clamp, angin dan beban pekerja belum termasuk. Fondasi diputuskan ahli struktur." : "Clamp, dudukan, hisap angin, hujan dan beban pekerja belum termasuk. Kelayakan atap diputuskan ahli struktur.",
+      ...loadNotes(d, layout, kg),
       ...((t) => (t ? [t] : []))(approvalText(d.site)),
     ],
   };

@@ -28,9 +28,9 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
   }, [body, again]);
   if (!request) return null;
   const set = (p: Partial<ZoneInputs>) => void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, roofZones: { ...doc.settings?.roofZones, ...p } } }));
-  const n = (key: "edgeM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
+  const n = (key: "edgeM" | "edgeSpacingM" | "cornerSpacingM" | "clampUpliftN" | "clampShearN" | "ballastKg" | "friction" | "safety" | "sds" | "rp" | "ip", label: string, unit: string, digits: number, min: number, max: number) =>
     <NumberField label={label} unit={unit} digits={digits} min={min} max={max} value={z[key] ?? NaN} onCommit={(v) => set({ [key]: v })} onClear={() => set({ [key]: null })} />;
-  const t = (key: "coefSource" | "windSource" | "capacitySource" | "clampSource" | "ballastSource" | "seismicSource" | "engineer" | "engineerNo", label: string) => <label className="s2-field">{label}<Cell value={z[key]} label={label} onCommit={(v) => set({ [key]: v.slice(0, 200) })} /></label>;
+  const t = (key: "spacingSource" | "coefSource" | "windSource" | "capacitySource" | "clampSource" | "ballastSource" | "seismicSource" | "engineer" | "engineerNo", label: string) => <label className="s2-field">{label}<Cell value={z[key]} label={label} onCommit={(v) => set({ [key]: v.slice(0, 200) })} /></label>;
   const names = new Map((layout?.segments ?? []).map((s) => [s.id, s.name])), r = answer?.report, notes = r ? zoneNotes(r) : [];
   const wind = r?.segments.flatMap((s) => (s.wind?.zones ?? []).map((x) => ({ ...x, id: s.field_segment_id }))) ?? [];
   const checks = r?.segments.flatMap((s) => [
@@ -46,7 +46,8 @@ export default function RoofZones({ data, go }: { data: StudioData; go: (m: Modu
           <table className="rz-coef"><thead><tr><th scope="col">Zona</th>{FORCES.map(([f, l]) => <th key={f} scope="col">{l}</th>)}</tr></thead><tbody>
             {ZONES.map(([k, l]) => <tr key={k}><th scope="row">{l}</th>{FORCES.map(([f, fl]) => <td key={f}><Cell label={`${l}, ${fl}`} value={z.coef[k]?.[f] == null ? "" : num(z.coef[k]![f]!, 2)} onCommit={(v) => { const x = v.trim() === "" ? null : Number(v.replace(",", ".")); if (x === null || (Number.isFinite(x) && x >= 0 && x <= 20)) set({ coef: { ...z.coef, [k]: { ...z.coef[k], [f]: x } } }); }} /></td>)}</tr>)}
           </tbody></table>
-          {n("edgeM", "Lebar zona tepi", "m", 2, 0.1, 50)}{t("coefSource", "Sumber koefisien")}{t("windSource", "Sumber kecepatan angin")}
+          {n("edgeM", "Lebar zona tepi", "m", 2, 0.1, 50)}
+          <div className="s2-form-2">{n("edgeSpacingM", "Jarak dudukan di tepi", "m", 2, 0.2, 5)}{n("cornerSpacingM", "Jarak dudukan di sudut", "m", 2, 0.2, 5)}</div>{t("spacingSource", "Sumber jarak dudukan per zona")}{t("coefSource", "Sumber koefisien")}{t("windSource", "Sumber kecepatan angin")}
           <p className="s2-note">Koefisien tekanan bersih, positif, dari ahli struktur menurut SNI 1727:2020. Kecepatan angin, tinggi dan eksposur ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p></div>
         <div><h3>Klem dan atap</h3>{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{t("clampSource", "Sumber kapasitas klem")}{t("capacitySource", "Sumber kapasitas atap")}
           <p className="s2-note">Satu klem per dudukan. Jumlahnya dari jarak dudukan. Kapasitas atap diisi di <button type="button" className="s2-link" onClick={() => go("survey")}>Survey</button>.</p>{t("engineer", "Ahli struktur")}{t("engineerNo", "Nomor registrasi")}</div>
