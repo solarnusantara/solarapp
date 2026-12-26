@@ -123,5 +123,3 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   }
   return { options, why };
 }
-
-export const worstLine = (worst: Strength["worst"]) => (Object.keys(worst) as CheckKind[]).map((k) => [k, worst[k]!.ratio] as const);

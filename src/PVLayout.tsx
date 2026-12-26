@@ -1425,8 +1425,8 @@ export default function PVLayout({
   const mapDoc = useMemo(() => (!map || sunMap || busy ? null : ({ ...(sharedDoc as any), segments, obstacles, walkways, roofLines, site, settings: { ...settings, ...(sharedDoc as any)?.settings } } as SavedLayout)), [map, busy, sharedDoc, segments, obstacles, walkways, roofLines, site, settings]);
   const mapProject = projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null;
   const mapDesign = useMemo(() => (mapDoc ? deriveDesign(mapDoc, mapProject) : null), [mapDoc]);
-  const [trySpeed, setTrySpeed] = useState<number | null>(null);
-  const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, trySpeed ?? undefined) : null), [map, mapDoc, mapDesign, trySpeed]);
+  const [trySpeed, setTrySpeed] = useState<number | null>(null), shownSpeed = useDeferredValue(trySpeed);
+  const held = useMemo(() => (map === "strength" && mapDoc ? strength(mapDesign!, mapDoc, shownSpeed ?? undefined) : null), [map, mapDoc, mapDesign, shownSpeed]);
   const fire = useMemo(() => {
     if (map !== "fire" || !mapDoc) return null;
     return { findings: fireReport(mapDoc, mapDesign!, fireExtra(mapDesign!, planOf(mapDesign!, mapDoc))), clear: clearances(mapDoc) };
