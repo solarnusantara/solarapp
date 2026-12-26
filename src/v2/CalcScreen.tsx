@@ -7,6 +7,7 @@ import { autoInputs, ownInputs, sameModel, withAuto, type FoundParts } from "../
 import { searchComponents } from "../engine/client";
 import { EMPTY_ENGINE_INPUTS, type EngineInputs } from "../engine/types/local";
 import * as api from "../api";
+import { useFullEngine } from "./account";
 import type { ModuleId } from "./steps";
 import { readEconomics } from "./stored";
 import EngineeringCalc from "../reports/EngineeringCalc";
@@ -39,9 +40,9 @@ function useParts(module: [string, number] | null, inverter: [string, number] | 
 
 type Props = { data: StudioData; go: (m: ModuleId) => void };
 
-/** The full engine keeps the runs of every client in one place, so the server refuses it to accounts from outside. */
+/** Without a place of its own in the engine, an account from outside would share the runs of every client. */
 export default function CalcScreen(p: Props) {
-  if (api.getCurrentUser().accountType !== "external") return <Full {...p} />;
+  if (useFullEngine()) return <Full {...p} />;
   return (
     <Screen label="Perhitungan"><Title>Perhitungan</Title>
       <Empty title="Belum dibuka untuk akun perusahaan luar" body="Laporan produksi dan perhitungan teknik lengkap baru tersedia untuk tim Sonus. Energi per jam, rugi-rugi, nilai P dan pemeriksaan string proyek ini sudah ada di Energi, Listrik dan Laporan."

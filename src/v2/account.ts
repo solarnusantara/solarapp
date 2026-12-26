@@ -7,6 +7,8 @@ export interface Company { id: string; name: string; phone: string; email: strin
 export interface Account {
   user: { id: string; name: string; email: string; phone: string; jobTitle: string; company: string | null; external: boolean; emailVerified: boolean; avatar: string | null };
   org: Company | null; role: Role | null; canWrite: boolean; canManage: boolean;
+  /** The server keeps this company's runs apart from everybody else's, so the full calculation is open. */
+  fullEngine?: boolean;
 }
 export const ROLES: Record<Role, { label: string; can: string }> = {
   owner: { label: "Pemilik", can: "Semua hal, termasuk mengangkat admin dan menyerahkan kepemilikan" },
@@ -30,10 +32,15 @@ export async function call(method: string, path: string, body?: unknown): Promis
   const r = await fetch(`/api/design/${path}`, { method, credentials: "same-origin", ...(body !== undefined && { headers: { "Content-Type": raw ? body.type : "application/json" }, body: raw ? body : JSON.stringify(body) }) }).catch(() => null);
   if (!r) throw new Error("Tidak ada koneksi. Belum tersimpan, coba lagi.");
   if (r.redirected || r.status === 401) throw new Error("Sesi masuk sudah habis. Muat ulang halaman untuk masuk lagi.");
+  if (r.status === 204) return {};
   const v = await r.json().catch(() => null);
   if (!r.ok || v === null) throw new Error(v?.message ?? (r.status === 403 ? "Akun Anda tidak boleh melakukan ini." : r.status === 404 ? "Data itu sudah tidak ada. Muat ulang halaman." : "Server menolak permintaan ini. Coba lagi."));
   return v;
 }
+
+/** Staff always; an account from outside only when the server says so. */
+export const runsFullEngine = (a: Account | null, external: boolean) => !(a?.user.external ?? external) || !!a?.fullEngine;
+export const useFullEngine = () => runsFullEngine(useAccount(), getCurrentUser().accountType === "external");
 
 /** What a client document carries as the sender. */
 export interface Brand { name: string; phone: string; email: string; website: string; address: string; about: string; logo: string | null }

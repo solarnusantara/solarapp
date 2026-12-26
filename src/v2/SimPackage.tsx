@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { PackageOpen } from "lucide-react";
-import { getCurrentUser } from "../api";
 import { designFileUrl } from "../engine/client";
 import { designKey } from "../engine/designKey";
+import { useFullEngine } from "./account";
 import type { ModuleId } from "./steps";
 import { Section } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -10,7 +10,7 @@ import type { StudioData } from "./useStudioData";
 /** 3D scene, modules and weather of the last run, for a second opinion in other simulation software. */
 export default function SimPackage({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), full = useFullEngine();
   const id = data.engineDesignId, old = !!data.engineResult && data.engineResult.design_key !== designKey(data.layout);
   // The package has to hold the weather and equipment of this run, not those of the project in general.
   const run = data.engineResult?.simulation_id;
@@ -26,8 +26,8 @@ export default function SimPackage({ data, go }: { data: StudioData; go: (m: Mod
     } catch (e) { setNote({ text: (e as Error).message, bad: true }); }
     setBusy(false);
   };
-  // The package comes from the full engine, which an account from outside cannot run.
-  if (!id && getCurrentUser().accountType === "external") return null;
+  // The package comes from the full engine.
+  if (!id && !full) return null;
   return (
     <Section title="Untuk software simulasi lain">
       {id ? <button type="button" className="s2-btn is-wide" disabled={busy} onClick={() => void get()}><PackageOpen size={14} aria-hidden="true" />{busy ? "Menyiapkan" : "Geometri 3D dan cuaca, ZIP"}</button>
