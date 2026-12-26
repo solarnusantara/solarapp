@@ -39,13 +39,13 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
   if (d.micro) microLines(d, add);
   const b = d.battery;
   if (b) {
-    add("sync-batt-unit", "Battery", b.name, `${num(b.capacityKwh / b.count, 1)} kWh, ${num(b.powerKw / b.count, 1)} kW, ${b.coupling === "ac" ? "sambungan AC (pastikan PCS termasuk)" : "sambungan DC ke inverter hybrid"}`, "unit", b.count, b.source ? `Baterai. ${b.source}` : "Baterai");
+    add("sync-batt-unit", "Battery", b.name, `${num(b.capacityKwh / b.count, 1)} kWh, ${num(b.powerKw / b.count, 1)} kW, ${b.bus === "panel-ac" ? "sambungan AC (pastikan PCS termasuk)" : b.bus ? "sambungan DC ke inverter hybrid" : "sambungan belum ada: inverter bukan hybrid"}`, "unit", b.count, b.source ? `Baterai. ${b.source}` : "Baterai");
     if (b.priceIdr) out[out.length - 1].price = b.priceIdr;
     const f = batteryFeeder(d, rows);
     if (f) {
       add("sync-batt-mccb", "Battery", f.mccbA ? `MCCB baterai ${num(f.mccbA)} A` : "MCCB baterai, di luar deret", "QB1, panel ACDB", "unit", 1, "Listrik, Proteksi");
       add("sync-batt-cable", "Battery", f.cable ? `Kabel baterai ${f.cable.label}` : "Kabel baterai, penampang belum ada", "Baterai ke panel ACDB", "m", f.lengthM, f.lengthM === null ? "Taruh baterai di denah (menu Kabel)" : "Jalur di denah");
-    } else add("sync-batt-cable", "Battery", "Kabel DC baterai", "Ke port baterai inverter hybrid, menurut pembuat inverter", "set", 1, "Sambungan DC");
+    } else if (b.bus === "inverter-dc") add("sync-batt-cable", "Battery", "Kabel DC baterai", "Ke port baterai inverter hybrid, menurut pembuat inverter", "set", 1, "Sambungan DC");
   }
   if (s) {
     const o = s.optimiser, dcV = dcPeakV(s);

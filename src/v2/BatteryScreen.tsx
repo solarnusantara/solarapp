@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getHourly, getSku, searchComponents } from "../engine/client";
-import { DEFAULTS, DEFAULT_SOURCE, GOALS, batteryOf, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, misfits, money, newBattery, pickDays, savingOf, siteAc, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
+import { DEFAULTS, DEFAULT_SOURCE, GOALS, capexOf, dateOfDay, dayOf, dayOfYear, toLocalClock, dcRefused, designedBattery, hasWbp, misfits, moneyOf, newBattery, upgradeOf, upgradeText, FEES, pickDays, savingOf, siteAc, verdict, yearPeak, type BatteryDesign, type BatteryResult, type BatteryUnit, type Study, type StudyRow } from "./battery";
 import { DayChart, FlowPicture, INK, Legend, MonthPeaks, monthName } from "./BatteryCharts";
 import { useBattery } from "./batteryStore";
 import { reveal } from "./reveal";
@@ -10,15 +10,21 @@ import { num, rupiah } from "./format";
 import { NumberField } from "./LayoutFrame";
 import LoadUpload from "./LoadUpload";
 import type { ModuleId } from "./steps";
-import { Bars, Empty, Row, Screen, Section, Table, Title } from "./ui";
+import { Bars, Empty, Fold, Row, Screen, Section, Table, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 
-/** Why there is no number yet, and the one thing that would give it. */
+/** The label of the field that answers what is missing first. */
+const FIELD: Array<[string, string]> = [["kapasitas", "Kapasitas"], ["daya isi", "Daya isi"], ["daya lepas", "Daya lepas"], ["sumber angka", "Sumber angka"], ["cadangan", "Ditahan untuk cadangan"], ["target puncak", "Turun sebesar"], ["batas isi", "Isi terendah"]];
+
+/** Why there is no number yet, and the one thing that would give it. Never a list: one next step. */
 export function State({ result: r, go, retry }: { result: BatteryResult; go: (m: ModuleId) => void; retry?: () => void }) {
   if (r.state === "none" || r.state === "ready") return null;
   if (r.state === "pending") return <p className="s2-note" role="status">Menghitung baterai: {r.step}. Hasil muncul sendiri.</p>;
-  if (r.state === "incomplete") return <p className="s2-note">Belum bisa dihitung. {r.why.join(". ")}.</p>;
   if (r.state === "failed") return <div className="s2-next"><span role="alert">Belum bisa dihitung: {r.message}</span>{retry && <button type="button" className="s2-btn" onClick={retry}>Coba lagi</button>}</div>;
+  if (r.state === "incomplete") {
+    const first = r.why[0], side = first.startsWith("Inverter"), field = side ? "Sisi AC (PCS sendiri)" : FIELD.find(([k]) => first.startsWith(`Isi ${k}`) || first.startsWith(`Isi batas isi`) && k === "batas isi")?.[1];
+    return <div className="s2-next"><span>Langkah berikutnya: {(first.charAt(0).toLowerCase() + first.slice(1)).replace(/\.$/, "")}.</span><button type="button" className="s2-btn" onClick={() => { go("battery"); if (field) void reveal({ at: field }); }}>{side ? "Buka Sambungan" : field ? `Isi ${field.toLowerCase()}` : "Buka Baterai"}</button></div>;
+  }
   const to: Partial<Record<typeof r.on, [ModuleId, string]>> = { calc: ["calc", "Buka Perhitungan"], load: ["battery", "Unggah data beban"] };
   const link = to[r.on];
   return <div className="s2-next"><span>Belum bisa dihitung: {r.title}.</span>{link && <button type="button" className="s2-btn" onClick={() => go(link[0])}>{link[1]}</button>}</div>;
@@ -32,17 +38,18 @@ export const SOURCES = {
 } as const;
 const Source = ({ of }: { of: keyof typeof SOURCES }) => <a className="s2-link" href={SOURCES[of].url} target="_blank" rel="noreferrer">{SOURCES[of].title}</a>;
 
-/** What cutting the peak is worth on this customer's bill, in plain words. */
+/** What cutting the peak is worth on this customer's bill: one line, the reasons behind it on request. */
 export function TariffPlain({ golongan, demand }: { golongan: string | null; demand: number | null }) {
   const g = golongan ?? "golongan yang belum dipilih";
   return (
-    <>
-      <p className="s2-note">{demand ? `Anda mengisi biaya beban ${rupiah(demand)} per kVA per bulan, jadi puncak yang turun dihitung sebagai hemat. Ini bukan tarif reguler PLN; pastikan ada di kontrak.`
-        : `Tarif reguler PLN untuk rumah, bisnis, industri dan pemerintah tidak menagih puncak kW terukur, jadi menurunkan puncak saja tidak mengurangi tagihan ${g}. Rekening minimum dihitung dari daya tersambung, bukan puncak.`}</p>
+    <details className="s2-batt-why">
+      <summary>{demand ? "Puncak dihargai dengan biaya beban yang Anda isi." : `Menurunkan puncak saja tidak mengurangi tagihan ${g}.`} <u>Kenapa</u></summary>
+      <p className="s2-note">{demand ? `Anda mengisi biaya beban ${rupiah(demand)} per kVA per bulan. Ini bukan tarif reguler PLN; pastikan ada di kontrak.`
+        : "Tarif reguler PLN untuk rumah, bisnis, industri dan pemerintah tidak menagih puncak kW terukur. Rekening minimum dihitung dari daya tersambung, bukan puncak."}</p>
       <p className="s2-note">{hasWbp(golongan) ? `${g} punya tarif WBP yang lebih mahal dari LWBP, jadi hemat bisa datang dari memindahkan kWh keluar jam WBP. Mesin hitung memakai jam 17.00 sampai 22.00; cocokkan dengan tagihan, karena jam itu belum kami temukan di peraturan.`
         : golongan ? `${g} tidak punya selisih harga WBP dan LWBP, jadi memindahkan kWh antar jam tidak mengurangi tagihan.` : ""}</p>
-      <p className="s2-note">Sumber: <Source of="tariff" />. Kalau puncak yang turun membuat tidak perlu tambah daya, yang dihemat adalah biaya penyambungan sekali bayar (<Source of="fees" />).</p>
-    </>
+      <p className="s2-note">Sumber: <Source of="tariff" />. Kalau puncak yang turun membuat tidak perlu tambah daya, isi rencananya di Tambah daya.</p>
+    </details>
   );
 }
 
@@ -71,7 +78,7 @@ function Catalogue({ pick, refused }: { pick: (u: Partial<BatteryUnit>) => void;
 
 export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { project, session, layout, load, design } = data;
-  const d = designedBattery(layout), battery = batteryOf(layout);
+  const d = designedBattery(layout), battery = design.battery;
   const [note, setNote] = useState("");
   const { result, assume, sweep, retry } = useBattery(data);
 
@@ -94,112 +101,130 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
     <NumberField label={label} unit={u} digits={o.digits ?? 1} min={0} max={o.max ?? 1e9} value={(d.unit[key] as number | null) ?? o.shown ?? NaN} onCommit={(v) => unit({ [key]: v })} onClear={() => unit({ [key]: null })} />
   );
   const golongan = (data.engineResult?.input?.pln_tariff_code as string | undefined) ?? null;
+  const present = data.engineResult?.input?.contracted_power_kva || null;
   const site = siteAc(design.solution ? unitAt(design.solution, 0) : null), noDc = dcRefused(site), wrong = misfits(d, site);
   const study = result.state === "ready" ? result.study : null;
 
-  const form = (
+  const u = d.unit, filled = (...parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(", ") || "kosong";
+  const limits = filled(`${num(u.socMin ?? DEFAULTS.socMin)} sampai ${num(u.socMax ?? DEFAULTS.socMax)} %`, `efisiensi ${num(u.rtePct ?? DEFAULTS.rtePct)} %`, u.chemistry.toUpperCase(), d.reservePct ? `cadangan ${num(d.reservePct)} %` : null);
+  const link = d.coupling === "dc" ? (battery?.bus === null || noDc ? "DC, belum tersambung" : "DC") : filled("AC", u.acVoltage ? `${num(u.acVoltage)} V` : "tegangan kosong");
+  const costs = filled(u.priceIdr ? `${rupiah(u.priceIdr)} per unit` : "harga kosong", d.demandIdrPerKva ? "biaya beban diisi" : null, d.replaceYear ? `ganti tahun ${d.replaceYear}` : null);
+  const place = filled(u.widthMm && u.depthMm ? `${num(u.widthMm)} × ${num(u.depthMm)} mm` : "ukuran kosong", u.clearFrontMm || u.clearSideMm || u.clearBackMm ? "jarak bebas diisi" : null);
+
+  const inputs = (
     <>
       <Section title="Tujuan" end={<button type="button" className="s2-link" onClick={() => void save(null)}>Hapus baterai</button>}>
-        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Tujuan baterai">{GOALS.map((g) => <button key={g.id} type="button" aria-pressed={d.goal === g.id} onClick={() => set({ goal: g.id })}>{g.label}</button>)}</div>
-        <p className="s2-note">{GOALS.find((g) => g.id === d.goal)!.hint}</p>
+        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Tujuan baterai">{GOALS.map((g) => <button key={g.id} type="button" aria-pressed={d.goal === g.id} title={g.hint} onClick={() => set({ goal: g.id })}>{g.label}</button>)}</div>
         {d.goal === "peak" && <div className="s2-form-2">
           <label className="s2-field"><span>Target puncak</span><select value={d.target.mode} onChange={(e) => set({ target: { mode: e.target.value as BatteryDesign["target"]["mode"], value: null } })}><option value="pct">Turunkan puncak bulanan</option><option value="kw">Batas kW tetap</option><option value="auto">Otomatis dari 24 jam terakhir</option></select></label>
           {d.target.mode !== "auto" && <NumberField label={d.target.mode === "pct" ? "Turun sebesar" : "Batas"} unit={d.target.mode === "pct" ? "%" : "kW"} digits={1} min={0.1} max={d.target.mode === "pct" ? 99 : 1e7} value={d.target.value ?? NaN} onCommit={(v) => set({ target: { ...d.target, value: v } })} />}
         </div>}
         {d.goal === "self" && hasWbp(golongan) && <label className="s2-field is-check"><input type="checkbox" checked={!!d.wbpOnly} onChange={(e) => set({ wbpOnly: e.target.checked })} /><span>Lepas hanya di jam WBP</span></label>}
-      </Section>
-      <Section title="Baterai per unit">
-        <Catalogue pick={unit} refused={(u) => misfits({ coupling: d.coupling, unit: { ...d.unit, ...u } }, siteAc(design.solution ? unitAt(design.solution, 0) : null))} />
-        <Text label="Nama atau tipe" value={d.unit.name} onCommit={(v) => unit({ name: v })} />
-        <Text label="Sumber angka" value={d.unit.source} hint="judul datasheet atau tautan" onCommit={(v) => unit({ source: v })} />
-        <div className="s2-form-2">
-          {n("Kapasitas", "kwh", "kWh")}
-          <NumberField label="Jumlah unit" digits={0} min={1} max={200} value={d.count} onCommit={(v) => set({ count: Math.round(v) })} />
-          {n("Daya isi", "chargeKw", "kW")}
-          {n("Daya lepas", "dischargeKw", "kW")}
-          {n("Isi terendah", "socMin", "%", { max: 100, shown: DEFAULTS.socMin })}
-          {n("Isi tertinggi", "socMax", "%", { max: 100, shown: DEFAULTS.socMax })}
-          {n("Efisiensi bolak-balik", "rtePct", "%", { max: 100, shown: DEFAULTS.rtePct })}
-          <label className="s2-field"><span>Kimia</span><select value={d.unit.chemistry} onChange={(e) => unit({ chemistry: e.target.value as "lfp" | "nmc" })}><option value="lfp">LFP</option><option value="nmc">NMC</option></select></label>
-        </div>
-        {(d.unit.socMin === null || d.unit.socMax === null || d.unit.rtePct === null) && <p className="s2-note">Isi terendah, tertinggi dan efisiensi yang belum Anda ubah: {DEFAULT_SOURCE}.</p>}
-      </Section>
-      <Section title="Sambungan">
-        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Sisi sambungan">{([["ac", "Sisi AC (PCS sendiri)"], ["dc", "Sisi DC (inverter hybrid)"]] as const).map(([id, l]) => <button key={id} type="button" aria-pressed={d.coupling === id} disabled={id === "dc" && !!noDc && d.coupling !== "dc"} onClick={() => set({ coupling: id })}>{l}</button>)}</div>
-        {noDc && d.coupling !== "dc" && <p className="s2-note">{noDc}</p>}
-        {wrong.map((w) => <p key={w} className="s2-note is-error">{w}</p>)}
-        {d.coupling === "dc" ? <p className="s2-note">Mesin hitung memodelkan jalur DC hanya bila inverter hybrid ada di sirkuit perhitungan. Studio belum menyusunnya, jadi energi dihitung seperti sambungan AC. Gambar tetap digambar di sisi DC.</p>
-          : <div className="s2-form-2">{n("Tegangan AC", "acVoltage", "V", { digits: 0 })}{n("Arus AC maksimum", "acCurrentA", "A")}
-            <label className="s2-field"><span>Fasa</span><select value={d.unit.phases} onChange={(e) => unit({ phases: Number(e.target.value) as 1 | 3 })}><option value={3}>3 fasa</option><option value={1}>1 fasa</option></select></label></div>}
-        <NumberField label="Ditahan untuk cadangan" unit="% kapasitas" digits={0} min={0} max={100} value={d.reservePct ?? NaN} onCommit={(v) => set({ reservePct: v })} onClear={() => set({ reservePct: null })} />
         {d.goal === "backup" && <>
+          <NumberField label="Ditahan untuk cadangan" unit="% kapasitas" digits={0} min={0} max={100} value={d.reservePct ?? NaN} onCommit={(v) => set({ reservePct: v })} onClear={() => set({ reservePct: null })} />
           <div className="s2-form-2">
-            <Text label="Coba padam pada (tanggal-bulan)" value={d.outage ? d.outage.date.split("-").reverse().join("-") : ""} hint="17-08" onCommit={(v) => { const m = /^(\d{1,2})-(\d{1,2})$/.exec(v.trim()); set({ outage: m && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[1]) >= 1 && Number(m[1]) <= 31 ? { date: `${m[2]}-${m[1]}`, hour: d.outage?.hour ?? 18, hours: d.outage?.hours ?? 4 } : null }); }} />
+            <Text label="Coba padam (tanggal-bulan)" value={d.outage ? d.outage.date.split("-").reverse().join("-") : ""} hint="17-08" onCommit={(v) => { const m = /^(\d{1,2})-(\d{1,2})$/.exec(v.trim()); set({ outage: m && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[1]) >= 1 && Number(m[1]) <= 31 ? { date: `${m[2]}-${m[1]}`, hour: d.outage?.hour ?? 18, hours: d.outage?.hours ?? 4 } : null }); }} />
             {d.outage && <NumberField label="Mulai jam" digits={0} min={0} max={23} value={d.outage.hour} onCommit={(v) => set({ outage: { ...d.outage!, hour: Math.round(v) } })} />}
             {d.outage && <NumberField label="Lama padam" unit="jam" digits={0} min={1} max={168} value={d.outage.hours} onCommit={(v) => set({ outage: { ...d.outage!, hours: Math.round(v) } })} />}
           </div>
           <p className="s2-note">Selama padam mesin hitung melayani seluruh beban terukur, bukan hanya beban penting, dan menganggap baterai dan inverter bisa membentuk jaringan sendiri. Pastikan itu di datasheet.</p>
         </>}
       </Section>
-      <Section title="Biaya">
+      <Section title="Baterai per unit">
+        <Text label="Nama atau tipe" value={u.name} onCommit={(v) => unit({ name: v })} />
         <div className="s2-form-2">
-          {n("Harga per unit", "priceIdr", "Rp", { digits: 0, max: 1e13 })}
+          {n("Kapasitas", "kwh", "kWh")}
+          <NumberField label="Jumlah unit" digits={0} min={1} max={200} value={d.count} onCommit={(v) => set({ count: Math.round(v) })} />
+          {n("Daya isi", "chargeKw", "kW")}
+          {n("Daya lepas", "dischargeKw", "kW")}
+        </div>
+        <Text label="Sumber angka" value={u.source} hint="judul datasheet atau tautan" onCommit={(v) => unit({ source: v })} />
+      </Section>
+      <Fold title="Cari di katalog">
+        <Catalogue pick={unit} refused={(x) => misfits({ coupling: d.coupling, unit: { ...d.unit, ...x } }, site)} />
+      </Fold>
+      <Fold title="Batas dan efisiensi" state={limits}>
+        {d.goal !== "backup" && <NumberField label="Ditahan untuk cadangan" unit="% kapasitas" digits={0} min={0} max={100} value={d.reservePct ?? NaN} onCommit={(v) => set({ reservePct: v })} onClear={() => set({ reservePct: null })} />}
+        <div className="s2-form-2">
+          {n("Isi terendah", "socMin", "%", { max: 100, shown: DEFAULTS.socMin })}
+          {n("Isi tertinggi", "socMax", "%", { max: 100, shown: DEFAULTS.socMax })}
+          {n("Efisiensi bolak-balik", "rtePct", "%", { max: 100, shown: DEFAULTS.rtePct })}
+          <label className="s2-field"><span>Kimia</span><select value={u.chemistry} onChange={(e) => unit({ chemistry: e.target.value as "lfp" | "nmc" })}><option value="lfp">LFP</option><option value="nmc">NMC</option></select></label>
+        </div>
+        {(u.socMin === null || u.socMax === null || u.rtePct === null) && <p className="s2-note">Yang belum Anda ubah: {DEFAULT_SOURCE}.</p>}
+      </Fold>
+      <Fold title="Sambungan" state={link} alert={wrong.length > 0}>
+        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Sisi sambungan">{([["ac", "Sisi AC (PCS sendiri)"], ["dc", "Sisi DC (inverter hybrid)"]] as const).map(([id, l]) => <button key={id} type="button" aria-pressed={d.coupling === id} disabled={id === "dc" && !!noDc && d.coupling !== "dc"} onClick={() => set({ coupling: id })}>{l}</button>)}</div>
+        {noDc && d.coupling !== "dc" && <p className="s2-note">{noDc}</p>}
+        {wrong.map((w) => <p key={w} className="s2-note is-error">{w}</p>)}
+        {d.coupling === "dc" ? (noDc ? <button type="button" className="s2-btn" onClick={() => set({ coupling: "ac" })}>Pindah ke sisi AC</button> : <p className="s2-note">Mesin hitung memodelkan jalur DC hanya bila inverter hybrid ada di sirkuit perhitungan. Studio belum menyusunnya, jadi energi dihitung seperti sambungan AC. Gambar tetap digambar di sisi DC.</p>)
+          : <div className="s2-form-2">{n("Tegangan AC", "acVoltage", "V", { digits: 0 })}{n("Arus AC maksimum", "acCurrentA", "A")}
+            <label className="s2-field"><span>Fasa</span><select value={u.phases} onChange={(e) => unit({ phases: Number(e.target.value) as 1 | 3 })}><option value={3}>3 fasa</option><option value={1}>1 fasa</option></select></label></div>}
+      </Fold>
+      <Fold title="Biaya" state={costs}>
+        {n("Harga per unit", "priceIdr", "Rp", { digits: 0, max: 1e13 })}
+        <div className="s2-form-2">
           <NumberField label="Pemasangan dan lainnya" unit="Rp" digits={0} min={0} max={1e13} value={d.installIdr ?? NaN} onCommit={(v) => set({ installIdr: v })} onClear={() => set({ installIdr: null })} />
           <NumberField label="Ganti baterai di tahun" digits={0} min={2} max={35} value={d.replaceYear ?? NaN} onCommit={(v) => set({ replaceYear: Math.round(v) })} onClear={() => set({ replaceYear: null })} />
           <NumberField label="Biaya ganti" unit="Rp" digits={0} min={0} max={1e13} value={d.replaceIdr ?? NaN} onCommit={(v) => set({ replaceIdr: v })} onClear={() => set({ replaceIdr: null })} />
-          <NumberField label="Biaya beban, bila ada di kontrak" unit="Rp/kVA/bln" digits={0} min={0} max={1e8} value={d.demandIdrPerKva ?? NaN} onCommit={(v) => set({ demandIdrPerKva: v })} onClear={() => set({ demandIdrPerKva: null })} />
+          <NumberField label="Biaya beban kontrak" unit="Rp/kVA/bln" digits={0} min={0} max={1e8} value={d.demandIdrPerKva ?? NaN} onCommit={(v) => set({ demandIdrPerKva: v })} onClear={() => set({ demandIdrPerKva: null })} />
           <Text label="Sumber biaya beban" value={d.demandSource} hint="kontrak, tanggal" onCommit={(v) => set({ demandSource: v })} />
         </div>
-        <TariffPlain golongan={golongan} demand={d.demandIdrPerKva} />
-      </Section>
+      </Fold>
+      {d.goal === "peak" && <Fold title="Tambah daya" state={d.upgradeKva ? `rencana ${num(d.upgradeKva)} kVA` : "tidak diisi"}>
+        <Row label="Daya tersambung sekarang" value={present ? `${num(present)} kVA` : "belum ada, isi di Kalkulator daya lalu Hitung"} />
+        <div className="s2-form-2">
+          <NumberField label="Rencana tanpa baterai" unit="kVA" digits={1} min={1} max={1e6} value={d.upgradeKva ?? NaN} onCommit={(v) => set({ upgradeKva: v })} onClear={() => set({ upgradeKva: null })} />
+          <NumberField label="Faktor daya pelanggan" digits={2} min={0.1} max={1} value={d.powerFactor ?? NaN} onCommit={(v) => set({ powerFactor: v })} onClear={() => set({ powerFactor: null })} />
+        </div>
+        <label className="s2-field"><span>Biaya penyambungan</span><select value={d.feeBand ?? ""} onChange={(e) => set({ feeBand: (e.target.value || null) as BatteryDesign["feeBand"] })}>
+          <option value="">Pilih tarif</option>{FEES.map((f) => <option key={f.id} value={f.id}>{f.label}: Rp {num(f.idr)}/VA</option>)}<option value="own">Isi sendiri</option></select></label>
+        {d.feeBand === "own" && <div className="s2-form-2">
+          <NumberField label="Tarif sendiri" unit="Rp/VA" digits={0} min={1} max={1e6} value={d.feeIdrPerVa ?? NaN} onCommit={(v) => set({ feeIdrPerVa: v })} onClear={() => set({ feeIdrPerVa: null })} />
+          <Text label="Sumber tarif" value={d.feeSource} hint="surat PLN, tanggal" onCommit={(v) => set({ feeSource: v })} />
+        </div>}
+        <p className="s2-note">Angka per VA dari <Source of="fees" />, tahun 2017; cek ke PLN apakah masih berlaku. Direksi PLN boleh mengalikan faktor sampai 1,5 menurut daerah dan menetapkan tata cara hitungnya; di sini tarif dikalikan selisih daya. Selisih rekening minimum tidak ikut dihitung.</p>
+      </Fold>}
+      <Fold title="Lokasi dan kebakaran" state={place}>
+        <p className="s2-note">Jarak bebas di denah hanya yang Anda ambil dari datasheet.</p>
+        <div className="s2-form-2">{n("Lebar", "widthMm", "mm", { digits: 0 })}{n("Dalam", "depthMm", "mm", { digits: 0 })}{n("Tinggi", "heightMm", "mm", { digits: 0 })}{n("Berat", "weightKg", "kg", { digits: 0 })}{n("Bebas depan", "clearFrontMm", "mm", { digits: 0 })}{n("Bebas samping", "clearSideMm", "mm", { digits: 0 })}{n("Bebas belakang", "clearBackMm", "mm", { digits: 0 })}</div>
+        <p className="s2-note">Kami belum membaca persyaratan Indonesia untuk kebakaran dan ventilasi ruang baterai. Sebagai pembanding, bukan syarat di sini: NFPA 855 berlaku mulai 20 kWh lithium-ion, kelompok paling besar 50 kWh berjarak 0,9 m dari kelompok lain dan dinding, kecuali ada uji api skala besar. Minta persyaratan lokasi ke pemasok, asuransi dan ahli proteksi kebakaran.</p>
+        <p className="s2-note"><Source of="fire" /></p>
+      </Fold>
     </>
   );
 
   return (
     <Screen label="Baterai" side={<>
-      <Section title="Yang dipasang">
-        {battery ? <>
-          <Row label="Unit" value={`${num(battery.count)} × ${battery.name}`} />
-          <Row label="Daya lepas" value={`${num(battery.powerKw, 1)} kW`} />
-          <Row label="Kapasitas" value={`${num(battery.capacityKwh, 1)} kWh`} />
-          <Row label="Bisa dipakai" value={`${num(battery.usableKwh, 1)} kWh`} />
-          {battery.coupling === "ac" && <Row label="Arus AC" value={battery.acCurrentA ? `${num(battery.acCurrentA)} A${battery.currentFromDatasheet ? "" : " (dihitung, pf 0,98)"}` : "isi tegangan"} tone={battery.acCurrentA ? undefined : "warn"} />}
-          <p className="s2-note">Angka yang sama dipakai di SLD, denah, kabel, BoQ, energi, ekonomi, laporan dan proposal.</p>
-          <div className="s2-actions"><button type="button" className="s2-link" onClick={() => go("sld")}>Lihat di SLD</button><button type="button" className="s2-link" onClick={() => { go("layout"); void reveal({ press: ["Kabel"] }); }}>Tandai di denah</button><button type="button" className="s2-link" onClick={() => go("boq")}>BoQ</button></div>
-        </> : <p className="s2-note">Isi kapasitas dan daya lepas supaya baterai muncul di gambar dan BoQ.</p>}
-      </Section>
-      <Section title="Kebakaran dan lokasi">
-        <p className="s2-note">Jarak bebas di denah hanya yang Anda ambil dari datasheet.</p>
-        <div className="s2-form-2">{n("Lebar", "widthMm", "mm", { digits: 0 })}{n("Dalam", "depthMm", "mm", { digits: 0 })}{n("Tinggi", "heightMm", "mm", { digits: 0 })}{n("Berat", "weightKg", "kg", { digits: 0 })}{n("Bebas depan", "clearFrontMm", "mm", { digits: 0 })}{n("Bebas samping", "clearSideMm", "mm", { digits: 0 })}{n("Bebas belakang", "clearBackMm", "mm", { digits: 0 })}</div>
-        <p className="s2-note">Kami belum membaca persyaratan Indonesia untuk kebakaran dan ventilasi ruang baterai. Sebagai pembanding, bukan syarat di sini: NFPA 855 berlaku mulai 20 kWh lithium-ion, kelompok paling besar 50 kWh berjarak 0,9 m dari kelompok lain dan dinding, kecuali ada uji api skala besar. Minta persyaratan lokasi ke pemasok, asuransi dan ahli proteksi kebakaran.</p>
-        <p className="s2-note"><Source of="fire" /></p>
-      </Section>
+      {inputs}
+      {battery && <Section title="Yang dipasang">
+        <Row label="Unit" value={`${num(battery.count)} × ${battery.name}`} />
+        <Row label="Daya lepas" value={`${num(battery.powerKw, 1)} kW`} />
+        <Row label="Bisa dipakai" value={`${num(battery.usableKwh, 1)} dari ${num(battery.capacityKwh, 1)} kWh`} />
+        {battery.bus === "panel-ac" && <Row label="Arus AC" value={battery.acCurrentA ? `${num(battery.acCurrentA)} A${battery.currentFromDatasheet ? "" : " (dihitung, pf 0,98)"}` : "isi tegangan"} tone={battery.acCurrentA ? undefined : "warn"} />}
+        <div className="s2-actions"><button type="button" className="s2-link" onClick={() => go("sld")}>Lihat di SLD</button><button type="button" className="s2-link" onClick={() => { go("layout"); void reveal({ press: ["Kabel"] }); }}>Tandai di denah</button><button type="button" className="s2-link" onClick={() => go("boq")}>BoQ</button></div>
+      </Section>}
     </>}>
-      <Title sub="Hasil datang dari mesin hitung yang sama dengan menu Perhitungan, dengan data beban pelanggan.">Baterai</Title>
+      <Title sub={GOALS.find((g) => g.id === d.goal)!.hint}>Baterai</Title>
       {note && <p className="s2-note is-error" role="status">{note}</p>}
-      {!load && <><div className="s2-next"><span><b>Langkah pertama: unggah data beban pelanggan.</b> Tanpa itu ukuran baterai belum bisa dihitung.</span></div><LoadUpload data={data} go={go} /></>}
-      <div className="s2-cols">
-        <div>{form}</div>
-        <div>
-          <Section title="Hasil">
-            <State result={result} go={go} retry={retry} />
-            {result.state === "ready" && <div className="s2-actions"><button type="button" className="s2-btn" onClick={sweep}>Cari ukuran</button><span className="s2-note">Membandingkan beberapa jumlah unit. Sekitar satu menit.</span></div>}
-          </Section>
-          {study && <Results d={d} study={study} assume={assume} choose={(count) => set({ count })} />}
-        </div>
-      </div>
+      {!load ? <><div className="s2-next"><span><b>Langkah berikutnya: unggah data beban pelanggan.</b></span></div><LoadUpload data={data} go={go} /></>
+        : result.state === "ready" ? <p className="s2-batt-verdict" role="status">{verdict(result, golongan)}</p>
+          : <State result={result} go={go} retry={retry} />}
+      {result.state === "ready" && result.upgrade.state !== "off" && <Row label="Tambah daya yang tidak perlu" value={upgradeText(result.upgrade)} tone={result.upgrade.state === "yes" ? undefined : "warn"} />}
+      {d.goal === "peak" && <TariffPlain golongan={golongan} demand={d.demandIdrPerKva} />}
       {study && <Days d={d} study={study} />}
+      {study && <div className="s2-cols"><Results d={d} study={study} assume={assume} choose={(count) => set({ count })} sweep={sweep} present={present} /></div>}
     </Screen>
   );
 }
 
 type Metric = "cut" | "self" | "saving" | "payback";
-function Results({ d, study, assume, choose }: { d: BatteryDesign; study: Study; assume: Assumptions | null; choose: (n: number) => void }) {
+function Results({ d, study, assume, choose, sweep, present }: { present: number | null; d: BatteryDesign; study: Study; assume: Assumptions | null; choose: (n: number) => void; sweep: () => void }) {
   const peak = d.goal === "peak";
   const [metric, setMetric] = useState<Metric>(peak ? "cut" : "self");
   const rows = study.rows.map((r) => {
     const s = savingOf(r, study.base, d.demandIdrPerKva), capex = capexOf(d, r.count);
-    const m = capex !== null && assume ? money(s.total, capex, assume, r.capacityPct, { year: d.replaceYear, idr: d.replaceIdr }) : null;
+    const m = moneyOf(d, r, s.total, capex, assume, upgradeOf(d, r, present));
     return { r, s, capex, m, p: yearPeak(r), failed: r.failed.length };
   });
   const picked = rows.find((x) => x.r.count === d.count);
@@ -209,19 +234,7 @@ function Results({ d, study, assume, choose }: { d: BatteryDesign; study: Study;
   const names: Array<[Metric, string]> = [...(peak ? [["cut", "Puncak turun, kW"] as [Metric, string]] : []), ["self", "Dipasok baterai, MWh"], ["saving", "Hemat per tahun, juta Rp"], ["payback", "Balik modal, tahun"]];
   return (
     <>
-      <Section title="Hasil per ukuran">
-        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Ukuran yang digambar">{names.map(([id, l]) => <button key={id} type="button" aria-pressed={metric === id} onClick={() => setMetric(id)}>{l}</button>)}</div>
-        {metric === "payback" && values.every((v) => v === null) ? <p className="s2-note">{d.unit.priceIdr ? "Belum balik modal dalam umur sistem untuk ukuran mana pun." : "Belum bisa dihitung: isi harga per unit."}</p>
-          : values.some((v) => v !== null && v < 0) ? <p className="s2-note">Sebagian ukuran bernilai minus; lihat tabel. Minus berarti tagihan malah naik karena rugi isi dan lepas.</p>
-          : <Bars label={names.find(([id]) => id === metric)![1]} height={170} labels={rows.map((x) => `${x.r.count} unit`)} values={values} format={(v) => num(v, v < 10 ? 1 : 0)} />}
-        <Table label="Hasil per jumlah unit" empty="Belum ada hasil." rows={rows} rowKey={(x) => String(x.r.count)} cols={[
-          { head: "Unit", cell: (x) => <><button type="button" className="s2-link" aria-pressed={d.count === x.r.count} onClick={() => choose(x.r.count)}>{num(x.r.count)} unit{d.count === x.r.count ? " (dipilih)" : ""}</button><small className="s2-batt-kwh">{num(x.r.usableKwh)} kWh</small></> },
-          ...(peak ? [{ head: "Puncak setahun", right: true, cell: (x: (typeof rows)[number]) => (x.p ? `${num(x.p.before)} ke ${num(x.p.after)} kW` : "-") }, { head: "Hari gagal", right: true, cell: (x: (typeof rows)[number]) => (fixed ? num(x.failed) : "-") }] : []),
-          { head: "Hemat per tahun", right: true, cell: (x) => rupiah(x.s.total) },
-          { head: "Balik modal", right: true, cell: (x) => (x.capex === null ? "isi harga" : x.m?.paybackYears != null ? `${num(x.m.paybackYears, 1)} th` : "tidak") },
-        ]} />
-        <p className="s2-note">Hemat = tagihan tanpa baterai dikurangi tagihan dengan baterai, tahun pertama{d.demandIdrPerKva ? ", ditambah selisih puncak bulanan × biaya beban (kW dibaca sebagai kVA)" : ""}. Balik modal memakai kenaikan tarif dan diskonto dari Ekonomi dan penurunan kapasitas dari mesin hitung; ini perkiraan.{d.replaceYear ? "" : " Biaya ganti baterai belum dimasukkan."}{peak && !d.demandIdrPerKva ? " Tanpa biaya beban, puncak yang turun tidak bernilai rupiah." : ""} Tidak ada ukuran yang kami sebut terbaik.</p>
-      </Section>
+      <div>
       {peak && picked?.p && (
         <Section title="Seberapa pasti puncaknya turun">
           <p className="s2-note">{!fixed ? "Mode otomatis menghitung target baru tiap hari dari 24 jam sebelumnya, jadi tidak ada hari gagal yang bisa dihitung dan baterai lebih besar belum tentu lebih rendah puncaknya. Untuk tahu hari yang gagal, pilih target bulanan atau batas kW." : picked.failed ? `Dengan ${picked.r.count} unit, pada tahun data terukur target gagal dijaga di ${num(picked.failed)} hari, di ${picked.r.months.filter((m) => m.failed).map((m) => monthName(m.month)).join(", ")}. Puncak bulan dihitung dari hari terburuknya, jadi satu hari gagal bisa menghapus hemat puncak bulan itu.` : `Dengan ${picked.r.count} unit, target terjaga di semua hari pada tahun data terukur. Tahun depan bisa berbeda.`}</p>
@@ -235,6 +248,22 @@ function Results({ d, study, assume, choose }: { d: BatteryDesign; study: Study;
         </Section>
       )}
       {d.goal === "backup" && picked && <Section title="Saat padam yang dicoba"><Row label="Beban yang dilayani baterai" value={`${num(picked.r.backedKwh, 1)} kWh`} /><Row label="Beban yang tidak terlayani" value={`${num(picked.r.unservedKwh, 1)} kWh`} tone={picked.r.unservedKwh > 0.05 ? "warn" : undefined} />{!d.outage && <p className="s2-note">Isi tanggal padam untuk mencobanya.</p>}</Section>}
+      </div>
+      <div>
+      <Section title="Bandingkan ukuran" end={<button type="button" className="s2-btn" onClick={sweep} title="Menghitung 1, 2, 3, 4 dan 6 unit. Sekitar satu menit.">Cari ukuran</button>}>
+        <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Ukuran yang digambar">{names.map(([id, l]) => <button key={id} type="button" aria-pressed={metric === id} onClick={() => setMetric(id)}>{l}</button>)}</div>
+        {metric === "payback" && values.every((v) => v === null) ? <p className="s2-note">{d.unit.priceIdr ? "Belum balik modal dalam umur sistem untuk ukuran mana pun." : "Belum bisa dihitung: isi harga per unit."}</p>
+          : values.some((v) => v !== null && v < 0) ? <p className="s2-note">Sebagian ukuran bernilai minus; lihat tabel. Minus berarti tagihan malah naik karena rugi isi dan lepas.</p>
+          : <Bars label={names.find(([id]) => id === metric)![1]} height={170} labels={rows.map((x) => `${x.r.count} unit`)} values={values} format={(v) => num(v, v < 10 ? 1 : 0)} />}
+        <Table label="Hasil per jumlah unit" empty="Belum ada hasil." rows={rows} rowKey={(x) => String(x.r.count)} cols={[
+          { head: "Unit", cell: (x) => <><button type="button" className="s2-link" aria-pressed={d.count === x.r.count} onClick={() => choose(x.r.count)}>{num(x.r.count)} unit{d.count === x.r.count ? " (dipilih)" : ""}</button><small className="s2-batt-kwh">{num(x.r.usableKwh)} kWh</small></> },
+          ...(peak ? [{ head: "Puncak setahun", right: true, cell: (x: (typeof rows)[number]) => (x.p ? `${num(x.p.before)} ke ${num(x.p.after)} kW` : "-") }, { head: "Hari gagal", right: true, cell: (x: (typeof rows)[number]) => (fixed ? num(x.failed) : "-") }] : []),
+          { head: "Hemat per tahun", right: true, cell: (x) => rupiah(x.s.total) },
+          { head: "Balik modal", right: true, cell: (x) => (x.capex === null ? "isi harga" : x.m?.paybackYears != null ? `${num(x.m.paybackYears, 1)} th` : "tidak") },
+        ]} />
+        <p className="s2-note">Hemat = tagihan tanpa baterai dikurangi tagihan dengan baterai, tahun pertama{d.goal === "peak" && d.demandIdrPerKva ? ", ditambah selisih puncak bulanan × biaya beban (kW dibaca sebagai kVA)" : ""}. Balik modal memakai kenaikan tarif dan diskonto dari Ekonomi dan penurunan kapasitas dari mesin hitung; ini perkiraan.{d.replaceYear ? "" : " Biaya ganti baterai belum dimasukkan."}{peak && !d.demandIdrPerKva ? " Tanpa biaya beban, puncak yang turun tidak bernilai rupiah." : ""} Tidak ada ukuran yang kami sebut terbaik.</p>
+      </Section>
+      </div>
     </>
   );
 }

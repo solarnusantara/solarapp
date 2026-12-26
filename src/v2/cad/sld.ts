@@ -108,9 +108,9 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
       p.text(bx - 3, 165, `QB1 ${num(feeder.mccbA)} A`, { a: "e", b: true });
       p.text(bx + 4, 192, "WB1", { b: true }); p.text(bx + 4, 195, feeder.cable ? `${mm2(feeder.cable.sizeMm2)} mm² ${feeder.cable.material}, ${feeder.lengthM === null ? "panjang belum ada" : `${num(feeder.lengthM, 0)} m`}` : "penampang belum ada");
       p.text(bx + 4, 198, `I ${num(feeder.currentA, 1)} A`);
-    } else {
+    } else if (battery.bus === "inverter-dc") {
       p.line("BELUM_ADA", [bx, 190], [bx, 209]); p.text(bx, 188, "WB1 ke port baterai INV-1 (hybrid)", { a: "m", b: true });
-    }
+    } else p.text(bx, 206, "Belum tersambung: inverter bukan hybrid", { a: "m", b: true });
     SYMBOL.battery(p, bx, 214); lines.forEach((t, i) => p.text(bx, 224 + i * 3, t, { a: "m", b: !i }));
   }
   if (pages > 1) p.text(X1 - 2, 132, `Lanjut ke ${pages - 1} lembar berikutnya`, { a: "e" });

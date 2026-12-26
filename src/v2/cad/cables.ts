@@ -49,8 +49,8 @@ export function cableList(d: StudioDesign, rows: InverterRow[] = inverterRows(d)
   if (b && rows.length) {
     const f = batteryFeeder(d, rows), pin = d.pins && firstPin(d.pins, "battery"), panel = s.acPanels[0], route = pin && panel ? cablePath(pin, panel, trays) : null;
     // Behind a hybrid inverter the DC cable is the inverter maker's: nothing here gives its size or current.
-    if (!f) out.push({ tag: "WB1", kind: "dc", from: "Baterai BT1", to: "Port baterai INV-1", type: "belum ada", sizeMm2: null, cores: 2, lengthM: null, currentA: null, izA: null, dropPct: null, odMm: null, route: null });
-    else {
+    if (b.bus === "inverter-dc") out.push({ tag: "WB1", kind: "dc", from: "Baterai BT1", to: "Port baterai INV-1", type: "belum ada", sizeMm2: null, cores: 2, lengthM: null, currentA: null, izA: null, dropPct: null, odMm: null, route: null });
+    else if (f) {
       const cores = f.threePhase ? 4 : 2, pe = f.cable ? peSizeMm2(f.cable.sizeMm2) : null;
       out.push({ tag: "WB1", kind: "ac", from: "Baterai BT1", to: acdb(0), type: f.cable?.label ?? "belum ada", sizeMm2: f.cable?.sizeMm2 ?? null, cores, lengthM: f.lengthM, currentA: f.currentA, izA: f.izA, dropPct: f.dropPct, odMm: f.cable ? nyy(cores, f.cable.sizeMm2, f.cable.material) : null, route });
       out.push({ tag: "PEB1", kind: "pe", from: "Baterai BT1", to: acdb(0), type: "Penghantar PE (Cu)", sizeMm2: pe, cores: 1, lengthM: f.lengthM, currentA: null, izA: null, dropPct: null, odMm: pe ? nyy(1, pe, "Cu") : null, route });

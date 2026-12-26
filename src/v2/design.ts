@@ -7,13 +7,13 @@ import { stringOptsOf, type StringOpts } from "./stringOpts";
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
-import { acVoltage, inverterRows, serviceFor } from "./electrical";
+import { acVoltage, inverterRows, serviceFor, unitAt } from "./electrical";
 import { num } from "./format";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import { siteOf, type SiteData } from "./siteData";
 import { pinsOf, type NamedPin } from "./pins";
-import { batteryOf, type Battery } from "./battery";
+import { batteryOf, siteAc, type Battery } from "./battery";
 import { groundingInputs, rodOhm } from "./earth";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { onRoof } from "../pv/slope";
@@ -197,7 +197,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
-  const battery = batteryOf(layout);
+  const battery = batteryOf(layout, siteAc(solution ? unitAt(solution, 0) : null));
   if (battery) design.battery = battery;
   if (design.solution && isMicro(design.site)) {
     const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;

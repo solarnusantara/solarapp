@@ -1,5 +1,5 @@
 // The battery as the other result screens show it. Every number comes from the one ready result.
-import { batteryOf, batteryRows, designedBattery } from "./battery";
+import { batteryRows, designedBattery } from "./battery";
 import { State } from "./BatteryScreen";
 import { useBattery } from "./batteryStore";
 import { num, rupiah } from "./format";
@@ -39,7 +39,7 @@ export function BatteryMoney({ data, go, pvCapex, pvSaving }: Props & { pvCapex:
           ["Biaya", pvCapex > 0 ? rupiah(pvCapex) : "isi capex", result.capex === null ? "isi harga" : rupiah(result.capex), pvCapex > 0 && result.capex !== null ? rupiah(pvCapex + result.capex) : "-"],
           ["Hemat tahun pertama", rupiah(pvSaving), rupiah(result.saving.total), rupiah(pvSaving + result.saving.total)],
         ] as Array<[string, string, string, string]>} cols={[{ head: "", cell: (r) => r[0] }, { head: "PLTS saja", right: true, cell: (r) => r[1] }, { head: "Baterai", right: true, cell: (r) => r[2] }, { head: "Jumlah", right: true, cell: (r) => r[3] }]} />
-        {batteryRows(result).filter(([k]) => k.startsWith("Balik modal")).map(([k, v]) => <Row key={k} label={k} value={v} />)}
+        {batteryRows(result).filter(([k]) => k.startsWith("Balik modal") || k.startsWith("Tambah daya")).map(([k, v]) => <Row key={k} label={k} value={v} />)}
         <p className="s2-note">Hemat PLTS memakai tarif di layar ini; hemat baterai memakai tagihan dari mesin hitung. NPV, IRR, payback dan LCOE di layar ini untuk PLTS saja.</p>
       </>}
     </Section>
@@ -49,8 +49,10 @@ export function BatteryMoney({ data, go, pvCapex, pvSaving }: Props & { pvCapex:
 /** Report page and proposal slide: the computed lines, or what is designed with no number that is not computed. */
 export function useBatteryPrint(data: StudioData): { rows: Array<[string, string]>; ready: boolean } | null {
   const { result } = useBattery(data);
-  const b = batteryOf(data.layout), d = designedBattery(data.layout);
+  const b = data.design.battery, d = designedBattery(data.layout);
   if (!d || !b) return null;
-  const spec: Array<[string, string]> = [["Baterai", `${num(b.count)} × ${b.name}`], ["Kapasitas", `${num(b.capacityKwh, 1)} kWh`], ["Daya", `${num(b.powerKw, 1)} kW`], ["Sambungan", b.coupling === "ac" ? "Sisi AC, panel ACDB" : "Sisi DC, inverter hybrid"]];
-  return result.state === "ready" ? { rows: [...spec, ...batteryRows(result).slice(1)], ready: true } : { rows: spec, ready: false };
+  const spec: Array<[string, string]> = [["Baterai", `${num(b.count)} × ${b.name}`], ["Kapasitas", `${num(b.capacityKwh, 1)} kWh`], ["Daya", `${num(b.powerKw, 1)} kW`], ["Sambungan", b.bus === "panel-ac" ? "Sisi AC, panel ACDB" : b.bus ? "Sisi DC, inverter hybrid" : "Belum ada: inverter bukan hybrid"]];
+  // The engine has no DC path for the circuit built here, so a DC design is printed with what its numbers really are.
+  const as: Array<[string, string]> = b.bus === "inverter-dc" ? [["Cara dihitung", "Energi dihitung seperti sambungan AC"]] : [];
+  return result.state === "ready" ? { rows: [...spec, ...as, ...batteryRows(result).slice(1)], ready: true } : { rows: spec, ready: false };
 }

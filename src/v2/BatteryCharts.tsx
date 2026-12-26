@@ -18,16 +18,16 @@ export const Legend = ({ items }: { items: Array<[string, string, ("line" | "das
 export function DayChart({ hours, at, pick, peak }: { hours: DayHour[]; at: number; pick: (h: number) => void; /** The month's peak with the battery, kW. */ peak: number | null }) {
   const top = nice(Math.max(1, ...hours.map((h) => Math.max(h.before, h.after, h.sun, h.discharge)), peak ?? 0));
   const low = Math.max(0, ...hours.map((h) => h.charge)), bottom = low > 0 ? nice(Math.max(low, top / 4)) : 0;
-  const H = 230, y = (v: number) => 12 + ((top - v) / (top + bottom)) * (H - 24), y2 = (v: number) => H + 16 + (1 - v / 100) * 56;
+  const H = 250, y = (v: number) => 14 + ((top - v) / (top + bottom)) * (H - 26), y2 = (v: number) => H + 34 + (1 - v / 100) * 60;
   const move = (e: React.PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect(), h = Math.floor((((e.clientX - box.left) / box.width) * W - L) / COL);
     if (h >= 0 && h < 24) pick(h);
   };
   return (
-    <svg className="s2-batt-day" viewBox={`0 0 ${W} ${H + 92}`} onPointerMove={move} onPointerDown={move} role="img"
+    <svg className="s2-batt-day" viewBox={`0 0 ${W} ${H + 114}`} onPointerMove={move} onPointerDown={move} role="img"
       aria-label={`Daya per jam. Jam ${z(at)}: tarikan PLN ${num(hours[at].after, 1)} kW, tanpa baterai ${num(hours[at].before, 1)} kW.`}>
-      <rect x={x(at)} y={8} width={COL} height={H + 68} className="s2-batt-at" />
-      {[top, top / 2, 0, ...(bottom ? [-bottom] : [])].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? "s2-batt-grid" : "s2-batt-base"} /><text x={L - 5} y={y(v) + 3} textAnchor="end">{num(Math.abs(v))}</text></g>)}
+      <rect x={x(at)} y={8} width={COL} height={H + 86} className="s2-batt-at" />
+      {[top, top / 2, 0].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? "s2-batt-grid" : "s2-batt-base"} /><text x={L - 5} y={y(v) + 3} textAnchor="end">{num(v)}</text></g>)}
       <path d={`${steps(hours.map((h) => h.sun), y)}V${y(0)}H${x(0)}Z`} fill={INK.sun} opacity=".18" />
       <path d={steps(hours.map((h) => h.sun), y)} fill="none" stroke={INK.sun} strokeWidth="1.5" />
       {hours.map((h) => <g key={h.hour} fill={INK.battery}>
@@ -37,16 +37,17 @@ export function DayChart({ hours, at, pick, peak }: { hours: DayHour[]; at: numb
       <path d={steps(hours.map((h) => h.before), y)} fill="none" className="s2-batt-before" />
       <path d={steps(hours.map((h) => h.after), y)} fill="none" stroke={INK.grid} strokeWidth="2.5" />
       {peak !== null && <><line x1={L} x2={W - R} y1={y(peak)} y2={y(peak)} className="s2-batt-peak" /><text x={W - R} y={y(peak) - 4} textAnchor="end" className="is-peak">puncak bulan ini {num(peak, 1)} kW</text></>}
-      <text x={L} y={H + 10}>Isi baterai %</text>
+      <text x={2} y={11}>kW</text>
+      <text x={L} y={H + 24}>Isi baterai, %</text>
       {[100, 0].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y2(v)} y2={y2(v)} className="s2-batt-grid" /><text x={L - 5} y={y2(v) + 3} textAnchor="end">{v}</text></g>)}
       <path d={steps(hours.map((h) => h.soc), y2)} fill="none" stroke={INK.battery} strokeWidth="2" />
-      {[0, 6, 12, 18, 24].map((h) => <text key={h} x={x(h)} y={H + 88} textAnchor={h === 24 ? "end" : h ? "middle" : "start"}>{z(h)}</text>)}
+      {[0, 6, 12, 18, 24].map((h) => <text key={h} x={x(h)} y={H + 110} textAnchor={h === 24 ? "end" : h ? "middle" : "start"}>{z(h)}</text>)}
     </svg>
   );
 }
 
 type Spot = readonly [number, number];
-const AT: Record<"sun" | "grid" | "house" | "battery", Spot> = { sun: [150, 34], grid: [44, 112], house: [256, 112], battery: [150, 190] };
+const AT: Record<"sun" | "grid" | "house" | "battery", Spot> = { sun: [150, 32], grid: [48, 126], house: [252, 126], battery: [150, 220] };
 /** The same hour as arrows between sun, grid, battery and building. */
 export function FlowPicture({ hour }: { hour: DayHour }) {
   const flows: Array<{ from: keyof typeof AT; to: keyof typeof AT; kw: number; ink: string }> = [
@@ -56,10 +57,10 @@ export function FlowPicture({ hour }: { hour: DayHour }) {
   ];
   const on = flows.filter((f) => f.kw > 0.05);
   const node = (id: keyof typeof AT, label: string, value: string) => (
-    <g transform={`translate(${AT[id][0]},${AT[id][1]})`}><rect x="-38" y="-20" width="76" height="40" rx="8" /><text y="-4">{label}</text><text y="12" className="is-value">{value}</text></g>
+    <g transform={`translate(${AT[id][0]},${AT[id][1]})`}><rect x="-46" y="-28" width="92" height="56" rx="10" /><text y="-9">{label}</text><text y="16" className="is-value">{value}</text></g>
   );
   return (
-    <svg className="s2-batt-flow" viewBox="0 0 300 216" role="img" aria-label={`Aliran energi jam ${z(hour.hour)}: ${on.map((f) => `${NAME[f.from]} ke ${NAME[f.to]} ${num(f.kw, 1)} kW`).join(", ") || "tidak ada aliran"}.`}>
+    <svg className="s2-batt-flow" viewBox="0 0 300 252" role="img" aria-label={`Aliran energi jam ${z(hour.hour)}: ${on.map((f) => `${NAME[f.from]} ke ${NAME[f.to]} ${num(f.kw, 1)} kW`).join(", ") || "tidak ada aliran"}.`}>
       {on.map((f) => {
         const [a, b] = AT[f.from], [c, d] = AT[f.to], mx = (a + c) / 2, my = (b + d) / 2;
         return <g key={f.from + f.to}><line x1={a} y1={b} x2={c} y2={d} stroke={f.ink} className="s2-batt-wire" /><line x1={a} y1={b} x2={c} y2={d} stroke={f.ink} className="s2-batt-move" /><text x={mx} y={my - 3} className="is-kw">{num(f.kw, f.kw < 10 ? 1 : 0)}</text></g>;
