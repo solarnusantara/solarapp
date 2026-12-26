@@ -677,7 +677,7 @@ export default function PVLayout3D({
     const planes = roofPlanes(saved as any, system === "Ground-mounted");
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
     const wingBoxes: Wing[] = mode === "roof-segments"
-      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg, planes.find((p) => p.id === String(s.id))))
+      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg, planes.find((p) => p.id === String(s.id)), system !== "Ground-mounted" && !planes.some((p) => p.id === String(s.id))))
       : [];
     const findWingAt = (x: number, z: number, segmentId?: unknown) => wingFor(wingBoxes, segmentId, x, z);
 

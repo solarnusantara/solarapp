@@ -33,7 +33,7 @@ export function sampleLayout(): any {
   // Both the drawings and the full calculation know this inverter.
   const electricalConfig = { ...l.electricalConfig, inverterId: "huawei-sun2000-150k-mg0", inverterCount: 2 };
   return { ...l, electricalConfig, segments: [{ ...l.segments[0], id: "seg-contoh", name: "Atap contoh" }], obstacles: [{ id: 1, x: x + 4000, y: y - 3000, w: 2500, h: 2500, label: "Tangki air", heightM: 3, visible: true }],
-    settings: { ...settings, survey: { heightM: 9, notes: "Proyek contoh. Semua angka buatan, bukan data pelanggan." } } };
+    settings: { ...settings, survey: { heightM: 9, roofType: "Metal, bentang lebar", notes: "Proyek contoh. Semua angka buatan, bukan data pelanggan." } } };
 }
 
 export async function createSample(taken: string[]): Promise<Project> {
