@@ -3148,15 +3148,15 @@ export default function PVLayout({
     };
     const imagePane = (
       <>
-        <Section title="Ubahan dari CAD">
-          <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
-        </Section>
         <Section title="Gambar acuan">
           <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null}
             onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder}
             onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
             onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
             onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />
+        </Section>
+        <Section title="Ubahan dari CAD">
+          <DxfBackPanel review={dxfReview} onPick={() => dxfInput.current?.click()} onChange={setDxfReview} onApply={applyBack} />
         </Section>
         <Section title="Citra peta">
           <button type="button" className="s2-btn is-wide" onClick={() => setIsMapsModalOpen(true)}><MapPin size={14} aria-hidden="true" />{backgroundImage ? "Ubah area peta" : "Ambil dari peta"}</button>
