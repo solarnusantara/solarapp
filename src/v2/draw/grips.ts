@@ -1,6 +1,7 @@
 // Handles on a selected object, and what dragging one of them does.
 import { angleOf, arcBy3, dist, norm360, onCircle } from "./geom";
-import { anchorAt, keyPoint, outlineOf } from "./items";
+import { anchorAt, dimGeom, keyPoint, outlineOf } from "./items";
+import { bulgeThrough } from "./arcs";
 import type { Anchor, Obj, Pt, Ref, World } from "./model";
 import { settled, type Change } from "./ops";
 
@@ -16,9 +17,10 @@ export function gripsOf(w: World, ref: Ref): Grip[] {
     case "line": return [...o.pts.map((p, i) => g(`v${i}`, p)), ...o.pts.slice(0, o.closed ? o.pts.length : -1).map((_, i) => g(`m${i}`, keyPoint(w, ref, i + 0.5)!))];
     case "circle": return [g("c", o.c), ...[0, 1, 2, 3].map((i) => g(`q${i}`, onCircle(o.c, o.r, i * 90)))];
     case "arc": return [g("c", o.c), g("s", onCircle(o.c, o.r, o.a0)), g("e", onCircle(o.c, o.r, o.a0 + o.sweep)), g("h", onCircle(o.c, o.r, o.a0 + o.sweep / 2))];
-    case "text": case "insert": return [g("at", o.at)];
+    case "text": case "insert": case "table": return [g("at", o.at)];
+    case "wipe": return o.pts.map((p, i) => g(`v${i}`, p));
     case "leader": return o.pts.map((a, i) => g(`v${i}`, anchorAt(a, w)));
-    case "dim": return [g("a", anchorAt(o.a, w)), g("b", anchorAt(o.b, w)), ...(o.c ? [g("cc", anchorAt(o.c, w))] : []), g("at", o.at)];
+    case "dim": return [g("a", anchorAt(o.a, w)), g("b", anchorAt(o.b, w)), ...(o.c ? [g("cc", anchorAt(o.c, w))] : []), g("at", o.at), g("txt", dimGeom(o, w).textAt)];
     case "hatch": return [];
   }
 }
@@ -39,7 +41,10 @@ export function dragGrip(w: World, grip: Grip, to: Anchor): Change | null {
   const put = (n: Obj): Change => ({ objects: { [n.id]: n } });
   const d = { x: p.x - grip.at.x, y: p.y - grip.at.y }, add = (q: Pt): Pt => ({ x: q.x + d.x, y: q.y + d.y });
   switch (o.t) {
-    case "line": return put({ ...o, pts: o.pts.map((q, k) => (key[0] === "v" ? (k === i ? p : q) : k === i || k === (i + 1) % o.pts.length ? add(q) : q)) });
+    case "line":
+      // The middle of an arc bends it; its ends stay.
+      if (key[0] === "m" && o.bulge?.[i]) return put({ ...o, bulge: o.bulge.map((b, k) => (k === i ? bulgeThrough(o.pts[i], p, o.pts[(i + 1) % o.pts.length]) : b)) });
+      return put({ ...o, pts: o.pts.map((q, k) => (key[0] === "v" ? (k === i ? p : q) : k === i || k === (i + 1) % o.pts.length ? add(q) : q)) });
     case "circle": { const r = Math.round(dist(o.c, p) * 10) / 10; return key === "c" ? put({ ...o, c: p }) : r > 0 ? put({ ...o, r }) : null; }
     case "arc": {
       if (key === "c") return put({ ...o, c: p });
@@ -48,9 +53,10 @@ export function dragGrip(w: World, grip: Grip, to: Anchor): Change | null {
       const a = angleOf(o.c, p), end = o.a0 + o.sweep, sweep = key === "s" ? norm360(end - a) : norm360(a - o.a0);
       return sweep > 0.1 ? put({ ...o, a0: key === "s" ? a : o.a0, sweep }) : null;
     }
-    case "text": case "insert": return put({ ...o, at: p });
+    case "text": case "insert": case "table": return put({ ...o, at: p });
+    case "wipe": return put({ ...o, pts: o.pts.map((q, k) => (k === i ? p : q)) });
     case "leader": return put({ ...o, pts: o.pts.map((q, k) => (k === i ? to : q)) });
-    case "dim": return put(key === "at" ? { ...o, at: p } : key === "a" ? { ...o, a: to } : key === "b" ? { ...o, b: to } : { ...o, c: to });
+    case "dim": return put(key === "txt" ? { ...o, textAt: p } : key === "at" ? { ...o, at: p, textAt: undefined } : key === "a" ? { ...o, a: to } : key === "b" ? { ...o, b: to } : { ...o, c: to });
     case "hatch": return null;
   }
 }

@@ -9,7 +9,7 @@ export default memo(function Ents({ ents, colour }: { ents: Ent[]; colour?: bool
   // Neighbours with the same look become one path: a big roof has thousands of modules.
   const groups: Array<{ key: string; list: Ent[] }> = [];
   for (const e of ents) {
-    const key = e.k === "text" ? "text" : e.k === "image" ? "image" : `${e.l}|${e.fill ?? ""}`, last = groups.at(-1);
+    const key = e.k === "text" ? "text" : e.k === "image" ? "image" : `${e.l}|${e.fill ?? ""}|${e.w ?? ""}`, last = groups.at(-1);
     if (last?.key === key) last.list.push(e); else groups.push({ key, list: [e] });
   }
   return <>{groups.map(({ key, list }, i) => {
@@ -27,6 +27,6 @@ export default memo(function Ents({ ents, colour }: { ents: Ent[]; colour?: bool
     if (first.k === "area") return <Fragment key={i}>{list.map((e, j) => e.k === "area" && <path key={j} d={e.rings.map((r) => `M${r.map((p) => `${n(p.x)} ${n(p.y)}`).join("L")}z`).join("")} fill={e.fill} fillRule="evenodd" />)}</Fragment>;
     const l = LAYERS[first.l], fill = first.k !== "text" && first.k !== "image" ? first.fill : undefined;
     const d = list.map((e) => (e.k === "circle" ? `M${n(e.x - e.r)} ${n(e.y)}a${n(e.r)} ${n(e.r)} 0 1 0 ${n(2 * e.r)} 0a${n(e.r)} ${n(e.r)} 0 1 0 ${n(-2 * e.r)} 0z` : e.k === "line" ? `M${e.pts.map((p) => `${n(p.x)} ${n(p.y)}`).join("L")}${e.close ? "z" : ""}` : "")).join("");
-    return <path key={i} d={d} style={{ fill: fill === "solid" ? INK : fill ?? "none", stroke: first.l === "PV_MODUL" && !colour ? "#555" : paintOf(first.l, colour), strokeWidth: l.pen, strokeDasharray: "dash" in l ? l.dash.join(" ") : undefined, strokeLinejoin: "round" }} />;
+    return <path key={i} d={d} style={{ fill: fill === "solid" ? INK : fill ?? "none", stroke: first.l === "PV_MODUL" && !colour ? "#555" : paintOf(first.l, colour), strokeWidth: (first.k !== "image" && first.w) || l.pen, strokeDasharray: "dash" in l ? l.dash.join(" ") : undefined, strokeLinejoin: "round" }} />;
   })}</>;
 });

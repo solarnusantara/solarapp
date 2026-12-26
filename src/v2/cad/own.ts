@@ -188,7 +188,7 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
       p.text(it.x + w / 2, it.y + h / 2 + 1.8, it.text, { h: 3.6, b: true, a: "m", l: "CAP" });
     } else if (it.t === "image") p.ents.push({ k: "image", l: "LOGO", x: it.x, y: it.y, w: it.w, h: it.h, data: it.data, name: it.name });
     else {
-      const from = p.ents.length, w: World = { drawObjects: {}, drawLayers: {}, drawBlocks: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 };
+      const from = p.ents.length, w: World = { drawObjects: {}, drawLayers: {}, drawBlocks: {}, drawStyles: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 };
       emit(p, w, [{ ...it, layer: "0" } as Obj]);
       if (it.t !== "dim") continue;
       const k = scaleAt(views, it.a, it.b, c.under);

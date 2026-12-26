@@ -39,7 +39,7 @@ export function drawEnts(d: jsPDF, ents: Ent[], colour = false) {
     } else if (e.k === "area") { pen(0, undefined, e.fill); for (const ring of e.rings) trace(ring, true); d.fillEvenOdd(); }
     else {
       const l = LAYERS[e.l], fill = e.fill === "solid" ? INK : e.fill ?? null;
-      pen(l.pen, "dash" in l ? l.dash : undefined, fill);
+      pen(e.w ?? l.pen, "dash" in l ? l.dash : undefined, fill);
       d.setDrawColor(e.l === "PV_MODUL" && !colour ? "#555555" : paintOf(e.l, colour));
       if (e.k === "circle") d.circle(e.x, e.y, e.r, fill ? "FD" : "S");
       else if (e.pts.length > 1) { trace(e.pts, !!e.close); if (fill) d.fillStroke(); else d.stroke(); }

@@ -87,7 +87,7 @@ export function nearLines({ o, g }: Placed, p: Pt, tol: number): Near[] {
 /** What the drawing tools can land on: every visible underlay. */
 export const underOf = (list: Placed[]): Under => (p, tol) => list.flatMap((u) => (u.o.visible ? nearLines(u, p, tol) : [])).sort((a, b) => a.d - b.d).slice(0, 24).map((n) => n.c);
 
-const nothing = new Index({ drawObjects: {}, drawLayers: {}, drawBlocks: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 });
+const nothing = new Index({ drawObjects: {}, drawLayers: {}, drawBlocks: {}, drawStyles: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 });
 const ALL: ReadonlySet<SnapKind> = new Set(SNAPS.map((s) => s[0]));
 /** The object snap of the drawing tools, over underlays alone. */
 export function snapUnder(under: Under, p: Pt, tol: number, from?: Pt, on: ReadonlySet<SnapKind> = ALL): Hit | null {

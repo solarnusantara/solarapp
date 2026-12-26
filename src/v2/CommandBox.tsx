@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { findCommands, splitCommand, type Command } from "./commands";
 
 /** Type a command by its CAD name or by its Indonesian one. */
-export function CommandBox({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
-  const [text, setText] = useState(""), [at, setAt] = useState(0), [bad, setBad] = useState<string | null>(null);
+export function CommandBox({ commands, initial = "", onClose }: { commands: Command[]; /** Already typed on the drawing. */ initial?: string; onClose: () => void }) {
+  const [text, setText] = useState(initial), [at, setAt] = useState(0), [bad, setBad] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null), found = findCommands(commands, text), on = Math.min(at, found.length - 1);
   useEffect(() => { list.current?.children[on]?.scrollIntoView({ block: "nearest" }); }, [on]);
   const run = (c: Command | undefined, picked = false) => {

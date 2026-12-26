@@ -51,7 +51,7 @@ describe("menggambar", () => {
     expect(dxf).toContain("10\r\n13000\r\n20\r\n3000");
   });
   it("proyek lama tanpa gambar tetap kosong, dan isian rusak diabaikan", () => {
-    expect(readDrawing({ segments: [] })).toEqual({ drawObjects: {}, drawLayers: {}, drawBlocks: {} });
+    expect(readDrawing({ segments: [] })).toEqual({ drawObjects: {}, drawLayers: {}, drawBlocks: {}, drawStyles: {} });
     expect(readDrawing({ drawObjects: { a: { id: "a", layer: "0", t: "circle", c: { x: 0, y: 0 }, r: -1 }, b: null, c: { id: "lain" } }, drawLayers: 5 }).drawObjects).toEqual({});
   });
   it("A02 persegi dari ukuran 12x6, bukan area modul", () => {

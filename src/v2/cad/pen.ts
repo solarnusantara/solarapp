@@ -29,15 +29,15 @@ export const inkOf = (name: Layer): string => { const l = LAYERS[name]; return "
 const ON_PAPER: Record<number, string> = { 1: "#c00000", 2: "#8a5a00", 3: "#1b7f2a", 4: "#00707c", 5: "#1f4fbf", 6: "#8e24aa", 7: "#111111", 8: "#6b6b6b", 30: "#b45309" };
 export const paintOf = (name: Layer, colour?: boolean): string => (colour && !("ink" in LAYERS[name]) ? ON_PAPER[LAYERS[name].aci] : inkOf(name));
 
-export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number } & (
+export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number; /** Line width in mm of paper instead of the layer's (the width of the box for an image); `wide` when it is the true width of a thing drawn. */ w?: number; wide?: true } & (
   /** A raster picture. `rings` are its outlines, 0 to 1 within the box, for the CAD file, which holds no picture. */
   | { k: "image"; l: Layer; x: number; y: number; w: number; h: number; data: string; name?: string; rings?: number[][] }
-  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true }
+  | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true; /** Corners and bulges, so CAD keeps arcs as arcs. */ raw?: { pts: Pt[]; bulge: number[] } }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
-  | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
+  | { k: "area"; l: Layer; rings: Pt[][]; fill: string; /** A mask: CAD keeps it as a wipeout. */ wipe?: true }
   | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim });
 /** A dimension as CAD keeps it: from a to b, its line through `at`, turned clockwise from horizontal, and the true size. */
-export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number }
+export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number; /** Decimals, and units of the number for each millimetre. */ dp?: number; per?: number; /** The number was dragged. */ moved?: true }
 
 /** Where the drawing's own millimetres land on paper. */
 export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number }; /** Several windows on the roof, each with its own scale, on a sheet somebody composed. */ panes?: Pane[] }
