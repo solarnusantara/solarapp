@@ -9,8 +9,8 @@ import { loadNotes } from "../mountingParts";
 import { zonesRequest } from "../roofZones.data";
 import { ballastPlan } from "./ballast";
 import { ladderOf, laddersOf, onEdge, putLadder } from "./ladder";
-import { applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
-import { readVendorBom, vendorGeometry } from "./vendor";
+import { SPAN_EXAMPLE, applySpanTable, parseSpanCsv, spanNote, spansFor } from "./span";
+import { bomExample, readVendorBom, vendorGeometry } from "./vendor";
 
 const polygon = [{ x: 0, y: 0 }, { x: 14000, y: 0 }, { x: 14000, y: 9000 }, { x: 0, y: 9000 }];
 const seg: any = { id: "a", name: "A", polygon, orientation: "landscape", tilt: 10, azimuth: 0, gap: 20, setback: 500, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true };
@@ -142,5 +142,16 @@ describe("one ballast truth", () => {
   it("keeps a project that typed blocks per segment", () => {
     const typed = doc({ roofZones: { ballastKg: 20, blocks: { a: 40 } } });
     expect(bill(typed)).toBe(40);
+  });
+});
+
+describe("example tables", () => {
+  it("are read back once filled in", () => {
+    const span = SPAN_EXAMPLE.replace(";tengah;", "40;tengah;1,2").replace(";tepi;", "40;tepi;1,0").replace(";sudut;", "40;sudut;0,8");
+    expect((parseSpanCsv(span, "x") as any).table.rows).toHaveLength(3);
+    const g = { geometryId: "00ff00ff00ff00ff", moduleCount: 12 };
+    const got = readVendorBom(`${bomExample(g)}R1;Rel 4 m;btg;24\r\n`, "PT Rel.csv", g) as any;
+    expect(got.bom).toMatchObject({ vendor: "PT Rel", rows: [{ code: "R1", description: "Rel 4 m", unit: "btg", quantity: 24 }] });
+    expect(readVendorBom(`${bomExample(g)}R1;Rel;btg;\r\n`, "a.csv", g)).toHaveProperty("error");
   });
 });

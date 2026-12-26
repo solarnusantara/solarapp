@@ -15,8 +15,8 @@ export function parseSpanCsv(text: string, name: string): { table: SpanTable } |
   const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim());
   const sep = lines[0]?.includes(";") ? ";" : ",", head = cells(lines[0] ?? "", sep).map((h) => h.toLowerCase());
   const at = (...names: string[]) => head.findIndex((h) => names.includes(h));
-  const wind = at("wind_ms", "angin_ms"), zone = at("zone", "zona"), span = at("span_m", "bentang_m");
-  if (wind < 0 || zone < 0 || span < 0) return { error: "Baris pertama harus berisi kolom angin_ms, zona dan bentang_m." };
+  const wind = at("kecepatan angin (m/s)", "kecepatan angin", "wind_ms", "angin_ms"), zone = at("zona atap", "zona", "zone"), span = at("jarak antar dudukan (m)", "jarak antar dudukan", "span_m", "bentang_m");
+  if (wind < 0 || zone < 0 || span < 0) return { error: "Kolomnya tidak dikenali. Unduh contoh tabel, isi, lalu impor lagi." };
   const rows: SpanRow[] = [];
   for (let i = 1; i < lines.length; i++) {
     const c = cells(lines[i], sep), n = (k: number) => Number(sep === ";" ? c[k]?.replace(",", ".") : c[k]), z = ZONES[c[zone]?.toLowerCase()];
@@ -25,6 +25,9 @@ export function parseSpanCsv(text: string, name: string): { table: SpanTable } |
   }
   return rows.length ? { table: { name, rows } } : { error: "Tabelnya kosong." };
 }
+
+/** An example to fill in. The rows show the shape only: the maker's numbers replace every one. */
+export const SPAN_EXAMPLE = "Kecepatan angin (m/s);Zona atap;Jarak antar dudukan (m)\r\n;tengah;\r\n;tepi;\r\n;sudut;\r\n";
 
 /** The spans for the project wind: the table's next speed at or above it. Never read past the table. */
 export function spansFor(t: SpanTable, windMs: number): { windMs: number; spans: Partial<Record<Zone, number>> } | null {
