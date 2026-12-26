@@ -3,8 +3,11 @@ import { isNum } from "./format";
 
 /** Millimetres of paper: a point, or a box with a revision cloud around it. */
 export type Area = [number, number] | [number, number, number, number];
+/** A sketch in progress travels as its box followed by the points of the stroke. */
 export interface Redline {
   sheet: string; area: Area; text: string; by: string; at: string;
+  /** A freehand stroke, x, y, x, y, in the millimetres of `area`. */ ink?: number[];
+  /** Files stored with the project. */ photos?: string[];
   outcome?: "done" | "rejected"; answer?: string; answeredBy?: string; answeredAt?: string;
   /** The issued revision whose sheet was marked; empty on the working drawing. */
   issue?: string; rev?: string;
@@ -20,6 +23,17 @@ export const isOpen = (r: Redline) => !r.outcome && !r.deleted;
 export type Redlines = Record<string, Redline>;
 export const OUTCOME: Record<NonNullable<Redline["outcome"]>, string> = { done: "Diikuti", rejected: "Tidak diikuti" };
 export const MAX_TEXT = 1000;
+export const MAX_PHOTOS = 6;
+const MAX_INK = 800;
+/** A stroke as drawn, thinned to what a hand can mean, with its box in front. */
+export function sketchOf(points: Array<[number, number]>, paper: { w: number; h: number }): number[] | null {
+  const r = (v: number, max: number) => Math.round(Math.min(max, Math.max(0, v)) * 10) / 10, kept: Array<[number, number]> = [];
+  for (const [x, y] of points) { const p: [number, number] = [r(x, paper.w), r(y, paper.h)], last = kept[kept.length - 1]; if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1.2) kept.push(p); }
+  if (kept.length < 3) return null;
+  const step = Math.max(1, Math.ceil(kept.length / (MAX_INK / 2))), line = kept.filter((_, i) => i % step === 0 || i === kept.length - 1);
+  const xs = line.map((p) => p[0]), ys = line.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), ...line.flat()];
+}
 /** Below this many millimetres a drag is a click with an unsteady hand. */
 const MIN_CLOUD = 4;
 
@@ -48,6 +62,9 @@ function extras(r: any): Partial<Redline> {
   if (str(r.assignee, 120)) out.assignee = str(r.assignee, 120);
   if (/^\d{4}-\d{2}-\d{2}$/.test(r.due)) out.due = r.due;
   if (replies.length) out.replies = replies;
+  if (Array.isArray(r.ink) && r.ink.length >= 4 && r.ink.length % 2 === 0 && r.ink.every(isNum)) out.ink = r.ink.slice(0, MAX_INK + 2);
+  const photos = Array.isArray(r.photos) ? r.photos.filter((p: unknown) => typeof p === "string" && /^[\w.-]{1,80}$/.test(p)).slice(0, MAX_PHOTOS) : [];
+  if (photos.length) out.photos = photos;
   if (log.length) out.log = log;
   if (r.deleted) out.deleted = { by: str(r.deleted.by, 120), at: str(r.deleted.at, 40) };
   return out;

@@ -3,8 +3,9 @@ import IssueForm from "./issue/IssueForm";
 import { useDrawings } from "./DrawingsScreen";
 import { issuesOf } from "./issue/model";
 import { Camera, Lock, Printer, X } from "lucide-react";
-import { asBuiltOf, changesOf, freeze, reasonFor, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, type Change, type Frozen, type Mod } from "./asBuilt";
+import { asBuiltOf, changesOf, freeze, lockAsBuilt, reasonFor, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, unlessLocked, type Change, type Frozen, type Mod } from "./asBuilt";
 import { fileUrl } from "./files";
+import { useRedlines, when } from "./SheetComments";
 import { num } from "./format";
 import { storePicture } from "./photos";
 import { esc, printDocument } from "./print";
@@ -44,7 +45,7 @@ function DiffMap({ was, now }: { was: Frozen; now: Frozen }) {
 const LEGEND = "Abu-abu tetap, kuning digeser, hijau ditambah, garis putus merah letak lama atau dihapus.";
 
 export default function AsBuiltScreen({ data, go, person }: { data: StudioData; go: (m: ModuleId) => void; person: string }) {
-  const { design, layout, session, project } = data, saved = asBuiltOf(layout), reasons = reasonsOf(layout), photos = Object.entries(sitePhotosOf(layout));
+  const { design, layout, session, project } = data, saved = asBuiltOf(layout), locked = saved?.locked ?? null, reasons = locked?.reasons ?? reasonsOf(layout), photos = Object.entries(locked?.photos ?? sitePhotosOf(layout));
   const now = useMemo(() => freeze(design, layout, projectStrings(design, layout)), [design, layout]);
   const changes = useMemo(() => (saved ? changesOf(saved.base, now) : []), [saved, now]);
   const [picked, setPicked] = useState<string[]>([]), [text, setText] = useState(""), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null), map = useRef<HTMLDivElement>(null);
@@ -55,7 +56,8 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
     try { if (await work()) then?.(); else setNote("Belum tersimpan. Periksa koneksi atau izin akun ini, lalu coba lagi."); } catch (e) { setNote((e as Error).message); }
     setBusy(false);
   };
-  const patch = async (f: (doc: any) => any) => session?.patch(f) ?? false;
+  const patch = async (f: (doc: any) => any) => session?.patch(unlessLocked(f)) ?? false;
+  const comments = useRedlines(data);
   const stamp = () => ({ by: person, at: new Date().toISOString() });
   // Replacing the baseline or reopening keeps what was there.
   const past = saved ? [...((saved as any).past ?? []), { base: saved.base, rev: saved.rev, by: saved.by, at: saved.at, done: saved.done ?? null, reasons }].slice(-5) : [];
@@ -71,6 +73,9 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
   );
 
   const done = saved.done ?? null, drifted = !!done && !sameChanges(done.changes, changes), shown = done ? done.changes : changes;
+  // What was written on the drawings, with the pictures taken for it.
+  const notes = comments.all, sheetNo = (id: string) => set?.index.find((r) => r.id === id)?.no ?? "lembar lama";
+  const history = [...((saved as any).past ?? []).map((p: any) => ({ at: p.at, text: `Pembanding revisi ${p.rev} dibekukan ${day(p.at)} oleh ${p.by}, lalu diganti` })), ...((saved as any).reopened ?? []).map((p: any) => ({ at: p.opened.at, text: `Diselesaikan ${day(p.at)} oleh ${p.by}, dibuka lagi ${day(p.opened.at)} oleh ${p.opened.by}` }))].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const missing = changes.filter((c) => !reasonFor(c, reasons)), chosen = changes.filter((c) => picked.includes(c.key));
   const photosOf = (c: Change) => photos.filter(([, p]) => p.key === c.key);
   const saveReason = () => { const t = text.trim(); void act(() => patch((doc) => ({ ...doc, asBuiltReasons: { ...doc.asBuiltReasons, ...Object.fromEntries(chosen.map((c) => [c.key, { detail: c.detail, text: t, ...stamp() }])) } })), () => { setText(""); setPicked([]); }); };
@@ -81,13 +86,14 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
     ${drifted ? "" : `${map.current?.innerHTML ?? ""}<p>${LEGEND}</p>`}
     <h2>${shown.length ? `${num(shown.length)} perubahan` : "Terpasang sesuai desain, tanpa perubahan"}</h2>${shown.length ? `<table><thead><tr><th>Bagian</th><th>Perubahan</th><th>Alasan</th></tr></thead><tbody>${shown.map((c) => { const r = reasonFor(c, reasons); return `<tr><td><b>${esc(c.subject)}</b></td><td>${esc(c.detail)}</td><td>${r ? `${esc(r.text)}<br><small>${esc(r.by)}, ${esc(day(r.at))}</small>` : "Belum ada alasan"}</td></tr>`; }).join("")}</tbody></table>` : ""}
     ${shown.some((c) => photosOf(c).length) ? `<h2>Foto</h2><div class="g">${shown.flatMap((c) => photosOf(c).map(([id]) => `<figure><img src="${esc(fileUrl(project!.id, id))}"><figcaption>${esc(c.subject)}</figcaption></figure>`)).join("")}</div>` : ""}
+    ${notes.length ? `<h2>Catatan lapangan pada gambar</h2><table><thead><tr><th>Lembar</th><th>Catatan</th><th>Oleh</th></tr></thead><tbody>${notes.map((r) => `<tr><td>${r.n}. ${esc(sheetNo(r.sheet))}</td><td>${esc(r.text)}${(r.photos ?? []).map((p) => `<br><img style="width:60mm" src="${esc(fileUrl(project!.id, p))}">`).join("")}</td><td>${esc(r.by)}, ${esc(day(r.at))}</td></tr>`).join("")}</tbody></table>` : ""}
     <div class="sign"><div>Dipasang oleh</div><div>Diperiksa oleh</div><div>Disetujui oleh</div></div>`);
 
   const side = (
     <>
       <Section title="Pembanding">
         <Row label="Revisi" value={saved.rev} /><Row label="Dibekukan" value={day(saved.at)} /><Row label="Oleh" value={saved.by} />
-        {!done && <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => { if (confirm("Ganti pembanding dengan desain sekarang? Pembanding lama disimpan di riwayat; alasan dan foto mulai dari kosong.")) issue(); }}>Bekukan ulang dari desain sekarang</button>}
+        {!done && !locked && <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => { if (confirm("Ganti pembanding dengan desain sekarang? Pembanding lama disimpan di riwayat; alasan dan foto mulai dari kosong.")) issue(); }}>Bekukan ulang dari desain sekarang</button>}
       </Section>
       {!done && changes.length > 0 && <Section title="Beri alasan">
         <p className="s2-note">{chosen.length ? `Untuk ${num(chosen.length)} perubahan yang dicentang.` : "Centang satu atau beberapa perubahan dulu."}</p>
@@ -101,11 +107,15 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
       <Section title="Selesai">
         {done ? <>
           <Row label="Diselesaikan" value={day(done.at)} /><Row label="Oleh" value={done.by} />
-          <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: null, reopened: [...(doc.asBuilt.reopened ?? []), { ...doc.asBuilt.done, opened: stamp() }] } })))}>Buka lagi</button>
+          {locked ? <p className="s2-note"><b>Dikunci</b> {day(locked.at)} oleh {locked.by}. Tidak bisa dibuka lagi di studio.</p> : <>
+            <button type="button" className="s2-btn is-wide" disabled={busy || !session} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: null, reopened: [...(doc.asBuilt.reopened ?? []), { ...doc.asBuilt.done, opened: stamp() }] } })))}>Buka lagi</button>
+            <button type="button" className="s2-btn is-wide" disabled={busy || !session || drifted} title={drifted ? "Desain berubah sejak diselesaikan. Buka lagi dulu." : undefined} onClick={() => { if (confirm("Kunci as-built ini? Sesudah dikunci, pembanding, alasan, dan foto tidak bisa diubah atau dibuka lagi.")) void act(() => patch((doc) => lockAsBuilt(doc, stamp()))); }}><Lock size={14} aria-hidden="true" />Kunci permanen</button>
+          </>}
         </> : <>
           <p className="s2-note">{missing.length ? `${num(missing.length)} perubahan belum punya alasan.` : "Semua perubahan sudah punya alasan."}</p>
           <button type="button" className="s2-btn is-wide is-primary" disabled={busy || !session || missing.length > 0} onClick={() => void act(() => patch((doc) => ({ ...doc, asBuilt: { ...doc.asBuilt, done: { ...stamp(), changes } } })), () => setPicked([]))}>Selesaikan as-built</button>
         </>}
+        {history.length > 0 && <details><summary className="s2-note">Riwayat, {history.length}</summary>{history.map((h, i) => <p key={i} className="s2-note">{h.text}</p>)}</details>}
         <button type="button" className="s2-btn is-wide" onClick={print}><Printer size={14} aria-hidden="true" />Laporan as-built, PDF</button>
         {note && <p className="s2-note is-error" role="alert">{note}</p>}
       </Section>
@@ -114,7 +124,7 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
   return (
     <Screen label="As-built" side={side}>
       <Title sub={shown.length ? `${num(shown.length)} perubahan dari desain konstruksi revisi ${saved.rev}.` : `Sama dengan desain konstruksi revisi ${saved.rev}. Ubah Layout atau Listrik sesuai pemasangan, bedanya muncul di sini.`}>As-built</Title>
-      {drifted && <p className="s2-note is-warn" role="alert">Desain berubah lagi setelah as-built diselesaikan. Daftar di bawah adalah yang diselesaikan. Buka lagi untuk memperbaruinya.</p>}
+      {drifted && <p className="s2-note is-warn" role="alert">Desain berubah lagi setelah as-built diselesaikan. Daftar di bawah adalah yang diselesaikan.{locked ? " Catatan yang dikunci tidak ikut berubah." : " Buka lagi untuk memperbaruinya."}</p>}
       <style>{CSS}</style>
       <div ref={map}><DiffMap was={saved.base} now={now} /></div>
       <p className="s2-note">{LEGEND}</p>
@@ -127,6 +137,13 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
             {!done && session && project && <label className="s2-btn"><Camera size={14} aria-hidden="true" />Foto<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPhoto(c, f); }} /></label>}
           </div>
         </div>); })}</div>
+      {notes.length > 0 && <Section title="Catatan lapangan dari gambar">
+        {notes.map((r) => <div key={r.id} className="ab-item">
+          <p className="s2-note"><b>{r.n}. {sheetNo(r.sheet)}</b> {r.text} <small>{r.by}, {when(r.at)}</small></p>
+          {!!r.photos?.length && <div className="ab-photos">{r.photos.map((p) => <a key={p} href={fileUrl(project!.id, p)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, p)} alt={`Foto catatan ${r.n}`} /></a>)}</div>}
+        </div>)}
+        <button type="button" className="s2-btn" onClick={() => go("cad")}>Tandai di Gambar</button>
+      </Section>}
     </Screen>
   );
 }

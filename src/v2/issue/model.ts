@@ -76,8 +76,9 @@ export function sigOf(ents: Ent[]): string {
     num(layer); num(e.k.charCodeAt(0));
     if (e.k === "text") { num(r2(e.x)); num(r2(e.y)); num(r2(e.h)); text(e.t); }
     else if (e.k === "circle") { num(r2(e.x)); num(r2(e.y)); num(r2(e.r)); }
+    else if (e.k === "image") { num(r2(e.x)); num(r2(e.y)); num(r2(e.w)); num(r2(e.h)); text(e.data); }
     else for (const p of e.k === "line" ? e.pts : e.rings.flat()) { num(r2(p.x)); num(r2(p.y)); }
-    if (e.k !== "text" && e.fill) text(e.fill);
+    if (e.k !== "text" && e.k !== "image" && e.fill) text(e.fill);
   }
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}.${n.toString(36)}`;
 }

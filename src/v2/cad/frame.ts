@@ -2,30 +2,44 @@
 import type { ReportMeta } from "../report";
 import type { SheetTable } from "../sheets";
 import { LOGO, LOGO_H } from "./logo";
-import { fitText, textW, type Layer, type Pen } from "./pen";
+import { fitText, textW, wrapText, type Layer, type Pen } from "./pen";
 import type { HistoryRow } from "../issue/model";
+import { dateText, type Kop } from "./kop";
 
-export const A3 = { w: 420, h: 297 } as const;
+import { PAPERS, type PaperName } from "./paper";
+
+export const A3 = PAPERS.A3;
 /** Inside the 0,7 mm frame: 20 mm to file on the left, 10 mm elsewhere. */
-export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 } as const;
-export const STRIP_X = 304;
-export const TITLE = { x: 230, y: 241, w: 180, h: 46 } as const;
+export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 };
+export let STRIP_X = 304;
+export const TITLE = { x: 230, y: 241, w: 180, h: 46 };
+let paper: PaperName = "A3";
+/** Moves the frame, the strip and the title block to a sheet of this size. Whoever changes it puts A3 back. */
+export function usePaper(name: PaperName) {
+  const { w, h } = PAPERS[name];
+  paper = name; FRAME.x1 = w - 10; FRAME.y1 = h - 10; STRIP_X = w - 116; TITLE.x = w - 190; TITLE.y = h - 56;
+}
 const OWNER = "PT Tripower Solar Nusantara";
 
-export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string; /** Issued revisions of this sheet; the latest three are listed under the signatures. */ history?: HistoryRow[] }
+export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string; /** Issued revisions of this sheet; the latest three are listed under the signatures. */ history?: HistoryRow[]; /** What the drafter set in the title block. */ kop?: Kop }
 
 export function frame(p: Pen, t: TitleData) {
   const { x0, y0, x1, y1 } = FRAME;
   p.box("BINGKAI", x0, y0, x1 - x0, y1 - y0);
   // Grid reference: fields of 50 mm counted from the axes of the sheet, letters without I and O.
   p.box("KOP", x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
-  const xs = [x0, 60, 110, 160, 210, 260, 310, 360, x1], ys = [y0, 48.5, 98.5, 148.5, 198.5, 248.5, y1];
-  xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== 210) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
-  ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== 148.5) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEF"[i], { h: 3.2, a: "m" }); } });
+  const { w, h } = PAPERS[paper], cx = w / 2, cy = h / 2;
+  const marks = (from: number, to: number, c: number) => { const out: number[] = []; for (let v = c - 50 * Math.floor((c - from) / 50); v < to; v += 50) if (v > from) out.push(v); return [from, ...out, to]; };
+  const xs = marks(x0, x1, cx), ys = marks(y0, y1, cy);
+  xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== cx) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
+  ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== cy) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEFGHJKLM"[i], { h: 3.2, a: "m" }); } });
   // Centring marks end at the frame: inside it they ran through headings and table rows.
-  for (const [a, b] of [[[210, 5], [210, 10]], [[210, 292], [210, 287]], [[15, 148.5], [20, 148.5]], [[415, 148.5], [410, 148.5]]] as const) p.line("BINGKAI", [...a], [...b]);
-  p.text(x1, 296, "A3", { h: 2.5, a: "e" });
+  for (const [a, b] of [[[cx, 5], [cx, 10]], [[cx, h - 5], [cx, h - 10]], [[15, cy], [20, cy]], [[w - 5, cy], [w - 10, cy]]] as const) p.line("BINGKAI", [...a], [...b]);
+  p.text(x1, h - 1, paper, { h: 2.5, a: "e" });
+  titleBlock(p, t);
+}
 
+export function titleBlock(p: Pen, t: TitleData) {
   const { x, y, w, h } = TITLE, v = (dx: number, a: number, b: number) => p.line("KOP", [x + dx, y + a], [x + dx, y + b]), hz = (dy: number, a = 0, b: number = w) => p.line("KOP", [x + a, y + dy], [x + b, y + dy]);
   p.box("KOP", x, y, w, h);
   const cell = (dx: number, dy: number, cw: number, label: string, value: string, vh = 2.5, bold = false) => {
@@ -34,31 +48,46 @@ export function frame(p: Pen, t: TitleData) {
   };
   v(80, 0, h); hz(12, 0, 80); hz(21, 0, 80); hz(28); hz(37, 80, w);
   const lw = 36, k = lw / 100, lx = x + 1.5, ly = y + (12 - LOGO_H * k) / 2;
-  const own = t.owner === undefined, ox = own ? 40 : 1.2;
+  const custom = t.kop?.logo, company = t.kop?.company || t.owner, own = !custom && company === undefined, ox = own || custom ? 40 : 1.2;
+  if (custom) {
+    const s = Math.min(36 / custom.w, 9.6 / custom.h), cw = custom.w * s, ch = custom.h * s;
+    p.ents.push({ k: "image", l: "LOGO", x: lx + (36 - cw) / 2, y: y + (12 - ch) / 2, w: cw, h: ch, data: custom.data, name: "logo", ...(custom.rings && { rings: custom.rings }) });
+  }
   if (own) for (const { ink, rings } of LOGO) p.ents.push({ k: "area", l: "LOGO", fill: ink, rings: rings.map((r) => Array.from({ length: r.length / 2 }, (_, i) => ({ x: lx + r[2 * i] * k, y: ly + r[2 * i + 1] * k }))) });
-  p.text(x + ox, y + 4.4, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
-  p.text(x + ox, y + 8.6, t.owner ?? OWNER, { h: 2, b: true, w: 79 - ox });
+  // A long address takes a second line before anything is cut off it; the lines above make room.
+  const [head, ...tail] = t.kop?.address ? wrapText(t.kop.address, 79 - ox, 1.4) : [], lines = [head, tail.join(" ")].filter(Boolean), up = lines.length > 1 ? 0.7 : 0;
+  p.text(x + ox, y + 4.4 - up, "Pemilik dokumen", { h: 1.4, l: "KOP_TIPIS" });
+  p.text(x + ox, y + 8.6 - up, company ?? OWNER, { h: 2, b: true, w: 79 - ox });
+  lines.forEach((l, i) => p.text(x + ox, y + 11.1 - up + i * 1.45, l, { h: 1.4, w: 79 - ox }));
   cell(0, 12, 80, "Proyek", t.project, 2.2, true);
   p.text(x + 1.2, y + 20.2, t.address, { h: 1.5, w: 77 });
   cell(0, 21, 80, "Klien", t.client, 2.2);
   cell(0, 28, 80, `Jenis dokumen: ${t.type}`, t.title, 3.5, true);
   p.text(x + 1.2, y + 44, t.capacity, { h: 1.8, w: 77 });
   // Who made, checked and approved it. An empty cell is there to be signed.
-  // With issued revisions the signature rows close up to leave room for the revision table.
-  const hist = t.history?.length ? t.history.slice(-3) : null, rh = hist ? 4 : 7;
-  ["Peran", "Nama", "Tanggal", "Paraf"].forEach((s, i) => p.text(x + [81.2, 101.2, 139.2, 159.2][i], y + (hist ? 2.9 : 4.6), s, { h: 1.8, b: true }));
+  // With issued revisions the signature rows close up to leave room for the revision table,
+  // and the drafter's own fields take a band at the foot of the block.
+  const extra = t.kop?.fields ?? [], band = Math.ceil(extra.length / 2) * 3.5, hist = t.history?.length ? t.history.slice(band ? -2 : -3) : null;
+  const rh = band ? (28 - band) / (hist ? 7 : 4) : hist ? 4 : 7, small = band && hist ? 1.6 : 1.8;
+  const first = band ? rh * 0.72 : hist ? 2.9 : 4.6;
+  ["Peran", "Nama", "Tanggal", "Paraf"].forEach((s, i) => p.text(x + [81.2, 101.2, 139.2, 159.2][i], y + first, s, { h: small, b: true }));
   for (const dy of [rh, 2 * rh, 3 * rh]) hz(dy, 80);
   for (const dx of [100, 138, 158]) v(dx, 0, 4 * rh);
   if (hist) {
-    for (const dy of [16, 19, 22, 25]) hz(dy, 80);
-    for (const dx of [89, 108, 157]) v(dx, 16, 28);
-    [["Rev", "Tanggal", "Keterangan", "Oleh"], ...hist].forEach((r, i) => r.forEach((s, j) => p.text(x + [81.2, 90, 109, 158][j], y + 18.3 + i * 3, s, { h: 1.5, b: !i, w: [7, 17, 47, 21][j] })));
+    const top = 4 * rh, row = band ? rh : 3;
+    for (let k = 0; k <= hist.length; k++) hz(top + k * row, 80);
+    for (const dx of [89, 108, 157]) v(dx, top, 28 - band);
+    [["Rev", "Tanggal", "Keterangan", "Oleh"], ...hist].forEach((r, i) => r.forEach((s, j) => p.text(x + [81.2, 90, 109, 158][j], y + top + (band ? row * 0.75 : 2.3) + i * row, s, { h: 1.5, b: !i, w: [7, 17, 47, 21][j] })));
   }
-  const { meta: m } = t;
-  ([["Dibuat", m.prepared, m.prepared ? t.date : ""], ["Diperiksa", m.checked, ""], ["Disetujui", m.approved, ""]] as const).forEach(([a, b, c], i) => { const at = y + (hist ? 6.9 + i * 4 : 11.6 + i * 7); p.text(x + 81.2, at, a, { h: 1.8 }); p.text(x + 101.2, at, b, { h: 1.8, w: 35 }); p.text(x + 139.2, at, c, { h: 1.8, w: 17.5 }); });
+  const { meta: m } = t, who = t.kop;
+  ([["Dibuat", m.prepared, m.prepared ? t.date : ""], ["Diperiksa", who?.checked.name || m.checked, dateText(who?.checked.date ?? "")], ["Disetujui", who?.approved.name || m.approved, dateText(who?.approved.date ?? "")]] as const).forEach(([a, b, c], i) => { const at = y + rh * (i + 1) + first; p.text(x + 81.2, at, a, { h: small }); p.text(x + 101.2, at, b, { h: small, w: 35 }); p.text(x + 139.2, at, c, { h: small, w: 17.5 }); });
+  if (band) {
+    hz(28 - band, 80);
+    extra.forEach((f, i) => p.text(x + 81.2 + (i % 2) * 50, y + 28 - band + Math.floor(i / 2) * 3.5 + 2.5, [f.label, f.value].filter(Boolean).join(": "), { h: 1.6, w: 48 }));
+  }
   v(118, 28, 37); v(142, 28, 37); v(164, 28, 37); v(130, 37, h); v(146, 37, h); v(164, 37, h);
-  cell(80, 28, 38, "Status", m.status); cell(118, 28, 24, "Tanggal terbit", t.date); cell(142, 28, 22, "Skala", t.scale); cell(164, 28, 16, "Ukuran", "A3");
-  cell(80, 37, 50, "Nomor gambar", t.no, 3.5, true); cell(130, 37, 16, "Revisi", m.rev || "0"); cell(146, 37, 18, "Lembar", `${t.sheet} / ${t.sheets}`, t.sheets > 99 ? 1.9 : 2.5); cell(164, 37, 16, "Bahasa", "id");
+  cell(80, 28, 38, "Status", m.status); cell(118, 28, 24, "Tanggal terbit", t.date); cell(142, 28, 22, "Skala", t.scale); cell(164, 28, 16, "Ukuran", paper);
+  cell(80, 37, 50, "Nomor gambar", t.no, 3.5, true); cell(130, 37, 16, "Revisi", m.rev || "0"); cell(146, 37, 18, "Lembar", t.sheet ? `${t.sheet} / ${t.sheets}` : "-", t.sheets > 99 ? 1.9 : 2.5); cell(164, 37, 16, "Bahasa", "id");
 }
 
 /** Lines that part the drawing from its strip and its tables. */

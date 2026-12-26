@@ -25,7 +25,13 @@ export type Layer = keyof typeof LAYERS;
 /** Black, so it survives a photocopy, unless the layer says otherwise. */
 export const inkOf = (name: Layer): string => { const l = LAYERS[name]; return "ink" in l ? l.ink : "#111111"; };
 
-export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number } } & (
+/** The same layers in colour: the CAD colour of each, dark enough for white paper. */
+const ON_PAPER: Record<number, string> = { 1: "#c00000", 2: "#8a5a00", 3: "#1b7f2a", 4: "#00707c", 5: "#1f4fbf", 6: "#8e24aa", 7: "#111111", 8: "#6b6b6b", 30: "#b45309" };
+export const paintOf = (name: Layer, colour?: boolean): string => (colour && !("ink" in LAYERS[name]) ? ON_PAPER[LAYERS[name].aci] : inkOf(name));
+
+export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number }; /** Which of `View.panes` shows it; the CAD file puts it in the model. */ v?: number } & (
+  /** A raster picture. `rings` are its outlines, 0 to 1 within the box, for the CAD file, which holds no picture. */
+  | { k: "image"; l: Layer; x: number; y: number; w: number; h: number; data: string; name?: string; rings?: number[][] }
   | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
   | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
@@ -34,7 +40,8 @@ export type Ent = { /** Layer of the DXF instead of `l`, for layers a person mad
 export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number }
 
 /** Where the drawing's own millimetres land on paper. */
-export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number } }
+export interface View { scale: number; px: number; py: number; mx: number; my: number; /** The part of the sheet that shows the roof; everything outside it belongs to the paper. */ pane?: { x0: number; y0: number; x1: number; y1: number }; /** Several windows on the roof, each with its own scale, on a sheet somebody composed. */ panes?: Pane[] }
+export interface Pane { x0: number; y0: number; x1: number; y1: number; scale: number; px: number; py: number; mx: number; my: number }
 export const PAPER_VIEW: View = { scale: 1, px: 0, py: 0, mx: 0, my: 0 };
 
 /** Paper width of a line of text with capitals `h` high. Measured generously, so nothing runs out of its cell. */

@@ -312,7 +312,7 @@ export function ProtectionScreen({ data, go }: Props) {
 export function SldScreen({ data, go }: Props) {
   const { rows } = useInverter(data), set = useDrawings(data);
   const p = useMemo(() => protection(data.design, rows, 0), [data.design, rows]);
-  const s = data.design.solution, sheets = set?.sheets.filter((x) => x.id.startsWith("sld")) ?? [];
+  const s = data.design.solution, sheets = [...(set?.sheets ?? []), ...(set?.off ?? [])].filter((x) => x.id.startsWith("sld"));
   if (!s || !p || !sheets.length) return <NoLayout go={go} title="SLD" />;
   const name = data.project?.name ?? "Proyek";
   return (

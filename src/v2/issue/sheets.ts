@@ -1,5 +1,6 @@
 // Sheets as they are shown and printed outside the working set: with comments, with the superseded stamp, or
 // laid over another revision.
+import { PAPERS, type PaperName } from "../cad/paper";
 import { table, A3 } from "../cad/frame";
 import { PAPER_VIEW, Pen, wrapText, type Ent, type View } from "../cad/pen";
 import { isOpen, type Numbered } from "../redline";
@@ -7,7 +8,7 @@ import { statusOf } from "./register";
 import { compareSheets, markEnts, onLayer, supersededEnts } from "./marks";
 import { replacedBy, type Issue } from "./model";
 
-export interface Shown { id: string; no: string; title: string; ents: Ent[]; view: View; body: number }
+export interface Shown { paper?: PaperName; id: string; no: string; title: string; ents: Ent[]; view: View; body: number }
 
 export const stamped = <T extends Shown>(s: T, all: Issue[], issue: Issue): T => { const by = replacedBy(all, issue, s.id); return by ? { ...s, ents: [...s.ents, ...supersededEnts(by)] } : s; };
 
@@ -19,7 +20,11 @@ export function commentsOn(all: Issue[], issue: Issue, list: Numbered[]): Number
 
 /** Pins and clouds on the sheets, then the numbered list on pages of its own. */
 export function withComments(sheets: Shown[], list: Numbered[]): Shown[] {
-  const used = list.filter((c) => sheets.some((s) => s.id === c.sheet)), out = sheets.map((s) => ({ ...s, ents: [...s.ents, ...markEnts(used.filter((c) => c.sheet === s.id))] }));
+  const used = list.filter((c) => sheets.some((s) => s.id === c.sheet)), out = sheets.map((s) => ({ ...s, ents: [...s.ents, ...markEnts(used.filter((c) => c.sheet === s.id).map((c) => {
+    // Comments are placed in millimetres of an A3 sheet; every paper has the same shape, so they scale with it.
+    const k = PAPERS[s.paper ?? "A3"].w / PAPERS.A3.w;
+    return { ...c, area: c.area.map((v) => v * k) as typeof c.area, ...(c.ink && { ink: c.ink.map((v) => v * k) }) };
+  }))] }));
   if (!used.length) return out;
   const no = new Map(sheets.map((s) => [s.id, s.no]));
   const rows = used.flatMap((c) => {
