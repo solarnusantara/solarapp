@@ -12,6 +12,7 @@ import { heightConflict, setHeight } from "./roof/building";
 import MountingRulesPanel from "./roof/MountingRulesPanel";
 import { longestSpan, mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
+import { loadVerdict } from "./loadVerdict";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
 import type { ModuleId } from "./steps";
 import { around, outline } from "../pv/turned";
@@ -70,7 +71,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
     </Screen>
   );
   const shown = parts.find((p) => p.id === pick) ?? parts[0] ?? { id: "all", name: "Semua modul", panels: design.panels as Box[], real: design.roofPanels as Box[], runs: whole };
-  const t = takeoffOf(ground, design.roofPanels, inputs), { quantities, loads } = mountingRows(design, layout);
+  const t = takeoffOf(ground, design.roofPanels, inputs), { quantities } = mountingRows(design, layout), verdict = loadVerdict(design, layout);
   const part = ground ? groundParts(layout, design).find((p) => p.id === shown.id) ?? null : null;
   const g = ground ? groundTakeoff(partsTables(layout, design), inputs) : null, section = part && sectionOf(part, inputs);
   const sun = part && design.coords ? noShadeGapM(design.coords.lat, part.azimuth, part.riseM) : null;
@@ -141,7 +142,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
         {sun !== null && <p className={`s2-note ${part.gapM !== null && part.gapM < sun - 0.005 ? "is-warn" : ""}`}>Supaya baris belakang tidak teduh pukul 09.00 sampai 15.00 pada 21 Juni dan 21 Desember, jarak bebas antar meja minimal {num(sun, 2)} m. {part.gapM === null ? "Baru ada satu baris meja." : `Di gambar sekarang ${num(part.gapM, 2)} m.`}</p>}
       </Section>}
       <Section title="Kuantitas mounting"><Table label="Kuantitas mounting" cols={cols("Dihitung dari")} rows={quantities} rowKey={(r) => r.item} empty="" /></Section>
-      <Section title="Beban"><Table label="Beban" cols={cols("Sumber")} rows={loads} rowKey={(r) => r.item} empty="" /></Section>
+      <Section title="Beban"><p className={`ld-line is-${verdict.tone}`}>{verdict.text} <button type="button" className="s2-link" onClick={() => go("structure")}>Lihat angka beban di Beban struktur</button></p></Section>
     </Screen>
   );
 }
