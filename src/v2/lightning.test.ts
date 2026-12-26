@@ -6,6 +6,8 @@ import { inverterRows, protection } from "./electrical";
 import { lightning } from "./lightning";
 import { starterLayout } from "./quickStart";
 import { currentStrings } from "./stringEdit";
+import { cableList } from "./cad/cables";
+import { spacingProblems } from "./cad/spacing";
 
 const lps = { lpsExists: "Ada", lpsClass: "III", lpsDown: 2, lpsLengthM: 20, lpsGap: "Udara" };
 const layout = (site: object) => { const l = starterLayout({ at: { lat: -6, lng: 107 }, address: "", kwp: 100, ground: false, module: { id: "longi-lr8-66hgd-620", powerWp: 620, widthMm: 1134, heightMm: 2382 } }) as any; return { ...l, settings: { ...l.settings, siteData: site } }; };
@@ -59,4 +61,51 @@ describe("combiner boxes and Y connectors", () => {
     expect(inverterRows(d)[0].dcDropPct).toBeCloseTo(inverterRows(plain)[0].dcDropPct, 6);
   });
   it("counts one Y pair less than the strings", () => expect(designLines(deriveDesign(cfg({ "0/1": "y" }), null), cfg({ "0/1": "y" })).find((q) => q.id === "sync-join-1-1")!.quantity).toBe(7));
+});
+
+describe("output cable of a joined MPPT", () => {
+  const l = layout({}), auto = deriveDesign(l, null), list = currentStrings(auto, l);
+  const mine = [...list.slice(0, 8).map((x) => ({ ...x, inverter: 0, mppt: 1 })), ...list.slice(8)];
+  const cfg = (more: object) => ({ ...l, electricalConfig: { inverterId: auto.solution!.inverter.id, inverterCount: auto.solution!.inverterCount, manualStrings: mine, stringJoins: { "0/1": "box" }, ...more } });
+  it("asks for its length and does not call the drop complete without it", () => {
+    const x = cfg({}), d = deriveDesign(x, null);
+    expect(inverterRows(d)[0].dcCheck).not.toBe("ok");
+    expect(d.solution!.validations.find((v) => v.id === "vdrop")!.status).toBe("warn");
+    expect(designLines(d, x).find((q) => q.id === "sync-join-cable-1-1")!.quantity).toBeNull();
+    expect(cableList(d).cables.find((c) => c.tag === "WXC1+")!.lengthM).toBeNull();
+  });
+  it("counts it in the cable list, the drop and the BoQ", () => {
+    const without = deriveDesign(cfg({}), null), x = cfg({ joinOutM: { "0/1": 20 } }), d = deriveDesign(x, null), cables = cableList(d).cables;
+    expect(cables.find((c) => c.tag === "WXC1-")).toMatchObject({ lengthM: 20, from: "XC1 (-)" });
+    expect(cables.find((c) => c.tag === "WXC1-")!.dropPct).toBeGreaterThan(0);
+    expect(inverterRows(d)[0].dcDropPct).toBeGreaterThan(inverterRows(without)[0].dcDropPct);
+    expect(designLines(d, x).find((q) => q.id === "sync-join-cable-1-1")!.quantity).toBe(40);
+  });
+});
+
+describe("quantities and drawings nobody gave", () => {
+  it("leaves the electrode count empty until placed or typed", () => {
+    const q = (s: object) => designLines(deriveDesign(layout(s), null), layout(s)).find((x) => x.id === "sync-earth")!.quantity;
+    expect([q({}), q({ earthRods: 3 })]).toEqual([null, 3]);
+  });
+  it("draws no ACDB size before it is known", () => {
+    const part = text(layout({ acdbWmm: 800 }), "CV-003");
+    expect(part).toContain("ukuran belum diisi");
+    expect(part).not.toContain("1.200");
+    expect(text(layout({ acdbWmm: 800, acdbHmm: 1200, acdbDmm: 300, acdbMountMm: 500 }), "CV-003")).not.toContain("ukuran belum diisi");
+  });
+});
+
+describe("stacked inverters and the panel on their wall", () => {
+  const at = (site: object, y = 0) => { const d = deriveDesign(layout({ invWmm: 500, invSideMm: 200, invTopMm: 300, invBottomMm: 400, ...site }), null); return spacingProblems(d, [{ x: 0, y: 0, label: "INV-1" }, { x: 0, y, label: "INV-2" }]); };
+  it("judges the gap above and below for pins on top of each other", () => {
+    expect(at({})[0]).toContain("isi");
+    expect(at({ invGapVMm: 300 })[0]).toContain("400");
+    expect(at({ invGapVMm: 400 })).toEqual([]);
+  });
+  it("keeps the panel clear when it shares the wall", () => {
+    const d = deriveDesign(layout({ invWmm: 500, invSideMm: 200, acdbWmm: 800, acdbSameWall: "Ya" }), null), q = d.solution!.acPanels[0];
+    expect(spacingProblems(d, [{ x: q.x + 500, y: q.y, label: "INV-1" }])[0]).toContain("ACDB");
+    expect(spacingProblems(d, [{ x: q.x + 900, y: q.y, label: "INV-1" }])).toEqual([]);
+  });
 });

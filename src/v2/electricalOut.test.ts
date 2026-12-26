@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
 import { drawingSet } from "./cad/set";
-import { tightInverters } from "./cad/spacing";
+import { spacingProblems } from "./cad/spacing";
 import { tagLabelsHtml, tagList } from "./cad/tags";
 import { deriveDesign } from "./design";
 import { inverterRows } from "./electrical";
@@ -25,7 +25,7 @@ describe("labels", () => {
 
 describe("bill of quantities", () => {
   it("lists every device of the diagram once, with no empty quantity when the site data is there", () => {
-    const { lines } = of(layout(200, { lvmdpM: 40, traySpanM: 1.5, trayLenM: 3, trayRunM: 20 }));
+    const { lines } = of(layout(200, { lvmdpM: 40, traySpanM: 1.5, trayLenM: 3, trayRunM: 20, earthRods: 1 }));
     expect(new Set(lines.map((l) => l.id)).size).toBe(lines.length);
     for (const id of ["sync-inv-1", "sync-dc-isolator", "sync-dc-spd", "sync-acdb", "sync-spd-ac", "sync-spd-fuse", "sync-incomer", "sync-main-cable", "sync-earth"]) expect(lines.map((l) => l.id)).toContain(id);
     // The one left over is a mounting count, asked for in Data lapangan.
@@ -48,12 +48,16 @@ describe("equipment elevation", () => {
     expect(words(l, "CV-003")).toContain("ACDB");
     expect(sheets(layout(200)).some((s) => s.no === "CV-003")).toBe(false);
   });
+  it("keeps drawing past 32 inverters", () => {
+    const l = { ...layout(1000), electricalConfig: { inverterId: "huawei-sun2000-10ktl-m1", inverterCount: 41 } };
+    expect(words(l, "CV-001-11")).toContain("INV-41");
+  });
   it("warns when an inverter stands in the free room of another", () => {
     const l = layout(1000, { invSideMm: 3000 }), d = deriveDesign(l, null), pins = d.solution!.inverterPins;
     const close = { ...l, electricalConfig: { inverterId: d.solution!.inverter.id, inverterCount: pins.length, inverterPins: pins.map((p, i) => ({ ...p, x: i * 500, y: 0, userDragged: true })) } };
-    expect(tightInverters(deriveDesign(close, null)).length).toBeGreaterThan(0);
+    expect(spacingProblems(deriveDesign(close, null)).length).toBeGreaterThan(0);
     expect(words(close, "GN-001")).toContain("Ruang bebas inverter");
-    expect(tightInverters(deriveDesign(layout(1000), null))).toEqual([]);
+    expect(spacingProblems(deriveDesign(layout(1000), null))).toEqual([]);
   });
   it("adds supports at tray joints only when the maker says so", () => {
     const tray = { a: { kind: "tray", points: [{ x: 0, y: 0 }, { x: 30000, y: 0 }] } }, q = (more: object) => designLines(deriveDesign({ ...layout(200, { traySpanM: 1.5, trayLenM: 3, ...more }), roofLines: tray }, null), { ...layout(200, { traySpanM: 1.5, trayLenM: 3, ...more }), roofLines: tray }).find((x) => x.id === "sync-mp-tray-support")!.quantity!;

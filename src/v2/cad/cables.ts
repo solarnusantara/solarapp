@@ -10,6 +10,7 @@ import { calcDcVoltageDropPct } from "../../electricalEngine";
 import { firstPin } from "../pins";
 import { stringRuns, type StringRun } from "../stringRuns";
 import type { Pt } from "../draft";
+import { joinList } from "../joins";
 
 export type CableKind = "dc" | "ac" | "main" | "pe" | "earth";
 export interface Cable {
@@ -33,6 +34,10 @@ export function cableList(d: StudioDesign, rows: InverterRow[] = inverterRows(d)
     for (const [sign, run] of [["+", x.plus], ["-", x.minus]] as const)
       out.push({ tag: `WD${x.name}${sign}`, kind: "dc", from: `String ${x.name} (${sign})`, to: `INV-${x.inverter + 1} MPPT ${x.mppt}`, type: c.label, sizeMm2: c.sizeMm2, cores: 1, lengthM: run.m, currentA: s.moduleSpec.imp, izA: c.ampacityA, dropPct: drop, odMm: dcOd, route: run });
   }
+  for (const j of joinList(d, rows)) for (const sign of ["+", "-"] as const)
+    out.push({ tag: `W${j.tag}${sign}`, kind: "dc", from: `${j.tag} (${sign})`, to: `INV-${j.inverter + 1} MPPT ${j.mppt}`, type: j.out?.label ?? "belum ada", sizeMm2: j.out?.sizeMm2 ?? null, cores: 1, lengthM: j.outM, currentA: j.strings * s.moduleSpec.imp, izA: j.out?.ampacityA ?? null, dropPct: j.dropPct, odMm: j.out && j.out.material === "Cu" ? DC_OD[j.out.sizeMm2] ?? null : null, route: null });
+  // A joined string ends at its box, not at the inverter.
+  for (const j of joinList(d, rows)) for (const c of out) if (c.kind === "dc" && c.from.startsWith("String ") && c.to === `INV-${j.inverter + 1} MPPT ${j.mppt}`) c.to = j.tag;
   const ac = s.acCable, pe = peSizeMm2(ac.sizeMm2);
   for (const r of rows) {
     const n = r.index + 1, pin = s.inverterPins[r.index], panel = s.acPanels[r.panel], route = pin && panel ? cablePath(pin, panel, trays) : null, cores = r.threePhase ? 4 : 2;

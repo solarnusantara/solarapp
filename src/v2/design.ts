@@ -165,6 +165,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       secondaryInverterId: cfg?.secondaryInverterId ?? null,
       secondaryInverterCount: fin(cfg?.secondaryInverterCount) || 0,
       ...(cfg?.stringJoins && typeof cfg.stringJoins === "object" ? { stringJoins: cfg.stringJoins } : {}),
+      ...(cfg?.joinOutM && typeof cfg.joinOutM === "object" ? { joinOutM: cfg.joinOutM } : {}),
       ...(Array.isArray(cfg?.otherInverters) && cfg.otherInverters.length ? { otherInverters: cfg.otherInverters } : {}),
       moduleId,
       stringCableId: cfg?.stringCableId || rec.stringCableId,
@@ -191,9 +192,11 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   // The solver judges the drop from an average string. Here every string is routed, so the check names the worst one,
   // with the same number as the cable schedule.
   const worst = inverterRows(design).reduce<{ pct: number; name: string } | null>((a, r) => (r.dcWorst && r.dcDropPct > (a?.pct ?? 0) ? { pct: r.dcDropPct, name: r.dcWorst.name } : a), null);
+  const open = !!design.solution?.joins && inverterRows(design).some((r) => r.dcOpen);
+  if (design.solution && open) design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" && v.status === "pass" ? { ...v, status: "warn" } : v));
   if (design.solution && worst) {
     const ac = design.solution.acVoltageDropPct, over = worst.pct > 1.5 || (ac ?? 0) > 2;
-    design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" ? { ...v, status: over ? "warn" : "pass", label: over ? "Drop tegangan di atas batas" : ac === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel", detail: `${v.detail.replace(/^DC [\d.,]+ %/, `DC ${num(worst.pct, 2)} % di string ${worst.name}`).replace(/ Perbesar kabel\.$/, "").replace(/\.$/, "")}${over ? ". Perbesar kabel." : ""}` } : v));
+    design.solution.validations = design.solution.validations.map((v) => (v.id === "vdrop" ? { ...v, status: over ? "warn" : "pass", label: over ? "Drop tegangan di atas batas" : ac === null ? "Drop tegangan kabel DC" : "Drop tegangan kabel", detail: `${v.detail.replace(/^DC [\d.,]+ %/, `DC ${num(worst.pct, 2)} % di string ${worst.name}`).replace(/ Perbesar kabel\.$/, "").replace(/\.$/, "")}${over ? ". Perbesar kabel." : ""}${open ? " Belum termasuk kabel keluaran combiner: isi panjangnya di layar String." : ""}`, ...(open && !over ? { status: "warn" as const } : {}) } : v));
   }
   return design;
 }

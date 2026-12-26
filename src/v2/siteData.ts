@@ -11,7 +11,7 @@ export interface SiteData extends MountSite, LightningSite {
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
   dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
-  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number;
+  trayFillPct?: number; dcOdMm?: number; acOdMm?: number; peOdMm?: number; dcExtraM?: number; outsideTray?: string; conduit?: string; earthMm2?: number; earthOhm?: number; moduleMaxFuseA?: number; exportKw?: number; earthRods?: number;
   purlinDir?: string; purlinPitchMm?: number; purlinFirstMm?: number; frame?: string; foundation?: string;
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
@@ -60,6 +60,7 @@ export const GROUPS: Group[] = [
     { key: "acOdMm", label: "Diameter luar kabel AC", kind: "number", unit: "mm", digits: 1, min: 4, max: 150, hint: "Hanya kalau merek yang dibeli berbeda." },
     { key: "peOdMm", label: "Diameter luar kabel PE", kind: "number", unit: "mm", digits: 1, min: 2, max: 60 }] },
   { id: "earth", title: "Elektroda bumi", from: "pengukuran dan perancang", fields: [
+    { key: "earthRods", label: "Jumlah elektroda bumi", kind: "number", digits: 0, min: 1, max: 500, hint: "Dari perancang pembumian, kalau titiknya belum ditandai di Gambar." },
     { key: "earthMm2", label: "Penampang penghantar ke elektroda", kind: "number", unit: "mm²", digits: 1, min: 1.5, max: 300 },
     { key: "earthOhm", label: "Tahanan bumi hasil ukur", kind: "number", unit: "Ω", digits: 2, min: 0, max: 1000 }] },
   { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [

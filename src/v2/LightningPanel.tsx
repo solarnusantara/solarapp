@@ -27,7 +27,7 @@ export default function LightningPanel({ data }: { data: StudioData }) {
           : f.kind === "number" ? <NumberField key={f.key} label={f.label} unit={f.unit ?? ""} digits={f.digits ?? 0} min={f.min!} max={f.max!} value={(site[f.key] as number) ?? NaN} onCommit={(v) => void save(f.key, v)} onClear={() => void save(f.key, undefined)} />
             : <label key={f.key} className="s2-field"><span>{f.label}</span><input key={String(site[f.key] ?? "")} className="s2-input" defaultValue={(site[f.key] as string) ?? ""} onBlur={(e) => { if (e.target.value !== (site[f.key] ?? "")) void save(f.key, e.target.value.trim()); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>)}
       </div>
-      {site.lpsExists === LPS_HAS && <><Row label="Jarak pisah minimal" value={a.needM === null ? "Perlu data" : `${num(a.needM, 2)} m`} tone={a.state === "close" ? "error" : undefined} /><Row label="SPD yang dipakai" value={`Tipe ${a.spd}`} /></>}
+      {site.lpsExists === LPS_HAS && <><Row label="Jarak pisah minimal (sementara)" value={a.needM === null ? "Perlu data" : `${num(a.needM, 2)} m`} tone={a.state === "close" ? "error" : undefined} /><Row label="SPD yang dipakai" value={`Tipe ${a.spd}`} /></>}
       {a.notes.slice(site.lpsExists === LPS_HAS ? 1 : 0).map((n) => <p key={n} className={`s2-note ${a.state === "close" ? "is-warn" : ""}`}>{n}</p>)}
       {a.state === "unknown" && <p className="s2-note">Catat dari survey. Jawabannya tercetak di lembar pembumian EL-003; tandai juga terminal udaranya di Gambar.</p>}
       {site.lpsExists === LPS_HAS && <p className="s2-note">{LPS_SOURCE}</p>}

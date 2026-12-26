@@ -10,6 +10,7 @@ import { num } from "./format";
 import { shortCircuit } from "./siteData";
 import { EARTH_MAX_OHM } from "./earth";
 import { lightning } from "./lightning";
+import { joinOut } from "./joins";
 
 export { BREAKERS_A };
 export type Check = "ok" | "warn" | "error" | "need";
@@ -27,7 +28,7 @@ export const acVoltage = (label: string | undefined): number | null => { const m
 export interface MpptRow { mppt: number; strings: number; modules: number; /** Modules in its longest and its shortest string. */ longest: number; shortest: number; impA: number; check: Check }
 export interface InverterRow {
   index: number; label: string; inverter: DesignableInverter; strings: number; modules: number; dcKwp: number; dcAc: number; unassigned: number;
-  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; slots: StringSlot[]; dcLengthM: number; /** The string that loses the most: its name, the length of one of its two cables, and its own voltage. A short string loses more of it. */ dcWorst: { name: string; m: number; volts: number } | null; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check;
+  /** Its AC panel, counted from 0. */ panel: number; mppt: MpptRow[]; slots: StringSlot[]; dcLengthM: number; /** The string that loses the most: its name, the length of one of its two cables, and its own voltage. A short string loses more of it. */ dcWorst: { name: string; m: number; volts: number } | null; /** Some of its string cables lie in a tray. */ dcTray: boolean; dcDropPct: number; dcCheck: Check; /** The drop leaves out a cable after a join whose length is not typed. */ dcOpen?: boolean;
   vac: number; threePhase: boolean; ibA: number; ibFromDatasheet: boolean; acLengthM: number; acDropPct: number; acCheck: Check;
 }
 
@@ -38,11 +39,17 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
   if (!s) return [];
   const panelOf = new Map(s.acPanels.flatMap((q, k) => q.units.map((i) => [i, k] as const)));
   // Half of plus and minus together, so that 2 × strings × this is the cable that is really needed.
-  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0, tray: 0, drop: 0, worst: null as InverterRow["dcWorst"] }));
-  for (const x of stringRuns(d)) {
+  const dist = s.stringGroups.map(() => ({ sum: 0, n: 0, tray: 0, drop: 0, worst: null as InverterRow["dcWorst"], open: false }));
+  const runs = stringRuns(d), onMppt = (i: number, m: number) => runs.filter((x) => x.inverter === i && x.mppt === m).length;
+  for (const x of runs) {
     const one = (x.plus.m + x.minus.m) / 2, to = dist[x.inverter];
     to.sum += one; to.n += 1;
-    const volts = (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString, drop = calcDcVoltageDropPct(one, s.moduleSpec.imp, volts, s.stringCable);
+    const volts = (s.stringVmpNomV * x.at.length) / s.chosenModulesPerString;
+    let drop = calcDcVoltageDropPct(one, s.moduleSpec.imp, volts, s.stringCable);
+    if (s.joins?.[`${x.inverter}/${x.mppt}`] && onMppt(x.inverter, x.mppt) > 1) {
+      const after = joinOut(s, x.inverter, x.mppt, onMppt(x.inverter, x.mppt), volts).dropPct;
+      if (after === null) to.open = true; else drop = Number((drop + after).toFixed(2));
+    }
     if (drop > to.drop) { to.drop = drop; to.worst = { name: x.name, m: one, volts }; }
     if (x.plus.tray || x.minus.tray) to.tray += 1;
   }
@@ -71,7 +78,8 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     return {
       index: i, label: g.inverterLabel, inverter: inv, strings: g.stringCount, modules: g.totalModules, dcKwp: g.dcKwp,
       panel, dcAc: inv.ratedPowerKw ? g.dcKwp / inv.ratedPowerKw : 0, unassigned: g.totalModules - wired, mppt, slots: g.slots,
-      dcLengthM, dcWorst, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct <= 1.5 ? "ok" : "warn",
+      dcLengthM, dcWorst, dcTray: dist[i].tray > 0, dcDropPct, dcCheck: s.moduleSpec.imp * 1.25 > s.stringCable.ampacityA ? "error" : dcDropPct > 1.5 ? "warn" : dist[i].open ? "need" : "ok",
+      ...(dist[i].open ? { dcOpen: true } : {}),
       vac, threePhase, ibA, ibFromDatasheet, acLengthM, acDropPct,
       acCheck: ibA * 1.25 > s.acIzA ? "error" : acDropPct <= 2 ? "ok" : "warn",
     };

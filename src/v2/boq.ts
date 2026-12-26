@@ -59,6 +59,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (separate(d.site.dcSpd)) add("sync-dc-spd", "Electrical", `SPD DC tipe ${spd}`, `Ucpv ≥ ${num(s.stringVocColdV)} V${open(d.site.dcSpd)}`, "unit", rows.length, "Diagram satu garis, FD");
     add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", s.acPanels.length, "Diagram satu garis");
     for (const j of joinList(d, rows)) add(`sync-join-${j.inverter + 1}-${j.mppt}`, "Electrical", j.kind === "box" ? `Combiner box DC, ${num(j.strings)} masukan` : "Konektor Y, pasang", `${j.tag}. ${num(s.stringVocColdV)} V DC atau lebih, arus ${num(1.25 * j.iscA, 1)} A atau lebih`, j.kind === "box" ? "unit" : "set", j.kind === "box" ? 1 : j.strings - 1, `${j.label} MPPT ${j.mppt}`);
+    for (const j of joinList(d, rows)) add(`sync-join-cable-${j.inverter + 1}-${j.mppt}`, "Cable", j.out ? `${j.out.label}, keluaran ${j.tag}` : `Kabel keluaran ${j.tag}`, j.out ? "1,5 kV DC, plus dan minus" : "Penampang dari pembuat combiner box", "m", j.outM && j.out ? 2 * j.outM : null, j.outM ? `2 × ${num(j.outM, 1)} m` : "Isi panjang kabel keluaran di layar String");
     const list = cableList(d, rows), main = list.cables.filter((c) => c.kind === "main");
     // The cable to the service panel, once its length and size are known; several in parallel count one each.
     const known = main.filter((c) => c.lengthM !== null && c.sizeMm2 !== null);
@@ -90,7 +91,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
   }
   for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   const rods = d.pins?.filter((q) => q.kind === "electrode").length ?? 0;
-  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || 1, rods ? "Titik elektroda di denah" : "Satu menurut diagram satu garis. Tandai di Gambar kalau lebih");
+  add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || d.site.earthRods || null, rods ? "Titik elektroda di denah" : d.site.earthRods ? "Data lapangan" : "Isi jumlah elektroda di Data lapangan, atau tandai di Gambar");
   if (rods) {
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");

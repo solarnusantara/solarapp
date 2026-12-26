@@ -242,7 +242,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   } else blocked.push({ no: "EL-001", title: "Diagram satu garis", why: "Inverter belum ada" }, { no: "EL-002", title: "Jalur kabel AC", why: "Inverter belum ada" });
 
   const earth = groundingTable(d, layout, rows);
-  routePlans({ id: "earth", no: "EL-003", title: "Pembumian dan bonding", kind: "earth", table: earth, signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, { l: "BONDING", as: "ring", t: `Titik bonding ${rail} ke PE` }, ...(plan.cables.length ? [{ l: "PE", t: "PE, satu jalur dengan kabel AC" } as Sign] : [])], notes: [...earth.notes, "Semua bagian konduktif terbuka yang dibumikan terhubung ekuipotensial ke satu titik.", ...placeNote], missing: [...gap.electrode, ...gap.pe, ...lightning(d.site).missing, ...placeGap] });
+  routePlans({ id: "earth", no: "EL-003", title: "Pembumian dan bonding", kind: "earth", table: earth, signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, { l: "BONDING", as: "ring", t: `Titik bonding ${rail} ke PE` }, ...(plan.cables.length ? [{ l: "PE", t: "PE, satu jalur dengan kabel AC" } as Sign] : [])], notes: [...earth.notes, "Semua bagian konduktif terbuka yang dibumikan terhubung ekuipotensial ke satu titik.", ...placeNote], missing: [...(d.pins?.some((q) => q.kind === "electrode") || d.site.earthRods ? [] : [{ key: "earthRods" as const, text: "Jumlah elektroda bumi" }]), ...gap.electrode, ...gap.pe, ...lightning(d.site).missing, ...placeGap] });
   if (s && strings && rows.length) {
     const p = new Pen();
     const y = table(p, 24, 14, 382, calculations(s, rows, prot, d.site, service), 6);

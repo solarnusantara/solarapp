@@ -1,22 +1,34 @@
 // Whether the free room the inverter maker asks for is still free where the inverters stand on the plan.
+// Two pins on top of each other mean the units are stacked; then the gap between them is what counts.
 import type { StudioDesign } from "../design";
 import { num } from "../format";
 
 type Placed = { x: number; y: number; label: string };
-/** Width of one body plus the free room beside it; null until both are known. */
-export function inverterPitchMm(d: StudioDesign): number | null {
-  const w = d.site.invWmm ?? d.solution?.inverter.dimensionsMm?.[0] ?? null;
-  return w !== null && d.site.invSideMm !== undefined ? w + d.site.invSideMm : null;
+
+/** One line per pair that is too close, or that cannot be judged yet. */
+export function spacingProblems(d: StudioDesign, pins: Placed[] = d.solution?.inverterPins ?? []): string[] {
+  const s = d.site, w = s.invWmm ?? d.solution?.inverter.dimensionsMm?.[0] ?? null, side = s.invSideMm;
+  if (w === null) return [];
+  const out: string[] = [], vNeed = s.invTopMm !== undefined && s.invBottomMm !== undefined ? Math.max(s.invTopMm, s.invBottomMm) : null;
+  pins.forEach((a, i) => pins.slice(i + 1).forEach((b) => {
+    const apart = Math.hypot(a.x - b.x, a.y - b.y), pair = `${a.label} dan ${b.label}`;
+    if (apart < w / 2) {
+      if (vNeed === null || s.invGapVMm === undefined) out.push(`${pair} bertumpuk atas bawah: isi ruang bebas atas, bawah dan jarak tegaknya`);
+      else if (s.invGapVMm < vNeed) out.push(`${pair}: jarak tegak ${num(s.invGapVMm)} mm, perlu ${num(vNeed)} mm`);
+    } else if (side !== undefined && apart < w + side) out.push(`${pair}: jarak antar inverter minimal ${num(w + side)} mm`);
+  }));
+  if (s.acdbSameWall === "Ya" && d.solution) {
+    if (s.acdbWmm === undefined || side === undefined) out.push("ACDB satu dinding: isi lebar panel dan ruang bebas samping inverter");
+    else for (const a of pins) for (const [k, q] of d.solution.acPanels.entries()) {
+      const need = w / 2 + side + s.acdbWmm / 2;
+      if (Math.hypot(a.x - q.x, a.y - q.y) < need) out.push(`${a.label} dan ${d.solution.acPanels.length > 1 ? `ACDB-${k + 1}` : "ACDB"}: jarak tengah ke tengah minimal ${num(need)} mm`);
+    }
+  }
+  return out;
 }
-/** Pairs closer than that, so one stands inside the free room of the other. */
-export function tightInverters(d: StudioDesign, pins: Placed[] = d.solution?.inverterPins ?? []): Array<[string, string]> {
-  const need = inverterPitchMm(d);
-  return need === null ? [] : pins.flatMap((a, i) => pins.slice(i + 1).filter((b) => Math.hypot(a.x - b.x, a.y - b.y) < need).map((b): [string, string] => [a.label, b.label]));
-}
-export const tightText = (d: StudioDesign, tight: Array<[string, string]>): string =>
-  `Ruang bebas bertumpuk: ${tight.slice(0, 4).map((x) => x.join(" dan ")).join("; ")}${tight.length > 4 ? ` dan ${tight.length - 4} pasang lain` : ""}. Jarak antar inverter minimal ${num(inverterPitchMm(d)!)} mm`;
+export const spacingText = (list: string[]): string => `Ruang bebas: ${list.slice(0, 4).join("; ")}${list.length > 4 ? `; dan ${list.length - 4} lagi` : ""}`;
 /** A row for the automatic checks on the cover, only when something is in the way. */
 export const spacingCheck = (d: StudioDesign, pins: Placed[]) => {
-  const tight = tightInverters(d, pins);
-  return tight.length ? [{ id: "spacing", label: "Ruang bebas inverter", status: "warn", detail: tightText(d, tight) }] : [];
+  const list = spacingProblems(d, pins);
+  return list.length ? [{ id: "spacing", label: "Ruang bebas inverter", status: "warn", detail: spacingText(list) }] : [];
 };

@@ -86,6 +86,8 @@ export interface ElectricalDesignConfig {
   secondaryInverterCount?: number;
   /** MPPTs whose strings are joined before the inverter, keyed "inverter/mppt" with the inverter counted from 0. */
   stringJoins?: Record<string, "y" | "box">;
+  /** Length of each join's output cable to the inverter, m, same keys. */
+  joinOutM?: Record<string, number>;
   /** Third and further types. Absent for one or two. */
   otherInverters?: Array<{ id: string; count: number }>;
   moduleId?: string | null;
@@ -159,6 +161,7 @@ export interface ElectricalSolution {
   /** Third and further types, in the order of the units. */
   others?: Array<{ inverter: DesignableInverter; count: number }>;
   joins?: ElectricalDesignConfig["stringJoins"];
+  joinOutM?: ElectricalDesignConfig["joinOutM"];
   /** The type of every unit, by number. */
   units?: DesignableInverter[];
   inverterSummaryLabel: string;
@@ -910,6 +913,7 @@ export function solveElectricalDesign(
     others,
     units,
     joins: config.stringJoins,
+    joinOutM: config.joinOutM,
     inverterSummaryLabel,
     totalMpptCount,
     totalDcInputsCount,
