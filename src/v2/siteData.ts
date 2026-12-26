@@ -3,6 +3,7 @@
 import { IEC_AC_CABLES } from "../electricalEngine";
 import { purlinPitch } from "./roof/facts";
 import type { SavedLayout } from "../engine/layoutStore";
+import { readSupply } from "./grid/supply";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
 import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
@@ -168,8 +169,9 @@ export interface ShortCircuit { ka: number; from: "PLN" | "trafo" }
 /** At the terminals of the transformer. Grid and cables before the panel are left out, so the real current is lower. */
 export function shortCircuit(s: SiteData, volts: number): ShortCircuit | null {
   // Only a current PLN read on this side counts here; one read at 20 kV says nothing about these terminals.
-  const said = s.iscMaxKa ?? s.iscKa ?? s.iscMinKa;
-  if (said && s.iscKaAt === ISC_LV) return { ka: said, from: "PLN" };
+  // The largest current PLN gave for the low voltage side, whatever it was called.
+  const said = Math.max(0, ...readSupply(s).lv.map((c) => c.value));
+  if (said) return { ka: said, from: "PLN" };
   if (!s.trafoKva || !s.trafoUkPct) return null;
   // K_T of IEC 60909-0 6.3.3 with all of uk as reactance, so that the figure stays on the safe side.
   const uk = s.trafoUkPct / 100, kt = (0.95 * C_MAX) / (1 + 0.6 * uk);

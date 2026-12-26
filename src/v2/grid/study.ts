@@ -7,7 +7,7 @@ import { loadOf, type LoadChoice } from "../load";
 import { STUDY_GROUPS, type Gap, type SiteData, type SiteKey } from "../siteData";
 import { faultsOf, inverterFaultA } from "./fault";
 import { checkInputs, mvaOf, need, orderSpans, resolve, type Loads, type NetSite, type Resolved, type Span } from "./inputs";
-import { stepped, worstAt, type HarmonicIn, type Harmonics, type Order } from "./harmonics";
+import { stepped, worstOver, type HarmonicIn, type Harmonics, type Order } from "./harmonics";
 import { CAP_TOL, C_MAX, C_MAX_MV, LV_XR_HIGH, LV_XR_LOW, MIN_METER_H, MV_CAP_MVA, TDD_MAX_PCT, THDV_MAX_PCT, VH_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { buildNetwork, networksOf, zTo, type GridNode, type Network } from "./network";
@@ -75,20 +75,40 @@ function hardest(again: Study["again"], net: Network, run: (n: Network) => Flow)
   return [first, ...at.flatMap((xr) => again(net, xr) ?? []).map(run)];
 }
 
-/** The network seen for harmonics where a capacitor step resonates hardest, over what is only known as a range: X/R
- * beside PLN's low voltage current, and the grid strength between two figures. */
+/** The impedance up to a node as the largest fault current takes it. */
+function faultZ(net: Network, id: string): Z {
+  let z = { r: 0, x: 0 };
+  for (let n = net.nodes.find((x) => x.id === id); n?.feed; n = net.nodes.find((x) => x.id === n!.parent)) z = { r: z.r + n.feed.sc.r, x: z.x + n.feed.sc.x };
+  return z;
+}
+
+/** The networks seen for harmonics where a capacitor resonates hardest, over every network from the weakest to the
+ * strongest that any figure allows, whatever each came from: every strength (size of the impedance) with every X/R
+ * between those of the corners, X/R beside PLN's low voltage current as far as it is open. With several transformers nobody says where the capacitor
+ * stands, so it is judged at the 20 kV busbar and at each panel. */
 function resonant(nets: Network[], r: Resolved, given: HarmonicIn[], stepsKvar: number[]): Array<{ in: HarmonicIn; from: string }> {
-  const site = r.site, orders = [...given[0].spectrum.keys(), ...(given[0].extraA ?? []).flatMap((e) => Object.keys(e).map(Number))];
-  return nets.flatMap((net, i) => {
-    const { lvKa, sk, xr } = net.corner, at = given[i];
-    if (net.many || !at.z) return [];
-    // The part of the impedance that is not known exactly, as it runs from one end (0) to the other (1).
-    const part = lvKa ? (r.xrOpen && net.pcc === "main" && xr === LV_XR_LOW ? (t: number) => gridZ(net.volts, { ka: lvKa, xr: LV_XR_LOW * (LV_XR_HIGH / LV_XR_LOW) ** t })! : null)
-      : r.grid && r.grid.high > r.grid.low && sk === r.grid.low ? (t: number) => gridZ(net.volts, { mva: r.grid!.low + t * (r.grid!.high - r.grid!.low), xr: site.gridXr, c: C_MAX_MV })! : null;
-    if (!part) return [];
-    const own = part(0), shift = (z: Z, t: number): Z => { const p = part(t); return { r: z.r - own.r + p.r, x: z.x - own.x + p.x }; };
-    const from = lvKa ? `arus PLN ${num(lvKa, 1)} kA dengan X/R di antara ${LV_XR_LOW} dan ${LV_XR_HIGH}` : "daya hubung singkat di antara keduanya";
-    return worstAt(t01 => shift(at.capZ ?? at.z!, t01), at.volts, orders, stepsKvar).map((t) => ({ from, in: { ...at, z: shift(at.z!, t), capZ: at.capZ ? shift(at.capZ, t) : null } }));
+  const net = nets[0], places = [net.loadAt, ...(net.many ? net.nodes.filter((n) => n.kind === "acdb").map((n) => n.id) : [])];
+  return places.flatMap((place) => {
+    const points = nets.flatMap((n) => {
+      const z = zTo(n, place), { lvKa, xr } = n.corner;
+      // The calculation also allows what its fault current amounts to, which is the form PLN states a network in and a
+      // little stronger than the impedance the load flow takes.
+      if (!lvKa) return [z, faultZ(n, place)];
+      if (!r.xrOpen || !lvKa || n.many) return [z];
+      const own = gridZ(n.volts, { ka: lvKa, xr })!;
+      return Array.from({ length: 17 }, (_, i) => {
+        const p = gridZ(n.volts, { ka: lvKa, xr: LV_XR_LOW * (LV_XR_HIGH / LV_XR_LOW) ** (i / 16) })!;
+        return { r: z.r - own.r + p.r, x: z.x - own.x + p.x };
+      });
+    });
+    const size = points.map((p) => Math.hypot(p.r, p.x)), angle = points.map((p) => Math.atan2(p.x, p.r)), a = Math.min(...angle), b = Math.max(...angle);
+    const region = [Math.min(...size), Math.max(...size)].flatMap((z) => Array.from({ length: 33 }, (_, i) => ({ r: z * Math.cos(a + ((b - a) * i) / 32), x: z * Math.sin(a + ((b - a) * i) / 32) })));
+    // What stands between the capacitor and the point of connection is the same in every one of them.
+    const first = zTo(net, place), pcc = zTo(net, net.pcc), less = { r: first.r - pcc.r, x: first.x - pcc.x }, xs = region.map((p) => p.x);
+    return worstOver(region, less, given[0], stepsKvar).map((z) => ({
+      from: `jaringan dalam rentang angka yang diketahui (X ${num(z.x * 1000, 2)} mΩ, X/R ${z.r > 0 ? num(z.x / z.r, 1) : "tak terhingga"})${net.many && place !== net.loadAt ? `, kapasitor di ${net.nodes.find((n) => n.id === place)!.label}` : ""}`,
+      in: { ...given[0], z: { r: z.r - less.r, x: z.x - less.x }, capZ: z, xs: [Math.min(...xs), Math.max(...xs)] },
+    }));
   });
 }
 /** `resolve` has refused any power factor outside its field. */
@@ -258,7 +278,7 @@ export function study(o: StudyInput): Study | null {
   if (!known) harmStart.push({ text: "Impedansi jaringan di titik sambung", key: net.pcc === "mv" ? "skMaxMva" : scGaps[0]?.key ?? "trafoKva" });
   // Rounded: a bank has a whole number of steps. Zero or negative is refused by `resolve`.
   const n = Math.round(site.capSteps ?? 1), steps = site.capKvar ? Array.from({ length: n }, (_, i) => (site.capKvar! * (i + 1)) / n) : [];
-  const given: HarmonicIn[] = nets.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar && !x.many ? zTo(x, x.loadAt) : null }));
+  const given: HarmonicIn[] = nets.map((x, i) => ({ spectrum: orders, ratedA, extraA: extraH, ilA, volts: x.volts, z: known ? atPcc[i] : null, capZ: site.capKvar ? zTo(x, x.loadAt) : null }));
   // With a capacitor, a resonance can be worst between the ends of what is not known exactly.
   const between = known && steps.length ? resonant(nets, r, given, steps) : [];
   const harm = orders.size || extraH.length ? stepped([...given, ...between.map((b) => b.in)], steps) : null;
@@ -267,10 +287,11 @@ export function study(o: StudyInput): Study | null {
   const amps = harm?.tddPct != null ? (harm.tddPct * ilA) / 100 : null, against = (a: number | null) => (amps !== null && a ? (amps / a) * 100 : null);
   const rows = [{ name: "arus beban puncak", a: loadA }, { name: "arus nominal PLTS", a: plantA }].map((x) => ({ name: x.name, label: `Terhadap ${x.name}${x.a === null ? "" : ` ${num(x.a, 0)} A`}`, pct: against(x.a) }));
   const top = rows.reduce((a, r) => ((r.pct ?? -1) > (a.pct ?? -1) ? r : a)), cap = !site.capKvar ? "" : harm?.tddKvar ? `, kapasitor ${num(harm.tddKvar, 0)} kvar` : ", kapasitor mati";
-  const by = nets.length > 1 && harm ? `, ${harm.tddBy < nets.length ? nets[harm.tddBy].corner.from : between[harm.tddBy - nets.length].from}` : "";
+  const by = !harm ? "" : harm.tddBy >= nets.length ? `, ${between[harm.tddBy - nets.length].from}` : nets.length > 1 ? `, ${nets[harm.tddBy].corner.from}` : "";
   const tdd: Tdd = { worstPct: top.pct, by: harm?.resonant ? "resonansi" : top.pct === null ? "" : `terhadap ${top.name}${cap}${by}`, rows: rows.map(({ label, pct }) => ({ label, pct })) };
   if (harm) {
     assumed.push("Arus harmonisa semua inverter dijumlah langsung (keadaan terburuk). Harmonisa beban dan yang sudah ada di jaringan tidak termasuk.");
+    if (site.capKvar && net.many) assumed.push("Dengan beberapa trafo, letak kapasitor bank tidak disebut: harmonisa dihitung dengan kapasitor di sisi 20 kV dan di tiap panel ACDB, diambil yang terburuk.");
     assumed.push(`Titik sambung: ${net.pcc === "mv" ? "sisi 20 kV" : "LVMDP"}. TDD dihitung terhadap arus beban puncak dan arus nominal PLTS, dinilai yang terburuk; aturan tidak menetapkan yang mana.`);
   }
 
