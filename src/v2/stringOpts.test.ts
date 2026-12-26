@@ -5,7 +5,7 @@ import { deriveDesign } from "./design";
 import { inverterRows } from "./electrical";
 import { starterLayout } from "./quickStart";
 import { currentStrings } from "./stringEdit";
-import { formatProblem, stringOptsOf } from "./stringOpts";
+import { formatProblem, nameSize, stringOptsOf } from "./stringOpts";
 import { stringRuns } from "./stringRuns";
 import { projectStrings } from "./stringTest";
 
@@ -67,5 +67,16 @@ describe("string numbering", () => {
     expect(formatProblem("{i}.{m}.{p}")).toBeNull();
     expect(stringOptsOf({ stringNumbering: { format: "x" }, stringRoute: { pattern: "zig" } })).toEqual({ route: null, naming: null });
     expect(deriveDesign(null, null).stringOpts).toEqual({ route: null, naming: null });
+  });
+});
+
+describe("nameSize", () => {
+  it("keeps the big size when the names have room and shrinks only while they cover each other", () => {
+    const a = { x: 0, y: 0, t: "1.01" };
+    expect(nameSize([a, { x: 10, y: 0, t: "1.02" }], 1, 0.3)).toBe(1);
+    const near = nameSize([a, { x: 1.8, y: 0, t: "1.02" }], 1, 0.3);
+    expect(near).toBeLessThan(1);
+    expect(near).toBeGreaterThan(0.3);
+    expect(nameSize([a, a], 1, 0.3)).toBe(0.3);
   });
 });

@@ -3,21 +3,24 @@
 import { num } from "./format";
 import { MICRO, MICRO_GROUP, MLPE_GROUPS, OPT, OPT_GROUP } from "./mlpe";
 import SiteFields from "./SiteFields";
-import { Section, Table } from "./ui";
+import { Fold, Section, Table } from "./ui";
 import type { StudioData } from "./useStudioData";
 
 const choice = { ...MLPE_GROUPS[0].fields[0], label: "Di tiap modul" };
 
-export default function MlpePanel({ data }: { data: StudioData }) {
+export default function MlpePanel({ data, fold }: { data: StudioData; /** Closed by default, for a screen where most projects do not need it. */ fold?: boolean }) {
   const d = data.design, mode = d.site.mlpe, o = d.solution?.optimiser;
-  return (
-    <Section title="Optimiser atau mikroinverter" end={<span className="s2-unit">{mode ?? "tidak ada"}</span>}>
+  const state = mode ?? "tidak ada", title = "Optimiser atau mikroinverter";
+  const body = (
+    <>
       <SiteFields data={data} fields={[choice]} />
       {mode === OPT && <><SiteFields data={data} fields={OPT_GROUP.fields} />{o && <p className="s2-note">{o.units === null ? "Jumlah optimiser belum bisa dihitung: isi modul per optimiser." : `${num(o.units)} optimiser.`} Hasil ceknya ada di Pemeriksaan string.</p>}</>}
       {mode === MICRO && <SiteFields data={data} fields={MICRO_GROUP.fields} />}
       {mode && <p className="s2-note">Angkanya dari datasheet. Pilih &quot;Belum diisi&quot; untuk kembali ke string biasa.</p>}
-    </Section>
+    </>
   );
+  return fold ? <Fold title={title} state={state} alert={mode === OPT && d.solution?.validations.some((v) => v.id.startsWith("opt-") && v.status === "fail")}>{body}</Fold>
+    : <Section title={title} end={<span className="s2-unit">{state}</span>}>{body}</Section>;
 }
 
 export function MicroResult({ data }: { data: StudioData }) {
