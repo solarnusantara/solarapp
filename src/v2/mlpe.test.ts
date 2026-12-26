@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
 import { drawingSet } from "./cad/set";
+import { handover } from "./cad/more";
 import { tagList } from "./cad/tags";
 import { fromProject } from "./toolsCalc";
 import { microCalc } from "./cad/microSheets";
@@ -22,8 +23,8 @@ describe("optimisers", () => {
     for (const site of [{ mlpe: "Optimiser" }, opt]) {
       const s = deriveDesign(layout(site), null).solution!, ids = s.validations.map((v) => v.id);
       expect(ids).not.toContain("voc-cold"); expect(ids).not.toContain("vmp-mppt");
-      expect(s.validations.find((v) => v.id === "opt-voltage")!.status).toBe("warn");
-      expect(s.overallStatus).not.toBe("pass");
+      expect(s.validations.find((v) => v.id === "opt-vstring")!.status).toBe(site === opt ? "pass" : "warn");
+      if (site !== opt) expect(s.overallStatus).not.toBe("pass");
     }
   });
   it("names what is missing and invents no drop or count", () => {
@@ -47,6 +48,15 @@ describe("optimisers", () => {
   });
 });
 
+describe("optimiser limits", () => {
+  it("fails a current the MPPT cannot take, and marks the row", () => {
+    const d = deriveDesign(layout({ ...opt, optOutImax: 40 }), null), rows = inverterRows(d);
+    expect(d.solution!.validations.find((v) => v.id === "opt-current")!.status).toBe("fail");
+    expect(rows.some((r) => r.mppt.some((m) => m.check === "error"))).toBe(true);
+    expect(inverterRows(deriveDesign(layout({ mlpe: "Optimiser", optPer: 2 }), null))[0].mppt[0].check).toBe("need");
+  });
+});
+
 describe("microinverters", () => {
   it("replaces strings with AC branches on every output", () => {
     const panel = { mdpPin: { x: 0, y: 0 } }, l = { ...layout(micro), electricalConfig: panel }, d = deriveDesign(l, null), m = d.micro!;
@@ -57,7 +67,7 @@ describe("microinverters", () => {
     const ids = designLines(d, l).map((x) => x.id), list = cableList(d);
     expect(ids).toContain("sync-micro"); expect(ids).not.toContain("sync-dc-cable"); expect(ids).not.toContain("sync-dc-isolator");
     expect(list.cables.filter((c) => c.kind === "dc")).toEqual([]);
-    expect(list.cables.filter((c) => c.tag.startsWith("WA")).length).toBe(m.branches.length);
+    expect(list.cables.filter((c) => /^WA[1-9]/.test(c.tag)).length).toBe(m.branches.length);
     expect(tagList(d, [], list).map((t) => t.tag)).toEqual(expect.arrayContaining(["MI1", "QB1", "ACDB", "WA1"]));
     expect(words(l, "EL-001")).toContain("WT1 trunk");
     expect(words(l, "PV-002")).toContain("QB1");
@@ -100,5 +110,53 @@ describe("calculator prefill with optimisers", () => {
     expect(p.inverter).toBeUndefined();
     expect(p.cable.dcVolt).toBeNaN();
     expect(p.protection.voc).toBeNaN();
+  });
+});
+
+describe("microinverter set", () => {
+  const l = { ...layout(micro), electricalConfig: { mdpPin: { x: 0, y: 0 } } }, d = deriveDesign(l, null);
+  it("has every sheet of a plant, the AC side up to the main panel, and unit numbers", () => {
+    const set = drawingSet({ design: d, layout: l, project: null })!, nos = set.sheets.map((x) => x.no);
+    for (const no of ["GN-002", "EL-002", "EL-007", "SG-001"]) expect(nos).toContain(no);
+    const text = (no: string) => set.sheets.find((x) => x.no === no)!.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join("|");
+    expect(text("PV-002")).toContain("MI1");
+    expect(text("GN-001")).not.toContain("Inverter belum ada");
+    expect(cableList(d, []).cables.map((c) => c.tag)).toContain("WA0");
+    expect(handover({ design: d, layout: l, rows: [], drawn: nos }).find((r) => r.part === "Keadaan darurat")!.where).not.toContain("Lembar");
+  });
+  it("keeps the words of a branch off the symbols of the single line diagram", () => {
+    for (const sheet of drawingSet({ design: d, layout: l, project: null })!.sheets.filter((x) => x.id.startsWith("sld"))) {
+      const boxes = sheet.ents.flatMap((e) => (e.k === "line" && e.l === "SIMBOL" && e.pts.length === 4 ? [e.pts] : []));
+      for (const e of sheet.ents) if (e.k === "text" && /^(PV cabang|MI\d|QB\d)/.test(e.t) && e.a !== "m") for (const b of boxes) {
+        const xs = b.map((p) => p.x), ys = b.map((p) => p.y);
+        expect(e.x >= Math.max(...xs) || e.x + e.t.length * e.h * 0.55 <= Math.min(...xs) || e.y <= Math.min(...ys) || e.y - e.h >= Math.max(...ys)).toBe(true);
+      }
+    }
+  });
+  it("offers fewer units when a branch cannot meet the drop, and wires the trunk between neighbours", () => {
+    const far = { ...layout(micro, 500), electricalConfig: { mdpPin: { x: -600000, y: -600000 } } }, big = deriveDesign(far, null).micro!;
+    expect(big.branches.some((b) => !b.cable)).toBe(true);
+    expect(big.fit).not.toBeNull();
+    expect(deriveDesign({ ...far, settings: { ...far.settings, siteData: { ...micro, microBranchUse: big.fit! } } }, null).micro!.branches.every((b) => b.cable)).toBe(true);
+    const typical = d.micro!.branches.map((b) => b.trunkM).sort((a, b) => a - b);
+    expect(typical.at(-1)!).toBeLessThan(typical[Math.floor(typical.length / 2)] * 3);
+  });
+});
+
+describe("AC route to the main panel", () => {
+  const sitePins = { a: { kind: "lvmdp", x: 90000, y: 40000 }, b: { kind: "meter", x: 95000, y: 40000 } };
+  it("gives its drawn length to the schedule and stops asking for it", () => {
+    for (const site of [{}, micro]) {
+      const l = { ...layout(site), sitePins }, d = deriveDesign(l, null), wa0 = cableList(d).cables.find((c) => c.tag === "WA0")!;
+      expect(wa0.lengthM).toBeGreaterThan(20);
+      expect(wa0.route).not.toBeNull();
+      const set = drawingSet({ design: d, layout: l, project: null })!;
+      expect(set.sheets.flatMap((s) => s.missing.map((m) => m.text)).join("|")).not.toContain("Panjang kabel ACDB ke LVMDP");
+    }
+  });
+  it("draws the equipment under the markers of the safety sheet", () => {
+    const l = { ...layout({}), sitePins }, sheet = drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!.sheets.find((s) => s.no === "SG-001")!;
+    const words = sheet.ents.flatMap((e) => (e.k === "text" ? [e.t] : []));
+    expect(words).toEqual(expect.arrayContaining(["LVMDP", "kWh"]));
   });
 });

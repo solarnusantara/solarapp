@@ -1,12 +1,13 @@
+import { cablePath } from "../pv/cableRoute";
 import { firstPin } from "./pins";
-import { REPLACED, isMicro, isOptimiser, microDesign, optimised, overall, type Micro } from "./mlpe";
+import { REPLACED, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
-import { acVoltage, inverterRows } from "./electrical";
+import { acVoltage, inverterRows, serviceFor } from "./electrical";
 import { num } from "./format";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -194,9 +195,14 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
   if (design.solution && isMicro(design.site)) {
-    const s = design.solution, c = design.config!, mdp = c.mdpPin ?? (design.pins && firstPin(design.pins, "lvmdp")) ?? null;
-    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: mdp ? { x: mdp.x, y: mdp.y } : null, trays: trayPaths(layout) });
+    const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;
+    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });
     design.solution = null;
+    // Onward to the main panel: a typed length, or the run from the AC panel to its mark along the tray.
+    const u = design.micro, to = design.pins && firstPin(design.pins, "lvmdp");
+    u.mainRoute = to && u.panel ? cablePath(u.panel, to, trayPaths(layout)) : null;
+    const m = design.site.lvmdpM ?? (u.mainRoute ? Math.max(5, u.mainRoute.mm / 1000 + 5) : null);
+    if (u.vac && u.threePhase !== null) u.service = serviceFor(design, { m, amps: u.busyA, threePhase: u.threePhase, vac: u.threePhase && u.vac < 300 ? Math.round(u.vac * Math.sqrt(3)) : u.vac, incomerA: u.incomerA });
     return design;
   }
   if (design.solution && isOptimiser(design.site)) {
@@ -204,6 +210,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     s.optimiser = { model: o.model, per: o.per, units: o.units, iOut: o.iOut, vString: o.vString };
     s.validations = [...s.validations.filter((v) => !REPLACED.includes(v.id)), ...o.checks];
     const rows = inverterRows(design), pct = Math.max(0, ...rows.map((r) => r.dcDropPct));
+    s.validations.push(...optLimits(rows, rows.map((r) => r.inverter), design.site));
     s.validations.push(Number.isFinite(pct) && rows.length ? { id: "opt-drop", status: pct > 1.5 || (s.acVoltageDropPct ?? 0) > 2 ? "warn" : "pass", label: "Drop tegangan kabel dengan optimiser", detail: `DC ${num(pct, 2)} % paling besar, batas 1,5 %` }
       : { id: "opt-drop", status: "warn", label: "Drop tegangan DC belum bisa dihitung", detail: "Isi arus keluaran dan tegangan kerja string, dari datasheet optimiser." });
     s.overallStatus = overall(s.validations);

@@ -146,7 +146,7 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
     <footer className="s2-footer" aria-label="Ringkasan desain">
       <Cell label="Modul" value={d.modules ? num(d.modules) : "-"} />
       <Cell label="DC" value={num(d.dcKwp, 1)} unit="kWp" />
-      <Cell label="AC" value={num(d.solution?.acNameplateKw, 1)} unit="kW" />
+      <Cell label="AC" value={num(d.solution?.acNameplateKw ?? d.micro?.acKw, 1)} unit="kW" />
       <Cell label="Energi P50" value={old + num(e ? e.p50Kwh / 1000 : null, 1)} unit="MWh/thn" />
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />

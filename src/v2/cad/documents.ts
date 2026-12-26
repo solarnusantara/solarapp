@@ -46,11 +46,11 @@ export const STANDARDS: T = {
     ["ISO 5457, ISO 7200, ISO 128", "Lembar, kop dan garis gambar"]],
 };
 
-export function designBasis(d: StudioDesign, s: ElectricalSolution): T {
+export function designBasis(d: StudioDesign, s: Pick<ElectricalSolution, "tMinC" | "tMaxCellC" | "acFactors" | "inverter">): T {
   return { title: "Dasar desain", widths: [0.46, 0.54], head: ["Hal", "Nilai"], rows: [
     ["Suhu terendah untuk Voc", `${num(s.tMinC)} °C`], ["Suhu sel tertinggi untuk Vmp", `${num(s.tMaxCellC)} °C`],
-    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Koreksi kabel AC", layingText(s)],
-    ["Tegangan AC", s.inverter.acVoltage], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
+    ["Batas drop tegangan DC, AC", "1,5 %, 2 %"], ["Arus rencana pengaman AC", "1,25 × arus maksimum inverter"], ["Koreksi kabel AC", layingText(s as ElectricalSolution)],
+    ["Tegangan AC", s.inverter.acVoltage || "belum ada"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84)` : "belum diisi"]] };
 }
 
 /** Every electrical result with its rule and the numbers that went in, so a reviewer can redo it by hand. */

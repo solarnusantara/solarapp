@@ -20,8 +20,10 @@ import type { StudioData } from "./useStudioData";
 import StringRoutePanel, { StringPaths } from "./StringRoutePanel";
 import "./electrical.css";
 import TagLabels from "./TagLabels";
-import MlpePanel, { MicroResult } from "./MlpePanel";
+import MlpePanel from "./MlpePanel";
+import MicroScreen from "./MicroScreen";
 import JoinPanel from "./JoinPanel";
+import OptimiserLimits from "./OptimiserLimits";
 import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
 import { lightning } from "./lightning";
@@ -35,9 +37,7 @@ export const CheckMark = ({ v }: { v: Check }) => (
   <span className={`s2-check is-${v}`}>{v === "ok" ? <CircleCheck size={14} aria-hidden="true" /> : v === "need" ? <CircleAlert size={14} aria-hidden="true" /> : <TriangleAlert size={14} aria-hidden="true" />}{LABEL[v]}</span>
 );
 
-const NoLayout = ({ go, title, data }: { go: Props["go"]; title: string; data: Props["data"] }) => (data.design.micro ? (
-  <Screen label={title} side={<><MlpePanel data={data} /><LightningPanel data={data} /></>}><Title>{title}</Title><MicroResult data={data} /><p className="s2-note">Jadwal kabel, label dan BoQ sudah mengikuti cabang AC. Diagram, hitungan dan formulir uji ada di lembar EL-001, EL-004, EL-005, TS-001 dan PV-002.</p></Screen>
-) : (
+const NoLayout = ({ go, title, data }: { go: Props["go"]; title: string; data: Props["data"] }) => (data.design.micro ? <MicroScreen data={data} go={go} title={title} /> : (
   <Screen label={title}><Title>{title}</Title>
     <Empty title="Belum ada modul" body="String, kabel dan proteksi dihitung dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} />
   </Screen>
@@ -201,8 +201,8 @@ export function StringScreen({ data, go }: Props) {
         <InverterSpacing data={data} go={go} />
       </>}>
         {draft ? <StringEditor data={data} at={at} pick={pick} draft={draft} setDraft={setDraft} /> : <><Plan data={data} at={at} pick={pick} /><p className="s2-legend"><span>■ ujung plus</span><span>○ ujung minus</span><span>Garis: urutan modul dalam string</span></p></>}
-        <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">Voc pada {num(s.tMinC)} °C, Vmp pada sel {num(s.tMaxCellC)} °C</span>}>
-          <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
+        <Section title={`${row.label}, ${row.mppt.length} MPPT terpakai`} end={<span className="s2-unit">{s.optimiser ? "Menurut datasheet optimiser" : `Voc pada ${num(s.tMinC)} °C, Vmp pada sel ${num(s.tMaxCellC)} °C`}</span>}>
+          {s.optimiser ? <OptimiserLimits data={data} row={row} /> : <Table label={`MPPT ${row.label}`} rows={row.mppt} rowKey={(r) => String(r.mppt)} empty="Tidak ada string di inverter ini."
             cols={[
               { head: "MPPT", cell: (r) => `MPPT ${r.mppt}` },
               { head: "String", right: true, cell: (r) => num(r.strings) },
@@ -211,7 +211,7 @@ export function StringScreen({ data, go }: Props) {
               { head: "Vmp min", right: true, cell: (r) => `${num(r.shortest * s.vmpHotPerMod, 1)} V` },
               { head: "Imp", right: true, cell: (r) => `${num(r.impA, 1)} A` },
               { head: "Input", cell: (r) => <CheckMark v={r.check} /> },
-            ]} />
+            ]} />}
           <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
         <JoinPanel data={data} row={row} rows={rows} />

@@ -24,7 +24,7 @@ export default function MicroReport({ data, plan }: { data: StudioData; plan: Pl
     <>
       <h1>{project.name}</h1><p className="sub">Laporan desain PLTS {d.ground ? "di atas tanah" : "atap"} dengan mikroinverter</p>
       <p className="open">{NO_ENERGY}</p>
-      <h2>Sistem</h2><Grid head={["Hal", "Nilai"]} rows={[["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", v(m.acKw, 1, "kW")], ["Modul", num(d.modules)], ["Mikroinverter", `${num(m.units.length)} unit${m.model ? `, ${m.model}` : ""}`], ["Cabang AC", num(m.branches.length)], ["Panel AC", m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa" : "1 fasa"], ["Status", `${meta.status}${meta.rev ? `, revisi ${meta.rev}` : ""}`]]} />
+      <h2>Sistem</h2><Grid head={["Hal", "Nilai"]} rows={[["Kapasitas DC", `${num(d.dcKwp, 1)} kWp`], ["Kapasitas AC", v(m.acKw, 1, "kW")], ["Modul", num(d.modules)], ["Mikroinverter", `${num(m.units.length)} unit${m.model ? `, ${m.model}` : ""}`], ["Cabang AC", `${num(m.branches.length)}, paling banyak ${num(m.size)} unit`], ["Kabel ACDB ke LVMDP", m.service ? `${m.service.runs > 1 ? `${m.service.runs} × ` : ""}${m.service.cable.label}, ${num(m.service.lengthM, 1)} m` : "perlu data"], ["Panel AC", m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa" : "1 fasa"], ["Status", `${meta.status}${meta.rev ? `, revisi ${meta.rev}` : ""}`]]} />
       <h2>Pemeriksaan</h2><Grid head={["Hal", "Hasil", "Keterangan"]} rows={m.checks.map((c) => [c.label, c.status === "pass" ? "Lolos" : c.status === "fail" ? "Tidak lolos" : "Perlu dicek", c.detail])} />
       {data.warnings.length > 0 && <><h2>Belum final</h2><ul>{data.warnings.map((w) => <li key={w.id}><b>{w.title}</b> {w.body}</li>)}</ul></>}
     </>,
