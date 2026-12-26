@@ -1,6 +1,7 @@
 // The mounting drawings beyond the rail plan: setting out, wind zones, roof and frame sections, then the details.
 import { buildingOf, parapetMm } from "../roof/building";
 import { extraSheets } from "../roof/sheets";
+import { elevationSheet } from "../roof/elevation";
 import { banner } from "../roof/banner";
 import { roofTables, tableWarnings, tiltedOnFlat, type RoofTable } from "../roof/tables";
 import type { SavedLayout } from "../../engine/layoutStore";
@@ -29,9 +30,9 @@ function blockPanels(d: StudioDesign, plan: Plan, block: number) {
 }
 
 /** Where to put a screw on the roof: every rail from the roof edge, every support from the start of its rail. */
-function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft | null {
+function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: number): Draft[] {
   const panels = blockPanels(d, plan, block), { rails } = railLayout(runsOf(d.ground, panels), inputs);
-  if (!rails.length) return null;
+  if (!rails.length) return [];
   const b = plan.blocks[block], frame: RoofFrame | undefined = rails[0].roof, turn = upright(frame?.up ?? { x: 0, y: -1 });
   const mods = panels.map((q) => { const l = levelled(q), u = turn({ x: l.x, y: l.y }), v = turn({ x: l.x + l.w, y: l.y + l.h }); return { x: Math.min(u.x, v.x), y: Math.min(u.y, v.y), w: Math.abs(v.x - u.x), h: Math.abs(v.y - u.y) }; });
   const roof = frame?.plan.length ? frame.plan.map((q) => turn(toReal(frame, q))) : null;
@@ -58,7 +59,6 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     const prev = n ? Math.abs(across(l) - across(ordered[n - 1])) / scale : 9;
     if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), l.r.name!, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
   });
-  const names = ordered.map((l, n) => `R${n + 1} ${Math.round(across(l))}`);
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
   const at = [0, ...new Set(ordered.map((l) => Math.round(across(l))))], some = at.length > 9 ? at.slice(0, 7) : at, rest = new Set(some.slice(2).map((v, i) => v - some[i + 1]));
   const P = (v: number) => (flat ? p.Y(y1 - v) : p.X(x0 + v)), left = p.X(all.x), bottom = p.Y(all.y + all.h);
@@ -100,11 +100,23 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     ...(rows.length > shown.length ? [`${rows.length - shown.length} jenis rel lain tidak muat di tabel, dudukannya belum tercetak.`] : []),
     ...(purlins.length ? ["Garis putus-putus adalah gording atap."] : []),
     ...takeoffOf(d.ground, panels, inputs).issues.map((x) => x.text),
-    ...(names.length <= 60 ? [`Jarak tiap rel: ${names.join(", ")}.`] : [`${names.length} rel. Jarak tiap rel dibaca dari DXF lembar ini.`]),
+    `Jarak tiap rel ada di tabel lembar PV-003-${b.name}-2.`,
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
   p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
-  return { ...sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak") };
+  return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"),
+    ...railTables(b.name, ordered.map((l) => [l.r.name!, num(Math.round(across(l))), num(Math.round(Math.min(along(l, l.r.s0), along(l, l.r.s1)))), num(Math.round(l.r.s1 - l.r.s0))]), flat, !!roof)];
+}
+
+/** Every rail with its distances, four lists beside each other. */
+function railTables(block: string, rows: string[][], flat: boolean, roof: boolean): Draft[] {
+  const per = 48, lists = 4, out: Draft[] = [], head = ["Rel", flat ? (roof ? "Dari tepi bawah" : "Dari sisi bawah") : roof ? "Dari tepi kiri" : "Dari sisi kiri", "Awal rel", "Panjang"];
+  for (let from = 0, page = 2; from < rows.length; from += per * lists, page++) {
+    const p = new Pen();
+    for (let k = 0; k < lists && from + k * per < rows.length; k++) table(p, 24 + k * 96, 14, 92, { title: k ? "" : `Jarak rel blok ${block}, mm`, widths: [0.16, 0.34, 0.26, 0.24], head, rows: rows.slice(from + k * per, from + (k + 1) * per) });
+    out.push(sheet(`setout-${block}-${page}`, `PV-003-${block}-${page}`, `Jarak rel blok ${block}`, p, [], "Tabel"));
+  }
+  return out;
 }
 
 /** Edge and corner strips hatched on the roofs, with what each zone holds. */
@@ -253,9 +265,10 @@ function tiltFrame(d: StudioDesign, layout: SavedLayout | null): Draft | null {
 
 export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan: Plan): Draft[] {
   const inputs = mountingInputs(layout), n = Math.min(plan.blocks.length, MAX_BLOCK_SHEETS);
-  const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
-  if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
+  const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).flat();
+  const last = setouts.filter((x) => x.type !== "Tabel").at(-1);
+  if (plan.blocks.length > n && last) last.pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), ...inverterSheets(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan), elevationSheet(d, layout)];
   return out.filter((x): x is Draft => !!x);
 }

@@ -25,6 +25,23 @@ export function onEdge(layout: SavedLayout | null, at: { x: number; y: number })
   });
   return best;
 }
-/** One ladder per click; the pin moves like the others on the drawings screen. */
+/** Two ladders closer than this stand in each other. */
+const APART_MM = 1000;
+export const ladderNear = (l: SavedLayout | null | undefined, at: { x: number; y: number }): boolean => {
+  const q = onEdge((l ?? null) as SavedLayout | null, at), apart = Math.max(APART_MM, ladderOf(l).widthMm ?? 0);
+  return laddersOf(l).some((p) => Math.hypot(p.x - q.x, p.y - q.y) < apart);
+};
+/** One ladder per click, never on top of another; the pin moves like the others on the drawings screen. */
 export const putLadder = <T extends Record<string, any>>(doc: T, at: { x: number; y: number }, id: string): T =>
-  ({ ...doc, sitePins: { ...doc.sitePins, [id]: { kind: "ladder", ...onEdge(doc as any, at) } } });
+  (ladderNear(doc as any, at) ? doc : { ...doc, sitePins: { ...doc.sitePins, [id]: { kind: "ladder", ...onEdge(doc as any, at) } } });
+
+/** The middle of every roof edge, named as it lies on the screen. */
+export function ladderSpots(layout: SavedLayout | null): Array<{ label: string; x: number; y: number }> {
+  return ((layout?.segments ?? []) as any[]).filter((s) => s.visible !== false && s.polygon?.length > 2).flatMap((s) => {
+    const c = s.polygon.reduce((a: any, p: any) => ({ x: a.x + p.x / s.polygon.length, y: a.y + p.y / s.polygon.length }), { x: 0, y: 0 });
+    return s.polygon.map((a: any, i: number) => {
+      const b = s.polygon[(i + 1) % s.polygon.length], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, side = Math.abs(x - c.x) > Math.abs(y - c.y) ? (x < c.x ? "kiri" : "kanan") : y < c.y ? "atas" : "bawah";
+      return { label: `${s.name ?? "Atap"}, sisi ${side}, ${(Math.hypot(b.x - a.x, b.y - a.y) / 1000).toFixed(1).replace(".", ",")} m`, x, y };
+    });
+  });
+}

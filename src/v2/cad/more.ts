@@ -55,7 +55,8 @@ function siteSheet({ design: d, plan, project, turn }: MoreInput): MoreSheet {
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
   for (const o of outlines) p.mLine("SEGMEN", o, true);
   plan.blocks.forEach((b) => p.text(p.X(b.x + b.w / 2), p.Y(b.y + b.h / 2) + 1.2, `Array ${b.name}`, { h: 3, a: "m", b: true, clear: true }));
-  const used: Array<{ x: number; y: number }> = [];
+  for (const q of [...plan.inverters, ...plan.panels]) { p.box("INVERTER", p.X(q.x) - 1.2, p.Y(q.y) - 0.8, 2.4, 1.6, "#fff"); p.text(p.X(q.x) + 2, p.Y(q.y) + 0.8, q.label, { h: 2, clear: true }); }
+  const used: Array<{ x: number; y: number }> = [...plan.inverters, ...plan.panels].map((q) => ({ x: p.X(q.x), y: p.Y(q.y) }));
   for (const q of plan.pins) {
     const x = p.X(q.x); let y = p.Y(q.y);
     p.circle("INVERTER", x, y, 1.4, "#fff");
@@ -64,10 +65,13 @@ function siteSheet({ design: d, plan, project, turn }: MoreInput): MoreSheet {
     p.text(x + 2.4, y + 0.8, q.note ? `${q.tag} ${q.note}` : q.tag, { h: 2.2, b: true, clear: true, w: 45 });
   }
   panes(p, TITLE.y); scaleBar(p, FRAME.x0 + 6, TITLE.y - 4, view.scale); north(p, FRAME.x1 - 13, 27, turn);
-  let y = legend(p, 40, [...(plan.site ? [{ l: "BATAS_AREA" as const, t: "Batas lokasi" }] : []), { l: "SEGMEN", t: "Tepi atap atau area array" }, { l: "PV_MODUL", as: "box", t: "Modul surya" }, ...(plan.pins.length ? [{ l: "INVERTER" as const, as: "ring" as const, t: "Titik yang ditandai, lihat daftar" }] : [])]);
+  let y = legend(p, 40, [...(plan.site ? [{ l: "BATAS_AREA" as const, t: "Batas lokasi" }] : []), { l: "SEGMEN", t: "Tepi atap atau area array" }, { l: "PV_MODUL", as: "box", t: "Modul surya" }, ...(plan.inverters.length + plan.panels.length ? [{ l: "INVERTER" as const, as: "box" as const, t: "Inverter dan panel" }] : []), ...(plan.pins.length ? [{ l: "INVERTER" as const, as: "ring" as const, t: "Titik yang ditandai, lihat daftar" }] : [])]);
   if (plan.pins.length) y = table(p, STRIP_X, y, 102, { title: "Titik di lokasi", widths: [0.2, 0.8], head: ["Tanda", "Keterangan"], rows: plan.pins.slice(0, 18).map((q) => [q.tag, q.note ? `${PIN_KINDS[q.kind].label}, ${q.note}` : PIN_KINDS[q.kind].label]) }) + 5;
   notes(p, y, "Lokasi", [project?.name ?? "Nama proyek belum diisi", ...(d.address ? [d.address] : []), ...(d.coords ? [`Koordinat ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : ["Koordinat belum diisi."])]);
-  const missing: Gap[] = [...(d.coords ? [] : [{ text: "Lokasi proyek", to: "location" as const }]), ...(plan.pins.some((q) => q.kind === "access") ? [] : [{ text: "Letak akses naik ke atap", to: "cad" as const }]), ...(plan.site || outlines.length ? [] : [{ text: "Garis tepi atap atau batas lokasi", to: "layout" as const }])];
+  const missing: Gap[] = [...(d.coords ? [] : [{ text: "Lokasi proyek", to: "location" as const }]), ...(plan.pins.some((q) => q.kind === "access") ? [] : [{ text: "Letak akses naik ke atap", to: "cad" as const }]), ...(plan.site || outlines.length ? [] : [{ text: "Garis tepi atap atau batas lokasi", to: "layout" as const }]),
+    // Streets and equipment are only on the plan once somebody marked them.
+    ...(plan.pins.some((q) => q.kind === "road") ? [] : [{ text: "Jalan di sekitar lokasi (tandai dengan tanda Jalan)", to: "cad" as const }]),
+    ...(plan.inverters.length || plan.pins.some((q) => q.kind === "lvmdp") ? [] : [{ text: "Letak inverter dan panel", to: "cad" as const }])];
   return { id: "site", no: "GN-003", title: "Denah lokasi dan denah kunci", type: "Denah", scale: view.scale, missing, pen: p };
 }
 

@@ -7,6 +7,7 @@ const rangeOf = (s: number | number[]): [number, number] | undefined => (Array.i
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { groundTables, postPoints, runsOf } from "./ground";
+import { eavesOf, type Eave } from "./roof/eaves";
 import { mountingInputs, pointOn, railLayout, purlinLines, toPlan } from "./mounting";
 import { onRoof } from "../pv/slope";
 import { offModules } from "./roof/omit";
@@ -32,6 +33,7 @@ export interface Plan {
   /** Where one bar of rail ends and the next begins. */
   splices: Array<{ x: number; y: number; along: number }>;
   /** Where the clamps sit on the rails. */
+  eaves: Eave[];
   /** Roof purlins from "Data lapangan", cut to the roof edge. */
   purlins: Line[];
   mids: Array<{ x: number; y: number; along: number }>;
@@ -115,7 +117,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
   const purlins = d.ground ? [] : [...new Set(inputs.roofs?.values() ?? [])].flatMap((f) => purlinLines(f).map(([a, b]) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
-  return { off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { eaves: eavesOf(layout), off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {

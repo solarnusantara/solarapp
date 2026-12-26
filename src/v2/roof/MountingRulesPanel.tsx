@@ -27,6 +27,7 @@ export default function MountingRulesPanel({ data }: { data: StudioData }) {
     <>
       {fold("Rel: ujung, kantilever, sambungan muai", "rail")}
       {fold("Clamp: zona dan torsi", "clamp")}
+      {fold("Dudukan atap dan kedap air", "attach")}
       {!ground && <Fold title="Gording per atap" state={site.purlinPitchMm || Object.values(own).some((o) => o.pitchMm) ? "diisi" : "belum ada"}>
         <SiteFields data={data} fields={PURLIN_FIELDS} />
         {roofs.length > 1 && roofs.map((s, k) => { const o = own[s.id] ?? {}; return (

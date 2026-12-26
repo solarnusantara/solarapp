@@ -34,7 +34,7 @@ import { canShade, moduleLoss } from "./v2/roof/shade";
 import Heights from "./v2/roof/Heights";
 import RoofExtras from "./v2/roof/RoofExtras";
 import { useRoofChecks } from "./v2/roof/useRoofChecks";
-import { laddersOf, putLadder } from "./v2/roof/ladder";
+import { ladderNear, laddersOf, putLadder } from "./v2/roof/ladder";
 import RoofMarks from "./v2/roof/RoofMarks";
 import VariantTabs from "./v2/roof/VariantTabs";
 import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
@@ -1736,7 +1736,7 @@ export default function PVLayout({
       if (settings.system !== "Ground-mounted") items.push(["Sejajarkan modul ke sisi atap", () => alignBest(seg)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
-      if (session) items.push(["Taruh tangga di sini", () => void session.patch((d) => putLadder(d, t.at, `ladder-${Date.now()}`))]);
+      if (session) items.push([ladderNear(sharedDoc as any, t.at) ? "Sudah ada tangga di sini" : "Taruh tangga di sini", () => void session.patch((d) => putLadder(d, t.at, `ladder-${Date.now()}`))]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
       items.push(null, ["Hapus segmen", () => handleDeleteSegment(seg.id)]);
     }

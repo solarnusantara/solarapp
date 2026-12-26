@@ -58,7 +58,7 @@ describe("gaps on the sheets", () => {
       equipment: Object.fromEntries(["sync-pv", "sync-inv-1", "sync-dc-cable", "sync-mc4", "sync-ac-cable", "sync-mccb", "sync-incomer", "sync-spd-ac", "sync-dc-isolator", "sync-dc-spd", "sync-acdb", "sync-gland", "sync-conduit", "sync-signs"].map((id) => [id, { brand: "A", origin: "B", year: "2026" }])) };
     let l = doc({ ...full, trayFillPct: 40, trayWmm: 200, trayHmm: 50, traySpanM: 1.5, trayLenM: 3, trayRunM: 20, traySource: "Katalog", earthMm2: 16 }, more); l = { ...withPins(l, proposePins(deriveDesign(l, null))!) };
     l.roofLines = [{ id: "t", kind: "tray", points: [{ x: 4000, y: 4000 }, { x: 62000, y: 4000 }] }];
-    l.sitePins = Object.fromEntries((["lvmdp", "meter", "access", "electrode"] as const).map((kind, i) => [kind, { kind, x: 64000 + i * 1000, y: 22000 }])); l.electricalConfig = { ...l.electricalConfig, inverterId: deriveDesign(l, null).solution!.inverter.id, inverterCount: deriveDesign(l, null).solution!.inverterCount };
+    l.sitePins = Object.fromEntries((["lvmdp", "meter", "access", "electrode", "road"] as const).map((kind, i) => [kind, { kind, x: 64000 + i * 1000, y: 22000 }])); l.electricalConfig = { ...l.electricalConfig, inverterId: deriveDesign(l, null).solution!.inverter.id, inverterCount: deriveDesign(l, null).solution!.inverterCount };
     const left = setOf(l).sheets.flatMap((s) => s.missing.map((m) => `${s.no}: ${m.text}`)).filter((t) => !/Lokasi proyek|Tipe modul|tipe modul|DOC-002/.test(t));
     expect(left).toEqual([]);
   });

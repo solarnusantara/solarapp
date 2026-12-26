@@ -5,7 +5,8 @@ import { TextField } from "../SurveyScreen";
 import { Fold, Row } from "../ui";
 import { num } from "../format";
 import { ZONE_LABEL, ballastPlan, type Zone } from "./ballast";
-import { LADDER_TYPES, climbM, ladderOf, laddersOf, putLadder } from "./ladder";
+import { LADDER_TYPES, climbM, ladderNear, ladderOf, ladderSpots, laddersOf, putLadder } from "./ladder";
+import { useState } from "react";
 import { findings, rulesOf, type Rules } from "./rules";
 import { zoneInputs } from "../roofZones.data";
 
@@ -15,7 +16,8 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
   const r = rulesOf(layout), found = findings(layout, supports), z = zoneInputs(layout), b = layout?.settings?.ballast, plan = ground ? null : ballastPlan(layout, supports), l = ladderOf(layout), ladders = laddersOf(layout);
   const rule = (key: Exclude<keyof Rules, "source">, label: string, unit: string, max: number) =>
     <NumberField label={label} unit={unit} digits={2} min={0.01} max={max} value={r[key] ?? NaN} onCommit={(v) => put("rules", { [key]: v })} onClear={() => put("rules", { [key]: undefined })} />;
-  const climb = climbM(layout);
+  const climb = climbM(layout), spots = ladderSpots(layout);
+  const [spot, setSpot] = useState(0), here = spots[spot] ?? spots[0];
   return (
     <>
       <Fold title="Periksa jalur dan tepi" alert={found.length > 0} state={found.length ? `${found.length} dilanggar` : Object.keys(r).some((k) => k !== "source") ? "Sesuai" : "Belum diisi"}>
@@ -52,8 +54,12 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
           <NumberField label="Jarak anak tangga" unit="mm" min={100} max={500} value={l.rungMm ?? NaN} onCommit={(v) => put("ladder", { rungMm: v })} onClear={() => put("ladder", { rungMm: undefined })} />
           <NumberField label="Di atas atap" unit="mm" min={100} max={2000} value={l.topMm ?? NaN} onCommit={(v) => put("ladder", { topMm: v })} onClear={() => put("ladder", { topMm: undefined })} />
         </div>
+        {here && <>
+          <label className="s2-field">Tempat tangga<select className="s2-input" value={spot} onChange={(e) => setSpot(Number(e.target.value))}>{spots.map((s, i) => <option key={i} value={i}>{s.label}</option>)}</select></label>
+          <button type="button" className="s2-btn is-wide" disabled={ladderNear(layout, here)} onClick={() => void session?.patch((d) => putLadder(d, here, `ladder-${Date.now()}`))}>{ladderNear(layout, here) ? "Sudah ada tangga di situ" : "Taruh tangga di tengah sisi ini"}</button>
+        </>}
         <Row label="Tangga di denah" value={num(ladders.length)} />
-        <p className="s2-note">Klik kanan di dekat tepi atap, lalu Taruh tangga di sini. Geser atau hapus di Gambar, bagian titik di denah.</p>
+        <p className="s2-note">Bisa juga klik kanan di dekat tepi atap, lalu Taruh tangga di sini. Geser atau hapus di Gambar, bagian titik di denah.</p>
         {ladders.length > 0 && <button type="button" className="s2-link" onClick={() => void session?.patch((d) => { const sitePins = { ...d.sitePins }; delete sitePins[ladders[ladders.length - 1].id]; return { ...d, sitePins }; })}>Hapus tangga terakhir</button>}
       </Fold>
     </>

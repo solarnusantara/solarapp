@@ -38,6 +38,11 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     if (k.path) p.mBox("JALUR_JALAN", k); else obstacleShape(p, "PENGHALANG", k);
     if (!k.path && !k.shape) { p.mLine("PENGHALANG", [{ x: k.x, y: k.y }, { x: k.x + k.w, y: k.y + k.h }]); p.mLine("PENGHALANG", [{ x: k.x + k.w, y: k.y }, { x: k.x, y: k.y + k.h }]); }
   }
+  if (kind === "layout" && plan.only === undefined) for (const e of plan.eaves ?? []) {
+    const a = p.at(e.a), b = p.at(e.b);
+    p.mLine("BATAS_AREA", [e.a, e.b]);
+    p.text((a.x + b.x) / 2, (a.y + b.y) / 2 - 1, e.label, { h: 2.2, a: "m", b: true, clear: true, rot: Math.abs(b.y - a.y) > Math.abs(b.x - a.x) ? -90 : undefined });
+  }
   if (kind === "layout") keepoutNames(p, plan, o.north);
   // The tray belongs to the cables, the rest to the layout; a sheet of one block has room for neither.
   if (plan.only === undefined) for (const l of plan.kit) if (kind === "layout" || (kind === "cable" && l.kind === "tray")) { p.mLine(KIT_LAYER[l.kind], l.points); if (l.kind !== "tray") for (const q of l.points) p.circle(KIT_LAYER[l.kind], p.X(q.x), p.Y(q.y), 0.6, "#fff"); }
@@ -52,6 +57,10 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "string" && o.strings) drawStrings(p, plan, o.strings);
   // Block letters keep their place, equipment looks for room around them. A cable carries the number of its inverter, so a full plan leaves its label out.
   const crowded = plan.cables.length > MANY_CABLES, taken: Room[] = kind === "string" ? [] : plan.blocks.map((b) => ({ x: p.X(b.x + b.w / 2) - 3.8, y: p.Y(b.y + b.h / 2) - 3.8, w: 7.6, h: 7.6 }));
+  // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
+  const same = plan.blocks.every((b) => b.tilt === plan.blocks[0]?.tilt && b.azimuth === plan.blocks[0]?.azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
+  const angled = (b: Block) => (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24);
+  if (kind !== "string") for (const b of plan.blocks) if (angled(b) && b.tilt && b.azimuth !== null) { const at = angleAt(p, b, o.north); taken.push({ x: at.x - 3.5, y: at.y - 1.8, w: 7, h: 3.6 }); }
   // And the number on the height dimension keeps its place.
   { const e = extent(plan, kind); taken.push({ x: p.X(e.x + e.w) + 3, y: p.Y(plan.box.y + plan.box.h / 2) - 7, w: 6, h: 14 }); }
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
@@ -66,11 +75,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
     taken.push({ ...spot, w, h: 2.6 });
     p.text(spot.x, spot.y + 2.4, t, { h: 2.2, clear: true });
   }
-  if (kind !== "string") {
-    // One roof with one slope needs one arrow, on its largest block. Blocks too small for an arrow have theirs in the table.
-    const same = plan.blocks.every((b) => b.tilt === plan.blocks[0].tilt && b.azimuth === plan.blocks[0].azimuth), big = plan.blocks.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), plan.blocks[0]);
-    for (const b of plan.blocks) blockSign(p, b, o.north, (kind === "layout" || kind === "mounting" || !!o.plain) && (same && plan.blocks.length > 4 ? b === big && Math.max(b.w, b.h) / p.view.scale > 16 : plan.blocks.length <= 8 || Math.max(b.w, b.h) / p.view.scale > 24));
-  }
+  if (kind !== "string") for (const b of plan.blocks) blockSign(p, b, o.north, angled(b));
   // Edges of roof and array in one chain, so the free border can be read as well as the size.
   const v = extent(plan, kind), top = p.Y(v.y), left = p.X(v.x), bottom = p.Y(v.y + v.h), right = p.X(v.x + v.w), all = plan.box, straight = plan.blocks.filter((b) => !b.turned && b.outline.length > 2);
   if (kind === "layout" && !o.plain && straight.length === plan.blocks.length) {
@@ -117,15 +122,22 @@ function equipment(p: Pen, list: Array<{ x: number; y: number; label: string }>,
   }
 }
 
+const ringOf = (p: Pen, b: Block) => Math.min(3.4, Math.max(2, Math.min(b.w, b.h) / p.view.scale / 2));
+/** Where the angle of a block is written: just past the head of its arrow. */
+function angleAt(p: Pen, b: Block, north: number) {
+  const a = (((b.azimuth ?? 0) + north) * Math.PI) / 180, d = ringOf(p, b) + 15.6;
+  return { x: p.X(b.x + b.w / 2) + Math.sin(a) * d, y: p.Y(b.y + b.h / 2) - Math.cos(a) * d };
+}
+
 /** Block letter in a ring, with an arrow down the slope and its angle. */
 function blockSign(p: Pen, b: Block, north: number, slope: boolean) {
-  const x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2), r = Math.min(3.4, Math.max(2, Math.min(b.w, b.h) / p.view.scale / 2));
+  const x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2), r = ringOf(p, b);
   if (slope && b.tilt && b.azimuth !== null) {
     const a = ((b.azimuth + north) * Math.PI) / 180, ux = Math.sin(a), uy = -Math.cos(a), at = (d: number, s: number): [number, number] => [x + ux * d - uy * s, y + uy * d + ux * s], end = r + 13;
     p.line("PV_BLOK", at(r, 0), at(end, 0));
     p.line("PV_BLOK", at(end - 2.5, 0.9), at(end, 0), at(end - 2.5, -0.9));
-    const t = `${num(b.tilt, b.tilt % 1 ? 1 : 0)}°`, [tx, ty] = at(end + 2.6, 0);
-    p.text(tx, ty + 1, t, { h: 2.2, a: "m", b: true, clear: true });
+    const t = `${num(b.tilt, b.tilt % 1 ? 1 : 0)}°`, spot = angleAt(p, b, north);
+    p.text(spot.x, spot.y + 1, t, { h: 2.2, a: "m", b: true, clear: true });
   }
   p.circle("PV_BLOK", x, y, r, "#fff");
   p.text(x, y + r * 0.37, b.name, { h: r * 0.74, a: "m", b: true });
