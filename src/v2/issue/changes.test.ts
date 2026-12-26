@@ -3,6 +3,9 @@ import { changesOf, type Frozen } from "../asBuilt";
 import { table } from "../cad/frame";
 import { PAPER_VIEW, Pen, type Ent } from "../cad/pen";
 import { overlay } from "./sheets";
+import type { DrawingSet } from "../cad/set";
+import { blockersOf, studyOf } from "./gate";
+import { neededFor } from "./MissingList";
 import { diffTables } from "./tableDiff";
 import { changedBoxes } from "./marks";
 
@@ -46,3 +49,16 @@ describe("banding lembar tabel", () => {
   });
 });
 const shown = { id: "bq", no: "BQ-001", title: "BOQ", view: PAPER_VIEW };
+
+describe("syarat terbit", () => {
+  const set = { sheets: [{ id: "sld", no: "EL-001", missing: [{ text: "Data LVMDP" }] }, { id: "basis", no: "GN-002", missing: [{ text: "Dampak harmonisa" }, { text: "Data LVMDP" }] }], blocked: [] } as unknown as DrawingSet;
+  it("kajian PLN tidak menahan konstruksi kecuali proyek bilang termasuk lingkup", () => {
+    const b = blockersOf(set, [], []);
+    expect(b.gaps.map((g) => g.text)).toEqual(["Data LVMDP"]);
+    expect(b.later.map((g) => g.text)).toEqual(["Dampak harmonisa"]);
+    expect(neededFor(b.gaps[0])).toBe("lembar EL-001 dan permohonan ke PLN");
+    expect(blockersOf(set, [], [], true).gaps).toHaveLength(2);
+    expect(studyOf({ settings: { studyInScope: true } })).toBe(true);
+    expect(studyOf({})).toBe(false);
+  });
+});
