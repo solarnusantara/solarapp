@@ -48,6 +48,8 @@ export function lineCorners(paths: Array<{ pts: Array<[number, number]> }>, at: 
 }
 
 /** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
+/** CAD object names the drafter knows by another word. */
+const KIND: Record<string, string> = { WIPEOUT: "penutup (wipeout)", POINT: "titik", ATTDEF: "isian simbol (ATTDEF)" };
 function paintDxf(text: string, refs?: Map<string, string>): { absent?: string[]; geom: Geom; org?: [number, number, number]; c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
   const d = parseDxf(text, refs), c = document.createElement("canvas"), g = c.getContext("2d")!;
   const pad = Math.max(d.box.w, d.box.h) * 0.01, w = d.box.w + 2 * pad, h = d.box.h + 2 * pad, k = LONG_SIDE_PX / Math.max(w, h);
@@ -66,7 +68,7 @@ function paintDxf(text: string, refs?: Map<string, string>): { absent?: string[]
     g.save(); g.translate((t.x - d.box.x + pad) * k, (d.box.y + d.box.h + pad - t.y) * k); g.rotate(-t.rot * Math.PI / 180);
     g.font = `${px}px "DM Sans",Arial,sans-serif`; g.textAlign = t.ax === 0.5 ? "center" : t.ax ? "right" : "left"; g.fillText(t.t, 0, t.ay * t.h * k); g.restore();
   }
-  const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
+  const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${KIND[t] ?? t}`).join(", ");
   return {
     c, pages: 1, absent: d.absent.length ? d.absent : undefined, geom: fromDxf(d), org: size.mm ? originMm(d) : undefined, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
     note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek tidak ditampilkan: ${left}.`, d.absent.length && `Merujuk berkas lain yang belum ikut: ${d.absent.slice(0, 5).join(", ")}${d.absent.length > 5 ? ` dan ${d.absent.length - 5} lagi` : ""}. Tekan "Pilih berkasnya" di daftar gambar acuan.`].filter(Boolean).join(" ") || undefined,
