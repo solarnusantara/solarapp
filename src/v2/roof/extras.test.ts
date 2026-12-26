@@ -29,6 +29,7 @@ describe("ballast", () => {
     expect(lines(ballasted).find((l) => l.id === "sync-ballast")!.quantity).toBe(sum);
     expect(lines(ballasted).find((l) => l.id === "sync-pad")!.quantity).toBe(plan.bases.length);
     expect(text(ballasted, "PV-008")).toContain(`${sum.toLocaleString("id-ID")} blok`);
+    expect(text(ballasted, "PV-008")).toContain("POTONGAN SATU ALAS PEMBERAT");
   });
   it("asks instead of guessing when a zone has no number, and is absent from old projects", () => {
     const half = doc({ roofZones: { edgeM: 1.5 }, ballast: { per: { interior: 2 } } });
@@ -96,5 +97,13 @@ describe("frame and footing sheet", () => {
     const l = doc({ members: { column: "CNP 100", footingL: 500, footingW: 500, footingD: 700 }, roofZones: { engineer: "Ir. Contoh" } });
     const t = text(l, "PV-010")!;
     for (const x of ["CNP 100", "panjang 500", "dalam 700", "Ir. Contoh"]) expect(t).toContain(x);
+  });
+});
+
+describe("equipment fence", () => {
+  it("is drawn on the plan and billed by the length of the drawing", () => {
+    const l = doc({}, { roofLines: { f: { kind: "fence", points: [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 2000 }] } } });
+    expect(setOf(l).sheets.find((s) => s.no === "PV-001")!.ents.some((e) => e.l === "PAGAR")).toBe(true);
+    expect(lines(l).find((x) => x.id === "sync-kit-fence")).toMatchObject({ quantity: 6, unit: "m" });
   });
 });

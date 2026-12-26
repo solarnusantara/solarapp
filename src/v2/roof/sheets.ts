@@ -14,7 +14,8 @@ import { FOOTING, MEMBERS, engineerOf, membersOf } from "./members";
 const AREA = { x: 24, y: 14, w: 272, h: 222 };
 
 function ballastSheet(plan: Plan, b: BallastPlan): Draft {
-  const p = new Pen(), view = plan.view, k = Math.min(AREA.w / view.w, AREA.h / view.h);
+  // With a mat, the plan gives up the bottom of the sheet to the section through one base.
+  const p = new Pen(), view = plan.view, k = Math.min(AREA.w / view.w, (b.pad ? AREA.h - 70 : AREA.h) / view.h);
   const at = (q: { x: number; y: number }) => ({ x: AREA.x + (q.x - view.x) * k, y: AREA.y + (q.y - view.y) * k });
   for (const block of plan.blocks) if (block.outline.length > 2) p.shape("SEGMEN", block.outline.map(at));
   for (const m of plan.modules) p.shape("PV_MODUL", [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y }, { x: m.x + m.w, y: m.y + m.h }, { x: m.x, y: m.y + m.h }].map(at));
@@ -27,6 +28,14 @@ function ballastSheet(plan: Plan, b: BallastPlan): Draft {
     else if (q.zone === "edge") p.box("FONDASI", x - 0.8, y - 0.8, 1.6, 1.6, "#999");
     else p.circle("FONDASI", x, y, 0.7, "#fff");
     if (numbered) p.text(x + 1.1, y - 0.6, q.blocks === null ? "?" : String(q.blocks), { h: 1.6, l: "FONDASI" });
+  }
+  if (b.pad) {
+    const det = new Detail(p, { x: 21, y: 170, w: 200, h: 70 }, "Potongan satu alas pemberat", { x: -150, y: -80, w: 800, h: 320 }, [`Alas pelindung membran: ${b.pad}`, "Alas dudukan", "Blok pemberat", "Membran atap"], { dimsBelow: 0 });
+    det.line("SEGMEN", [-150, 0], [650, 0]); det.hatch("concrete", -150, -60, 800, 60);
+    det.rect("FONDASI", 0, 0, 500, 20, "#000"); det.rect("RANGKA", 30, 20, 440, 30, "#fff");
+    for (const x of [60, 270]) det.rect("RANGKA", x, 50, 170, 100, "#eee");
+    det.item(10, 10); det.item(250, 35); det.item(140, 100); det.item(600, -30);
+    det.end();
   }
   const zones = (Object.keys(ZONE_LABEL) as Zone[]).map((z) => ({ z, own: b.bases.filter((q) => q.zone === z) })).filter((x) => x.own.length);
   const missing: Gap[] = [...b.missing.map((text) => ({ text, to: "layout" as const })), ...(b.kg ? [] : [{ text: "Berat satu blok pemberat", to: "layout" as const }])];
