@@ -117,7 +117,7 @@ export function UnderlayPanel({ list, geoms, loading, failed, active, busy, page
         })}
       </ul>}
       {picker}
-      {list.length > 0 && <label className="s2-check"><input type="checkbox" checked={seeThrough} onChange={(e) => onSeeThrough(e.target.checked)} />Modul tembus pandang di sini</label>}
+      {list.length > 0 && <label className="s2-check"><input type="checkbox" checked={seeThrough} onChange={(e) => onSeeThrough(e.target.checked)} />Modul tembus pandang saat menjiplak</label>}
     </div>
   );
 }

@@ -126,3 +126,12 @@ describe("kept source files", () => {
     expect(normalizeOverlay({ ...base, sources: [{ name: "a.dxf", ids: ["../x"] }] })?.sources).toBeUndefined();
   });
 });
+
+describe("text taken from a CAD underlay", () => {
+  it("keeps its real height, so the layout DXF gives it back", () => {
+    const g = fromDxf(parseDxf("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nA\n10\n0\n20\n0\n11\n20000\n21\n10000\n0\nTEXT\n8\nA\n10\n100\n20\n100\n40\n350\n1\nKOLOM\n0\nENDSEC\n0\nEOF"));
+    const u = { o: { id: "draft-d", name: "d", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w: 20400, h: 10400, opacity: 1, visible: true } as Overlay, g };
+    const [t] = Object.values(takeOver(u, ["t0"], []).objects) as Array<{ h: number }>;
+    expect(t.h).toBe(3.5);
+  });
+});

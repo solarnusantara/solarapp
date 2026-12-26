@@ -52,7 +52,7 @@ import { UnderlayCanvas } from "./v2/underlay/UnderlayCanvas";
 import { UnderlayPanel } from "./v2/underlay/UnderlayPanel";
 import { UnderlayTool } from "./v2/underlay/UnderlayTool";
 import { loadSource, saveSource, type Source } from "./v2/underlay/source";
-import { useSeeThrough } from "./v2/underlay/useSeeThrough";
+import { isTracing, useSeeThrough } from "./v2/underlay/useSeeThrough";
 import { alignOverlay, placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
@@ -2908,7 +2908,7 @@ export default function PVLayout({
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
                 {layers.pvModules && segments.map(seg => seg.visible && (
-                  <g key={seg.id} opacity={v2 && seeThrough && activeStep === 1 && overlays.some((o) => o.visible) ? 0.3 : undefined} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
+                  <g key={seg.id} opacity={v2 && seeThrough && isTracing(activeStep, toolMode) && overlays.some((o) => o.visible) ? 0.3 : undefined} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
                     <ModuleLayer panels={livePanels?.id === seg.id ? livePanels.panels : seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
                   </g>
                 ))}
