@@ -12,7 +12,7 @@ import { PIN_KINDS } from "../pins";
 import type { SheetTable } from "../sheets";
 import type { Gap } from "../siteData";
 import { zoneInputs } from "../roofZones.data";
-import { NOT_APPROVAL, PRESETS, fireExtra, fireReport, type FireFinding } from "./fire";
+import { NOT_APPROVAL, fireExtra, fireReport, type FireFinding, RULE_NAME, sourceOf } from "./fire";
 import { strengthClass } from "./mapClass";
 import { rulesOf } from "./rules";
 import { COMBO, ZONE_NAME, percent, strength, type CheckKind } from "./strength";
@@ -64,15 +64,17 @@ function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
 function fireSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
   const r = rulesOf(layout);
   if (!Object.keys(r).some((k) => k !== "waived")) return;
-  const findings = fireReport(layout, d, fireExtra(d, plan)), preset = PRESETS.find((x) => x.id === r.preset);
+  const findings = fireReport(layout, d, fireExtra(d, plan));
+  // Each number with its own source, numbered so one source is written once.
+  const used = (Object.keys(RULE_NAME) as Array<keyof typeof RULE_NAME>).filter((k) => r[k] !== undefined), from = [...new Set(used.map((k) => sourceOf(r, k) ?? "belum ditulis"))];
   const pins = plan.pins.filter((q) => q.kind === "access" || q.kind === "isolator"), access = pins.filter((q) => q.kind === "access");
   const far = pins.filter((q) => q.kind === "isolator").map((q) => (access.length ? `Pemutus ${q.tag ?? ""} ${num(Math.min(...access.map((e) => Math.hypot(e.x - q.x, e.y - q.y))) / 1000, 1)} m dari akses naik.` : "Akses naik belum ditandai.")).slice(0, 6);
   planSheet({
     id: "fire", no: "PV-012", title: "Rencana akses pemadam", kind: "load",
     signs: [...base, { l: "JALUR_JALAN", as: "box", t: "Jalur jalan dan akses" }, { l: "PENGHALANG", as: "cross", t: "Modul dalam temuan" }, { l: "DINDING_API", t: "Dinding api atau sambungan muai" }],
     notes: [
-      `Jarak yang dipakai: ${([["edgeM", "tepi atap"], ["pathM", "lebar jalur"], ["maxArrayM", "panjang blok"], ["maxWidthM", "lebar blok"], ["skylightM", "skylight"], ["hatchM", "akses naik"], ["wallM", "dinding api"], ["reachM", "jangkauan dari jalur"]] as const).filter(([k]) => r[k]).map(([k, t]) => `${t} ${num(r[k]!, 2)} m`).join(", ") || "belum ada"}.`,
-      `Sumber: ${preset ? `${preset.title}, ${preset.edition}` : r.source?.trim() || "belum ditulis"}.`,
+      `Angka yang dipakai: ${used.map((k) => `${RULE_NAME[k]} ${num(r[k]!, 2)} ${k === "parapetSafeMm" ? "mm" : "m"} [${from.indexOf(sourceOf(r, k) ?? "belum ditulis") + 1}]`).join(", ") || "belum ada"}.`,
+      ...from.map((x, i) => `Sumber [${i + 1}]: ${x}.`),
       ...far, ...Object.entries(r.waived ?? {}).map(([id, why]) => `Pengecualian ${layout!.segments?.find((s) => s.id === id)?.name ?? id}: ${why}.`),
       "Nomor pada denah sama dengan daftar temuan di lembar berikutnya.", NOT_APPROVAL,
     ],

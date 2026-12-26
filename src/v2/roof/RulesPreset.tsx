@@ -4,7 +4,9 @@ import { PRESETS, presetRules } from "./fire";
 import { rulesOf } from "./rules";
 
 export default function RulesPreset({ session, layout }: { session: LayoutSession | null | undefined; layout: any }) {
-  const r = rulesOf(layout), p = PRESETS.find((x) => x.id === r.preset);
+  const r = rulesOf(layout);
+  // A set stays named only while every one of its numbers is still in place.
+  const p = PRESETS.find((x) => x.id === r.preset && Object.entries(x.values).every(([k, v]) => r[k as keyof typeof x.values] === v));
   return (
     <>
       <label className="s2-field">Aturan siap pakai

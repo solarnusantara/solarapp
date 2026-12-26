@@ -8,20 +8,20 @@ import { ZONE_LABEL, ballastPlan, type Zone } from "./ballast";
 import { LADDER_TYPES, climbM, ladderNear, ladderOf, ladderSpots, laddersOf, putLadder } from "./ladder";
 import { useState } from "react";
 import RulesPreset from "./RulesPreset";
-import { findings, rulesOf, type RuleNumber } from "./rules";
+import { findings, ruleGaps, rulesOf, type RuleNumber } from "./rules";
 import { zoneInputs } from "../roofZones.data";
 
 interface Props { session: LayoutSession | null; layout: any; ground: boolean; supports: Array<{ x: number; y: number }> }
 export default function RoofExtras({ session, layout, ground, supports }: Props) {
   const put = (key: string, patch: object) => void session?.patch((d) => ({ ...d, settings: { ...d.settings, [key]: { ...d.settings?.[key], ...patch } } }));
-  const r = rulesOf(layout), found = findings(layout, supports), z = zoneInputs(layout), b = layout?.settings?.ballast, plan = ground ? null : ballastPlan(layout, supports), l = ladderOf(layout), ladders = laddersOf(layout);
+  const r = rulesOf(layout), found = findings(layout, supports), gaps = ruleGaps(layout), waived = Object.keys(r.waived ?? {}).length, z = zoneInputs(layout), b = layout?.settings?.ballast, plan = ground ? null : ballastPlan(layout, supports), l = ladderOf(layout), ladders = laddersOf(layout);
   const rule = (key: RuleNumber, label: string, unit: string, max: number) =>
     <NumberField label={label} unit={unit} digits={2} min={0.01} max={max} value={r[key] ?? NaN} onCommit={(v) => put("rules", { [key]: v })} onClear={() => put("rules", { [key]: undefined })} />;
   const climb = climbM(layout), spots = ladderSpots(layout);
   const [spot, setSpot] = useState(0), here = spots[spot] ?? spots[0];
   return (
     <>
-      <Fold title="Periksa jalur dan tepi" alert={found.length > 0} state={found.length ? `${found.length} dilanggar` : Object.keys(r).some((k) => k !== "source") ? "Sesuai" : "Belum diisi"}>
+      <Fold title="Periksa jalur dan tepi" alert={found.length > 0} state={found.length ? `${found.length} dilanggar` : !Object.keys(r).some((k) => k !== "source") ? "Belum diisi" : gaps.length ? "Belum lengkap" : waived ? `${num(waived)} atap dikecualikan` : "Sesuai"}>
         <RulesPreset session={session} layout={layout} />
         <div className="s2-form-2">
           {rule("edgeM", "Modul dari tepi atap", "m", 20)}
@@ -42,7 +42,8 @@ export default function RoofExtras({ session, layout, ground, supports }: Props)
         <p className="s2-note">Isi dari konsultan K3 atau asuransi. Belum ditemukan aturan Indonesia untuk jalur di atap, jadi tidak ada angka bawaan.</p>
         {found.map((f) => <p key={f.code} className="s2-note is-warn" role="status">{f.text}</p>)}
         {(layout?.segments ?? []).filter((s: any) => s.visible !== false && (found.length > 0 || r.waived?.[s.id])).map((s: any) => <TextField key={s.id} label={`Alasan bila ${s.name.split(" (")[0]} sengaja dikecualikan`} value={r.waived?.[s.id] ?? ""} onCommit={(v) => put("rules", { waived: { ...r.waived, [s.id]: v.trim().slice(0, 200) } })} />)}
-        {!found.length && Object.keys(r).some((k) => k !== "source") && <p className="s2-note">Tidak ada yang melanggar angka di atas.</p>}
+        {Object.keys(r).some((k) => k !== "source") && gaps.map((g) => <p key={g} className="s2-note is-warn">{g}</p>)}
+        {!found.length && !gaps.length && <p className="s2-note">Tidak ada yang melanggar angka di atas.</p>}
       </Fold>
       {!ground && <Fold title="Pemberat (atap datar)" state={plan ? (plan.blocks === null ? "Belum lengkap" : `${num(plan.blocks)} blok`) : "Belum diisi"}>
         <div className="s2-form-2">

@@ -20,7 +20,8 @@ export interface Rules {
   /** Parapet from this height counts as protection, mm. */ parapetSafeMm?: number;
   /** Ballast bases and pads stay this far from the edge, for drainage, m. */ padEdgeM?: number;
   source?: string;
-  /** Which ready-made set the numbers came from. */ preset?: string;
+  /** Which ready-made set was chosen last. */ preset?: string;
+  /** Per number, the ready-made set it was copied from. It counts only while the number is still that set's. */ cited?: Partial<Record<RuleNumber, string>>;
   /** Can the roof covering or the insulation under it burn, and who says so. */ combust?: "ya" | "tidak"; combustSource?: string;
   /** Roofs where a person decided against these rules, with the reason. */ waived?: Record<string, string>;
 }
@@ -31,6 +32,7 @@ export const rulesOf = (l: SavedLayout | null | undefined): Rules => {
   for (const k of NUMBERS) if (typeof r[k] === "number" && r[k] > 0) out[k] = r[k];
   for (const k of ["source", "preset", "combustSource"] as const) if (typeof r[k] === "string") out[k] = r[k];
   if (r.combust === "ya" || r.combust === "tidak") out.combust = r.combust;
+  if (r.cited && typeof r.cited === "object") out.cited = r.cited;
   const waived = Object.entries(r.waived ?? {}).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim());
   if (waived.length) out.waived = Object.fromEntries(waived);
   return out;
@@ -54,15 +56,44 @@ const cornersOf = (b: TurnedBox): P[] => {
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => ({ x: x + (u * b.w * c - v * b.h * s) / 2, y: y + (u * b.w * s + v * b.h * c) / 2 }));
 };
 
+/** What the rules leave unchecked. A roof with any of these never reads as in order. */
+export function ruleGaps(layout: SavedLayout | null): string[] {
+  const r = rulesOf(layout), out: string[] = [];
+  if (!r.edgeM) out.push("Jarak dari tepi atap belum diisi.");
+  if (!r.maxArrayM) out.push("Ukuran blok belum diisi.");
+  if (!r.pathM) out.push(r.maxArrayM || r.reachM ? "Ukuran blok dan jangkauan belum diperiksa: isi lebar jalur." : "Lebar jalur belum diisi.");
+  if (!r.skylightM && ((layout?.obstacles ?? []) as any[]).some(isVent)) out.push("Jarak ke skylight dan ventilasi asap belum diisi.");
+  return out;
+}
+export const isVent = (o: any) => o.visible !== false && (o.type === "skylight" || /asap|smoke|vent/i.test(o.label ?? ""));
+
 const visible = (l: SavedLayout | null): any[] => ((l?.segments ?? []) as any[]).filter((s) => s.visible !== false && s.polygon?.length > 2);
 
-/** Edges where the roof really ends: an edge against or inside another segment is a ridge or a join. */
+const JOIN_MM = 100;
+/** Edges where the roof really ends. The stretch of an edge against or inside another segment is a ridge or a join;
+    the rest of that edge stays an edge, however small the neighbour. */
 export function roofEdges(layout: SavedLayout | null): Edge[] {
   const segs = visible(layout);
   return segs.flatMap((seg) => (seg.polygon as P[]).flatMap((a, i) => {
-    const b = seg.polygon[(i + 1) % seg.polygon.length], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const joined = segs.some((o) => o !== seg && (insideOf(mid, o.polygon) || (o.polygon as P[]).some((p, k) => distance(mid, p, o.polygon[(k + 1) % o.polygon.length]) < 100)));
-    return joined ? [] : [{ a, b, seg, i }];
+    const b = seg.polygon[(i + 1) % seg.polygon.length] as P, dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (!len) return [];
+    const at = (t: number) => ({ x: a.x + dx * t, y: a.y + dy * t }), others = segs.filter((o) => o !== seg), cuts = [0, 1];
+    // Where another outline starts or ends along this edge, or crosses it.
+    for (const o of others) (o.polygon as P[]).forEach((p, k) => {
+      const q = o.polygon[(k + 1) % o.polygon.length] as P, t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len);
+      if (distance(p, a, b) < JOIN_MM) cuts.push(t);
+      const cross = dx * (q.y - p.y) - dy * (q.x - p.x);
+      if (cross) { const u = ((p.x - a.x) * (q.y - p.y) - (p.y - a.y) * (q.x - p.x)) / cross, v = ((p.x - a.x) * dy - (p.y - a.y) * dx) / cross; if (v > 0 && v < 1) cuts.push(u); }
+    });
+    const joined = (p: P) => others.some((o) => insideOf(p, o.polygon) || (o.polygon as P[]).some((q, k) => distance(p, q, o.polygon[(k + 1) % o.polygon.length]) < JOIN_MM));
+    const stops = [...new Set(cuts.map((t) => Math.min(1, Math.max(0, t))))].sort((x, y) => x - y), free: Array<[number, number]> = [];
+    for (let k = 0; k + 1 < stops.length; k++) {
+      const [t0, t1] = [stops[k], stops[k + 1]];
+      if (joined(at((t0 + t1) / 2))) continue;
+      const last = free[free.length - 1];
+      if (last && last[1] === t0) last[1] = t1; else free.push([t0, t1]);
+    }
+    return free.filter(([t0, t1]) => (t1 - t0) * len >= JOIN_MM).map(([t0, t1]) => ({ a: at(t0), b: at(t1), seg, i }));
   }));
 }
 export const edgeDistance = (p: P, edges: Edge[]) => edges.reduce((d, e) => Math.min(d, distance(p, e.a, e.b)), Infinity);
@@ -94,7 +125,7 @@ export function clearances(layout: SavedLayout | null): Clear[] {
   if (!layout) return [];
   const r = rulesOf(layout), out: Clear[] = [];
   if (r.edgeM) for (const e of roofEdges(layout)) out.push({ code: "edge", mm: r.edgeM * 1000, line: [e.a, e.b], closed: false, name: "tepi atap" });
-  if (r.skylightM) for (const o of (layout.obstacles ?? []) as any[]) if (o.visible !== false && (o.type === "skylight" || /asap|smoke|vent/i.test(o.label ?? "")))
+  if (r.skylightM) for (const o of (layout.obstacles ?? []) as any[]) if (isVent(o))
     out.push({ code: "skylight", mm: r.skylightM * 1000, line: cornersOf(o), closed: true, name: o.label || "skylight" });
   if (r.hatchM) for (const p of pinsOf(layout)) if (p.kind === "access") out.push({ code: "hatch", mm: r.hatchM * 1000, line: [p, p], closed: false, name: "akses naik" });
   for (const l of roofLinesOf(layout)) if (l.kind === "firewall") out.push({ code: "wall", mm: (r.wallM ?? 0) * 1000, line: l.points, closed: false, name: "dinding api atau sambungan muai" });
