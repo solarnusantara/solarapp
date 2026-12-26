@@ -6,7 +6,7 @@ import { PROJECT_TYPE, dateTime, num } from "./format";
 import { stepInfo, withApproval, type Approval, type StepState } from "./approval";
 import { STEPS, TOP_NAV, nextStep, stepOf, type ModuleId, type StepId } from "./steps";
 import { useAccount } from "./account";
-import { Avatar, Menu } from "./ui";
+import { Avatar, Menu, WarningList } from "./ui";
 import { Finder } from "./Finder";
 import { KeyList } from "./KeyList";
 import { DualButton } from "./Dual";
@@ -150,7 +150,7 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
       <Cell label="Energi P50" value={old + num(e ? e.p50Kwh / 1000 : null, 1)} unit="MWh/thn" />
       <Cell label="Yield" value={old + num(e?.specificYield, e?.source === "engine" ? 1 : 0)} unit="kWh/kWp" />
       <Cell label="PR" value={old + num(e?.prPct, 1)} unit="%" />
-      {warnings.length > 0 && <button type="button" className="s2-foot-cell is-warn" onClick={() => go("energy")}><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</button>}
+      {warnings.length > 0 && <div className="s2-foot-warn"><Menu label={`${warnings.length} perlu data`} button={<><TriangleAlert size={14} aria-hidden="true" />{warnings.length} perlu data</>}><WarningList items={warnings} go={go} /></Menu></div>}
       <div className="s2-foot-end" role="status">
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>
           : energyStatus === "error" ? <><TriangleAlert size={14} aria-hidden="true" />Simulasi gagal<button type="button" className="s2-link" onClick={data.retry}>Coba lagi</button></>

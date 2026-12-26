@@ -22,6 +22,8 @@ import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
 import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
+import WiringPane from "./v2/WiringPane";
+import type { ModuleId } from "./v2/steps";
 import { setPick, usePick } from "./v2/pick";
 import { useDual } from "./v2/Dual";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
@@ -496,7 +498,7 @@ export default function PVLayout({
   projectName = null,
   projectType = null,
   place = null,
-  onNavigateToReport,
+  onNavigateToReport, go,
 }: {
   lang: Lang;
   userId: string;
@@ -506,6 +508,7 @@ export default function PVLayout({
   /** Where the project is, for a layout that has no point of its own yet. */
   place?: { lat: number; lng: number } | null;
   onNavigateToReport?: () => void;
+  go?: (m: ModuleId) => void;
 }) {
   const saved = useMemo(() => loadSaved(userId, projectId), [userId, projectId]);
   useCatalogVersion();
@@ -3259,7 +3262,7 @@ export default function PVLayout({
   );
 
   if (v2) {
-    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
+    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
@@ -3313,7 +3316,8 @@ export default function PVLayout({
           onDeletePicked={deleteSelected}
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
+            onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /> : pane === "kit" ? (
             <>
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}

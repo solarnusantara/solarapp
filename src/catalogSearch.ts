@@ -31,6 +31,7 @@ export function missing(kind: HelioKind, c: Component): string | null {
 }
 
 /** Matches among what the browser already knows; `hits` are the ids the service returned for this query. */
+export const findComponent = (kind: HelioKind, id: string): Component | undefined => storeOf(kind).find((c) => c.id === id);
 export function rank(kind: HelioKind, q: string, hits: ReadonlySet<string>): Component[] {
   const words = q.trim();
   return storeOf(kind)
