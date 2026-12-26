@@ -59,7 +59,7 @@ const beside = (a: Pt, b: Pt): Pt => {
   return { x: r1((a.x + b.x) / 2 + s * nx * 7), y: r1((a.y + b.y) / 2 + s * ny * 7) };
 };
 
-export default function OwnEditor({ data, set, sheet, edits, selected, select, inside, setInside, own }: { own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
+export default function OwnEditor({ colour, data, set, sheet, edits, selected, select, inside, setInside, own }: { colour?: boolean; own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
   const page = PAPERS[sheet.paper ?? "A3"], items = itemsOf(data.layout, sheet.id, page.w), chosen = items.find((i) => i.id === selected) ?? null;
   const [tool, setTool] = useState<Tool>("select"), [drag, setDrag] = useState<Drag | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const svg = useRef<SVGSVGElement>(null), paper = useRef<DOMRect | null>(null), file = useRef<HTMLInputElement>(null);
@@ -147,8 +147,8 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
       <div className="s2-paper gb-stage">
         <svg ref={svg} className={`dw ${tool === "select" ? (inside ? "is-pan" : "") : "is-placing"}`} viewBox={`0 0 ${page.w} ${page.h}`} tabIndex={0} aria-label={`${sheet.no}, ${sheet.title}. Panah memindahkan yang dipilih, Delete menghapus.`}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { paper.current = null; setDrag(null); }} onKeyDown={key} onDoubleClick={(e) => { const i = hit(at(e)); if (i?.t === "view") { select(i.id); setInside(i.id); } }}>
-          <rect width={page.w} height={page.h} fill="#fff" /><Ents ents={still} />
-          {vb && <><clipPath id="gb-pane"><rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} /></clipPath><g clipPath="url(#gb-pane)"><g transform={`translate(${drag!.to.x - drag!.from.x} ${drag!.to.y - drag!.from.y})`}><Ents ents={sliding} /></g></g></>}
+          <rect width={page.w} height={page.h} fill="#fff" /><Ents ents={still} colour={colour} />
+          {vb && <><clipPath id="gb-pane"><rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} /></clipPath><g clipPath="url(#gb-pane)"><g transform={`translate(${drag!.to.x - drag!.from.x} ${drag!.to.y - drag!.from.y})`}><Ents ents={sliding} colour={colour} /></g></g></>}
           {focus && box && <g>
             {(focus.t !== "line" && focus.t !== "dim" && focus.t !== "arrow") && <rect className={`gb-sel ${inside === focus.id ? "is-pan" : ""}`} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />}
             {focus.t === "line" && <><path className="gb-sel" d={`M${focus.pts.map((p) => `${p.x} ${p.y}`).join("L")}`} />{grip(focus.pts[0], "a")}{grip(focus.pts.at(-1)!, "b")}</>}

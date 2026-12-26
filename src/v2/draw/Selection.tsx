@@ -120,8 +120,8 @@ function TableCells({ draw, table }: { draw: Draw; table: Extract<Obj, { t: "tab
     <div className="s2-draw-pair">
       <button type="button" className="s2-btn" onClick={() => put([...rows, Array.from({ length: cols }, () => "")])}><Plus size={13} aria-hidden="true" />Baris</button>
       <button type="button" className="s2-btn" onClick={() => put(rows.map((r) => [...Array.from({ length: cols }, (_, i) => r[i] ?? ""), ""]))}><Plus size={13} aria-hidden="true" />Kolom</button>
-      <button type="button" className="s2-btn" disabled={rows.length < 2} onClick={() => put(rows.slice(0, -1))}><X size={13} aria-hidden="true" />Baris terakhir</button>
-      <button type="button" className="s2-btn" disabled={cols < 2} onClick={() => put(rows.map((r) => r.slice(0, cols - 1)))}><X size={13} aria-hidden="true" />Kolom terakhir</button>
+      <button type="button" className="s2-btn" disabled={rows.length < 2} onClick={() => put(rows.slice(0, -1))}><X size={13} aria-hidden="true" />Hapus baris</button>
+      <button type="button" className="s2-btn" disabled={cols < 2} onClick={() => put(rows.map((r) => r.slice(0, cols - 1)))}><X size={13} aria-hidden="true" />Hapus kolom</button>
     </div>
     <NumberField label="Tinggi huruf di kertas" unit="mm" digits={1} min={1} max={20} value={table.h} onCommit={(h) => draw.apply({ objects: { [table.id]: { ...table, h } } })} />
   </>;

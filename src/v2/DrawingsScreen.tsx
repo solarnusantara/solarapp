@@ -166,19 +166,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit. Format DWG: AutoCAD 2000.</p>
       </Section>
       {editing && <OwnPanel data={data} set={set} id={sheet.id} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} />}
-      <Section title="Bandingkan">
-        <label className="s2-btn is-wide"><GitCompare size={14} aria-hidden="true" />Bandingkan dengan PDF
-          <input type="file" accept="application/pdf,.pdf" multiple className="s2-sr" onChange={(e) => {
-            const [first, second] = [...(e.target.files ?? [])].map((f): Side => ({ name: f.name, data: async () => f }));
-            e.target.value = "";
-            const ours: Side = { name: `Lembar ${sheet.no}`, data: () => sheetsPdf(out([sheet]), sheet.no) };
-            if (first) setCompare(second ? [first, second] : [ours, first]);
-          }} />
-        </label>
-        <p className="s2-note">Pilih satu PDF untuk dibandingkan dengan lembar {sheet.no}, atau dua PDF untuk dibandingkan satu sama lain.</p>
-      </Section>
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
-      <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
       {!own && <Section title="Isi lembar">
@@ -207,6 +195,18 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <GapList gaps={sheet.missing} go={go} onHere={() => toPanel()} />
       {sheet.id === "cover" && <><GapList title="Semua yang belum ada" gaps={(every ? everyGap : everyGap.slice(0, FEW)).map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />
         {everyGap.length > FEW && <button type="button" className="s2-link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? "Lihat sedikit" : `Lihat semua, ${everyGap.length}`}</button>}</>}
+      <Section title="Bandingkan">
+        <label className="s2-btn is-wide"><GitCompare size={14} aria-hidden="true" />Bandingkan dengan PDF
+          <input type="file" accept="application/pdf,.pdf" multiple className="s2-sr" onChange={(e) => {
+            const [first, second] = [...(e.target.files ?? [])].map((f): Side => ({ name: f.name, data: async () => f }));
+            e.target.value = "";
+            const ours: Side = { name: `Lembar ${sheet.no}`, data: () => sheetsPdf(out([sheet]), sheet.no) };
+            if (first) setCompare(second ? [first, second] : [ours, first]);
+          }} />
+        </label>
+        <p className="s2-note">Pilih satu PDF untuk dibandingkan dengan lembar {sheet.no}, atau dua PDF untuk dibandingkan satu sama lain.</p>
+      </Section>
+      <SimPackage data={data} go={go} />
     </>
   );
   return (
@@ -220,7 +220,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         {kop ? <><Title sub="Dipakai di semua lembar proyek ini.">Kop gambar</Title><style>{PAPER_CSS}</style><KopForm data={data} /></> : <>
           <Title end={!own && !row?.off && edits.canWrite ? <button type="button" className="s2-btn" aria-pressed={writing} onClick={() => { setWriting(!writing); setItem(null); setDrawing(false); setComment(null); }}><PencilLine size={14} aria-hidden="true" />{writing ? "Selesai menulis" : "Tulis di lembar"}</button> : undefined} sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
           <style>{PAPER_CSS}</style>
-          <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}
+          <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} colour={colour} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}
             {!editing && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} pen={redlines.pen} />}</div>
         </>}
       </Screen>
