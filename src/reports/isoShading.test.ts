@@ -58,37 +58,37 @@ describe("isoContourSegments", () => {
 
 describe("level styles", () => {
   it("maps the five PVsyst levels to distinct dash patterns, 40% thickest", () => {
-    expect(ISO_LEVEL_STYLES.map((s) => s.label)).toEqual(["Shading loss: 1%", "Shading loss: 5%", "Shading loss: 10%", "Shading loss: 20%", "Shading loss: 40%"]);
+    expect(ISO_LEVEL_STYLES.map((s) => s.label)).toEqual(["Rugi bayangan: 1%", "Rugi bayangan: 5%", "Rugi bayangan: 10%", "Rugi bayangan: 20%", "Rugi bayangan: 40%"]);
     expect(new Set(ISO_LEVEL_STYLES.map((s) => s.dash)).size).toBe(5);
     expect(isoLevelStyle(0.01).dash).toBe("1.2 2"); // dotted
     expect(isoLevelStyle(0.4).width).toBeGreaterThan(isoLevelStyle(0.2).width);
     expect(isoLevelStyle(0.4).dash!.split(" ")).toHaveLength(4); // dash-dot
   });
   it("tolerates float noise and unknown levels", () => {
-    expect(isoLevelStyle(0.1 + 1e-12).label).toBe("Shading loss: 10%");
-    expect(isoLevelStyle(0.3)).toMatchObject({ label: "Shading loss: 30%", dash: undefined });
+    expect(isoLevelStyle(0.1 + 1e-12).label).toBe("Rugi bayangan: 10%");
+    expect(isoLevelStyle(0.3)).toMatchObject({ label: "Rugi bayangan: 30%", dash: undefined });
   });
 });
 
 describe("isoAttenuationText", () => {
   it("prints the loss fraction (1 - remaining) with 3 decimals", () => {
-    expect(isoAttenuationText({ diffuse_attenuation: 0.994, albedo_attenuation: 0.435 })).toBe("Attenuation for diffuse: 0.006 and albedo: 0.565");
-    expect(isoAttenuationText({ diffuse_attenuation: 1, albedo_attenuation: 1 })).toBe("Attenuation for diffuse: 0.000 and albedo: 0.000");
+    expect(isoAttenuationText({ diffuse_attenuation: 0.994, albedo_attenuation: 0.435 })).toBe("Peredaman cahaya difus: 0,006 dan albedo: 0,565");
+    expect(isoAttenuationText({ diffuse_attenuation: 1, albedo_attenuation: 1 })).toBe("Peredaman cahaya difus: 0,000 dan albedo: 0,000");
   });
   it("never prints a number for albedo when the engine did not model it", () => {
     expect(isoAttenuationText({ diffuse_attenuation: 0.973, albedo_attenuation: 1 }, ["ISO_ALBEDO_NOT_MODELLED"]))
-      .toBe("Attenuation for diffuse: 0.027 and albedo: — (tidak dimodelkan engine)");
+      .toBe("Peredaman cahaya difus: 0,027 dan albedo: tidak dimodelkan");
   });
   it("dash for non-finite values", () => {
-    expect(isoAttenuationText({ diffuse_attenuation: NaN, albedo_attenuation: 0.5 })).toBe("Attenuation for diffuse: — and albedo: 0.500");
+    expect(isoAttenuationText({ diffuse_attenuation: NaN, albedo_attenuation: 0.5 })).toBe("Peredaman cahaya difus: belum dihitung dan albedo: 0,500");
   });
 });
 
 describe("missing data", () => {
   it("note keeps the original sentence and appends helio's code verbatim", () => {
-    expect(isoMissingNote(null)).toBe("Diagram iso-shading belum disediakan engine.");
-    expect(isoMissingNote({ status: "unavailable" })).toBe("Diagram iso-shading belum disediakan engine.");
-    expect(isoMissingNote({ status: "error", code: "scene_missing" })).toBe("Diagram iso-shading belum disediakan engine. (scene_missing)");
+    expect(isoMissingNote(null)).toBe("Diagram iso-shading belum tersedia.");
+    expect(isoMissingNote({ status: "unavailable" })).toBe("Diagram iso-shading belum tersedia.");
+    expect(isoMissingNote({ status: "error", code: "scene_missing" })).toBe("Diagram iso-shading belum tersedia. (scene_missing)");
   });
   it("hasIsoData is false for null, empty and malformed results", () => {
     expect(hasIsoData(null)).toBe(false);

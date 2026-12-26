@@ -1,7 +1,7 @@
 // Hand-drawn SVG charts (no chart library, no canvas). Every chart takes already-sourced numbers and
 // renders an explicit "—" box when it has nothing to draw.
 import { useId, type ReactNode } from "react";
-import { DASH, isNum } from "./format";
+import { DASH, isNum, n } from "./format";
 import { normalCurve, phi } from "./probability";
 import { ISO_LEVEL_STYLES, isoLevelStyle } from "./isoShading";
 
@@ -11,7 +11,7 @@ export function ChartEmpty({ w, h, note }: { w: number; h: number; note?: string
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" role="img" aria-label="tidak ada data">
       <rect x="0.5" y="0.5" width={w - 1} height={h - 1} fill="#f8fafc" stroke="#cbd5e1" strokeDasharray="4 3" />
-      <text x={w / 2} y={h / 2} textAnchor="middle" fontFamily={FONT} fontSize="12" fill="#64748b">{DASH} {note ?? "data belum tersedia"}</text>
+      <text x={w / 2} y={h / 2} textAnchor="middle" fontFamily={FONT} fontSize="12" fill="#64748b">{note ?? "belum dihitung"}</text>
     </svg>
   );
 }
@@ -27,7 +27,7 @@ export function niceMax(v: number): number {
 function ticks(max: number, count = 5) {
   return Array.from({ length: count + 1 }, (_, i) => (max * i) / count);
 }
-const fmtTick = (v: number) => (Math.abs(v) >= 1000 ? `${Math.round(v / 1000)}K` : Number.isInteger(v) ? String(v) : v.toFixed(1));
+const fmtTick = (v: number) => (Math.abs(v) >= 1000 ? `${n(v / 1000, 0)} rb` : n(v, Number.isInteger(v) ? 0 : 1));
 
 interface Frame { l: number; r: number; t: number; b: number }
 
@@ -85,12 +85,12 @@ export interface StackSeries { name: string; color: string; values: Array<number
 export function StackedBars({ series, labels, yLabel, w = 440, h = 210, ymax, legendNote }: {
   series: StackSeries[]; labels: string[]; yLabel?: string; w?: number; h?: number; ymax?: number; legendNote?: Record<string, string>;
 }) {
-  const n = labels.length;
+  const count = labels.length;
   const totals = labels.map((_, i) => series.reduce((a, s) => a + (isNum(s.values[i]) ? (s.values[i] as number) : 0), 0));
   if (!series.length || !series.some((s) => s.values.some(isNum))) return <ChartEmpty w={w} h={h} />;
   const f: Frame = { l: 38, r: 8, t: 8, b: 22 };
   const yMax = ymax ?? niceMax(Math.max(...totals));
-  const ih = h - f.t - f.b, iw = w - f.l - f.r, bw = (iw / n) * 0.62;
+  const ih = h - f.t - f.b, iw = w - f.l - f.r, bw = (iw / count) * 0.62;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" role="img">
       <Axes w={w} h={h} f={f} yMax={yMax} yLabel={yLabel} xLabels={labels} />
@@ -99,7 +99,7 @@ export function StackedBars({ series, labels, yLabel, w = 440, h = 210, ymax, le
         return series.map((s) => {
           const v = isNum(s.values[i]) ? (s.values[i] as number) : 0;
           const y = f.t + ih - ((acc + v) / yMax) * ih;
-          const el = <rect key={`${i}-${s.name}`} x={f.l + (iw / n) * (i + 0.5) - bw / 2} width={bw} y={y} height={(v / yMax) * ih} fill={s.color} />;
+          const el = <rect key={`${i}-${s.name}`} x={f.l + (iw / count) * (i + 0.5) - bw / 2} width={bw} y={y} height={(v / yMax) * ih} fill={s.color} />;
           acc += v;
           return el;
         });
@@ -119,37 +119,33 @@ export function StackedBars({ series, labels, yLabel, w = 440, h = 210, ymax, le
 
 const PALETTE = ["#0e7490", "#b45309", "#16a34a", "#6d28d9", "#ea580c", "#2563eb", "#9ca3af", "#be185d", "#0f766e", "#a16207", "#7c3aed", "#dc2626"];
 
-export function Donut({ slices, w = 420, h = 190, decimals = 1 }: { slices: Array<{ label: string; value: number; color?: string }>; w?: number; h?: number; decimals?: number }) {
+export function Donut({ slices, w = 260, h = 140, decimals = 1 }: { slices: Array<{ label: string; value: number; color?: string }>; w?: number; h?: number; decimals?: number }) {
   const data = slices.filter((s) => isNum(s.value) && s.value > 0);
   if (!data.length) return <ChartEmpty w={w} h={h} />;
   const total = data.reduce((a, s) => a + s.value, 0);
-  const cx = w / 2, cy = h / 2 + 4, R = Math.min(h / 2 - 34, 60), r = R * 0.5;
+  // The names stand in a list beside the ring: written around it, small slices print on top of each other.
+  const row = 13, H = Math.max(h, data.length * row + 8), R = 56, r = R * 0.5, cx = R + 4, cy = H / 2;
   let a0 = -Math.PI / 2;
   const items = data.map((s, i) => {
-    const a1 = a0 + (s.value / total) * Math.PI * 2;
-    const mid = (a0 + a1) / 2;
+    const a1 = a0 + Math.min((s.value / total) * Math.PI * 2, Math.PI * 1.9999);
     const large = a1 - a0 > Math.PI ? 1 : 0;
     const p = (rad: number, a: number) => `${cx + rad * Math.cos(a)} ${cy + rad * Math.sin(a)}`;
     const d = `M ${p(R, a0)} A ${R} ${R} 0 ${large} 1 ${p(R, a1)} L ${p(r, a1)} A ${r} ${r} 0 ${large} 0 ${p(r, a0)} Z`;
-    const res = { d, mid, color: s.color ?? PALETTE[i % PALETTE.length], label: s.label, value: s.value };
     a0 = a1;
-    return res;
+    return { d, color: s.color ?? PALETTE[i % PALETTE.length], label: s.label, value: s.value };
   });
+  const x = cx + R + 12, top = (H - data.length * row) / 2;
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} width="100%" role="img">
+    <svg viewBox={`0 0 ${w} ${H}`} width="100%" role="img">
       {items.map((it, i) => <path key={i} d={it.d} fill={it.color} stroke="#fff" strokeWidth="0.8" />)}
-      <g fontFamily={FONT} fontSize="8.5" fontWeight="700" fill="#111827">
-        {items.map((it, i) => {
-          const x1 = cx + R * Math.cos(it.mid), y1 = cy + R * Math.sin(it.mid);
-          const x2 = cx + (R + 10) * Math.cos(it.mid), y2 = cy + (R + 10) * Math.sin(it.mid);
-          const right = Math.cos(it.mid) >= 0;
-          return (
-            <g key={i}>
-              <polyline points={`${x1},${y1} ${x2},${y2} ${x2 + (right ? 8 : -8)},${y2}`} fill="none" stroke="#475569" strokeWidth="0.6" />
-              <text x={x2 + (right ? 10 : -10)} y={y2 + 3} textAnchor={right ? "start" : "end"}>{it.label}: {it.value.toFixed(decimals)}%</text>
-            </g>
-          );
-        })}
+      <g fontFamily={FONT} fontSize="10" fill="#111827">
+        {items.map((it, i) => (
+          <g key={i}>
+            <rect x={x} y={top + i * row + 2} width="8" height="8" fill={it.color} />
+            <text x={x + 12} y={top + i * row + 10}>{it.label}</text>
+            <text x={w - 2} y={top + i * row + 10} textAnchor="end" fontWeight="700">{n(it.value, decimals)}%</text>
+          </g>
+        ))}
       </g>
     </svg>
   );
@@ -279,18 +275,18 @@ export function NormalCurve({ p50, sigma, markers, simul, w = 640, h = 270, unit
   const xt = Array.from({ length: 9 }, (_, i) => lo + ((hi - lo) * i) / 8);
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width="100%" role="img" fontFamily={FONT} fontSize="9">
-      {[0, 0.1, 0.2, 0.3, 0.4, 0.5].map((v) => (<g key={v}><line x1={f.l} x2={w - f.r} y1={Y(v)} y2={Y(v)} stroke="#e2e8f0" /><text x={f.l - 4} y={Y(v) + 3} textAnchor="end" fill="#475569">{v.toFixed(1)}</text></g>))}
+      {[0, 0.1, 0.2, 0.3, 0.4, 0.5].map((v) => (<g key={v}><line x1={f.l} x2={w - f.r} y1={Y(v)} y2={Y(v)} stroke="#e2e8f0" /><text x={f.l - 4} y={Y(v) + 3} textAnchor="end" fill="#475569">{n(v, 1)}</text></g>))}
       <line x1={f.l} x2={f.l} y1={f.t} y2={h - f.b} stroke="#94a3b8" />
       <line x1={f.l} x2={w - f.r} y1={h - f.b} y2={h - f.b} stroke="#94a3b8" />
-      {xt.map((x, i) => <text key={i} x={X(x)} y={h - f.b + 12} textAnchor="middle" fill="#475569">{x.toFixed(0)}</text>)}
-      <text x={f.l + iw / 2} y={h - 4} textAnchor="middle" fontSize="10" fill="#475569">E_Grid system production [{unit}]</text>
-      <text transform={`translate(10 ${f.t + ih / 2}) rotate(-90)`} textAnchor="middle" fill="#475569">Probability density</text>
+      {xt.map((x, i) => <text key={i} x={X(x)} y={h - f.b + 12} textAnchor="middle" fill="#475569">{n(x, 0)}</text>)}
+      <text x={f.l + iw / 2} y={h - 4} textAnchor="middle" fontSize="10" fill="#475569">Produksi sistem ke jaringan [{unit}]</text>
+      <text transform={`translate(10 ${f.t + ih / 2}) rotate(-90)`} textAnchor="middle" fill="#475569">Kerapatan peluang</text>
       <polyline points={pts} fill="none" stroke="#111827" strokeWidth="1.6" />
-      {isNum(simul) && <><circle cx={X(simul)} cy={Y(phi(simul, p50, sigma))} r="4" fill="#f59e0b" /><text x={X(simul) + 8} y={Y(phi(simul, p50, sigma)) - 4} fill="#d97706">E_Grid simul = {simul.toFixed(1)} {unit}</text></>}
+      {isNum(simul) && <><circle cx={X(simul)} cy={Y(phi(simul, p50, sigma))} r="4" fill="#f59e0b" /><text x={X(simul) + 8} y={Y(phi(simul, p50, sigma)) - 4} fill="#d97706">Simulasi = {n(simul, 1)} {unit}</text></>}
       {markers.filter((m) => isNum(m.x)).map((m) => (
         <g key={m.name}>
           <circle cx={X(m.x as number)} cy={Y(phi(m.x as number, p50, sigma))} r="3.5" fill={m.color} />
-          <text x={X(m.x as number) - 7} y={Y(phi(m.x as number, p50, sigma)) + 3} textAnchor="end" fill={m.color}>{m.name} = {(m.x as number).toFixed(1)} {unit}</text>
+          <text x={X(m.x as number) - 7} y={Y(phi(m.x as number, p50, sigma)) + 3} textAnchor="end" fill={m.color}>{m.name} = {n(m.x, 1)} {unit}</text>
         </g>
       ))}
     </svg>
@@ -334,8 +330,8 @@ export function SunPathChart({ curves, hourLines, behind, horizon, band, title, 
           <rect x={f.l} y={f.t} width={iw} height={ih} fill="none" stroke="#111827" />
           {[0, 15, 30, 45, 60, 75, 90].map((e) => <text key={e} x={f.l - 4} y={Y(e) + 3} textAnchor="end" fill="#475569">{e}</text>)}
           {[180, 150, 120, 90, 60, 30, 0, -30, -60, -90, -120, -150, -180].map((a) => <text key={a} x={X(a)} y={h - f.b + 11} textAnchor="middle" fill="#475569">{a}</text>)}
-          <text x={f.l + iw / 2} y={h - 3} textAnchor="middle" fill="#475569">Azimuth [°]</text>
-          <text transform={`translate(8 ${f.t + ih / 2}) rotate(-90)`} textAnchor="middle" fill="#475569">Sun height [°]</text>
+          <text x={f.l + iw / 2} y={h - 3} textAnchor="middle" fill="#475569">Azimut [°]</text>
+          <text transform={`translate(8 ${f.t + ih / 2}) rotate(-90)`} textAnchor="middle" fill="#475569">Tinggi matahari [°]</text>
           {(hourLines ?? []).map((hl) => hl.segments.filter((s) => s.length > 1).map((s, i) => (
             <g key={`h${hl.hour}-${i}`}>
               <polyline points={line(s)} fill="none" stroke="#374151" strokeWidth="0.55" />
@@ -367,7 +363,7 @@ export function SunPathChart({ curves, hourLines, behind, horizon, band, title, 
             const mid = pts.reduce((a, p) => (p[1] > a[1] ? p : a), pts[0]);
             // keep the label inside the plot: the apex can sit at the very edge of the azimuth range
             const mx = X(mid[0]), anchor = mx < f.l + 34 ? "start" : mx > f.l + iw - 34 ? "end" : "middle";
-            return <text x={anchor === "start" ? f.l + 3 : anchor === "end" ? f.l + iw - 3 : mx} y={Y(mid[1]) - 3} fontSize="7" fill="#1d4ed8" textAnchor={anchor}>Behind the plane</text>;
+            return <text x={anchor === "start" ? f.l + 3 : anchor === "end" ? f.l + iw - 3 : mx} y={Y(mid[1]) - 3} fontSize="7" fill="#1d4ed8" textAnchor={anchor}>Di belakang bidang</text>;
           })()}
           {horizon && horizon.length > 1 && (
             <polyline points={horizon.map(([a, e]) => `${X(a)},${Y(e)}`).join(" ")} fill="none" stroke="#111827" strokeWidth="1.6" />
@@ -407,7 +403,7 @@ export function IsoShadingChart({ contours, attenuation, ...sun }: { contours: I
   return (
     <SunPathChart
       {...sun}
-      caption={attenuation.split(" and ").map((ln, i) => (i === 0 ? ln : `and ${ln}`))}
+      caption={attenuation.split(" dan ").map((ln, i) => (i === 0 ? ln : `dan ${ln}`))}
       extra={({ X, Y, f, iw }) => (
         <g data-testid="iso-overlay">
           {contours.map((c) => {

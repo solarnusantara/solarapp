@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getCurrentUser } from "../api";
 import { engineErrorMessage, putReportMeta, reportAssetUrl, uploadReportAsset, type ReportAssetKind } from "../engine/client";
 import type { ApprovalSlot, ReportMeta } from "../engine/types/local";
-import { LogoImg, makerLogo } from "./parts";
+import { LogoImg, useMaker } from "./parts";
 import { mergeMeta, type ReportData } from "./useReportData";
 import "./reports.css";
 
@@ -12,6 +12,7 @@ const SLOTS: Array<[SlotKey, string]> = [["prepared", "Prepared by"], ["checked"
 
 export default function ReportMetaForm({ data, projectId }: { data: ReportData; projectId: string | null }) {
   const user = getCurrentUser();
+  const maker = useMaker();
   const [draft, setDraft] = useState<ReportMeta>(() => mergeMeta(data.meta.data));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,9 +81,9 @@ export default function ReportMetaForm({ data, projectId }: { data: ReportData; 
       <div className="grid2">
         {(["owner_logo", "epc_logo"] as const).map((kind) => (
           <div key={kind}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", marginBottom: 4 }}>{kind === "owner_logo" ? "Logo Owner" : "Logo EPC (default: Solar Nusantara)"}</div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", marginBottom: 4 }}>{kind === "owner_logo" ? "Logo Owner" : "Logo EPC (bawaan: logo perusahaan Anda)"}</div>
             <div className="logo-box">
-              <LogoImg className="" src={reportAssetUrl(projectId, kind, bust)} fallbackSrc={kind === "epc_logo" ? makerLogo() : undefined} fallbackText="(belum ada logo)" alt={kind} />
+              <LogoImg className="" src={reportAssetUrl(projectId, kind, bust)} fallbackSrc={kind === "epc_logo" ? maker.logo : undefined} fallbackText="(belum ada logo)" alt={kind} />
             </div>
             <input type="file" accept="image/png,image/jpeg" onChange={(e) => { void upload(kind, e.target.files?.[0]); e.target.value = ""; }} />
             <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>PNG atau JPEG, maks. 1 MB.</div>

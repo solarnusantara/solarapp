@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fx from "./fixtures/helioPvsystP90.json";
 import { donutSlices, lossGroups, lossTree, weatherVariability } from "./model";
 import { buildLossDiagram } from "./lossDiagram";
-import { helioscopeStageLabel, LOSS_SLICES } from "./labels";
+import { stageLabel, LOSS_SLICES } from "./labels";
 import { monthlyBalanceFromEngineering } from "./aggregate";
 import { sigmaEnergy } from "./probability";
 
@@ -19,32 +19,30 @@ describe("real helio response", () => {
     expect(s.some((x) => /POA|GHI|Global/i.test(x.label))).toBe(false);
     const byName = Object.fromEntries(s.map((x) => [x.label, x.value]));
     expect(byName.Soiling).toBeCloseTo(3, 6);
-    expect(byName.Temperature).toBeCloseTo(6.827, 3);
-    expect(byName.Reflection).toBeCloseTo(1.634, 3);
+    expect(byName.Suhu).toBeCloseTo(6.827, 3);
+    expect(byName.Pantulan).toBeCloseTo(1.634, 3);
     expect(byName.Inverter).toBeCloseTo(1.761, 3);
     // order follows the report
     expect(s.map((x) => names.indexOf(x.label))).toEqual([...s.map((x) => names.indexOf(x.label))].sort((a, b) => a - b));
   });
 
-  it("Production Report rows use English helioscope labels; export stage is English; rear side hidden (monofacial)", () => {
+  it("Production report rows use Indonesian labels; rear side hidden (monofacial)", () => {
     const rows = lossGroups(result).flatMap((g) => g.rows);
     expect(rows.find((r) => r.key === "effective_rear_irradiance")).toBeUndefined();
     expect(rows.find((r) => r.key === "optimizer_output_power")).toBeUndefined();
-    expect(helioscopeStageLabel(lossTree(result).find((r) => r.key === "grid_power")!)).toBe("Export limitation (Permen ESDM 2/2024)");
-    for (const r of rows) expect(helioscopeStageLabel(r)).not.toMatch(/Terkirim|Setelah|Output pada|Nameplate$.{1}/);
-    expect(helioscopeStageLabel(lossTree(result).find((r) => r.key === "poa_irradiance")!)).toBe("POA Irradiance");
+    expect(stageLabel(lossTree(result).find((r) => r.key === "grid_power")!)).toBe("Terkirim setelah batas ekspor (Permen ESDM 2/2024)");
+    for (const r of rows) expect(stageLabel(r)).not.toMatch(/Irradiance after|Output at|Constrained|Optimal DC|Total Collector/);
   });
 
-  it("Engineering loss diagram: PVsyst labels, no Indonesian text, helio milestones", () => {
+  it("Engineering loss diagram: Indonesian labels, helio milestones", () => {
     const d = buildLossDiagram(lossTree(result), { moduleAreaM2: 3241, moduleEffPct: 22.97 });
     const labels = d.rows.map((r) => r.label);
-    expect(labels).toContain("Night consumption");
-    expect(labels).toContain("Far Shadings / Horizon");
-    expect(labels).toContain("Export limitation (Permen ESDM 2/2024)");
-    for (const l of labels) expect(l).not.toMatch(/Dipotong|Setelah|Rugi |Terkirim|Output pada/);
+    expect(labels).toContain("Konsumsi malam inverter");
+    expect(labels).toContain("Dipotong limiter zero-export");
+    for (const l of labels) expect(l).not.toMatch(/Night|Shading|Inverter Loss|Ohmic|Mismatch loss/);
     const m = (k: string) => d.rows.find((r) => r.key === k)!;
-    expect(m("energy_to_grid").value).toBe("1012945 kWh");
-    expect(m("inverter_output").value).toBe("1053637 kWh");
+    expect(m("energy_to_grid").value).toBe("1.012.945 kWh");
+    expect(m("inverter_output").value).toBe("1.053.637 kWh");
     expect(d.rows.find((r) => r.key === "effective_rear_irradiance")).toBeUndefined();
   });
 

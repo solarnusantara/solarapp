@@ -2,8 +2,8 @@
 // Every number shown is a helio value (annual, delta_pct, pct_of_input) or a product of two helio /
 // layout values (collector area x irradiation is NOT computed here; efficiency at STC is passed in).
 import type { StageSummary } from "../engine/types";
-import { DASH, isNum, n, plain } from "./format";
-import { pvsystStageLabel, pvsystSubLabel } from "./labels";
+import { DASH, isNum, n } from "./format";
+import { stageLabel } from "./labels";
 
 export type LossRowKind = "milestone" | "stage" | "sub" | "info";
 
@@ -44,9 +44,9 @@ export interface LossDiagramOpts {
 }
 
 const MILESTONE_KEYS: Record<string, string> = {
-  ghi: "Global horizontal irradiation",
-  total_irradiance: "Effective irradiation on collectors",
-  nameplate_power: "Array nominal energy (at STC effic.)",
+  ghi: "Iradiasi horizontal global (GHI)",
+  total_irradiance: "Iradiasi efektif pada modul",
+  nameplate_power: "Energi nominal array (efisiensi STC)",
 };
 const AFTER_OHMIC = "optimal_dc_power";
 const INVERTER = "ac_power";
@@ -60,7 +60,7 @@ export function pvsystOrder(stages: StageSummary[]): StageSummary[] {
   return out;
 }
 
-export const fmtSigned = (v: number | null | undefined) => { if (!isNum(v)) return DASH; const t = Math.abs(v).toFixed(2); return `${t === "0.00" ? "" : v > 0 ? "+" : "-"}${t}%`; };
+export const fmtSigned = (v: number | null | undefined) => { if (!isNum(v)) return DASH; const t = n(Math.abs(v), 2); return `${t === "0,00" ? "" : v > 0 ? "+" : "-"}${t}%`; };
 
 export function buildLossDiagram(stages: StageSummary[], opts: LossDiagramOpts): LossDiagram {
   const rowH = opts.rowH ?? 20;
@@ -89,11 +89,11 @@ export function buildLossDiagram(stages: StageSummary[], opts: LossDiagramOpts):
       if (ok) cum = s.annual;
       const unitTxt = (s.unit || (section === "irradiance" ? "kWh/m2" : "kWh")) === "kWh/m2" ? "kWh/m²" : s.unit || "kWh";
       if (MILESTONE_KEYS[s.key]) {
-        let value = ok ? `${plain(s.annual, 0)} ${unitTxt}` : DASH;
-        if (s.key === "total_irradiance" && ok && isNum(opts.moduleAreaM2)) value += ` * ${plain(opts.moduleAreaM2, 0)} m² coll.`;
+        let value = ok ? `${n(s.annual, 0)} ${unitTxt}` : DASH;
+        if (s.key === "total_irradiance" && ok && isNum(opts.moduleAreaM2)) value += ` * ${n(opts.moduleAreaM2, 0)} m² modul`;
         push({ kind: "milestone", key: s.key, label: MILESTONE_KEYS[s.key], value, notModeled: !ok });
         if (s.key === "total_irradiance" && isNum(opts.moduleEffPct)) {
-          push({ kind: "info", key: "efficiency_stc", label: "PV conversion", value: `efficiency at STC = ${n(opts.moduleEffPct, 2, { group: false })}%`, frac: 0 });
+          push({ kind: "info", key: "efficiency_stc", label: "Konversi PV", value: `efisiensi STC = ${n(opts.moduleEffPct, 2)}%`, frac: 0 });
         }
         return;
       }
@@ -101,23 +101,23 @@ export function buildLossDiagram(stages: StageSummary[], opts: LossDiagramOpts):
       const subs = s.breakdown ?? [];
       // A stage with no PVsyst name whose loss is fully described by its sub-losses is shown as those sub-losses only.
       if (s.pvsyst_label || subs.length === 0) {
-        push({ kind: "stage", key: s.key, label: pvsystStageLabel(s), pct: ok ? fmtSigned(s.delta_pct) : "tidak dimodelkan", deltaPct: ok ? s.delta_pct ?? 0 : null, notModeled: !ok });
+        push({ kind: "stage", key: s.key, label: stageLabel(s), pct: ok ? fmtSigned(s.delta_pct) : "tidak dimodelkan", deltaPct: ok ? s.delta_pct ?? 0 : null, notModeled: !ok });
       }
       for (const b of subs) {
         const bok = b.status !== "not_modeled" && isNum(b.pct_of_input);
         const d = bok ? -(b.pct_of_input as number) || 0 : null;
-        push({ kind: "sub", key: b.key, label: pvsystSubLabel(b), pct: bok ? fmtSigned(d) : "tidak dimodelkan", deltaPct: d, notModeled: !bok });
+        push({ kind: "sub", key: b.key, label: stageLabel(b), pct: bok ? fmtSigned(d) : "tidak dimodelkan", deltaPct: d, notModeled: !bok });
       }
-      if (s.key === AFTER_OHMIC && ok) push({ kind: "milestone", key: "virtual_energy_mpp", label: "Array virtual energy at MPP", value: `${plain(s.annual, 0)} kWh` });
+      if (s.key === AFTER_OHMIC && ok) push({ kind: "milestone", key: "virtual_energy_mpp", label: "Energi array di titik MPP", value: `${n(s.annual, 0)} kWh` });
       // The inverter group is the ac_power row plus the constrained-DC limits (PVsyst order puts both before this milestone).
       const next = list[idx + 1];
       const endsInverterGroup = (s.key === INVERTER && next?.key !== CONSTRAINED) || s.key === CONSTRAINED;
       if (endsInverterGroup && inverterStage && modeled(inverterStage)) {
-        push({ kind: "milestone", key: "inverter_output", label: "Available Energy at Inverter Output", value: `${plain(inverterStage.annual, 0)} kWh`, frac: isNum(base) && base > 0 ? Math.max(0.12, (inverterStage.annual as number) / base) : 1 });
+        push({ kind: "milestone", key: "inverter_output", label: "Energi di keluaran inverter", value: `${n(inverterStage.annual, 0)} kWh`, frac: isNum(base) && base > 0 ? Math.max(0.12, (inverterStage.annual as number) / base) : 1 });
       }
     });
     if (section === "energy" && lastModeled) {
-      push({ kind: "milestone", key: "energy_to_grid", label: "Energy injected into grid", value: `${plain(lastModeled.annual, 0)} kWh`, frac: isNum(base) && base > 0 ? Math.max(0.12, (lastModeled.annual as number) / base) : 1 });
+      push({ kind: "milestone", key: "energy_to_grid", label: "Energi masuk jaringan", value: `${n(lastModeled.annual, 0)} kWh`, frac: isNum(base) && base > 0 ? Math.max(0.12, (lastModeled.annual as number) / base) : 1 });
     }
     funnels.push({ section, top, bottom: y - rowH + 8, profile });
     y += 16;
