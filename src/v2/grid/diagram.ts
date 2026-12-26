@@ -1,6 +1,6 @@
 // The network as a single line, left to right: a busbar is a vertical stroke, a feeder a horizontal one. Screen and
 // sheet place and word it from here, so they cannot tell different stories.
-import { num } from "../format";
+import { beside, num } from "../format";
 import { MV_CAP_MVA, V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { MV_VOLTS, type GridNode } from "./network";
 import { faultVerdict, voltVerdict, type Flow, type Range, type Study } from "./study";
@@ -29,8 +29,7 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
   const all = s.net.nodes, inv = all.filter((n) => n.kind === "inverter"), fold = inv.length > maxRows;
   const nodes: DNode[] = [], edges: DEdge[] = [];
   const flow = "flow" in show ? show.flow : null, fault = "fault" in show, range = "flow" in show ? show.range : null;
-  // One more decimal where rounding would put a failing figure on the limit itself.
-  const volt = (v: number) => num(v, (v > V_MAX_PCT && v < V_MAX_PCT + 0.05) || (v < V_MIN_PCT && v > V_MIN_PCT - 0.05) ? 2 : 1), pct = (v: number) => `${volt(v)} %`;
+  const volt = (v: number) => beside(v, 1, V_MIN_PCT, V_MAX_PCT), pct = (v: number) => `${volt(v)} %`;
   let row = 0, cols = 1;
 
   /** `group`: the inverters of one panel shown as one. */
@@ -39,8 +38,9 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
       const n = all.find((x) => x.id === ids[0])!, b = s.sc?.get(ids[0]);
       const kv = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null;
       if (n.kind === "source") return { value: "", verdict: "belum" };
-      return { value: kv === null ? UNKNOWN : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: n.kind === "mv" ? atMost(s.mvMva, MV_CAP_MVA, s.basis.fault) : faultVerdict(n, b, s.basis.fault) };
+      return { value: kv === null ? UNKNOWN : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${beside(kv, 1, n.icuKa, n.icwKa)} kA`, verdict: n.kind === "mv" ? atMost(s.mvMva, MV_CAP_MVA, s.basis.fault) : faultVerdict(n, b, s.basis.fault) };
     }
+    if (flow && !flow.converged) return { value: "tidak konvergen", verdict: "gagal" };
     const v = ids.map((id) => flow?.buses.get(id)?.vPct).filter((x): x is number => x !== undefined);
     if (!v.length) return { value: UNKNOWN, verdict: "belum" };
     const lo = Math.min(...v), hi = Math.max(...v);
@@ -56,13 +56,13 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
     const amps = worst ? (f.kind === "grid" && s.net.many ? worst.amps * (s.net.volts / MV_VOLTS) : worst.amps) : null;
     edges.push({
       id: n.id, from: n.parent!, kind: f.kind, col, row: at, name: ids.length > 1 ? `${ids.length} kabel inverter` : f.kind === "link" || (f.kind === "grid" && !f.sc.r && !f.sc.x) ? f.name : f.detail || f.name,
-      value: fault ? (f.sc.r || f.sc.x ? `${num(Math.hypot(f.sc.r, f.sc.x) * 1000, 1)} mΩ` : "") : amps === null ? "" : `${ids.length > 1 ? "≤ " : ""}${num(amps, 0)} A${load === null ? "" : ` · ${num(load, 0)} %`}`,
+      value: fault ? (f.sc.r || f.sc.x ? `${num(Math.hypot(f.sc.r, f.sc.x) * 1000, 1)} mΩ` : "") : amps === null ? "" : `${ids.length > 1 ? "≤ " : ""}${num(amps, 0)} A${load === null ? "" : ` · ${beside(load, 0, 100)} %`}`,
       band: fault ? "none" : loadBand(load), pct: load, dir: fault || !b.length || Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1,
     });
   };
   const busbar = (ids: string[]) => {
     const p = flow?.buses.get(ids[0])?.busbarPct ?? null;
-    return p === null ? null : { text: `Busbar ${num(p, 0)} %`, band: loadBand(p) };
+    return p === null ? null : { text: `Busbar ${beside(p, 0, 100)} %`, band: loadBand(p) };
   };
 
   const walk = (n: GridNode, col: number) => {

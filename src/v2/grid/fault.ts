@@ -2,21 +2,11 @@
 // single line, the calculation sheet and the BoQ all read the duty from here, so there is one figure for it.
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import { GROUPS, filled, shortCircuit, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { ISC_MV, shortCircuit, type SiteData } from "../siteData";
+import { checkInputs } from "./inputs";
 import { MV_VOLTS, buildNetwork, gridMva, type Network } from "./network";
 import { shortCircuits, type ScBus } from "./short";
 
-export const labelOf = (key: SiteKey): string => GROUPS.flatMap((g) => g.fields).find((f) => f.key === key)!.label;
-/** A gap for each of these fields nobody filled. */
-export const need = (site: SiteData, ...keys: SiteKey[]): Gap[] => keys.filter((k) => !filled(site, k)).map((k) => ({ text: labelOf(k), key: k }));
-
-/** What the impedances rest on: left out, any of them is an assumption. */
-export function impedanceNeeds(net: Network, site: SiteData): Gap[] {
-  // A supply without a transformer of its own is described by the utility's current alone.
-  if (!net.many && !net.nodes.some((n) => n.kind === "trafo")) return need(site, "gridXr");
-  const strength: Gap[] = gridMva(site) ? [] : [{ text: "Daya hubung singkat jaringan, atau arus hubung singkat PLN di 20 kV", key: "gridSkMva" }];
-  return [...strength, ...need(site, "gridXr", ...(net.many ? ["trafoKva" as const] : []), "trafoUkPct", "trafoPkKw", "trafoTapPct", "trafoCableMm2", "trafoCableRuns", net.many ? "trafoLvM" : "trafoCableM")];
-}
 
 /** Current of all inverters into a fault, A: what their datasheet says, scaled by rated current where types differ. */
 export const inverterFaultA = (net: Network, site: SiteData): number => (site.invFaultA ? net.rows.reduce((a, r) => a + site.invFaultA! * (r.ibA / net.rows[0].ibA), 0) : 0);
@@ -43,8 +33,10 @@ export function dutyOf(d: StudioDesign, panel?: number, volts = 400): Duty | nul
   if (by.has(panel)) return by.get(panel)!;
   const site = d.site, net = buildNetwork(d, site), sc = net && faultsOf(net, site).sc;
   const all = sc ? net!.nodes.filter((n) => n.kind === "acdb" && (panel === undefined || n.panel === panel)).flatMap((n) => sc.get(n.id)?.ik3 ?? []) : [];
-  const rough = shortCircuit(site, net?.volts ?? volts);
-  const out: Duty | null = all.length ? { ka: Math.max(...all), firm: ![...impedanceNeeds(net!, site), ...need(site, "invFaultA")].length, from: "Kajian PLN, di busbar ACDB" }
+  const rough = shortCircuit(site, net?.volts ?? volts), firm = !!net && !checkInputs(net, { site, loads: {} }).fault.gaps.length;
+  // While something is open, a current PLN gave that may be for this side still counts if it is the larger.
+  const said = !firm && site.iscKaAt !== ISC_MV ? site.iscKa ?? 0 : 0;
+  const out: Duty | null = all.length ? { ka: Math.max(said, ...all), firm, from: "Kajian PLN, di busbar ACDB" }
     : rough ? { ka: rough.ka, firm: false, from: rough.from === "PLN" ? "Perkiraan: arus dari PLN" : `Perkiraan di terminal trafo ${num(site.trafoKva)} kVA, uk ${num(site.trafoUkPct, 2)} %` } : null;
   by.set(panel, out);
   return out;

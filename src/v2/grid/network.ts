@@ -11,7 +11,8 @@ import { gridZ, rAt, trafoZ, type Z } from "./short";
 /** The medium voltage of the utility connection, only used to quote currents on that side. */
 export const MV_VOLTS = 20000;
 /** Short circuit power of the grid at 20 kV, from whichever of the two the utility gave. */
-export const gridMva = (site: SiteData): number | null => site.gridSkMva ?? (site.iscKa && site.iscKaAt === ISC_MV ? (Math.sqrt(3) * (MV_VOLTS / 1000) * site.iscKa) : null);
+export const mvaOf = (ka: number) => Math.sqrt(3) * (MV_VOLTS / 1000) * ka;
+export const gridMva = (site: SiteData): number | null => site.gridSkMva ?? (site.iscKa && site.iscKaAt === ISC_MV ? mvaOf(site.iscKa) : null);
 /** IEC 60076-1 preferred ratings, the series of sheet EL-001. */
 export const TRAFO_KVA = [100, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300];
 
@@ -90,14 +91,15 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
   if (many) {
     nodes.push({ id: "mv", parent: "source", kind: "mv", label: "Titik sambung 20 kV", feed: grid });
     pcc = loadAt = "mv";
-    if (!uk) { flowGaps.push({ text: "Impedansi trafo (uk)", key: "trafoUkPct" }); scGaps.push({ text: "Impedansi trafo (uk)", key: "trafoUkPct" }); }
+    // Without uk the loading can still be judged; voltages and fault currents cannot.
+    if (!uk) { scGaps.push({ text: "Impedansi trafo (uk)", key: "trafoUkPct" }); assumed.push("Impedansi trafo belum diisi: tegangan dihitung tanpa trafo, hanya bebannya yang bisa dinilai."); }
     else trafoNotes();
     assumed.push("Beban pelanggan ditaruh di sisi 20 kV; kabel 20 kV antar trafo tidak dihitung.");
     if (site.trafoKva) assumed.push(`Semua trafo dianggap sama, ${num(site.trafoKva)} kVA.`);
     s.acPanels.forEach((q, k) => {
       const kva = site.trafoKva ?? TRAFO_KVA.find((x) => x >= (Math.sqrt(3) * volts * q.amps) / 1000) ?? TRAFO_KVA.at(-1)!;
       if (!site.trafoKva && uk) assumed.push(`Trafo TR${k + 1} memakai usulan ${num(kva)} kVA dari EL-001.`);
-      nodes.push({ id: `tr-${k}`, parent: "mv", kind: "trafo", label: `Trafo TR${k + 1}`, panel: k, feed: uk ? trafoFeed(kva, `Trafo TR${k + 1}`) : link(`Trafo TR${k + 1}`, "Data trafo belum ada") });
+      nodes.push({ id: `tr-${k}`, parent: "mv", kind: "trafo", label: `Trafo TR${k + 1}`, panel: k, feed: uk ? trafoFeed(kva, `Trafo TR${k + 1}`) : { ...link(`Trafo TR${k + 1}`, "Data trafo belum ada"), kind: "trafo", kva } });
             // The cable somebody picked, otherwise the one the current asks for.
       const own = IEC_AC_CABLES.find((x) => x.label === site.trafoCableMm2), n = site.trafoCableRuns ?? 1;
       const sv = !site.trafoLvM ? null : own ? { cable: own, lengthM: site.trafoLvM, runs: n, izA: n * own.ampacityA * acFactors(own, d.config!, n).total } : serviceFor(d, { m: site.trafoLvM, amps: q.amps, threePhase: rows[0].threePhase, vac: rows[0].vac, incomerA: incomerOf(rows, k) });
@@ -109,10 +111,6 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
   } else {
     // A current read on the low voltage side is the connection's own; on the 20 kV side it is the grid strength above.
     const trafo = !!(site.trafoKva && uk), lvKa = site.iscKaAt === ISC_LV ? site.iscKa : undefined, plnOnly = !trafo && !!lvKa;
-    if (site.iscKa && !site.iscKaAt) for (const list of [flowGaps, scGaps]) list.push({ text: "Level tegangan arus hubung singkat dari PLN", key: "iscKaAt" });
-    // No transformer passes more than it would with an endless grid behind it.
-    const zt = trafo ? trafoZ({ kva: site.trafoKva!, ukPct: uk!, pkKw: pk, volts }) : null, mostKa = zt ? (1.05 * volts) / (Math.sqrt(3) * Math.hypot(zt.r, zt.x)) / 1000 : Infinity, wrong = !!lvKa && lvKa > mostKa * 1.05;
-    if (wrong) for (const list of [flowGaps, scGaps]) list.push({ text: `Arus PLN ${num(lvKa!, 1)} kA di tegangan rendah melebihi yang bisa dilewatkan trafo (${num(mostKa, 1)} kA): periksa levelnya`, key: "iscKaAt" });
     nodes.push({ id: "mv", parent: "source", kind: "mv", label: plnOnly ? "Jaringan PLN" : "Sisi 20 kV", feed: plnOnly ? link("Jaringan", "") : grid });
     if (trafo) {
       nodes.push({ id: "tr", parent: "mv", kind: "trafo", label: "Sekunder trafo", feed: trafoFeed(site.trafoKva!, "Trafo") });
@@ -124,16 +122,12 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
       nodes.push({ id: "main", parent: "tr", kind: "main", label: "LVMDP", ...mainBus, feed: f });
     } else {
       const lf = lvKa ? gridZ(volts, { ka: lvKa, xr, c: 1 })! : ZERO(), sc = lvKa ? gridZ(volts, { ka: lvKa, xr })! : ZERO();
-      nodes.push({ id: "main", parent: "mv", kind: "main", label: "LVMDP", ...mainBus, feed: { kind: "grid", name: "Sambungan PLN", detail: lvKa ? `Arus hubung singkat ${num(lvKa, 1)} kA` : "Data belum ada", r: lf.r, x: lf.x, sc } });
+      // A transformer known by its kVA alone is still judged for loading.
+      nodes.push({ id: "main", parent: "mv", kind: "main", label: "LVMDP", ...mainBus, feed: { ...(site.trafoKva ? { kind: "trafo" as const, kva: site.trafoKva, name: "Trafo" } : { kind: "grid" as const, name: "Sambungan PLN" }), detail: lvKa ? `Arus hubung singkat ${num(lvKa, 1)} kA` : "Data belum ada", r: lf.r, x: lf.x, sc } });
       if (plnOnly) assumed.push(`Tanpa data trafo: impedansi sumber diambil dari arus hubung singkat PLN${xr === undefined ? ", dianggap seluruhnya reaktansi" : ""}.`);
       else { const g: Gap = { text: "Data trafo, atau arus hubung singkat dari PLN", key: site.trafoKva ? "trafoUkPct" : "trafoKva" }; flowGaps.push(g); scGaps.push(g); }
     }
-    // What PLN says about the connection point goes before the transformer calculation, as on the protection screen.
-    if (trafo && lvKa && !wrong) {
-      const sc = gridZ(volts, { ka: lvKa, xr })!;
-      for (const n of nodes) if (n.feed) { n.feed.sc = n.id === "tr" ? sc : n.id === "main" || n.id === "mv" ? ZERO() : n.feed.sc; if (n.id === "tr") delete n.feed.loop; }
-      assumed.push("Arus hubung singkat PLN di tegangan rendah dipakai sebagai nilai di trafo dan LVMDP, data trafo hanya untuk aliran daya.");
-    }
+    if (trafo && lvKa) assumed.push("Ada data trafo: jaringan dihitung dari trafo dan kabel, arus PLN di tegangan rendah hanya dipakai sebagai pembanding (selisih diterima 10 %).");
     const first = rows[0], m = site.lvmdpM ?? mainRouteM(d);
     service = serviceFor(d, { m, amps: rows.reduce((a, r) => a + r.ibA, 0), threePhase: first.threePhase, vac: first.vac, incomerA: incomerOf(rows, 0) });
     if (!m) flowGaps.push({ text: "Panjang kabel ACDB ke LVMDP", key: "lvmdpM" });

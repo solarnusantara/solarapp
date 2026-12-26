@@ -1,6 +1,6 @@
 // What the grid study says about the screen somebody is on, and the way there. Same calculation, nothing stored.
 import { useMemo } from "react";
-import { num } from "./format";
+import { beside, num } from "./format";
 import { faultVerdict, studyOf } from "./grid/study";
 import { worst } from "./grid/suggest";
 import { V_MAX_PCT, V_MIN_PCT } from "./grid/limits";
@@ -20,8 +20,8 @@ export default function GridLink({ data, go, about }: { data: StudioData; go: (m
   return (
     <Section title="Dari Kajian PLN">
       {about === "flow" ? <>
-        <Row label="Tegangan" value={w ? `${num(w.vMin, 1)} sampai ${num(w.vMax, 1)} %` : VERDICT.belum} tone={tone(w ? worstOf([within(w.vMin, V_MIN_PCT, V_MAX_PCT, s.basis.flow), within(w.vMax, V_MIN_PCT, V_MAX_PCT, s.basis.flow)]) : "belum")} />
-        <Row label="Kabel terberat" value={w ? `${num(w.cable, 0)} %` : VERDICT.belum} tone={tone(atMost(w?.cable, 100, s.basis.flow))} />
+        <Row label="Tegangan" value={w ? `${beside(w.vMin, 1, V_MIN_PCT, V_MAX_PCT)} sampai ${beside(w.vMax, 1, V_MIN_PCT, V_MAX_PCT)} %` : VERDICT.belum} tone={tone(w ? worstOf([within(w.vMin, V_MIN_PCT, V_MAX_PCT, s.basis.flow), within(w.vMax, V_MIN_PCT, V_MAX_PCT, s.basis.flow)]) : "belum")} />
+        <Row label="Kabel terberat" value={w ? `${beside(w.cable, 0, 100)} %` : VERDICT.belum} tone={tone(atMost(w?.cable, 100, s.basis.flow))} />
       </> : <>
         <Row label="Hubung singkat di ACDB" value={panel ? `${s.scComplete ? "" : "≥ "}${num(panel, 1)} kA` : VERDICT.belum} tone={panel ? undefined : "muted"} />
         <Row label="Ketahanan panel" value={VERDICT[icu]} tone={tone(icu)} />

@@ -4,6 +4,7 @@
 .kj-req>p em{display:block;font-style:normal;color:var(--error)}
 .kj-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
 .kj-state.is-siap{color:var(--green)}
+.kj-state.is-batas{color:var(--error)}
 .kj-state.is-data{color:var(--warn)}
 .kj-state.is-ahli{color:var(--text)}
 .kj-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deriveDesign } from "../design";
 import { plant } from "../cad/plantFixture";
+import { beside } from "../format";
 import { capShare, harmonics, parseSpectrum } from "./harmonics";
 import { currentLimitPct } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
@@ -10,6 +11,8 @@ import { dutyOf, icuText } from "./fault";
 import { caseVerdict, faultVerdict, orderVerdict, study, studyOf, totalVerdicts, voltVerdict, type Study } from "./study";
 import { suggestions, worst } from "./suggest";
 import { atMost, basisOf, within, worstOf, VERDICT } from "./verdict";
+import { day } from "./study";
+import { diagram } from "./diagram";
 import { drawingSet } from "../cad/set";
 
 describe("load flow", () => {
@@ -95,7 +98,7 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6", harmSource: "Laporan uji", exportKw: 0 };
+const full = { sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
@@ -236,11 +239,12 @@ describe("what an independent check asked for", () => {
     const none = of(flat(360), { iscKa: 12.5 });
     expect(none.basis.fault.gaps.map((g) => g.key)).toEqual(["iscKaAt"]);
     const high = of(flat(360), { gridSkMva: undefined, iscKa: 10, iscKaAt: mvl });
-    expect(high.mvMva).toBeCloseTo(Math.sqrt(3) * 200, 6);
+    // The grid's 346 MVA plus what the plant feeds into a fault there.
+    expect(high.mvMva).toBeCloseTo(Math.sqrt(3) * 20 * high.sc!.get("mv")!.ik3!, 6);
+    expect(high.mvMva!).toBeGreaterThan(Math.sqrt(3) * 200);
     expect(high.basis.flow.gaps).toEqual([]);
     const wrong = of(flat(360), { iscKa: 30, iscKaAt: lv });
-    expect(wrong.sc).toBeNull();
-    expect(wrong.scMissing[0].text).toContain("melebihi");
+    expect(wrong.basis.fault.gaps.map((g) => g.text).join()).toContain("Bertentangan: arus PLN 30,0 kA");
     expect(of(flat(360), { gridSkMva: 600 }).findings.map((f) => f.check)).toContain("cap");
   });
   it("gives no smallest fault current without the grid strength", () => {
@@ -250,21 +254,38 @@ describe("what an independent check asked for", () => {
   it("does not pass an incomplete spectrum, and judges the 3 % voltage of each order", () => {
     const some = of(flat(360), { harmSpectrum: "3=0,5", invThdPct: 6 });
     expect(verdicts(some).harm).not.toContain("lolos");
-    expect(some.harmMissing[0].text).toContain("5, 7, 11, 13");
+    expect(some.harmMissing[0].text).toContain("orde 2, 4-50");
     expect(of(flat(360), { invThdPct: 6 }).harmMissing[0].text).toContain("di bawah THDi");
-    expect(orderVerdict({ h: 7, amps: 1, pct: 1, limitPct: 4, vPct: 3.1, over: true }, basisOf([]))).toBe("gagal");
+    expect(of(flat(360), { invThdPct: 0.5 }).harmMissing[0].text).toContain("di atas THDi");
+    expect(orderVerdict({ h: 7, amps: 1, pct: 1, limitPct: 4, vPct: 3.1, over: true, resonant: false }, basisOf([]))).toBe("gagal");
   });
   it("shows the distortion against the load and against the plant, and judges the worse", () => {
     const s = of(flat(360));
-    expect(s.ilA).toBeCloseTo(Math.min(s.tdd.loadA!, s.tdd.pvA), 9);
-    expect(s.harm!.tddPct).toBeCloseTo(Math.max(s.tdd.loadPct!, s.tdd.pvPct!), 6);
+    expect(s.tdd.rows).toHaveLength(2);
+    expect(s.tdd.worstPct).toBe(Math.max(...s.tdd.rows.map((r) => r.pct!)));
+  });
+  it.each([["plain", 360, {}], ["capacitor in steps", 360, { capKvar: 100, capSteps: 4, sourcePct: 104 }], ["load above the plant", 360, { loadPeakKw: 900 }], ["load below it", 360, { loadPeakKw: 60, capKvar: 150, capSteps: 3 }], ["no load known", 360, { loadPeakKw: undefined }], ["two panels", 5000, { trafoLvM: 20, capKvar: 100, capSteps: 2 }]] as const)("prints the worst total as the largest of the rows under it, on screen and EL-010: %s", (_, n, site) => {
+    const layout: any = { ...flat(n), settings: { ...flat(n).settings, siteData: { ...full, ...site } } }, design = deriveDesign(layout, null), s = study({ design })!;
+    const shown = s.tdd.rows.flatMap((r) => (r.pct === null ? [] : [r.pct]));
+    expect(s.tdd.worstPct).toBe(Math.max(...shown));
+    expect(s.tdd.worstPct!).toBeCloseTo(Math.max(s.harm!.tddPct!, ...shown), 6);
+    const sheet = drawingSet({ design, layout, project: null })!.sheets.find((q) => q.no === "EL-010")!;
+    const texts = sheet.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])), at = texts.findIndex((x) => x.startsWith("TDD arus")), end = texts.findIndex((x) => x.startsWith("Distorsi tegangan total"));
+    const printed = texts.slice(at + 1, end).filter((x) => /^\d+,\d+$/.test(x)).map((x) => Number(x.replace(",", ".")));
+    // The first is the worst, then the limit, then one for each row.
+    expect(printed).toHaveLength(2 + shown.length);
+    expect(printed[0]).toBe(Math.max(...printed.slice(2)));
+  });
+  it("shows one more digit where rounding would hide a limit passed", () => {
+    expect(beside(105.04, 1, 105)).toBe("105,04"); expect(beside(100.3, 0, 100)).toBe("100,3"); expect(beside(89.96, 1, 90, 105)).toBe("89,96");
+    expect(beside(105, 1, 105)).toBe("105,0"); expect(beside(104.2, 1, 105)).toBe("104,2"); expect(beside(5.0004, 2, 5)).toBe("5,0004");
   });
   it("judges a capacitor bank off and on, at every step", () => {
     const off = of(flat(360)), on = of(flat(360), { capKvar: 120, capSteps: 3 }), at = (s: Study) => s.cases.find((c) => c.id === "siang")!.range!.get("main")!;
     expect(at(on).vMax).toBeGreaterThan(at(off).vMax);
     expect(at(on).vMin).toBeCloseTo(at(off).vMin, 6);
     expect(on.harm!.resonances.map((r) => r.kvar)).toEqual([40, 80, 120]);
-    expect(on.harm!.tddPct).toBeCloseTo(Math.max(on.tdd.loadPct!, on.tdd.pvPct!), 6);
+    expect(on.tdd.by).toMatch(/kapasitor (mati|\d+ kvar)/);
     expect(verdicts(of(flat(360), { capKvar: 120 })).flow).not.toContain("lolos");
   });
   it("leaves one phase inverters to an expert", () => {
@@ -283,7 +304,7 @@ describe("what an independent check asked for", () => {
     expect(duty({ trafoKva: 630, trafoUkPct: 4 }).firm).toBe(false);
   });
   // Solved apart from this program, from the standards, for four other networks; the numbers as they came.
-  const N = (k: number) => `NYY ${k} mm² (Cu)`, spec = "3=0,5;5=1,8;7=1,2;11=0,9;13=0,7;17=0,4;19=0,3;23=0,3;25=0,2";
+  const N = (k: number) => `NYY ${k} mm² (Cu)`, spec = "3=0,5;5=1,8;7=1,2;11=0,9;13=0,7;17=0,4;19=0,3;23=0,3;25=0,2;2-50=0";
   const common = { sourcePct: 100, sourceMinPct: 100, trafoTapPct: 0, invPf: 1, trafoCableRuns: 1, harmSpectrum: spec, harmSource: "x" };
   const nets: Array<[string, any, object, Record<string, [number, number, number]>, number]> = [
     ["250 kVA", flat(172), { trafoKva: 250, trafoUkPct: 4, trafoPkKw: 3.25, gridSkMva: 200, gridXr: 5, trafoCableM: 10, trafoCableMm2: N(240), lvmdpM: 30, loadPeakKw: 120, loadNormalKw: 70, loadDayMinKw: 15, loadPf: 0.88, earthing: "TN-C-S", invFaultA: 90 }, { "tr": [9.384, 9.474, 8.397], "main": [9.033, 9.123, 7.585], "acdb-0": [7.456, 7.546, 3.790], "inv-0": [7.085, 7.175, 3.275] }, 5.7735],
@@ -338,5 +359,92 @@ describe("what is printed", () => {
       const set = drawingSet({ design: deriveDesign(layout, null), layout, project: null })!;
       for (const q of set.sheets.filter((x) => /^EL-0(08|09|10|11)/.test(x.no))) expect(q.ents.flatMap((e) => (e.k === "text" && e.t.endsWith("..") ? [`${q.no} ${e.t}`] : []))).toEqual([]);
     }
+  });
+});
+
+describe("inputs that contradict or are missing", () => {
+  const lv = "Di tegangan rendah", mvl = "Di 20 kV", N = (k: number) => `NYY ${k} mm² (Cu)`;
+  const design = (layout: any, site: object) => deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } } as any, null);
+  const none = (s: Study, kinds: Array<"flow" | "fault" | "harm">) => { const v = verdicts(s); for (const k of kinds) expect(v[k]).not.toContain("lolos"); };
+  const all = ["flow", "fault", "harm"] as const;
+
+  // Random pairs that cannot both be true, on random plants: none of them ever ends in a pass or a ready document.
+  it("never passes a random contradiction", () => {
+    let seed = 7;
+    const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, U = (a: number, b: number) => a + (b - a) * R();
+    const whole = of(flat(360)), lvKa = whole.sc!.get("main")!.grid!, ib = whole.net.rows[0].ibA, thd = Math.hypot(0.4, 1.5, 1.1, 0.8, 0.6);
+    const pairs: Array<[() => object, Array<"flow" | "fault" | "harm">]> = [
+      [() => ({ iscKa: lvKa * U(0.05, 0.8), iscKaAt: lv }), [...all]], [() => ({ iscKa: lvKa * U(1.25, 4), iscKaAt: lv }), [...all]],
+      [() => { const gridSkMva = U(20, 400); return { gridSkMva, iscKa: (gridSkMva * (R() < 0.5 ? U(0.2, 0.85) : U(1.2, 3))) / (Math.sqrt(3) * 20), iscKaAt: mvl }; }, [...all]],
+      [() => ({ iscKa: U(1, 60) }), [...all]],
+      [() => ({ loadPeakKw: 100, loadNormalKw: U(120, 900) }), ["flow", "harm"]], [() => ({ loadPeakKw: 100, loadDayMinKw: U(120, 900), loadNormalKw: 100 }), ["flow", "harm"]],
+      [() => ({ sourcePct: U(90, 99), sourceMinPct: U(100, 105) }), ["flow"]], [() => ({ invFaultA: ib * U(0.01, 0.95) }), ["fault"]],
+      [() => ({ invThdPct: thd * (R() < 0.5 ? U(0.1, 0.8) : U(1.25, 4)) }), ["harm"]],
+      [() => ({ harmSpectrum: "5=1,5;7=1,1;2-50=0;5=1" }), ["harm"]], [() => ({ harmSpectrum: "2-50=0" }), ["harm"]], [() => ({ harmSpectrum: "5=1;7=1;11=0,5;13=0,5" }), ["harm"]],
+    ];
+    for (let i = 0; i < 120; i++) {
+      const [make, kinds] = pairs[i % pairs.length], site = make(), s = of(flat([200, 360, 500][i % 3]), site);
+      // A current below the calculated one only contradicts while it is below this plant's too.
+      none(s, kinds);
+      const reqs = requirements(s, full, 600, true);
+      for (const k of kinds) expect(reqs.find((r) => r.id === (k === "fault" ? "short" : k))!.state).not.toBe("siap");
+    }
+  });
+  it("uses one network for faults, flow and harmonics, with PLN's current as the check", () => {
+    const base = of(flat(360)), said = of(flat(360), { iscKa: 5, iscKaAt: lv, lvmdpIcuKa: 8, acdbIcuKa: 8 });
+    expect(said.sc!.get("main")!.ik3).toBeCloseTo(base.sc!.get("main")!.ik3!, 9);
+    expect(said.findings.map((f) => f.check)).toContain("icu");
+    none(said, [...all]);
+    const duty = dutyOf(design(flat(360), { iscKa: 60, iscKaAt: lv }), 0)!;
+    expect([duty.firm, duty.ka]).toEqual([false, 60]);
+  });
+  it("judges a transformer's loading from its kVA alone", () => {
+    const s = of(flat(360), { trafoKva: 100, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10, iscKaAt: lv });
+    expect(s.findings.some((f) => f.check === "load" && f.node === "main")).toBe(true);
+    expect(s.basis.flow.gaps.map((g) => g.key)).toContain("trafoUkPct");
+    expect(verdicts(s).flow).not.toContain("lolos");
+  });
+  it("wants every order with a limit, and takes a declared zero", () => {
+    expect([...parseSpectrum("5=1; 14-50=0; genap=0").zero]).toEqual(expect.arrayContaining([2, 14, 49, 50]));
+    expect(parseSpectrum("5=6;5=1").bad).toEqual(["5=1"]);
+    for (const harmSpectrum of ["5=1;7=1;11=0,5;13=0,5", "5=0;7=0;2-50=0"]) none(of(flat(360), { harmSpectrum }), ["harm"]);
+    const only = of(flat(360), { harmSpectrum: undefined, invThdPct: 3 });
+    expect(only.thdOnly).toEqual({ thdPct: 3 });
+    expect(only.tdd.worstPct).toBeNull();
+  });
+  it("counts the plant at the 500 MVA check", () => {
+    const s = of(flat(360), { gridSkMva: 499.9 });
+    expect(s.mvMva!).toBeGreaterThan(500);
+    expect(s.findings.find((f) => f.check === "cap")!.text).toContain("termasuk kontribusi PLTS");
+  });
+  it("keeps the capacitor in the hour view and never shows an unsettled hour as fine", () => {
+    const d = design(flat(360), { capKvar: 300, capSteps: 1 }), s = study({ design: d })!;
+    expect(day(s, d.site, [100], [0])![0].buses.get("main")!.vPct).toBeGreaterThan(day(s, { ...d.site, capKvar: undefined }, [100], [0])![0].buses.get("main")!.vPct);
+    const far = design(flat(360), { trafoCableM: 2000, trafoCableRuns: 1, trafoCableMm2: N(4) }), w = study({ design: far })!, hour = day(w, far.site, [700], [0])![0];
+    expect(hour.converged).toBe(false);
+    for (const n of diagram(w, { flow: hour }).nodes) if (n.value) expect([n.value, n.verdict]).toEqual(["tidak konvergen", "gagal"]);
+  });
+  it("asks another source for its fault current and whole spectrum, and counts it in the export limit", () => {
+    const d = design(flat(360), {}), source = { id: "b", label: "Baterai", bus: "main", pKw: 400 };
+    const s = study({ design: d, extra: [source] })!;
+    none(s, ["fault", "harm"]);
+    expect(s.findings.map((f) => f.check)).toContain("export");
+    expect(caseVerdict(s.cases.find((c) => c.id === "ekspor")!, s.basis.flow)).toBe("gagal");
+    expect(() => study({ design: d, extra: [{ ...source, bus: "lvmdp" }] })).toThrow("tidak ada di jaringan");
+    const spectrum = Object.fromEntries(Array.from({ length: 49 }, (_, i) => [i + 2, i === 3 ? 1 : 0]));
+    const given = study({ design: design(flat(360), { harmSpectrum: undefined }), extra: [{ ...source, pKw: 0, faultA: 100, harmonicsA: spectrum }] })!;
+    none(given, ["harm"]);
+  });
+  it("is never ready with something past a limit, and an attached study lapses with the design", () => {
+    const bad = of(flat(360), { acdbIcuKa: 6 }), sign = { name: "A", no: "1", at: "2026-12-26", key: bad.key };
+    const signed = of(flat(360), { acdbIcuKa: 6, engSign: sign });
+    expect(requirements(signed, { ...full, engSign: sign }, 209, true)[0].state).toBe("batas");
+    const s = of(flat(360)), at = (key: string) => requirements(s, { ...full, docShort: "Laporan 1", docFor: { docShort: key } }, 209, true)[0];
+    expect(at(s.key).state).toBe("siap");
+    expect([at("lama").state, at("lama").stale]).toEqual(["ahli", "docShort"]);
+  });
+  it("says when a fix makes something already past a limit worse, and lists what a bigger transformer drags along", () => {
+    const d = design(flat(360), { trafoKva: 315, loadPeakKw: 300, lvmdpIcuKa: 15, lvmdpIcwKa: 15 }), trafo = suggestions({ design: d }, study({ design: d })!).find((f) => f.id === "trafo")!;
+    expect(trafo.proof).toContain("Icu");
   });
 });

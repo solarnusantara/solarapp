@@ -5,7 +5,10 @@ import { useDrawings } from "./DrawingsScreen";
 import { inverterRows, protection, serviceCable, serviceText } from "./electrical";
 import { num } from "./format";
 import { NumberField } from "./LayoutFrame";
-import { filled, groupsFor, shortCircuit, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
+import { dutyOf } from "./grid/fault";
+import { DOC, type DocKey } from "./grid/require";
+import { studyOf } from "./grid/study";
+import { filled, groupsFor, siteOf, type Field, type Gap, type SiteData, type SiteKey } from "./siteData";
 import type { ModuleId } from "./steps";
 import { surveyOf } from "./survey";
 import { TextField } from "./SurveyScreen";
@@ -54,7 +57,9 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   }, []);
   const save = async (key: SiteKey, v: string | number | undefined) => {
     if (!session?.doc) return setNote({ text: "Proyek belum terbaca dari server. Coba lagi sebentar.", bad: true });
-    const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key]; return { ...doc, settings: { ...doc.settings, siteData: next } }; });
+    const ok = await session.patch((doc: any) => { const next = { ...doc.settings?.siteData, [key]: v }; if (v === undefined || v === "") delete next[key];
+      // An attached study is recorded for the design it was attached to.
+      else if (Object.values(DOC).includes(key as DocKey)) next.docFor = { ...next.docFor, [key]: studyOf(d, layout)?.key }; return { ...doc, settings: { ...doc.settings, siteData: next } }; });
     setNote(ok ? { text: "Tersimpan" } : { text: session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.", bad: true });
   };
   const input = (f: Field) => {
@@ -68,14 +73,14 @@ export default function SiteDataScreen({ data, go }: { data: StudioData; go: (m:
   const listed = groups.map((g) => { const f = g.fields.filter((x) => !OPTIONAL.includes(x.key)); return { g, wait: waiting(g.fields.map((x) => x.key)), need: f.length, have: f.filter((x) => filled(site, x.key)).length }; });
   // Opens where the work is, once: filling the last field must not close the group under somebody's hands.
   const [only, setOnly] = useState(false), [first] = useState(() => listed.find((x) => x.have < x.need)?.g.id);
-  const isc = rows[0] ? shortCircuit(site, rows[0].vac) : null, service = many ? null : serviceCable(d, rows, p?.incomerA ?? null), bus = p?.ac.find((r) => r.item === "Busbar LVMDP"), open = set?.sheets.filter((s) => s.missing.length).length ?? 0;
+  const isc = rows[0] ? dutyOf(d) : null, service = many ? null : serviceCable(d, rows, p?.incomerA ?? null), bus = p?.ac.find((r) => r.item === "Busbar LVMDP"), open = set?.sheets.filter((s) => s.missing.length).length ?? 0;
   const side = (
     <>
       <Section title="Hasil dari isian ini">
         <Row label="Arus hubung singkat" value={isc ? `${num(isc.ka, 1)} kA` : "Menunggu data"} tone={isc ? undefined : "muted"} />
         {!many && <Row label="Kabel ACDB ke LVMDP" value={service ? serviceText(service) : site.lvmdpM && p?.incomerA ? "Di luar daftar kabel" : "Menunggu data"} tone={service ? undefined : site.lvmdpM && p?.incomerA ? "error" : "muted"} />}
         {bus && <Row label="Busbar LVMDP" value={{ ok: "Cukup", warn: "Bisa kelebihan beban", need: "Menunggu data", error: "Tidak cukup" }[bus.check]} tone={bus.check === "need" ? "muted" : bus.check} />}
-        {isc?.from === "trafo" && <p className="s2-note">Dihitung di terminal trafo menurut IEC 60909. Arus di panel lebih kecil, jadi angka ini aman untuk memilih pemutus.</p>}
+        {isc && <p className="s2-note">{isc.from}{isc.firm ? "." : ", masih perkiraan."}</p>}
       </Section>
       {set && <Section title="Gambar"><Row label="Lembar yang masih menunggu" value={`${open} dari ${set.sheets.length}`} tone={open ? "warn" : "ok"} /><button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Buka Gambar</button></Section>}
       <p className={`s2-note ${note?.bad ? "is-error" : ""}`} role="status">{note?.text ?? "Isian langsung masuk ke gambar dan terlihat oleh semua orang di proyek ini."}</p>

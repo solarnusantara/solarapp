@@ -10,7 +10,9 @@ declare const sealed: unique symbol;
 /** What a verdict stands on: everything still missing or only assumed. Only `basisOf` makes one, so no result can be
  * called a pass without saying what it rests on. A limit already passed stays a failure. */
 export interface Basis { readonly gaps: readonly Gap[]; readonly [sealed]: true }
-export const basisOf = (gaps: Gap[]): Basis => ({ gaps: gaps.filter((g, i) => gaps.findIndex((x) => (x.key ?? x.text) === (g.key ?? g.text)) === i) }) as unknown as Basis;
+const same = (g: Gap) => (g.clash ? g.text : g.key ?? g.text);
+/** Only `checkInputs` calls this for a study. */
+export const basisOf = (gaps: Gap[]): Basis => ({ gaps: gaps.filter((g, i) => gaps.findIndex((x) => same(x) === same(g)) === i) }) as unknown as Basis;
 
 export const atMost = (value: N, limit: N, basis: Basis): Verdict => (value == null || limit == null || !Number.isFinite(value) ? "belum" : value > limit + 1e-9 ? "gagal" : basis.gaps.length ? "belum" : "lolos");
 export const within = (value: N, low: number, high: number, basis: Basis): Verdict => (value == null || !Number.isFinite(value) ? "belum" : value < low - 1e-9 || value > high + 1e-9 ? "gagal" : basis.gaps.length ? "belum" : "lolos");

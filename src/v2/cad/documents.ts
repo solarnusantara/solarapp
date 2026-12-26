@@ -18,7 +18,9 @@ type State = [string, string, Omit<Gap, "text">?];
 const filed = (key: SiteKey, needs: string) => ({ site }: Known): State => (filled(site, key) ? ["Ada", String(site[key])] : ["Belum", needs, { key }]);
 /** A study the program computes too: an attached one counts first, its own only counts once an engineer is named. */
 const studied = (id: "short" | "flow" | "harm", key: SiteKey, needs: string) => ({ site, grid }: Known): State => {
-  if (filled(site, key)) return ["Ada", String(site[key])];
+  if (grid?.[id] === "batas") return ["Sebagian", `${filled(site, key) ? String(site[key]) : SHEET_OF[id]}, ada hasil yang melewati batas`, { to: "kajian" }];
+  if (filled(site, key) && (!grid || grid[id] === "siap")) return ["Ada", String(site[key])];
+  if (filled(site, key)) return ["Sebagian", `${String(site[key])}, belum dipastikan untuk desain ini`, { to: "kajian" }];
   if (grid?.[id] === "siap") return ["Ada", `${SHEET_OF[id]}, hasil hitung sonus.studio diperiksa ${site.engSign!.name}`];
   return grid?.[id] === "ahli" ? ["Sebagian", `${SHEET_OF[id]}, hasil hitung sonus.studio, belum diperiksa ahli`, { to: "kajian" }] : ["Belum", needs, { key }];
 };

@@ -24,12 +24,13 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; capKvar?: number; rideThrough?: string;
   /** An engineer's sign-off; it holds only while the study still computes to `key`. */
   engSign?: { name: string; no: string; at: string; key: string };
+  /** The study key each attached study was recorded for; it lapses when the design moves on. */ docFor?: Partial<Record<"docShort" | "docFlow" | "docHarmonics" | "docStability", string>>;
 }
 export type SiteKey = keyof SiteData;
 export const siteOf = (layout: SavedLayout | null): SiteData => ((layout?.settings as any)?.siteData ?? {}) as SiteData;
 
 /** Something a sheet still lacks. `key`: a person has to bring it from outside. `to`: it can be settled in the design now. */
-export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
+export interface Gap { text: string; key?: SiteKey; to?: ModuleId; /** Two things said that cannot both be true. */ clash?: boolean }
 
 /** Where the utility's fault current was read. */
 export const ISC_MV = "Di 20 kV", ISC_LV = "Di tegangan rendah";
@@ -73,9 +74,9 @@ export const STUDY_GROUPS: Group[] = [
     { key: "invFaultA", label: "Arus hubung singkat maksimum inverter", kind: "number", unit: "A", digits: 1, min: 1, max: 10000, when: study(), hint: "Per unit, di sisi AC. Di datasheet: max. output fault current." },
     { key: "invPf", label: "Faktor daya yang disetel", kind: "number", digits: 2, min: 0.8, max: 1, when: study(), hint: "Setelan pabrik biasanya 1,00." },
     { key: "invPfMode", label: "Arah daya reaktif", kind: "choice", options: ["Menyerap daya reaktif", "Memberi daya reaktif"], when: study(), hint: "Menyerap menurunkan tegangan." },
-    { key: "harmSpectrum", label: "Spektrum arus harmonisa", kind: "text", when: study(), hint: "Persen arus nominal per orde, contoh: 3=0,5; 5=1,8; 7=1,2" },
+    { key: "harmSpectrum", label: "Spektrum arus harmonisa", kind: "text", when: study(), hint: "Persen arus nominal per orde 2 sampai 50, contoh: 3=0,5; 5=1,8; 14-50=0; genap=0. Nol hanya kalau laporan uji menyatakannya." },
     { key: "harmSource", label: "Sumber spektrum", kind: "text", when: study(), hint: "Nomor laporan uji atau nama berkas pabrik." },
-    { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dari datasheet. Spektrum yang jumlahnya lebih kecil dianggap belum lengkap." },
+    { key: "invThdPct", label: "THDi inverter", kind: "number", unit: "%", digits: 2, min: 0, max: 40, when: study(), hint: "Dari datasheet. Harus cocok dengan jumlah spektrum, selisih paling besar 10 %." },
     { key: "rideThrough", label: "Setelan ride-through inverter", kind: "text", when: study(3), hint: "Batas dan waktu tahan tegangan dan frekuensi." }] },
 ];
 export const GROUPS: Group[] = [
