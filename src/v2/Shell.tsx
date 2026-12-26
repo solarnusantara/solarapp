@@ -178,7 +178,7 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
       </div>
       {warnings.length > 0 && <div className="s2-foot-warn">{LEVELS.map(({ id }) => {
         const list = ofLevel(warnings, id);
-        return list.length ? <div key={id} className={`is-${id}`}><Menu label={countLabel(list)} button={<><LevelIcon level={id} />{countLabel(list)}</>}><WarningList items={list} go={go} /></Menu></div> : null;
+        return list.length ? <div key={id} className={`is-${id}`}><Menu label={countLabel(list)} button={<><LevelIcon level={id} /><span className="s2-foot-long">{countLabel(list)}</span><span className="s2-foot-short" aria-hidden="true">{countLabel(list).split(" ").slice(0, 2).join(" ")}</span></>}><WarningList items={list} go={go} /></Menu></div> : null;
       })}</div>}
       <RoofTypeUndo projectId={data.project?.id ?? null} />
       <div className="s2-foot-end" role="status">

@@ -2,7 +2,7 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import { STEPS, stepOf, type StepId } from "./steps";
 import type { StudioData } from "./useStudioData";
-import { LEVELS, ofLevel, type Warning } from "./warnings";
+import { LEVELS, ofLevel, tally, type Warning } from "./warnings";
 
 export interface Approval { by: string; at: string; key: string }
 export type StepState = "empty" | "filled" | "approved" | "changed";
@@ -28,7 +28,7 @@ function contents(step: StepId, d: StudioData): unknown {
 const cache = new WeakMap<object, Partial<Record<StepId, string>>>();
 
 /** What is open, counted per level, the dangerous one first: "1 di luar batas, 3 isian kurang". */
-export const openLabel = (list: Warning[]): string => LEVELS.flatMap(({ id, one }) => { const n = ofLevel(list, id).length; return n ? [`${n} ${one}`] : []; }).join(", ");
+export const openLabel = (list: Warning[]): string => LEVELS.flatMap(({ id, one }) => { const n = tally(ofLevel(list, id)); return n ? [`${n} ${one}`] : []; }).join(", ");
 
 export function stepInfo(d: StudioData): Record<StepId, StepInfo> {
   const filled: Record<StepId, boolean> = {

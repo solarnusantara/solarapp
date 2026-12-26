@@ -20,11 +20,13 @@ export const LEVELS: ReadonlyArray<{ id: Level; one: string; head: string }> = [
   { id: "note", one: "catatan hitungan", head: "Catatan hitungan" },
   { id: "missing", one: "isian kurang", head: "Isian kurang" },
 ];
+/** What a list adds up to: an entry can stand for all the inputs one screen still lacks. */
+export const tally = (list: Array<{ n?: number }>): number => list.reduce((a, w) => a + (w.n ?? 1), 0);
 export const ofLevel = <T extends { level: Level }>(list: T[], level: Level): T[] => list.filter((w) => w.level === level);
 /** "Drop tegangan di luar batas" when it is the only one and has a name, otherwise the count. */
-export const countLabel = (list: Array<Pick<Warning, "level" | "name">>): string => {
+export const countLabel = (list: Array<Pick<Warning, "level" | "name" | "n">>): string => {
   const { id, one } = LEVELS.find((l) => l.id === list[0].level)!;
-  return id === "limit" && list.length === 1 && list[0].name ? `${list[0].name} ${one}` : `${list.length} ${one}`;
+  return id === "limit" && list.length === 1 && list[0].name ? `${list[0].name} ${one}` : `${tally(list)} ${one}`;
 };
 
 /**
@@ -44,7 +46,7 @@ export function verdictLevel(v: { id: string; status: string; label: string }): 
 /** What a single failed check is called in "... di luar batas". */
 const CHECK_NAME: Record<string, string> = { "voc-cold": "Voc string", "vmp-mppt": "Tegangan MPPT", "mppt-inputs": "Jumlah string", vdrop: "Drop tegangan", "opt-drop": "Drop tegangan", "micro-drop": "Drop cabang AC", "ac-cable": "Kabel AC" };
 
-export interface Warning { id: string; level: Level; /** Short subject, for a value out of limits. */ name?: string; title: string; body: string; action?: { label: string; to: ModuleId; /** The control that solves it, as in places.ts. */ at?: string; press?: string[] }; /** Project whose roof type is asked right in the message. */ roofTypeOf?: string }
+export interface Warning { id: string; level: Level; /** How many inputs it stands for, when more than one. */ n?: number; /** Short subject, for a value out of limits. */ name?: string; title: string; body: string; action?: { label: string; to: ModuleId; /** The control that solves it, as in places.ts. */ at?: string; press?: string[] }; /** Project whose roof type is asked right in the message. */ roofTypeOf?: string }
 
 export function collectWarnings(x: {
   design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses; shading: Shading;

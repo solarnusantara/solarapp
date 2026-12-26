@@ -221,7 +221,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     s.validations = [...s.validations.filter((v) => !REPLACED.includes(v.id)), ...o.checks];
     const rows = inverterRows(design), pct = Math.max(0, ...rows.map((r) => r.dcDropPct));
     s.validations.push(...optLimits(rows, rows.map((r) => r.inverter), design.site));
-    s.validations.push(Number.isFinite(pct) && rows.length ? { id: "opt-drop", status: pct > 1.5 || (s.acVoltageDropPct ?? 0) > 2 ? "warn" : "pass", label: "Drop tegangan kabel dengan optimiser", detail: `DC ${num(pct, 2)} % paling besar, batas 1,5 %` }
+    s.validations.push(Number.isFinite(pct) && rows.length ? { id: "opt-drop", status: pct > 1.5 || (s.acVoltageDropPct ?? 0) > 2 ? "warn" : "pass", label: "Drop tegangan kabel dengan optimiser", detail: `DC ${num(pct, 2)} % paling besar, batas 1,5 %. AC ${num(s.acVoltageDropPct ?? null, 2)} %, batas 2 %` }
       : { id: "opt-drop", status: "warn", label: "Drop tegangan DC belum bisa dihitung", detail: "Isi arus keluaran dan tegangan kerja string, dari datasheet optimiser." });
     s.overallStatus = overall(s.validations);
     return design;

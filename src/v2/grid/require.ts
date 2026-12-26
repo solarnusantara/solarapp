@@ -41,13 +41,14 @@ export function requirements(study: Study | null, site: SiteData, dcKwp: number,
   const checked = (id: "short" | "flow" | "harm") => (study?.signed ? { state: "siap" as const, note: `${SHEET_OF[id]}, diperiksa ${study.signed.name}` } : { state: "ahli" as const, note: `Sudah dihitung di ${SHEET_OF[id]}. ${study?.lapsed ? "Isinya berubah sejak diperiksa." : "Belum diperiksa ahli."}` });
   const need = (gaps: Gap[]) => ({ state: "data" as const, note: gaps[0].text, gap: gaps[0], gaps });
   const calc = (id: "short" | "flow" | "harm") => () => { const gaps = inputGaps(id, study, site, hasLoad); return gaps.length ? need(gaps) : checked(id); };
+  const freqGaps = inputGaps("freq", study, site, hasLoad);
   const count = (...checks: Check[]) => study?.findings.filter((f) => checks.includes(f.check)).length ?? 0;
   return [
     item("short", "Analisis hubung singkat", 2, calc("short"), count("icu", "icw", "ipk", "cap")),
     item("flow", "Kajian aliran daya (load flow)", 2, calc("flow"), count("vHigh", "vLow", "load", "busbar", "conv", "export")),
     item("harm", "Dampak harmonisa", 2, calc("harm"), study?.harm?.over ?? 0),
     item("load", "Proyeksi beban harian", 2, () => (hasLoad ? { state: "siap", note: "Data meter pelanggan, di Energi dan Laporan" } : need(inputGaps("load", study, site, hasLoad)))),
-    item("freq", "Proteksi frekuensi lebih dan kurang", 2, () => (site.ufHz && site.ofHz ? { state: "siap", note: `Putus di bawah ${site.ufHz} Hz dan di atas ${site.ofHz} Hz` } : { ...need(inputGaps("freq", study, site, hasLoad)), note: "Batas frekuensi dari datasheet inverter" })),
+    item("freq", "Proteksi frekuensi lebih dan kurang", 2, () => (site.ufHz && site.ofHz ? { state: "siap", note: `Putus di bawah ${site.ufHz} Hz dan di atas ${site.ofHz} Hz` } : { ...need(freqGaps.length ? freqGaps : lack({}, "ufHz", "ofHz")), note: "Batas frekuensi dari datasheet inverter" })),
     item("stab", "Kajian stabilitas", 3, () => ({ state: "ahli", note: "Tidak dihitung di sini. Kirim paket data EL-011 ke ahli." })),
   ];
 }

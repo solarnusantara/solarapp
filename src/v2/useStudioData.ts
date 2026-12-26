@@ -14,7 +14,7 @@ import { reportMeta } from "./report";
 import { loadUsedComponents } from "../catalogSearch";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import type { ConditionSetSettings } from "../gisSolarService";
-import { overLimits } from "./overLimits";
+import { overLimits, stillMissing } from "./overLimits";
 import { collectWarnings, type Warning } from "./warnings";
 import { ruleWarnings } from "./roof/warn";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
@@ -184,7 +184,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const settled = layout.id === id && layout.status === "ok";
   // The full look at every limit takes a tenth of a second on a large roof, so typing and drawing go first.
   const looked = useDeferredValue(useMemo(() => ({ id, settled, design, layout: layout.data }), [id, settled, design, layout.data]));
-  const over = useMemo(() => (looked.id && looked.settled ? overLimits(looked.design, looked.layout) : []), [looked]), overHere = looked.id === id ? over : NONE;
+  const over = useMemo(() => (looked.id && looked.settled ? [...overLimits(looked.design, looked.layout), ...stillMissing(looked.design, looked.layout)] : []), [looked]), overHere = looked.id === id ? over : NONE;
   const warnings = useMemo(
     () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design), ...overHere] : []),
     [overHere, id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],

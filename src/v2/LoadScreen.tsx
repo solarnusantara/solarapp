@@ -43,7 +43,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
   // The pressure the zone checks use: with the topographic factor once it is confirmed.
   const wind = flat && { ...flat, q: flat.q * (d.ground ? 1 : zi.kzt ?? 1) };
   const uplift = roofUplift(layout, d.ground);
-  const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
+  const load = deadLoad(d, layout), warnings = d.ground ? [] : loadWarnings(load), worst = worstPart(load);
   // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
   const ballastKg = load.parts.some((p) => p.ballast?.kg === null) ? null : load.parts.reduce((n, p) => n + (p.ballast?.kg ?? 0), 0);

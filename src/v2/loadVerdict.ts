@@ -3,7 +3,7 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
-import { deadLoad, loadFindings } from "./roof/deadLoad";
+import { roofFindings } from "./roof/deadLoad";
 import { strength, type Gap } from "./roof/strength";
 
 export interface LoadVerdict { tone: "ok" | "warn" | "error"; text: string; gaps: Gap[] }
@@ -15,7 +15,7 @@ export const splitGaps = (gaps: Gap[]) => [
 ].filter((x) => x.items.length);
 
 export function loadVerdict(d: StudioDesign, layout: SavedLayout | null): LoadVerdict {
-  const found = strength(d, layout), findings = loadFindings(deadLoad(d, layout)), gaps = found.gaps;
+  const found = strength(d, layout), findings = roofFindings(d, layout), gaps = found.gaps;
   const over = [
     ...(found.over ? [`${num(found.over)} modul melewati batas`] : []),
     ...(findings.some((f) => f.status === "fail") ? ["beban mati melewati kapasitas atap"] : []),
@@ -25,5 +25,8 @@ export function loadVerdict(d: StudioDesign, layout: SavedLayout | null): LoadVe
   if (over.length) return { tone: "error", gaps, text: `Di luar batas: ${over.join(", ")}.${short ? ` Selain itu ${short}, jadi sisanya belum dinilai.` : ""}` };
   if (d.ground) return { tone: "warn", gaps, text: `Belum bisa dinilai: rangka, tiang dan fondasi belum diperiksa kekuatannya${short ? `, dan ${short}` : ""}.` };
   if (short || found.missing || !found.modules.length || findings.some((f) => f.status === "todo")) return { tone: "warn", gaps, text: short ? `Belum bisa dinilai: ${short}.` : "Belum bisa dinilai." };
+  // Loose ballast on a slope or on sheet: within every number, and still not for the user to call strong enough.
+  const doubt = findings.filter((f) => f.status === "warn");
+  if (doubt.length) return { tone: "warn", gaps, text: `Belum boleh dianggap aman. ${doubt.map((f) => f.detail).join(" ")}` };
   return { tone: "ok", gaps, text: `Cukup kuat menurut pemeriksaan awal: ${num(found.modules.length)} modul di bawah batas, untuk beban dari PLTS.` };
 }

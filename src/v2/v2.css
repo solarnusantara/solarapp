@@ -810,8 +810,13 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-badge+.s2-badge{margin-left:3px}
 @media(max-width:1400px){.s2-tabs>button{padding:0 9px}.s2-tab-sep{margin:0 3px}.s2-approval{gap:8px;padding-left:12px}}
 /* BoQ: category chips and the origin of a quantity under its name */
-.s2-chips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-chips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
-.sv2 .s2-chips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-chips i{font-style:normal;color:var(--muted);margin-left:2px}
+.s2-catchips{display:flex;flex-wrap:wrap;gap:6px}.sv2 .s2-catchips button{min-height:30px;padding:0 10px;border:1px solid var(--border);border-radius:15px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.sv2 .s2-catchips button.is-on{background:var(--accent-soft);color:var(--green);border-color:transparent}.s2-catchips i{font-style:normal;color:var(--muted);margin-left:2px}
 .sv2 .s2-boq small.is-need{color:var(--warn)}
 @media(max-width:700px){.sv2 .s2-bill{min-width:520px}}
-@media(pointer:coarse){.sv2 .s2-chips button{min-height:44px}}
+@media(pointer:coarse){.sv2 .s2-catchips button{min-height:44px}}
+/* tidy-up after the calm screens: phone footer in two rows, narrow titles, icon beside its word */
+.ld-results td>.s2-check{display:flex}
+.s2-foot-short{display:none}
+@media(max-width:860px){.s2-foot-warn{flex-wrap:nowrap;overflow-x:auto}.s2-foot-warn .is-note .s2-foot-long,.s2-foot-warn .is-missing .s2-foot-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s2-foot-warn .is-note .s2-foot-short,.s2-foot-warn .is-missing .s2-foot-short{display:inline}.s2-foot-cells{flex:1 1 0;min-width:0}.s2-foot-end{padding:0 8px;max-width:45%;overflow:hidden}}
+@media(max-width:600px){.s2-title{flex-wrap:wrap}.s2-title>div:first-child{flex:1 1 220px}}

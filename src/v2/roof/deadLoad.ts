@@ -68,6 +68,8 @@ const names = (parts: LoadPart[]) => `blok ${parts.slice(0, 6).map((p) => p.labe
 export interface LoadFinding { status: "fail" | "warn" | "todo"; detail: string }
 /** What must be said wherever the dead load is shown. Empty when nothing is wrong or nothing can be compared. */
 export const loadWarnings = (l: DeadLoad): string[] => loadFindings(l).map((f) => f.detail);
+/** The same for a design: a ground array has no roof to overload. */
+export const roofFindings = (d: StudioDesign, layout: SavedLayout | null): LoadFinding[] => (d.ground ? [] : loadFindings(deadLoad(d, layout)));
 export function loadFindings(l: DeadLoad): LoadFinding[] {
   const out: LoadFinding[] = [], over = l.parts.filter((p) => p.over);
   if (over.length) {
