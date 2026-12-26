@@ -15,6 +15,8 @@ const width = (mm: number) => WIDTHS.reduce((a, b) => (Math.abs(b - mm * 100) < 
 const SHEET_W = 420, SHEET_H = 297, STYLE = "TEKNIK";
 
 const pointsOf = (e: Ent): Pt[] => (e.k === "line" ? e.pts : e.k === "area" ? e.rings.flat() : e.k === "circle" ? [{ x: e.x - e.r, y: e.y - e.r }, { x: e.x + e.r, y: e.y + e.r }] : [e]);
+/** Name of the layer in the file: a person's own one, without the signs CAD does not allow. */
+const own = (e: Ent): string => (e.as ? e.as.name.replace(/[<>/\\":;?*|=,']/g, "_").trim() || e.l : e.l);
 interface Space { block: string; paper: boolean; at: (p: Pt) => [number, number]; k: number }
 
 /** `lineScale` is how much longer the dashes of a line are than on paper. */
@@ -34,18 +36,20 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     records.push(0, "BLOCK_RECORD", 5, h, 330, 9, 100, "AcDbSymbolTableRecord", 100, "AcDbBlockTableRecord", 2, name, 340, 0);
     blocks.push(0, "BLOCK", 5, id(), 330, h, 100, "AcDbEntity", 8, "0", 100, "AcDbBlockBegin", 2, name, 70, anonymous ? 1 : 0, 10, 0, 20, 0, 30, 0, 3, name, 1, "", ...draw(h), 0, "ENDBLK", 5, id(), 330, h, 100, "AcDbEntity", 8, "0", 100, "AcDbBlockEnd");
   };
-  const head = (kind: string, l: string, s: Space, more: Code[] = []): Code[] => [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, l, ...more, ...(s.paper && TYPES[l] && lineScale !== 1 ? [48, r(1 / lineScale)] : [])];
-  const poly = (l: Layer, pts: Pt[], close: boolean, s: Space): Code[] => [...head("LWPOLYLINE", l, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...pts.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; })];
+  const head = (kind: string, e: Ent, s: Space): Code[] => [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(s.paper && TYPES[e.l] && lineScale !== 1 ? [48, r(1 / lineScale)] : [])];
+  const poly = (e: Ent, pts: Pt[], close: boolean, s: Space): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...pts.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; })];
+  const filled = (e: Ent, rings: Pt[][], s: Space): Code[] => [...head("HATCH", e, s), 100, "AcDbHatch", 10, 0, 20, 0, 30, 0, 210, 0, 220, 0, 230, 1, 2, "SOLID", 70, 1, 71, 0, 91, rings.length, ...rings.flatMap((ring, i) => [92, i ? 2 : 3, 72, 0, 73, 1, 93, ring.length, ...ring.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; }), 97, 0]), 75, 0, 76, 1, 98, 0];
   const one = (e: Ent, s: Space): Code[] => {
-    if (e.k === "area") return e.rings.flatMap((ring) => poly(e.l, ring, true, s));
-    if (e.k === "circle") { const [x, y] = s.at(e); return [...head("CIRCLE", e.l, s), 100, "AcDbCircle", 10, x, 20, y, 30, 0, 40, r(e.r * s.k)]; }
+    // The logo keeps its outline only: its colours are not in the palette of a CAD file.
+    if (e.k === "area") return e.l === "LOGO" ? e.rings.flatMap((ring) => poly(e, ring, true, s)) : filled(e, e.rings, s);
+    if (e.k === "circle") { const [x, y] = s.at(e); return [...head("CIRCLE", e, s), 100, "AcDbCircle", 10, x, 20, y, 30, 0, 40, r(e.r * s.k)]; }
     if (e.k === "text") {
       const [x, y] = s.at(e), j = e.a === "m" ? 1 : e.a === "e" ? 2 : 0;
-      return [...head("TEXT", e.l, s), 100, "AcDbText", 10, x, 20, y, 30, 0, 40, r(e.h * s.k), 1, say(e.t), 50, r(-(e.rot ?? 0)), 41, 0.8, 7, STYLE, ...(j ? [72, j, 11, x, 21, y, 31, 0] : []), 100, "AcDbText"];
+      return [...head("TEXT", e, s), 100, "AcDbText", 10, x, 20, y, 30, 0, 40, r(e.h * s.k), 1, say(e.t), 50, r(-(e.rot ?? 0)), 41, 0.8, 7, STYLE, ...(j ? [72, j, 11, x, 21, y, 31, 0] : []), 100, "AcDbText"];
     }
-    if (e.pts.length === 2 && !e.close) { const [a, b] = e.pts.map(s.at); return [...head("LINE", e.l, s), 100, "AcDbLine", 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0]; }
-    const out = poly(e.l, e.pts, !!e.close, s);
-    if (e.fill === "solid") out.push(...head("HATCH", e.l, s), 100, "AcDbHatch", 10, 0, 20, 0, 30, 0, 210, 0, 220, 0, 230, 1, 2, "SOLID", 70, 1, 71, 0, 91, 1, 92, 3, 72, 0, 73, 1, 93, e.pts.length, ...e.pts.flatMap((p) => { const [x, y] = s.at(p); return [10, x, 20, y]; }), 97, 0, 75, 0, 76, 1, 98, 0);
+    if (e.pts.length === 2 && !e.close) { const [a, b] = e.pts.map(s.at); return [...head("LINE", e, s), 100, "AcDbLine", 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0]; }
+    const out = poly(e, e.pts, !!e.close, s);
+    if (e.fill === "solid") out.push(...filled(e, [e.pts], s));
     return out;
   };
 
@@ -67,7 +71,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     // Where the drawing is shorter than the thing, as a slope seen from above, the true size is written out.
     const shown = [1, 5, 10, 20, 25, 50, 75, 100, 125, 150, 200, 250, 500].find((f) => Math.abs(f - factor) < f * 0.002 + 0.6 / Math.max(drawn, 1)), exact = shown !== undefined && Math.round(drawn * shown) === Math.round(d.mm);
     block(name, (h) => [...parts, text].flatMap((e) => one(e, { ...s, block: h, paper: false })), true);
-    body.push(...head("DIMENSION", text.l, s), 100, "AcDbDimension", 2, name, 3, styleOf(text.h, s.k, shown ?? 1), 10, at[0], 20, at[1], 30, 0, 11, mid[0], 21, mid[1], 31, 0, 70, 32, 71, 5, 1, exact ? "" : String(Math.round(d.mm)), 42, r(drawn * (shown ?? 1)), 100, "AcDbAlignedDimension", 13, a[0], 23, a[1], 33, 0, 14, b[0], 24, b[1], 34, 0, 50, r(turn), 100, "AcDbRotatedDimension");
+    body.push(...head("DIMENSION", text, s), 100, "AcDbDimension", 2, name, 3, styleOf(text.h, s.k, shown ?? 1), 10, at[0], 20, at[1], 30, 0, 11, mid[0], 21, mid[1], 31, 0, 70, 32, 71, 5, 1, exact ? "" : String(Math.round(d.mm)), 42, r(drawn * (shown ?? 1)), 100, "AcDbAlignedDimension", 13, a[0], 23, a[1], 33, 0, 14, b[0], 24, b[1], 34, 0, 50, r(turn), 100, "AcDbRotatedDimension");
   };
 
   // Modules of one size become one block, so they can be counted, and swapped by editing it once.
@@ -89,7 +93,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     if (e.k === "line" && e.part) { if (!held.length) home = s; else if (s === model) home = model; held.push(e); return; }
     if (e.k === "text" && e.dim) { if (held.length) s = home; dimension(e.dim, e, held, s); held = []; return; }
     const z = sizeOf(e, s), size = z && sizes.get(z.key);
-    if (size && e.k === "line") { const [a, b] = e.pts.map(s.at); body.push(...head("INSERT", e.l, s), 100, "AcDbBlockReference", 2, size.name, 10, a[0], 20, a[1], 30, 0, 50, r((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)); return; }
+    if (size && e.k === "line") { const [a, b] = e.pts.map(s.at); body.push(...head("INSERT", e, s), 100, "AcDbBlockReference", 2, size.name, 10, a[0], 20, a[1], 30, 0, 50, r((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI)); return; }
     body.push(...one(e, s));
   });
 
@@ -104,7 +108,8 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     body.push(...viewport(2, id(), px, py, pane.x1 - pane.x0, h, vx, vy, h * view.scale));
   }
 
-  const used = (Object.keys(LAYERS) as Layer[]).filter((l) => ents.some((e) => e.l === l)), typed = used.filter((l) => TYPES[l]);
+  const kinds = new Set(ents.map((e) => e.l)), typed = (Object.keys(LAYERS) as Layer[]).filter((l) => kinds.has(l) && TYPES[l]);
+  const used = new Map<string, { l: Layer; aci: number }>(ents.map((e) => [say(own(e)), { l: e.l, aci: e.as?.aci ?? LAYERS[e.l].aci }]));
   const row = (kind: string, table: string, sub: string, name: string, more: Code[]): Code[] => [0, kind, 5, id(), 330, table, 100, "AcDbSymbolTableRecord", 100, `AcDb${sub}TableRecord`, 2, name, 70, 0, ...more];
   const table = (name: string, h: string, n: number, rows: Code[], more: Code[] = []): Code[] => [0, "TABLE", 2, name, 5, h, 330, 0, 100, "AcDbSymbolTable", 70, n, ...more, ...rows, 0, "ENDTAB"];
   const layer = (name: string, aci: number, type: string, pen: number, more: Code[] = []) => row("LAYER", "1", "Layer", name, [62, aci, 6, type, ...more, 370, pen, 390, 13]);
@@ -116,7 +121,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
     ...table("VPORT", "8", 1, [0, "VPORT", 5, "23", 330, 8, 100, "AcDbSymbolTableRecord", 100, "AcDbViewportTableRecord", 2, "*Active", 70, 0, 10, 0, 20, 0, 11, 1, 21, 1, 12, middle[0], 22, middle[1], 13, 0, 23, 0, 14, 10, 24, 10, 15, 10, 25, 10, 16, 0, 26, 0, 36, 1, 17, 0, 27, 0, 37, 0, 40, tall, 41, 1.4, 42, 50, 43, 0, 44, 0, 50, 0, 51, 0, 71, 0, 72, 1000, 73, 1, 74, 3, 75, 0, 76, 0, 77, 0, 78, 0, 281, 0, 65, 0, 146, 0]),
     ...table("LTYPE", "2", 3 + typed.length, [["ByBlock", "24"], ["ByLayer", "25"], ["Continuous", "26"]].flatMap(([n, h]): Code[] => [0, "LTYPE", 5, h, 330, 2, 100, "AcDbSymbolTableRecord", 100, "AcDbLinetypeTableRecord", 2, n, 70, 0, 3, "", 72, 65, 73, 0, 40, 0])
       .concat(typed.flatMap((l) => { const d = (LAYERS[l] as { dash: readonly number[] }).dash; return row("LTYPE", "2", "Linetype", TYPES[l], [3, TYPES[l], 72, 65, 73, d.length, 40, r(d.reduce((a, b) => a + b, 0)), ...d.flatMap((v, i) => [49, i % 2 ? -v : v, 74, 0])]); }))),
-    ...table("LAYER", "1", 3 + used.length, [0, "LAYER", 5, "27", 330, 1, 100, "AcDbSymbolTableRecord", 100, "AcDbLayerTableRecord", 2, "0", 70, 0, 62, 7, 6, "Continuous", 370, -3, 390, 13, ...layer("Defpoints", 7, "Continuous", -3, [290, 0]), ...layer("VIEWPORT", 8, "Continuous", -3, [290, 0]), ...used.flatMap((l) => layer(l, LAYERS[l].aci, TYPES[l] ?? "Continuous", width(LAYERS[l].pen)))]),
+    ...table("LAYER", "1", 3 + used.size, [0, "LAYER", 5, "27", 330, 1, 100, "AcDbSymbolTableRecord", 100, "AcDbLayerTableRecord", 2, "0", 70, 0, 62, 7, 6, "Continuous", 370, -3, 390, 13, ...layer("Defpoints", 7, "Continuous", -3, [290, 0]), ...layer("VIEWPORT", 8, "Continuous", -3, [290, 0]), ...[...used].flatMap(([name, { l, aci }]) => layer(name, aci, TYPES[l] ?? "Continuous", width(LAYERS[l].pen)))]),
     ...table("STYLE", "5", 2, [["Standard", "29", 1, "txt"], [STYLE, "30", 0.8, "isocp.shx"]].flatMap(([n, h, w, f]): Code[] => [0, "STYLE", 5, h, 330, 5, 100, "AcDbSymbolTableRecord", 100, "AcDbTextStyleTableRecord", 2, n, 70, 0, 40, 0, 41, w, 50, 0, 71, 0, 42, 2.5, 3, f, 4, ""])),
     ...table("VIEW", "7", 0, []), ...table("UCS", "6", 0, []),
     ...table("APPID", "3", 1, [0, "APPID", 5, "2A", 330, 3, 100, "AcDbSymbolTableRecord", 100, "AcDbRegAppTableRecord", 2, "ACAD", 70, 0]),

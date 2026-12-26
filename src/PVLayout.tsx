@@ -8,6 +8,12 @@ import { OneEuro } from "./collab/motion";
 import { applyOps, type Doc, type Op } from "./collab/ops";
 import { useLayoutSession } from "./collab/session";
 import { CommandBox } from "./v2/CommandBox";
+import { useDraw } from "./v2/draw/useDraw";
+import { DrawLayer } from "./v2/draw/DrawLayer";
+import { DrawPanel } from "./v2/draw/DrawPanel";
+import { patchDrawing, readDrawing, DRAW_KEYS, type Drawing, type Ref as DrawRef } from "./v2/draw/model";
+import { drawn } from "./v2/draw/emit";
+import type { Change as DrawChange } from "./v2/draw/ops";
 import { displacement, oneNumber, type Command } from "./v2/commands";
 import { keepoutsOf, roofSides, suggestedElectrical, siteCoords } from "./v2/design";
 import { pictureAt } from "./v2/roofMap";
@@ -438,6 +444,7 @@ interface HistoryEntry {
   obstacles: Obstacle[];
   walkways: Walkway[];
   roofLines: RoofLines;
+  drawing: Drawing;
 }
 
 const NO_LINES: RoofLines = {};
@@ -629,9 +636,10 @@ export default function PVLayout({
     if (has("walkways")) setWalkways((prev) => part("walkways", prev));
     // Undo steps get the change too; otherwise undoing our own edit would also undo theirs.
     if (has("roofLines")) linesRef.current = part("roofLines", linesRef.current);
-    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines")) {
+    if (has("segments") || has("obstacles") || has("walkways") || has("roofLines") || DRAW_KEYS.some(has)) {
       setHistory((prev) => prev.map((h) => ({
         segments: part("segments", h.segments), obstacles: part("obstacles", h.obstacles), walkways: part("walkways", h.walkways), roofLines: part("roofLines", h.roofLines),
+        drawing: DRAW_KEYS.some(has) ? { drawObjects: part("drawObjects", h.drawing.drawObjects), drawLayers: part("drawLayers", h.drawing.drawLayers), drawBlocks: part("drawBlocks", h.drawing.drawBlocks) } : h.drawing,
       })));
     }
     if (has("settings")) setSettings((prev: any) => part("settings", prev));
@@ -935,6 +943,7 @@ export default function PVLayout({
     obstacles: saved?.obstacles ?? [],
     walkways: saved?.walkways ?? [],
     roofLines: {},
+    drawing: readDrawing(null),
   }]);
   const [historyIndex, setHistoryIndex] = useState(0);
 
@@ -967,11 +976,23 @@ export default function PVLayout({
   };
   const saveKit = (p: Partial<RoofKit>) => { void session?.patch((doc: any) => ({ ...doc, roofKit: { ...doc.roofKit, ...p } })).then((ok) => setNotice(ok ? "Tersimpan." : "Belum tersimpan. Mencoba lagi otomatis.")); };
 
+  // The free drawing, also kept only in the shared document. The ref holds it until the document catches up.
+  const storedDrawing = useMemo(() => readDrawing(sharedDoc), [(sharedDoc as any)?.drawObjects, (sharedDoc as any)?.drawLayers, (sharedDoc as any)?.drawBlocks]);
+  const drawingRef = useRef(storedDrawing);
+  drawingRef.current = storedDrawing;
+  const saveDrawing = (next: Drawing): boolean => {
+    if (!session || !sharedDoc) { setNotice("Buka proyek yang tersimpan dulu untuk menggambar."); return false; }
+    const { ops } = session.save(next as any, sharedDoc);
+    drawingRef.current = next;
+    setSharedDoc((prev) => applyOps(prev, ops));
+    return true;
+  };
+
   // Undo starts at the stored layout, not at what was on screen before it arrived.
   const loaded = sharedDoc !== null;
   useEffect(() => {
     if (!loaded) return;
-    setHistory([{ segments, obstacles, walkways, roofLines }]);
+    setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing }]);
     setHistoryIndex(0);
   }, [loaded]);
 
@@ -1092,9 +1113,10 @@ export default function PVLayout({
   };
 
 
-  const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[]) => {
-    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current };
-    const next = pushSnapshot(history, historyIndex, nextEntry);
+  /** `merge` replaces the last step, so one command is one step of undo. */
+  const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[], merge = false) => {
+    const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current };
+    const next = pushSnapshot(history, merge && historyIndex > 0 ? historyIndex - 1 : historyIndex, nextEntry);
     setHistory(next.entries);
     setHistoryIndex(next.index);
   };
@@ -1104,6 +1126,7 @@ export default function PVLayout({
     setObstacles(target.obstacles);
     setWalkways(target.walkways);
     if (target.roofLines !== linesRef.current) saveLines(target.roofLines);
+    if (target.drawing !== drawingRef.current) saveDrawing(target.drawing);
     setSelectedKeepout((prev) => {
       if (!prev) return null;
       const exists = prev.kind === "walkway"
@@ -1145,6 +1168,8 @@ export default function PVLayout({
     ...(starter ? [] : segments.filter((s) => s.visible && s.id !== except).flatMap((s) => s.polygon)),
     ...[...obstacles, ...walkways].filter((o) => o.visible !== false).flatMap((o) => rectOf({ x: o.x, y: o.y }, { x: o.x + o.w, y: o.y + o.h })),
     ...draftCorners(draft),
+    // Free drawing is something to aim at too.
+    ...drawTargets,
   ];
   const midsOf = (): Pt[] => [
     ...(starter ? [] : segments.filter((s) => s.visible).flatMap((s) => middles(s.polygon))),
@@ -1221,6 +1246,28 @@ export default function PVLayout({
     setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${seg.rotation ? ` Baris sejajar sisi atap${more > 0 ? `, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus` : ""}.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
   };
   const north = site?.rotationDeg || 0;
+  // Free drawing ------------------------------------------------------------------------------
+  const commitDraw = (c: DrawChange, merge: boolean): boolean => {
+    const nextDrawing = patchDrawing(drawingRef.current, c);
+    if (nextDrawing !== drawingRef.current && !saveDrawing(nextDrawing)) return false;
+    // With nothing left of the roof, the empty starter segment comes back.
+    const segs = c.segments && (c.segments.length ? c.segments : starter ? undefined : [{ ...segments[0], id: "seg-a", name: "Segment A", panels: [], polygon: starterPolygon(settings.areaWidth, settings.areaHeight) }]);
+    const nextSegs = segs ?? segments, nextObs = c.obstacles ?? obstacles, nextWalks = c.walkways ?? walkways;
+    if (segs) { setSegments(segs); if (!segs.some((s) => s.id === activeSegmentId)) setActiveSegmentId(segs[0].id); }
+    if (c.obstacles) setObstacles(c.obstacles);
+    if (c.walkways) setWalkways(c.walkways);
+    pushHistory(nextSegs, nextObs, nextWalks, merge);
+    if (segs || c.obstacles || c.walkways) void saveDraft(nextSegs, nextObs, nextWalks);
+    return true;
+  };
+  const drawWorld = useMemo(() => ({ ...storedDrawing, segments: starter ? [] : segments, obstacles, walkways, modules: layers.pvModules ? allPanels : [], north }), [storedDrawing, starter, segments, obstacles, walkways, allPanels, layers.pvModules, north]);
+  const drawTargets = useMemo(() => drawn(drawWorld).flatMap((o): Pt[] => (o.t === "line" ? o.pts : o.t === "circle" ? [o.c] : [])), [storedDrawing]);
+  const draw = useDraw({
+    world: drawWorld, generate: generatePanelsForSegment, otherTool: toolMode !== "select" && toolMode !== "pan",
+    outer: [...(selectedKeepout ? [{ k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } as DrawRef] : []), ...[...group].map((id): DrawRef => ({ k: "s", id }))],
+    picked: selectedIds.size, commit: commitDraw, notify: setNotice,
+    quiet: () => { setToolMode("select"); setSelectedIds(new Set()); setSelectedKeepout(null); setPickedSegments(new Set()); setMenu(null); },
+  });
   /** Rows run along one edge of the roof and face across it, on the side nearest to the azimuth so far. */
   const alignTo = (seg: FieldSegment, edge: number) => {
     const { rotation, azimuth } = rowsAlong(lineOf(seg.polygon[edge], seg.polygon[(edge + 1) % seg.polygon.length]), seg.azimuth, north);
@@ -1363,7 +1410,7 @@ export default function PVLayout({
     const nextSettings = { ...settings, areaWidth: Math.max(4000, Math.ceil(box.w)), areaHeight: Math.max(4000, Math.ceil(box.h)) };
     const next = [{ ...segments[0], polygon: starterPolygon(nextSettings.areaWidth, nextSettings.areaHeight) }];
     setSettings(nextSettings); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways, roofLines }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current }]); setHistoryIndex(0);
     return { o: { ...o, x: Math.round(o.x - box.x), y: Math.round(o.y - box.y) }, nextSettings, next };
   };
   /** A CAD file that states its units needs no scaling by hand. */
@@ -1401,7 +1448,7 @@ export default function PVLayout({
     const pic = pictureAt(at, key), mm = Math.round(pic.spanM * 1000);
     const next = [{ ...segments[0], polygon: starterPolygon(mm, mm) }];
     setSettings({ ...settings, areaWidth: mm, areaHeight: mm }); setSegments(next);
-    setHistory([{ segments: next, obstacles, walkways, roofLines }]); setHistoryIndex(0);
+    setHistory([{ segments: next, obstacles, walkways, roofLines, drawing: drawingRef.current }]); setHistoryIndex(0);
     setSite({ address: projectName || "", ...site, coordinates: at, polygonCorners: rectOf({ x: 0, y: 0 }, { x: mm, y: mm }), rotationDeg: 0, imageSpanM: pic.spanM, imageCenterMm: { x: mm / 2, y: mm / 2 } });
     setBackgroundImage(pic.src); suggested.current = pic.src;
   };
@@ -2048,7 +2095,7 @@ export default function PVLayout({
     const shown = segments.filter((seg) => seg.visible);
     const dxf = layoutDxf({
       modules: allPanels, areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
-      site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any),
+      site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any), draw: drawWorld,
     });
     const blob = new Blob([dxf], { type: "application/dxf" });
     const url = URL.createObjectURL(blob);
@@ -2330,7 +2377,8 @@ export default function PVLayout({
                 setDrawingRect(null);
                 setDrawingKind(null);
                 if (kind === "pick") {
-                  const hit = modulesIn(segments, { x: x1, y: y1, w, h });
+                  const whole = v2 && drawingRect.currentX >= drawingRect.startX, hit = modulesIn(segments, { x: x1, y: y1, w, h }, whole);
+                  if (v2) draw.box({ x: drawingRect.startX, y: drawingRect.startY }, { x: drawingRect.currentX, y: drawingRect.currentY }, e.shiftKey);
                   setSelectedIds((prev) => new Set(e.shiftKey ? [...prev, ...hit] : hit));
                 } else if (kind === "keepout" || kind === "walkway") {
                   if (isValidRect({ x: x1, y: y1, w, h }) && w > 200 && h > 200) {
@@ -2610,7 +2658,7 @@ export default function PVLayout({
                       fill={isPick ? "#9cc3f526" : isWalkway ? "#ea580c30" : isKeepout ? "#ef444430" : "#b8f36b25"}
                       stroke={isPick ? "#9cc3f5" : isWalkway ? "#f97316" : isKeepout ? "#ef4444" : "#b8f36b"}
                       strokeWidth="1"
-                      strokeDasharray={isPick ? undefined : "4 3"}
+                      strokeDasharray={isPick && drawingRect.currentX >= drawingRect.startX ? undefined : "4 3"}
                       pointerEvents="none"
                     />
                   );
@@ -2847,6 +2895,8 @@ export default function PVLayout({
                     host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
+                {v2 && <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
+                  idle={toolMode === "select"} panning={toolMode === "pan"} keepout={selectedKeepout ? { k: selectedKeepout.kind === "obstacle" ? "b" : "w", id: String(selectedKeepout.id) } : null} />}
                 {alikeShown.map((h) => <rect key={`${h.x}:${h.y}`} x={originX + h.x * scale} y={originY + h.y * scale} width={h.w * scale} height={h.h * scale} fill="#f2b544" fillOpacity={0.2} stroke="#f2b544" strokeWidth={1.5 * px} strokeDasharray={`${4 * px} ${3 * px}`} style={{ cursor: "pointer" }}
                   onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setAlike((a) => a && { ...a, hits: a.hits.filter((x) => x !== h) }); }} />)}
                 <CanvasPeers session={session} toX={(mm) => originX + mm * scale} toY={(mm) => originY + mm * scale} outline={outlineOf} />
@@ -2953,7 +3003,7 @@ export default function PVLayout({
   );
 
   if (v2) {
-    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : activeStep === 6 ? "kit" : "segment";
+    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
@@ -3008,7 +3058,7 @@ export default function PVLayout({
           picked={selectedIds.size}
           onDeletePicked={deleteSelected}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
               onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
@@ -3041,15 +3091,15 @@ export default function PVLayout({
             />
           )}
           onTool={pickTool}
-          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6 }[next])}
+          onPane={(next) => setActiveStep({ image: 1, segment: 2, keepout: 3, wiring: 4, advanced: 5, kit: 6, draw: 7 }[next])}
           group={group} onUngroup={() => setPickedSegments(new Set())} onRemoveGroup={() => removeSegments([...group])} onCommand={() => setTyping(true)}
           onSegment={(id, add) => { pickSegment(id, add); setSelectedKeepout(null); setActiveStep(2); }}
           onKeepout={(k) => { focusKeepout({ kind: k.kind, id: k.id }); setActiveStep(3); }}
           onAdd={() => pickTool("polygon")}
           onZoom={(next) => setZoom(Math.min(8, Math.max(0.4, next)))}
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
+          onUndo={() => { draw.cancel(); handleUndo(); }}
+          onRedo={() => { draw.cancel(); handleRedo(); }}
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
           starter={starter}
@@ -3057,7 +3107,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={commands()} onClose={() => setTyping(false)} />}</>}
+          overlay={<>{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onCsv={handleExportCsv}
         />

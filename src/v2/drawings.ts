@@ -7,6 +7,8 @@ import { mountingInputs } from "./mounting";
 import { onRoof } from "../pv/slope";
 import { toDxf } from "./cad/dxfOut";
 import { Pen, PAPER_VIEW, type Layer } from "./cad/pen";
+import { emit, extentOf, worldOf } from "./draw/emit";
+import type { World } from "./draw/model";
 import { LINE_KINDS, lengthM, roofLinesOf, type LineKind, type RoofLine } from "./roofKit";
 
 export type Rect = TurnedBox;
@@ -42,6 +44,8 @@ export interface Plan {
   view: Rect;
   /** Draw the modules of this block only. */
   only?: number;
+  /** Free drawing of the drafter: lines, notes, dimensions. */
+  draw?: World;
 }
 
 /** Paper scales a drawing may have. */
@@ -95,7 +99,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const spots = [...inverters, ...panels, ...kit.flatMap((l) => l.points)].map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }));
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
-  return { site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { draw: worldOf(layout), site, away: everything.length - keepouts.length, splices, supports, modules, blocks, keepouts, rails, inverters, panels, cables, kit, bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {
@@ -110,6 +114,7 @@ export interface LayoutParts {
   obstacles: Array<Rect & { label?: string; heightM?: number; visible?: boolean }>;
   walkways: Array<Rect & { label?: string; visible?: boolean }>;
   lines?: RoofLine[];
+  draw?: World;
 }
 /** Drawing layer of each kind of line. */
 export const KIT_LAYER = { safety: "TALI_PENGAMAN", pipe: "PIPA_AIR", tray: "TRAY_KABEL" } as const satisfies Record<LineKind, Layer>;
@@ -122,6 +127,8 @@ export function layoutDxf(p: LayoutParts): string {
   for (const k of p.obstacles.filter(shown)) { o.mBox("PENGHALANG", k); o.text(k.x, k.y - 150, `${k.label || "Penghalang"}${k.heightM ? `, tinggi ${k.heightM} m` : ""}`, { h: 300, l: "PENGHALANG" }); }
   for (const w of p.walkways.filter(shown)) { o.mBox("JALUR_JALAN", w); o.text(w.x, w.y - 150, w.label || "Jalur jalan", { h: 300, l: "JALUR_JALAN" }); }
   for (const l of p.lines ?? []) { o.mLine(KIT_LAYER[l.kind], l.points); o.text(l.points[0].x, l.points[0].y - 150, `${LINE_KINDS[l.kind].label} ${lengthM(l).toFixed(1)} m${l.proposed ? ", usulan" : ""}`, { h: 300, l: KIT_LAYER[l.kind] }); }
+  // 1:1 in millimetres, so paper sizes are taken at 1:100 like the labels above.
+  if (p.draw) emit(o, p.draw, undefined, 100);
   const all = [...p.modules, ...p.obstacles, ...p.walkways, ...[...(p.site ?? []), ...(p.lines ?? []).flatMap((l) => l.points), ...p.areas.flatMap((a) => a.pts)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))];
   // Not every program reads the unit setting, so the drawing says it itself.
   if (all.length) { const b = around(all); o.text(b.x, b.y + b.h + 1500, "Satuan: 1 unit = 1 mm. Skala 1:1.", { h: 600 }); }

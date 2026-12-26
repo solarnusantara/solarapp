@@ -2,6 +2,7 @@
 import { KIT_LAYER, fitScale, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
+import { emit, extentOf } from "../draw/emit";
 import { chain, dimension, fitText, Pen, textW, type View } from "./pen";
 import { STRIP_X, heading } from "./frame";
 import type { StringPlan } from "./strings";
@@ -13,7 +14,11 @@ interface Area { x: number; y: number; w: number; h: number }
 /** Grey, not a hue: which inverter a module belongs to is also in its string number. */
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
-const extent = (plan: Plan, kind: PlanKind) => (kind === "layout" && plan.site ? around([plan.view, ...plan.site.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]) : plan.view);
+function extent(plan: Plan, kind: PlanKind) {
+  if (kind !== "layout") return plan.view;
+  const free = plan.draw && extentOf(plan.draw), more = [...(plan.site ?? []).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 })), ...(free ? [free] : [])];
+  return more.length ? around([plan.view, ...more]) : plan.view;
+}
 
 export function planView(plan: Plan, kind: PlanKind, area: Area, scale?: number): View {
   const v = extent(plan, kind), s = scale ?? fitScale(v, area);
@@ -69,6 +74,8 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   }
   dimension(p, "x", p.X(all.x), p.X(all.x + all.w), bottom + 7, bottom, all.w, 2.5);
   dimension(p, "y", p.Y(all.y), p.Y(all.y + all.h), right + 7, right, all.h, 2.5);
+  // Last, so what the drafter drew lies on top.
+  if (kind === "layout" && !o.plain && plan.draw) emit(p, plan.draw);
 }
 
 interface Room { x: number; y: number; w: number; h: number }

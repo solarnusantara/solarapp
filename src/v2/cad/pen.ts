@@ -15,14 +15,16 @@ export const LAYERS = {
   TALI_PENGAMAN: { pen: 0.35, aci: 30, dash: [4, 1] }, PIPA_AIR: { pen: 0.35, aci: 5 }, TRAY_KABEL: { pen: 0.5, aci: 6, dash: [3, 1, 1, 1] },
   LOGO: { pen: 0, aci: 5 }, BUSBAR: { pen: 1, aci: 7 }, SIMBOL: { pen: 0.35, aci: 7 }, BELUM_ADA: { pen: 0.25, aci: 8, dash: [2, 1.2] }, BATAS_PANEL: { pen: 0.25, aci: 8, dash: [6, 1.5, 1, 1.5] },
   TANAH: { pen: 0.7, aci: 30 }, RANGKA: { pen: 0.35, aci: 7 }, FONDASI: { pen: 0.35, aci: 8, dash: [2.5, 1.2] },
+  // Free drawing, one per line type; a person's own layer name travels in `as`.
+  GAMBAR: { pen: 0.25, aci: 7 }, GAMBAR_PUTUS: { pen: 0.25, aci: 7, dash: [3, 1.5] }, GAMBAR_SUMBU: { pen: 0.25, aci: 7, dash: [8, 1.5, 1.5, 1.5] }, GAMBAR_TITIK: { pen: 0.25, aci: 7, dash: [0.5, 1.2] },
 } as const satisfies Record<string, { pen: number; aci: number; dash?: readonly number[] }>;
 export type Layer = keyof typeof LAYERS;
 
-export type Ent =
+export type Ent = { /** Layer of the DXF instead of `l`, for layers a person made. */ as?: { name: string; aci: number } } & (
   | { k: "line"; l: Layer; pts: Pt[]; close?: boolean; fill?: string; /** Belongs to the dimension whose number comes next. */ part?: true }
   | { k: "circle"; l: Layer; x: number; y: number; r: number; fill?: string }
   | { k: "area"; l: Layer; rings: Pt[][]; fill: string }
-  | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim };
+  | { k: "text"; l: Layer; x: number; y: number; h: number; t: string; a?: "m" | "e"; rot?: number; b?: boolean; clear?: boolean; dim?: Dim });
 /** A dimension as CAD keeps it: from a to b, its line through `at`, turned clockwise from horizontal, and the true size. */
 export interface Dim { a: Pt; b: Pt; at: Pt; turn: number; mm: number }
 
