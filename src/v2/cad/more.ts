@@ -178,9 +178,9 @@ function routeSheets({ design: d, plan, list, legs, turn }: MoreInput): MoreShee
   const taken: Room[] = [...legs.filter((t) => t.dc + t.ac + t.pe > 0).map((t) => { const w = textW(trayName(t), 2, true); return { x: p.X((t.a.x + t.b.x) / 2) - w / 2, y: p.Y((t.a.y + t.b.y) / 2) - 2.8, w, h: 2 }; })];
   equipment(p, plan.inverters, taken, 2);
   for (const x of list.strings) {
-    const at = p.at(x.plus.pts[0]), w = textW(x.name, 1.4), spots = around8(at.x, at.y, w, 1.4, 8), r = place(spots, taken) ?? spots[0];
-    if (Math.hypot(r.x - spots[0].x, r.y - spots[0].y) > 3) p.line("UKURAN", [at.x, at.y], [r.x + w / 2, r.y + (r.y < at.y ? 1.4 : 0)]);
-    p.text(r.x + w / 2, r.y + 1.4, x.name, { h: 1.4, a: "m", clear: true });
+    const at = p.at(x.plus.pts[0]), w = textW(x.name, 1.8), spots = around8(at.x, at.y, w, 1.8, 8), r = place(spots, taken) ?? spots[0];
+    if (Math.hypot(r.x - spots[0].x, r.y - spots[0].y) > 3) p.line("UKURAN", [at.x, at.y], [r.x + w / 2, r.y + (r.y < at.y ? 1.8 : 0)]);
+    p.text(r.x + w / 2, r.y + 1.8, x.name, { h: 1.8, a: "m", clear: true });
   }
   panes(p, TITLE.y); scaleBar(p, FRAME.x0 + 6, TITLE.y - 4, view.scale); north(p, FRAME.x1 - 13, 27, turn);
   let y = legend(p, 40, [{ l: "KABEL_DC", t: "Kabel DC, dari ujung string ke inverter" }, { l: "TRAY_KABEL", t: "Tray kabel, nama ruas T" }, { l: "INVERTER", as: "box", t: "Inverter" }]);

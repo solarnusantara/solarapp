@@ -18,10 +18,14 @@ function boxOf(e: Ent): Box | null {
 }
 const around = (b: Box[]): Box => b.reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), y0: Math.min(a.y0, c.y0), x1: Math.max(a.x1, c.x1), y1: Math.max(a.y1, c.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 
+const within = (b: Box, page: Box) => b.x0 >= page.x0 - 0.5 && b.y0 >= page.y0 - 0.5 && b.x1 <= page.x1 + 0.5 && b.y1 <= page.y1 + 0.5;
+
 /** Cuts at the widest empty strip, again and again, only as long as a piece does not fit. */
-function cut(items: Array<{ box: Box; i: number }>, w: number, h: number): Block[] {
+function cut(items: Array<{ box: Box; i: number }>, page: Box): Block[] {
   const box = around(items.map((q) => q.box)), whole = [{ box, ents: items.map((q) => q.i) }];
-  if (box.x1 - box.x0 <= w && box.y1 - box.y0 <= h) return whole;
+  // A piece that would fit is still cut while part of it stands on the page and part off it: that part may stay.
+  const small = box.x1 - box.x0 <= page.x1 - page.x0 && box.y1 - box.y0 <= page.y1 - page.y0;
+  if (small && (within(box, page) || !items.some((q) => within(q.box, page)))) return whole;
   let best: { size: number; at: number; lo: "x0" | "y0" } | null = null;
   for (const [lo, hi] of [["x0", "x1"], ["y0", "y1"]] as const) {
     let end = -Infinity;
@@ -33,15 +37,15 @@ function cut(items: Array<{ box: Box; i: number }>, w: number, h: number): Block
   }
   if (!best) return whole;
   const { at, lo } = best;
-  return [...cut(items.filter((q) => q.box[lo] < at), w, h), ...cut(items.filter((q) => q.box[lo] >= at), w, h)];
+  return [...cut(items.filter((q) => q.box[lo] < at), page), ...cut(items.filter((q) => q.box[lo] >= at), page)];
 }
 
 /** The pages of one composed sheet, each inside `page`. The first keeps the window on the roof. */
 export function paginate(pen: Pen, page: Box): Pen[] {
   const items = pen.ents.flatMap((e, i) => { const box = e.k === "line" && e.divider ? null : boxOf(e); return box ? [{ box, i }] : []; });
-  const inside = (b: Box) => b.x0 >= page.x0 - 0.5 && b.y0 >= page.y0 - 0.5 && b.x1 <= page.x1 + 0.5 && b.y1 <= page.y1 + 0.5;
+  const inside = (b: Box) => within(b, page);
   if (items.every((q) => inside(q.box))) return [pen];
-  const blocks = cut(items, page.x1 - page.x0, page.y1 - page.y0), stay = blocks.filter((b) => inside(b.box));
+  const blocks = cut(items, page), stay = blocks.filter((b) => inside(b.box));
   // The rest is packed in reading order, column by column.
   const moved = blocks.filter((b) => !inside(b.box)).sort((a, b) => a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0);
   const pages: Array<Array<{ ents: number[]; dx: number; dy: number }>> = [stay.map((b) => ({ ents: b.ents, dx: 0, dy: 0 }))];

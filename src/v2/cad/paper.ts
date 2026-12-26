@@ -1,4 +1,5 @@
 // Sheet sizes. A3 is what the sheets are designed on; A2 and A1 give the drawings more room, A4 is A3 made smaller.
+import { SCALES } from "../drawings";
 import type { Ent, Pane, Pt, View } from "./pen";
 
 export const PAPERS = { A4: { w: 297, h: 210 }, A3: { w: 420, h: 297 }, A2: { w: 594, h: 420 }, A1: { w: 841, h: 594 } } as const;
@@ -9,7 +10,8 @@ export const PAPER_NOTE: Record<PaperName, string> = { A4: "A4, lembar A3 diperk
 /** Lettering that states the scale of what it stands on, and a bare ratio as the title block and the drawing list hold it. */
 const STATED = /(skala (?:kira-kira )?1:)([\d.]*\d(?:,\d+)?)/gi, BARE = /^(1:)([\d.]*\d(?:,\d+)?)$/;
 const restate = (t: string, k: number, all: boolean) => {
-  const to = (_: string, head: string, n: string) => { const v = Number(n.replace(/\./g, "").replace(",", ".")) / k; return `${head}${v.toLocaleString("id-ID", { maximumFractionDigits: v < 20 ? 1 : 0 })}`; };
+  const to = (_: string, head: string, n: string) => { // Written with two decimals before the sheet was enlarged, so a standard scale is met again within a percent.
+    const raw = Number(n.replace(/\./g, "").replace(",", ".")) / k, v = SCALES.find((s) => Math.abs(s - raw) < s * 0.01) ?? raw; return `${head}${v.toLocaleString("id-ID", { maximumFractionDigits: v < 20 ? 1 : 0 })}`; };
   return all ? t.replace(STATED, to).replace(BARE, to) : t.replace(STATED, to);
 };
 

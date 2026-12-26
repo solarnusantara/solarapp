@@ -1,5 +1,5 @@
 // A3 frame after ISO 5457, title block after ISO 7200, and the strip beside the drawing for legend, detail and notes.
-import { fitScale } from "../drawings";
+import { SCALES, fitScale } from "../drawings";
 import { num } from "../format";
 import type { ReportMeta } from "../report";
 import type { SheetTable } from "../sheets";
@@ -23,9 +23,11 @@ export let K = 1;
 let paper: PaperName = "A3";
 export const paperScale = (name: PaperName) => Math.min(PAPERS[name].w / A3.w, PAPERS[name].h / A3.h);
 /** The paper the sheets will be printed on. Whoever changes it puts A3 back. */
-// A4 is a plain reduction of the A3 sheet; only larger paper chooses its scales for itself.
-export function usePaper(name: PaperName) { paper = name; K = Math.max(1, paperScale(name)); }
+// Scales are chosen standard on the printed paper, so a sheet composed at A3 carries them times K.
+export function usePaper(name: PaperName) { paper = name; K = paperScale(name); }
 export interface Room { x: number; y: number; w: number; h: number }
+/** Moves the strip for what is drawn next; returns where it was, to put it back. */
+export function useStrip(x: number) { const was = STRIP_X; STRIP_X = x; return was; }
 /** Composes inside a room of this size, what a client's frame leaves free; nothing is kept in it for a title block. */
 export function useRoom(room: Room | null) {
   FRAME.x1 = room ? FRAME.x0 + room.w : A3.w - 10; FRAME.y1 = room ? FRAME.y0 + room.h : A3.h - 10;
@@ -82,15 +84,19 @@ export function titleBlock(p: Pen, t: TitleData) {
   p.text(x + ox, y + 4 - up, "Pemilik dokumen", { h: MIN_TEXT, l: "KOP_TIPIS" });
   p.text(x + ox, y + 7 - up, company ?? OWNER, { h: 2, b: true, w: 79.5 - ox });
   lines.forEach((l, i) => p.text(x + ox, y + 9.4 - up + i * 2.2, l, { h: MIN_TEXT, w: 79.5 - ox }));
-  // Four lines between them: the name takes up to two, the address the rest, and the label gives up its line when they need it.
-  const some = (s: string, max: number, bold?: boolean) => { const all = wrapCell(s, 77.6, MIN_TEXT, bold); return [...all.slice(0, max - 1), all.slice(max - 1).join(" ")].filter(Boolean).map((l) => ({ l, b: !!bold })); };
+  // Three lines at most. The address keeps to two by losing whole parts from its end; the cover sheet has all of it.
+  const lines2 = (a: string) => wrapCell(a, 77.6, MIN_TEXT);
+  let short = t.address;
+  while (lines2(short).length > 2 && short.includes(",")) short = short.slice(0, short.lastIndexOf(","));
   if (tightW(t.project, 2.2, true) <= 77.6 && tightW(t.address, MIN_TEXT) <= 77) {
     cell(0, 12, 80, "Proyek", t.project, 2.2, true);
     p.text(x + 1.2, y + 20.6, t.address, { h: MIN_TEXT });
   } else {
-    const name = some(t.project, 2, true), said = [...name, ...some(t.address, 4 - name.length)];
-    if (said.length < 4) p.text(x + 1.2, y + 14.2, "Proyek", { h: MIN_TEXT, l: "KOP_TIPIS" });
-    said.forEach((s, i) => p.text(x + 1.2, y + 20.7 - (said.length - 1 - i) * 2.15, s.l, { h: MIN_TEXT, b: s.b, w: 77.6 }));
+    const at = lines2(short), address = at.length > 2 ? [at[0], at.slice(1).join(" ")] : at.filter(Boolean);
+    const named = wrapCell(t.project, 77.6, MIN_TEXT, true), name = address.length < 2 && named.length > 1 ? [named[0], named.slice(1).join(" ")] : [t.project];
+    const said = [...name.map((l) => ({ l, b: true })), ...address.map((l) => ({ l, b: false }))];
+    if (said.length < 3) p.text(x + 1.2, y + 14.2, "Proyek", { h: MIN_TEXT, l: "KOP_TIPIS" });
+    said.forEach((s, i) => p.text(x + 1.2, y + 19.9 - (said.length - 1 - i) * 2.7, s.l, { h: MIN_TEXT, b: s.b, w: 77.6 }));
   }
   cell(0, 21, 80, "Klien", t.client, 2.2);
   cell(0, 28, 80, `Jenis dokumen: ${t.type}`, t.title, 3.5, true);
@@ -122,11 +128,11 @@ export function titleBlock(p: Pen, t: TitleData) {
 }
 
 /** Lines that part the drawing from its strip and its tables. */
-export function panes(p: Pen, bottom: number) {
-  if (p.view.scale !== 1) p.view = { ...p.view, pane: { x0: FRAME.x0, y0: FRAME.y0, x1: STRIP_X - 4, y1: bottom } };
+export function panes(p: Pen, bottom: number, beside = true) {
+  if (p.view.scale !== 1) p.view = { ...p.view, pane: { x0: FRAME.x0, y0: FRAME.y0, x1: beside ? STRIP_X - 4 : FRAME.x1, y1: bottom } };
   const from = p.ents.length;
-  p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
-  if (bottom < TITLE.y) p.line("KOP", [FRAME.x0, bottom], [STRIP_X - 4, bottom]);
+  if (beside) p.line("KOP", [STRIP_X - 4, FRAME.y0], [STRIP_X - 4, TITLE.y]);
+  if (bottom < TITLE.y) p.line("KOP", [FRAME.x0, bottom], [beside ? STRIP_X - 4 : FRAME.x1, bottom]);
   p.line("KOP", [FRAME.x0, TITLE.y], [bottom < TITLE.y ? FRAME.x0 : TITLE.x, TITLE.y]);
   for (const e of p.ents.slice(from)) if (e.k === "line") e.divider = true;
 }
@@ -154,6 +160,12 @@ export function table(p: Pen, x: number, y: number, w: number, t: Table, row: nu
 }
 
 export const sheetScale = (box: Parameters<typeof fitScale>[0], area: { w: number; h: number }) => fitScale(box, { w: area.w * K, h: area.h * K }) * K;
+/** A scale somebody chose, as the drawing needs it: the next standard one of the printed sheet. */
+export const upScale = (s: number) => (SCALES.find((v) => v * K >= s - 0.01) ?? Math.ceil(s / K / 10000) * 10000) * K;
+/** The finest standard scale of the printed sheet that is no larger than `s`. */
+export const downScale = (s: number) => ([...SCALES].reverse().find((v) => v * K <= s + 0.01) ?? SCALES[0]) * K;
+/** A composed scale as it is written, before the sheet is enlarged to its paper. */
+export const saidScale = (s: number) => String(Math.round(s * 100) / 100).replace(".", ",");
 
 export const heading = (p: Pen, y: number, t: string): number => { p.text(STRIP_X, y + 2.2, t.toUpperCase(), { h: 2.2, b: true }); return y + 6; };
 export function notes(p: Pen, y: number, title: string, list: string[]): number {
@@ -193,6 +205,6 @@ export function scaleBar(p: Pen, x: number, y: number, scale: number) {
   const step = [0.5, 1, 2, 5, 10, 20, 50, 100].find((m) => (m * 1000) / scale >= 8) ?? 200, w = (step * 1000) / scale;
   for (let i = 0; i < 4; i++) { p.box("KOP_TIPIS", x + i * w, y, w, 1.4, i % 2 ? undefined : "solid"); }
   for (let i = 0; i <= 4; i += 2) p.text(x + i * w, y - 1, String(step * i).replace(".", ","), { a: "m" });
-  p.text(x + 4 * w + textW("00", 1.8), y + 1.4, `m, skala 1:${num(scale)}`);
+  p.text(x + 4 * w + textW("00", 1.8), y + 1.4, `m, skala 1:${saidScale(scale)}`);
 }
 export { fitText };

@@ -1,4 +1,5 @@
 // The same two rules on every sheet of every kind of project.
+import { SCALES } from "../drawings";
 import { readFileSync } from "node:fs";
 import { jsPDF } from "jspdf";
 import { describe, expect, it } from "vitest";
@@ -6,13 +7,13 @@ import { deriveDesign } from "../design";
 import { PAPERS } from "./paper";
 import { base64 } from "./pdf";
 import { drawingSet } from "./set";
-import { boxesOf, crossed, hidden, outside, overlaps, textBox, tooSmall, type Measure } from "./sheetCheck";
+import { boxesOf, collisions, crossed, outside, overlaps, textBox, tooSmall, type Measure } from "./sheetCheck";
 import { partName } from "../roof/sheets";
 import { Pen } from "./pen";
 import { MIN_TEXT } from "./pen";
 import { paperScale, usePaper } from "./frame";
 import { Detail } from "./detailKit";
-import { micro, optimiser, ownFrame, rich, standard } from "./layout.fixtures";
+import { clientFrame, micro, optimiser, ownFrame, rich, standard } from "./layout.fixtures";
 import { areaOf } from "./clientKop";
 import { kopOf } from "./kop";
 import { plant } from "./plantFixture";
@@ -44,7 +45,7 @@ function faults(sheets: Sheets, client = false): string[] {
   // A client's frame has its own border, closer to the edge than ours on the left.
   const off = (s: Sheets[number]) => (client ? boxesOf(s.ents, measure).filter((b) => b.x0 < 9.7 || b.y0 < 9.7 || b.x1 > 410.3 || b.y1 > 287.3).map((b) => `"${b.t}" off the frame`) : outside(s.ents, measure, PAPERS[s.paper ?? "A3"]));
   return [...scales(sheets), ...sheets.flatMap((s) => [
-    ...overlaps(s.ents, measure), ...off(s), ...crossed(s.ents, measure), ...hidden(s.ents, measure), ...tooSmall(s.ents, MIN_TEXT * Math.max(1, paperScale(s.paper ?? "A3"))),
+    ...overlaps(s.ents, measure), ...off(s), ...crossed(s.ents, measure), ...(s.view.scale > 1 ? collisions(s.ents, measure) : []), ...tooSmall(s.ents, MIN_TEXT * Math.max(1, paperScale(s.paper ?? "A3"))),
     ...words(s.ents).filter((e) => /\b(\S+) sampai \1(?!\S)/.test(e.t) || /\.\.$/.test(e.t)).map((e) => `reads "${e.t}"`),
   ].map((x) => `${s.no}: ${x}`))];
 }
@@ -55,6 +56,40 @@ export function problems(layout: any): string[] {
 describe("every sheet", () => {
   for (const [name, make] of [["standard", standard], ["rich", rich], ["rich on A1", () => ({ ...rich(), paper: "A1" })], ["standard on A2", () => ({ ...standard(), paper: "A2" })], ["large", () => plant(2)], ["microinverter", micro], ["optimiser", optimiser]] as const)
     it(`has no overlapping or lost lettering: ${name}`, () => expect(problems(make())).toEqual([]), 60000);
+});
+
+describe("plan sheets", () => {
+  const busy = () => { const l = rich(); return { ...l, settings: { ...l.settings, ladders: [{ x: 3000, y: 1200 }, { x: 3200, y: 1200 }] } }; };
+  for (const paper of ["A1", "A3"]) for (const client of [false, true])
+    it(`keep texts, tags and arrows apart on ${paper}, ${client ? "client" : "own"} frame`, () => {
+      const l = { ...busy(), paper, ...(client && { kop: { own: clientFrame() } }) };
+      const set = drawingSet({ design: deriveDesign(l as never, project), layout: l as never, project })!;
+      expect(set.sheets.filter((s) => s.view.scale > 1).flatMap((s) => collisions(s.ents, measure).map((x) => `${s.no}: ${x}`))).toEqual([]);
+    }, 60000);
+});
+
+describe("written scales", () => {
+  const written = (sheets: Sheets) => sheets.flatMap((s) => words(s.ents).flatMap((e) => [...e.t.matchAll(/(?:skala (?:kira-kira )?|^)1:([\d.]+(?:,\d+)?)(?![\d])/gi)].map((m) => ({ no: s.no, scale: Number(m[1].replace(/\./g, "").replace(",", ".")) }))));
+  for (const [name, make] of [["standard", standard], ["large", () => plant(2)], ["microinverter", micro], ["a client frame", () => ({ ...rich(), kop: { own: clientFrame() } })]] as const)
+    for (const paper of ["A4", "A3", "A2", "A1"])
+      it(`are standard ones: ${name} on ${paper}`, () => {
+        const l = { ...make(), paper }, set = drawingSet({ design: deriveDesign(l as never, project), layout: l as never, project })!;
+        expect(written(set.sheets).filter((w) => !SCALES.includes(w.scale))).toEqual([]);
+      }, 60000);
+});
+
+describe("our title block", () => {
+  it("holds a long project name and a long address inside their cell", () => {
+    const address = "Jalan Kawasan Industri Contoh Raya Blok AA Nomor 12 sampai 14, Kelurahan Contoh Sekali, Kecamatan Contoh Selatan, Kabupaten Contoh, Provinsi Contoh 17530, Indonesia";
+    const long = { ...(project as object), name: "Pembangkit surya atap gudang dan kantor cabang utama tahap kedua", address } as typeof project, l = standard();
+    const set = drawingSet({ design: deriveDesign(l, long), layout: l, project: long })!;
+    for (const s of set.sheets) {
+      expect([...overlaps(s.ents, measure), ...crossed(s.ents, measure)].map((x) => `${s.no}: ${x}`)).toEqual([]);
+      const cell = words(s.ents).filter((e) => e.x > 200 && /Jalan Kawasan|Kelurahan|Kecamatan|Kabupaten|Indonesia/.test(e.t) && e.y > 200);
+      expect(cell.length).toBeLessThanOrEqual(2);
+    }
+    expect(words(set.sheets[0].ents).map((e) => e.t).join(" ")).toContain("Provinsi Contoh 17530, Indonesia");
+  }, 60000);
 });
 
 describe("verdicts", () => {
@@ -163,8 +198,8 @@ describe("a client's own frame", () => {
   it("states the scale of the plan laid out for its room", () => {
     const plain = drawingSet({ design: deriveDesign(rich(), long), layout: rich(), project: long })!.sheets.find((s) => s.no === "PV-001")!;
     const fitted = set().sheets.find((s) => s.no === "PV-001")!;
-    // The plan alone takes the smaller scale, and it is the one the sheet was composed at.
-    expect(fitted.scale!).toBeGreaterThan(plain.scale!);
+    // A wide plan takes the whole width of the room, so it gives up at most what the room itself is smaller by.
+    expect(fitted.scale!).toBeGreaterThanOrEqual(plain.scale!);
     expect(fitted.view.scale).toBe(fitted.scale);
     expect(fitted.ents.some((e) => e.k === "text" && e.t === `1:${fitted.scale!.toLocaleString("id-ID")}`)).toBe(true);
   }, 60000);
@@ -186,7 +221,8 @@ describe("written scales", () => {
   }, 60000);
   it("change with a sheet reduced to A4", () => {
     const a3 = sheets("A3"), a4 = sheets("A4"), of = (l: typeof a3) => l.find((s) => s.no === "PV-001")!;
-    expect(stated(of(a4))[0]).toBeCloseTo(stated(of(a3))[0] * (420 / 297), 0);
+    expect(stated(of(a4))[0]).toBeGreaterThan(stated(of(a3))[0]);
+    expect(SCALES).toContain(stated(of(a4))[0]);
   }, 60000);
 });
 

@@ -2,11 +2,11 @@
 import { planOf, type Plan } from "../drawings";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
-import { A3, FRAME, FULL_W, STRIP_X, TITLE, K, rowHeight, tableH, usePaper, useRoom, type Room } from "./frame";
+import { A3, FRAME, FULL_W, STRIP_X, TITLE, K, rowHeight, tableH, upScale, usePaper, useRoom, type Room } from "./frame";
 import { areaOf, placeOf } from "./clientKop";
 import { kopOf } from "./kop";
 import { paperOf } from "./paper";
-import { planView, type PlanKind } from "./plan";
+import { extent as extentIn, planView, type PlanKind } from "./plan";
 import type { SheetTable } from "../sheets";
 
 /** A table under a plan ends before the strip beside it. */
@@ -27,13 +27,16 @@ export function split(t: SheetTable, under: number, after: number): SheetTable[]
   return out;
 }
 
-/** The room the table below leaves, and the view in it. A scale somebody chose holds as long as the drawing fits on the sheet. */
-export function planFit(plan: Plan, kind: PlanKind, first: SheetTable | undefined, wish: number) {
+/** The room the table below leaves, and the view in it. A scale somebody chose holds as long as the drawing fits on the sheet.
+ * In a client's room a plan wider than high may take the whole width, with legend and notes under it or on the next page. */
+export function planFit(plan: Plan, kind: PlanKind, first: SheetTable | undefined, wish: number, roomy = false) {
   const bottom = Math.min(TITLE.y, FRAME.y1 - (first ? tableH(first, under()) + 4 : 0));
   const chainRoom = kind === "layout" ? 20 : 8, area = { x: FRAME.x0 + chainRoom, y: FRAME.y0 + chainRoom, w: STRIP_X - 4 - FRAME.x0 - chainRoom - 10, h: bottom - FRAME.y0 - chainRoom - 20 };
-  const own = planView(plan, kind, area);
+  const beside = planView(plan, kind, area), full = { ...area, w: FRAME.x1 - 24 - area.x }, over = roomy ? planView(plan, kind, full) : null;
+  const e = extentIn(plan, kind), wide = !!over && e.w > e.h && over.scale <= beside.scale;
+  const own = wide ? over! : beside, at = wide ? full : area;
   // A scale somebody chose is one of the printed sheet.
-  return { bottom, own, view: wish * K > own.scale ? planView(plan, kind, area, wish * K) : own };
+  return { bottom, own, wide, area: at, view: wish && upScale(wish * K) > own.scale ? planView(plan, kind, at, upScale(wish * K)) : own };
 }
 
 /** What a client's whole frame leaves free for the drawing, in mm of an A3 sheet; null under our own frame. */
@@ -54,6 +57,6 @@ export function layoutScale(design: StudioDesign, layout: SavedLayout | null): n
     if (!plan) return null;
     // One row for every block and one for the total; only the number of rows matters here.
     const table: SheetTable = { title: "", head: [], widths: [], notes: [], rows: Array.from({ length: plan.blocks.length + 1 }, () => []) };
-    return planFit(plan, "layout", split(table, under(), FULL_W)[0], Number((layout?.settings as any)?.sheetScales?.layout)).view.scale / K;
+    return planFit(plan, "layout", split(table, under(), FULL_W)[0], Number((layout?.settings as any)?.sheetScales?.layout) || 0, !!roomOf(layout)).view.scale / K;
   } finally { usePaper("A3"); useRoom(null); }
 }

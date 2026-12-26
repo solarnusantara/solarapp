@@ -5,7 +5,7 @@ import type { Plan } from "../drawings";
 import { emitCad } from "./emitCad";
 import { validObj, type Obj, type World } from "../draw/model";
 import { num } from "../format";
-import { table } from "./frame";
+import { saidScale, table } from "./frame";
 import { PAPER_VIEW, Pen, wrapText, type Ent, type Pane, type Pt } from "./pen";
 import { drawPlan } from "./plan";
 import { PAPERS } from "./paper";
@@ -167,7 +167,7 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
   const p = new Pen();
   for (const v of views) {
     p.box("KOP_TIPIS", v.x, v.y, v.w, v.h);
-    p.text(v.x + 1, v.y + v.h + 3.4, `${CONTENTS[v.show]}, skala 1:${num(v.scale)}`, { h: 2.2, b: true, w: Math.max(40, v.w - 2) });
+    p.text(v.x + 1, v.y + v.h + 3.4, `${CONTENTS[v.show]}, skala 1:${saidScale(v.scale)}`, { h: 2.2, b: true, w: Math.max(40, v.w - 2) });
   }
   for (const it of items) {
     if (it.t === "view") continue;

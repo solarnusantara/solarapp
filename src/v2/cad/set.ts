@@ -22,7 +22,7 @@ import { ZONES_NOT_RUN, zoneLines } from "../roof/zoneCheck";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
 import { paginate } from "./paginate";
-import { A3, FRAME, FULL_W, STRIP_X, TITLE, paperScale, sheetScale, usePaper, useRoom, useWidth, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
+import { A3, FRAME, FULL_W, STRIP_X, TITLE, paperScale, saidScale, sheetScale, upScale, usePaper, useStrip, useRoom, useWidth, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { planFit, roomOf, split, under } from "./planFit";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
@@ -102,24 +102,48 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void; group?: Group; own?: boolean; renamed?: boolean; scaleText?: string };
-  const build = () => {
+  const build = (inRoom: boolean) => {
   let drafts: Draft[] = [];
   const blocked: DrawingSet["blocked"] = [];
 
   /** A plan with its table below, strip beside, and scale chosen for the room that is left. */
   const planSheet = (o: { id: string; no: string; title: string; kind: PlanKind; table?: SheetTable | null; signs: Sign[]; notes: string[]; missing: Gap[]; strip?: (p: Pen, y: number) => number; only?: Plan }) => {
     const src = o.only ?? plan, tables = o.table ? split({ ...o.table, rows: o.table.rows.map((r) => r.map((c) => (c === "-" ? "belum ada" : c))) }, under(), FULL_W) : [undefined];
-    const { bottom, own, view } = planFit(src, o.kind, tables[0], Number((layout?.settings as any)?.sheetScales?.[o.id])), p = new Pen(view);
-    drawPlan(p, src, o.kind, { north: turn, strings });
-    panes(p, bottom);
+    const wish = Number((layout?.settings as any)?.sheetScales?.[o.id]) || 0;
+    let fit = planFit(src, o.kind, tables[0], wish, inRoom);
+    const strip = (p: Pen, y: number, part: "signs" | "words") => {
+      if (part === "signs") return legend(p, y, o.signs);
+      if (o.strip) y = o.strip(p, y);
+      y = notes(p, y, "Catatan", ["Ukuran dalam mm, kecuali disebut lain. Jangan mengukur dari kertas.", ...o.notes]);
+      return o.missing.length ? notes(p, y, "Data yang belum ada", o.missing.map((m) => m.text)) : y;
+    };
+    /** The drawing alone, and how low it reaches. */
+    const draw = () => {
+      const q = new Pen(fit.wide ? { ...fit.view, py: fit.area.y } : fit.view);
+      drawPlan(q, src, o.kind, { north: turn, strings });
+      // A large plant has more points than a call can take as arguments.
+      return { q, low: q.ents.reduce((m, e) => (e.k === "line" ? e.pts.reduce((n, v) => Math.max(n, v.y), m) : e.k === "text" ? Math.max(m, e.y) : e.k === "circle" ? Math.max(m, e.y + e.r) : m), 0) };
+    };
+    let { q: p, low } = draw(), under2 = 0;
+    if (fit.wide) {
+      // Legend and notes side by side under the plan where they fit, else on the next page.
+      const tall = Math.max(strip(new Pen(), 0, "signs"), strip(new Pen(), 0, "words"));
+      under2 = low + 5 + tall <= fit.bottom - 12 ? low + 5 : FRAME.y1 + 10;
+      if (under2 > FRAME.y1 && fit.own.scale >= planFit(src, o.kind, tables[0], wish).own.scale) { fit = planFit(src, o.kind, tables[0], wish); ({ q: p } = draw()); under2 = 0; }
+    }
+    const { bottom, own, view } = fit;
+    if (under2) {
+      panes(p, bottom, false);
+      const was = useStrip(FRAME.x0 + 4);
+      strip(p, under2, "signs");
+      useStrip(FRAME.x0 + 116);
+      strip(p, under2, "words");
+      useStrip(was);
+    } else panes(p, bottom);
     scaleBar(p, FRAME.x0 + 6, bottom - 4, view.scale);
     north(p, FRAME.x1 - 13, 27, turn);
     if (tables[0]) table(p, FRAME.x0 + 4, bottom + 2, under(), tables[0]);
-    let y = legend(p, 14, o.signs);
-    y = Math.max(y, 40);
-    if (o.strip) y = o.strip(p, y);
-    y = notes(p, y, "Catatan", ["Ukuran dalam mm, kecuali disebut lain. Jangan mengukur dari kertas.", ...o.notes]);
-    if (o.missing.length) notes(p, y, "Data yang belum ada", o.missing.map((m) => m.text));
+    if (!under2) strip(p, Math.max(strip(p, 14, "signs"), 40), "words");
     drafts.push({ id: o.id, no: o.no, title: o.title, type: PLAN, scale: view.scale, fit: own.scale, missing: o.missing, pen: p });
     tables.slice(1).forEach((t, i) => { const q = new Pen(); table(q, FRAME.x0 + 4, FRAME.y0 + 4, FULL_W, t!); drafts.push({ id: `${o.id}-${i + 2}`, no: `${o.no}-${i + 2}`, title: `${o.title}, tabel lanjutan`, type: "Tabel", scale: null, missing: [], pen: q }); });
   };
@@ -312,12 +336,12 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const room = roomOf(layout);
   useWidth(room);
   useRoom(room);
-  const made = build(), blocked = made.blocked;
+  const made = build(!!room), blocked = made.blocked;
   let drafts = made.drafts;
   if (room) {
     useRoom(null);
     const native = new Map(drafts.map((q) => [q.id, q]));
-    drafts = build().drafts.map((q) => { const n = native.get(q.id); return n && (n.scale !== null || RELAID.has(n.type)) ? n : q; });
+    drafts = build(false).drafts.map((q) => { const n = native.get(q.id); return n && (n.scale !== null || RELAID.has(n.type)) ? n : q; });
   }
   /** What the drafter wrote on a sheet the program drew. */
   const written = (id: string, pen: Pen) => {
@@ -325,7 +349,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     if (items.length) for (const e of drawOwn(items, { plan, strings, north: turn, world: plan.draw, ...(pane && { under: { ...pane, scale: pen.view.scale } }) }).ents) pen.ents.push(e);
   };
   const mine: Draft[] = ownSheetsOf(layout).map((o) => {
-    const made = drawOwn(itemsOf(layout, o.id, A3.w), { plan, strings, north: turn, world: plan.draw }), pen = new Pen(ownView(made.panes));
+    const made = drawOwn(itemsOf(layout, o.id, A3.w).map((i) => (i.t === "view" ? { ...i, scale: upScale(i.scale) } : i)), { plan, strings, north: turn, world: plan.draw }), pen = new Pen(ownView(made.panes));
     for (const e of made.ents) pen.ents.push(e);
     return { id: o.id, no: ownNo(o), title: o.title, type: "Gambar", group: ownGroup(o), own: true, renamed: true, scale: made.scales.length === 1 ? made.scales[0] : null, scaleText: made.scales.length > 1 ? "Di gambar" : undefined, missing: [], pen };
   });
@@ -365,16 +389,20 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   /** The one scale a sheet has, for its title block and for the list: that of its plan, else the one its drawing states. */
   function shownScale(q: Draft): string {
     if (q.scaleText) return q.scaleText;
-    if (q.scale) return `1:${num(Math.round(q.scale))}`;
+    if (q.scale) return `1:${saidScale(q.scale)}`;
     const said = new Set(q.pen.ents.flatMap((e) => (e.k === "text" ? [...e.t.matchAll(STATED)].map((m) => m[1]) : [])));
     return said.size === 1 ? `1:${[...said][0]}` : said.size ? "Di gambar" : "Tanpa";
   }
   // The cover comes first and lists what follows, so it is made last.
-  const cover = new Pen(), verdict = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos", todo: "Belum dihitung" } as Record<string, string>;
-  // Cut for a client's frame, the cover takes a second page: its right column.
+  const verdict = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos", todo: "Belum dihitung" } as Record<string, string>;
+  // Cut for a client's frame, the cover takes more pages, and lists them too: it is laid out again until their count is the one listed.
   const top = rowOf.get("cover")!, half = 134;
-  const all = [{ no: top.no, title: top.title, scale: "Tanpa" }, ...(room ? [{ no: `${top.no}-L1`, title: `${top.title}, lanjutan`, scale: "Tanpa" }] : []), ...drafts.map((q) => ({ no: q.no, title: q.title, scale: shownScale(q) }))];
-  const stateIds = ["cover", ...(room ? [pageId("cover", 1)] : []), ...drafts.map((q) => q.id)];
+  const book = bookOf(layout, date);
+  let states: Map<string, ReturnType<NonNullable<typeof book>>> | null | undefined, coverSig = "";
+  const coverPages = (count: number): Draft[] => {
+  const cover = new Pen(), more = Array.from({ length: count - 1 }, (_, i) => i + 1);
+  const all = [{ no: top.no, title: top.title, scale: "Tanpa" }, ...more.map((i) => ({ no: `${top.no}-L${i}`, title: `${top.title}, lanjutan`, scale: "Tanpa" })), ...drafts.map((q) => ({ no: q.no, title: q.title, scale: shownScale(q) }))];
+  const stateIds = ["cover", ...more.map((i) => pageId("cover", i)), ...drafts.map((q) => q.id)];
   const x2 = 24 + half + 8;
   let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
     ["Proyek", project?.name ?? "belum diisi"], ...variantsOf(layout as any).filter((v) => v.active).map((v) => ["Varian layout", v.name]), ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
@@ -390,9 +418,9 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   if (fits) y = table(cover, x2, y + 4, 240, { ...missingTable, rows: missingTable.rows.slice(0, fits) });
   if (gaps.size > fits) cover.text(x2, y + 3.5, `${gaps.size - fits} data ${fits ? "lain " : "yang belum ada "}disebut di lembar masing-masing.`);
   // The list is drawn last: with issued revisions each row carries that sheet's own letter.
-  const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigs.get(q.id) ?? sigOf(q.pen.ents))]));
-  const coverSig = sigOf([...cover.ents, { k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: JSON.stringify(itemsOf(layout, "cover", A3.w)) }, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);
-  if (states) for (const id of stateIds.slice(0, room ? 2 : 1)) states.set(id, book!(id, coverSig));
+  states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigs.get(q.id) ?? sigOf(q.pen.ents))]));
+  coverSig = sigOf([...cover.ents, { k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: JSON.stringify(itemsOf(layout, "cover", A3.w)) }, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);
+  if (states) for (const id of stateIds.slice(0, count)) states.set(id, book!(id, coverSig));
   const rowsOf = all.map((q, i) => { const r = states?.get(stateIds[i]); return [q.no, q.title, q.scale === "Tanpa" ? "-" : q.scale, r ? r.rev : meta.rev || "0", r ? r.date : date]; });
   // In a lower room the list runs on in further columns, which become pages of their own.
   const per = room ? Math.floor((room.h - 16) / ROW) - 1 : 64;
@@ -400,7 +428,11 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   for (let from = 0; from < (room ? rowsOf.length : 1); from += per) listEnd = table(cover, from ? A3.w + (from / per) * (half + 8) : 24, 14, half, { title: from ? "Daftar gambar, lanjutan" : "Daftar gambar", widths: [0.18, 0.43, 0.14, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: rowsOf.slice(from, from + per) });
   if (!room && all.length > per) cover.text(24, listEnd + 3.5, `${all.length - per} lembar berikutnya memakai nomor lanjutan.`);
   cover.lines(TITLE.x, 232, 176, s && moved.get("GN-002") !== null ? say("Standar acuan dan dasar desain ada di GN-002.") : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
-  drafts.unshift(...pages({ id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover, own: false }));
+  return pages({ id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover, own: false });
+  };
+  let front = coverPages(room ? 2 : 1);
+  for (let tries = 0, count = room ? 2 : 1; tries < 3 && front.length !== count; tries++) front = coverPages((count = front.length));
+  drafts.unshift(...front);
 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : d.micro?.acKw ? `, ${num(d.micro.acKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const kop = kopOf(layout);

@@ -1,13 +1,12 @@
 // One detail on a sheet: drawn in real millimetres with y up, placed in its own box at a standard scale.
 // Line weights: cut roof and concrete 0,5 (SEGMEN), parts 0,35 (RANGKA), hatching, leaders and dimensions 0,18.
-import { K, STRIP_X, TITLE } from "./frame";
+import { STRIP_X, TITLE, saidScale, upScale } from "./frame";
 import { dimension, textW, wrapText, Pen, type Layer } from "./pen";
 
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Item { n: number; text: string }
 type XY = [number, number];
 
-const SCALES = [1, 2, 2.5, 5, 10, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 500];
 /** Room around the drawing for dimensions (left, below) and item balloons (right). */
 const LEFT = 20, RIGHT = 16, TOP = 11;
 
@@ -29,13 +28,13 @@ export class Detail {
     const under = 5 + (o.dimsBelow ?? 2) * 5.5, w = box.w - LEFT - RIGHT, h = box.h - TOP - under - this.listH;
     const need = Math.max(real.w / w, real.h / h);
     // The largest standard scale of the printed sheet that fits.
-    this.scale = o.scale ?? (SCALES.find((s) => s * K >= need) ?? Math.ceil(need / K / 500) * 500) * K;
+    this.scale = o.scale ?? upScale(need);
     this.x0 = box.x + LEFT + (w - real.w / this.scale) / 2;
     this.bottom = box.y + TOP + (h + real.h / this.scale) / 2;
     this.y1 = this.bottom;
     p.box("KOP_TIPIS", box.x, box.y, box.w, box.h);
     p.text(box.x + 3, box.y + 5, title.toUpperCase(), { h: 2.2, b: true, w: box.w - 32 });
-    p.text(box.x + box.w - 3, box.y + 5, `Skala 1:${String(Math.round(this.scale * 100) / 100).replace(".", ",")}`, { h: 1.8, a: "e" });
+    p.text(box.x + box.w - 3, box.y + 5, `Skala 1:${saidScale(this.scale)}`, { h: 1.8, a: "e" });
   }
   X = (x: number) => this.x0 + (x - this.real.x) / this.scale;
   Y = (y: number) => this.y1 - (y - this.real.y) / this.scale;

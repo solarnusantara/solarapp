@@ -17,7 +17,7 @@ import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
 import { APPROVAL, attachSheet, inverterSheets, sheet, source, strip, supportSheets, type Draft } from "./details";
 import { Detail, dimText, mmText, runsText } from "./detailKit";
-import { STRIP_X, TITLE, scaleBar, sheetScale, table } from "./frame";
+import { STRIP_X, TITLE, saidScale, scaleBar, sheetScale, table } from "./frame";
 import { Pen, textW, type Pt, type View } from "./pen";
 
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
@@ -124,7 +124,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     `Jarak tiap rel ada di tabel lembar PV-003-${b.name}-2.`,
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
-  p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
+  p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${saidScale(scale)}`, { h: 2, a: "e" });
   return [sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak"), ...lists, ...more];
 }
 

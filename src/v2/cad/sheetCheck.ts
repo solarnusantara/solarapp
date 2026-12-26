@@ -28,13 +28,23 @@ export function outside(ents: Ent[], measure: Measure, page: { w: number; h: num
 }
 /** Lettering smaller than `min` mm of the printed sheet. */
 export const tooSmall = (ents: Ent[], min: number): string[] => ents.flatMap((e) => (e.k === "text" && e.h > 0 && e.h < min - 0.01 ? [`"${e.t}" is ${e.h.toFixed(2)} mm`] : []));
-/** Texts under a name tag drawn after them. */
-export function hidden(ents: Ent[], measure: Measure, tol = 0.35): string[] {
-  return ents.flatMap((e, i) => {
-    if (e.k !== "text" || !e.h) return [];
-    const t = textBox(e, measure), under = ents.slice(i + 1).some((b) => b.k === "line" && b.l === "INVERTER" && b.close && b.fill && Math.max(...b.pts.map((q) => q.x)) > t.x0 + tol && Math.min(...b.pts.map((q) => q.x)) < t.x1 - tol && Math.max(...b.pts.map((q) => q.y)) > t.y0 + tol && Math.min(...b.pts.map((q) => q.y)) < t.y1 - tol);
-    return under ? [`a tag over "${t.t}" @${t.x0.toFixed(0)},${t.y0.toFixed(0)}`] : [];
+/** On a plan: no lettering, name tag or slope arrow on another. A tag may hold its own lettering and its own mark. */
+export function collisions(ents: Ent[], measure: Measure, tol = 0.35): string[] {
+  const span = (pts: Array<{ x: number; y: number }>) => ({ x0: Math.min(...pts.map((q) => q.x)), y0: Math.min(...pts.map((q) => q.y)), x1: Math.max(...pts.map((q) => q.x)), y1: Math.max(...pts.map((q) => q.y)) });
+  const items = ents.flatMap((e) => {
+    if (e.k === "text") return e.h ? [{ ...textBox(e, measure), kind: "text" }] : [];
+    if (e.k !== "line") return [];
+    if (e.l === "INVERTER" && e.close && e.fill) return [{ ...span(e.pts), t: "tag", kind: "tag" }];
+    return e.l === "PV_BLOK" && e.pts.length === 3 ? [{ ...span(e.pts), t: "arrow head", kind: "arrow" }] : [];
   });
+  return items.flatMap((a, i) => items.slice(i + 1).flatMap((b) => {
+    // Two names on one line also need air between them, or they read as one.
+    const gap = a.kind === "text" && b.kind === "text" && Math.abs(a.y1 - b.y1) < 0.5 ? -0.3 * Math.min(a.y1 - a.y0, b.y1 - b.y0) : tol;
+    if (Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) <= gap || Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) <= tol) return [];
+    const [tag, other] = a.kind === "tag" ? [a, b] : [b, a], mid = { x: (other.x0 + other.x1) / 2, y: (other.y0 + other.y1) / 2 };
+    if (tag.kind === "tag" && other.kind !== "arrow" && mid.x > tag.x0 && mid.x < tag.x1 && mid.y > tag.y0 && mid.y < tag.y1) return [];
+    return [`"${a.t}" on "${b.t}" @${b.x0.toFixed(0)},${b.y0.toFixed(0)}`];
+  }));
 }
 /** Texts struck through by a line of a table, a cell or a frame. Lettering on a mask of its own hides the line under it. */
 export function crossed(ents: Ent[], measure: Measure, tol = 0.25): string[] {

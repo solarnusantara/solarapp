@@ -71,7 +71,7 @@ export interface Plan {
 }
 
 /** Paper scales a drawing may have. */
-export const SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 5000, 7500, 10000];
+export const SCALES = [1, 2, 5, 10, 20, 25, 40, 50, 75, 100, 125, 150, 200, 250, 400, 500, 750, 1000, 1250, 2000, 2500, 5000, 10000];
 
 /** Block letters as on a roof plan: A to Z, then AA. */
 export const letter = (i: number): string => (i < 26 ? "" : letter(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26));
