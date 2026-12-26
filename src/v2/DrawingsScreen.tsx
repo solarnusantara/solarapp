@@ -10,6 +10,8 @@ import { Pen, toDxf } from "./cad/pen";
 import { proposePins, withPins } from "./cad/place";
 import { drawPlan, planView } from "./cad/plan";
 import { drawingSet, type CadSheet } from "./cad/set";
+import { RedlineLayer, RedlinePanel, useRedlines } from "./SheetComments";
+import type { Area } from "./redline";
 import { useBrand } from "./account";
 import { num } from "./format";
 import { printDocument } from "./print";
@@ -64,6 +66,8 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const { layout, project, session } = data, set = useDrawings(data);
   const [pick, setPick] = useState("cover"), [every, setEvery] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
+  const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); };
   if (!set) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
@@ -83,6 +87,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <button type="button" className="s2-btn is-wide" onClick={() => saveDxf(sheet, name)}><Download size={14} aria-hidden="true" />Lembar ini, DXF</button>
         <p className="s2-note">Untuk PDF, pilih "Simpan sebagai PDF" di jendela cetak. DXF berisi gambar yang sama, 1:1 dalam milimeter, dengan kop.</p>
       </Section>
+      <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} />
       <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.startsWith("Konfirmasi posisi")) && <AcceptPlaces data={data} go={go} />}
       {/^(sld|cable|earth)/.test(sheet.id) && <CableSize data={data} />}
@@ -106,9 +111,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <h2>Lembar</h2>
         <div className="s2-list">
           {set.sheets.map((s) => (
-            <button type="button" key={s.id} className={s === sheet ? "is-on" : undefined} aria-current={s === sheet || undefined} onClick={() => setPick(s.id)}>
+            <button type="button" key={s.id} className={s === sheet ? "is-on" : undefined} aria-current={s === sheet || undefined} onClick={() => open(s.id)}>
               <span><b>{s.no}</b>{s.missing.length ? <TriangleAlert size={14} className="is-warn" aria-label="Ada data kosong" /> : <CircleCheck size={14} className="is-ok" aria-label="Lengkap" />}</span>
-              <small>{s.title}</small>
+              <small>{s.title}{((n) => (n ? `, ${n} komentar` : ""))(redlines.all.filter((r) => r.sheet === s.id && !r.outcome).length)}</small>
             </button>
           ))}
           {set.blocked.map((s) => <button type="button" key={s.no} disabled><span><b>{s.no}</b></span><small>{s.title}. {s.why}</small></button>)}
@@ -117,7 +122,8 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <Screen label="Gambar" side={side}>
         <Title sub="Digambar dari desain. Ubah layout, semua lembar ikut berubah.">{sheet.no}, {sheet.title}</Title>
         <style>{PAPER_CSS}</style>
-        <div ref={stage}>{set.sheets.filter((s) => every || s === sheet).map((s) => <div key={s.id} data-sheet={s.id} className="s2-paper" hidden={s !== sheet}><SheetSvg sheet={s} /></div>)}</div>
+        <div ref={stage} className="rl-stage">{set.sheets.filter((s) => every || s === sheet).map((s) => <div key={s.id} data-sheet={s.id} className="s2-paper" hidden={s !== sheet}><SheetSvg sheet={s} /></div>)}
+          <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} /></div>
       </Screen>
     </div>
   );

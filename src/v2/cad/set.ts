@@ -16,6 +16,7 @@ import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilit
 import { unplaced } from "./place";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
+import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
@@ -71,6 +72,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     tables.slice(1).forEach((t, i) => { const q = new Pen(); table(q, FRAME.x0 + 4, FRAME.y0 + 4, 382, t!); drafts.push({ id: `${o.id}-${i + 2}`, no: `${o.no}-${i + 2}`, title: `${o.title}, tabel lanjutan`, type: "Tabel", scale: null, missing: [], pen: q }); });
   };
 
+  let addThreeLine = () => {};
   let routePlans: (o: Parameters<typeof planSheet>[0]) => void = planSheet;
   const slope = plan.blocks.some((b) => b.tilt), outlined = plan.blocks.some((b) => b.outline.length > 2), rail = d.ground ? "gording" : "rel";
   const base: Sign[] = [...(outlined ? [{ l: "SEGMEN", t: "Tepi area atap atau segmen" } as Sign] : []), { l: "PV_MODUL", as: "box", t: "Modul surya" }];
@@ -195,6 +197,18 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
         drafts.push({ id: `sld${many ? `-p${k + 1}` : ""}${page ? `-${page + 1}` : ""}`, no: page ? `${base}-${page + 1}` : base, title: many ? `Diagram satu garis ACDB-${k + 1}` : "Diagram satu garis", type: SCHEME, scale: null, missing: first && !many ? missing : [], pen: p });
       }
     });
+    const threeLine = () => panels.forEach((q, k) => {
+      const mine = rows.filter((r) => q.units.includes(r.index)), p = new Pen(), name = many ? `ACDB-${k + 1}` : "ACDB", rest = mine.slice(PER_THREE_LINE);
+      if (!mine.length) return;
+      drawThreeLine(p, { rows: mine, prot, solution: s, panel: name, trafo: many ? `Trafo TR${k + 1}${q.kva ? `, ${num(q.kva)} kVA` : ""}` : null });
+      panes(p, TITLE.y);
+      let y = legend(p, 14, [{ l: "KABEL_AC", t: "Fase dan netral" }, { l: "PE", t: "Konduktor pelindung (PE)" }, { l: "KABEL_DC", t: "Kabel DC" }, { l: "BUSBAR", t: "Busbar" }, { l: "BELUM_ADA", t: "Butuh data survey, PLN atau datasheet" }, { l: "BATAS_PANEL", t: "Batas satu panel" }]);
+      y = notes(p, y, "Catatan", ["Titik hitam adalah sambungan. Garis yang bersilang tanpa titik tidak tersambung.", "Jumlah kutub mengikuti gambar ini. Kalau sistem pembumian di lokasi TT, pemutusan netral ditinjau lagi.", ...(rest.length ? [`${spans(rest.map((r) => r.index + 1))} disambung dengan cara yang sama. Ukuran tiap cabang ada di EL-001.`] : []), ...placeNote]);
+      const gaps = ["Arus hubung singkat di titik sambung, dari PLN atau data trafo", "Sistem pembumian di titik sambung, dari survey", ...(many ? [] : ["Data LVMDP dan meter, dari survey"])];
+      notes(p, y, "Data yang belum ada", gaps);
+      drafts.push({ id: many ? `three-p${k + 1}` : "three", no: many ? `EL-005-P${k + 1}` : "EL-005", title: many ? `Diagram tiga garis ${name}` : rows[0].threePhase ? "Diagram tiga garis" : "Diagram pengawatan AC", type: SCHEME, scale: null, missing: k ? [] : gaps, pen: p });
+    });
+    addThreeLine = threeLine;
     // One plan for the whole roof, or one per AC panel once the routes would be too small to follow.
     const near = (k: number): Plan => {
       const q = plan.panels[k], used = new Set(plan.modules.filter((m) => q.units.includes(m.inverter)).map((m) => m.block)), modules = plan.modules.filter((m) => used.has(m.block)), inverters = q.units.map((u) => plan.inverters[u]), names = new Set(inverters.map((i) => i.label)), blocks = plan.blocks.filter((_, i) => used.has(i));
@@ -214,6 +228,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const y = table(p, 24, 14, 382, calculations(s, rows, prot), 6);
     p.lines(24, y + 5, 200, `ρ pada 70 °C: tembaga 0,0217, aluminium 0,0355 Ω·mm²/m. Modul ${s.moduleSpec.model}, inverter ${s.inverter.model}. Baris drop tegangan dan arus memakai inverter dengan nilai terbesar.`);
     drafts.push({ id: "calc", no: "EL-004", title: "Hitungan listrik", type: "Hitungan", scale: null, missing: ["Arus hubung singkat di titik sambung, dari PLN atau data trafo"], pen: p });
+    addThreeLine();
     // Rows wide enough to write in by hand.
     const tests = stringTests(s, strings), room = 34;
     for (let i = 0, page = 1; i < tests.rows.length; i += room, page++) { const q = new Pen(); table(q, 24, 14, 382, { ...tests, rows: tests.rows.slice(i, i + room) }, 6); drafts.push({ id: `test-${page}`, no: `TS-001${page > 1 ? `-${page}` : ""}`, title: "Formulir uji string", type: "Formulir uji", scale: null, missing: [], pen: q }); }
