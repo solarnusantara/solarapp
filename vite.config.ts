@@ -13,7 +13,13 @@ export default defineConfig(({ command }) => {
   const outDir = isInsideMonolith && !forceStandalone ? "../../static/apps/solar-studio" : "dist";
 
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      name: "one-app",
+      generateBundle(_, files) {
+        const twice = Object.values(files).filter((f) => f.type === "chunk" && !f.isEntry && f.imports.includes("solar-studio.js")).map((f) => f.fileName);
+        if (twice.length) this.error(`${twice.join(", ")} imports the main file and would load the app a second time. Add what they share to manualChunks.`);
+      },
+    }],
     base,
     build: {
       outDir,
@@ -21,7 +27,10 @@ export default defineConfig(({ command }) => {
       rollupOptions: {
         output: {
           entryFileNames: "solar-studio.js",
-          chunkFileNames: "solar-studio-[name].js",
+          // The page asks for the main file with a version number behind it. A chunk that imports the main file asks without,
+          // gets a second copy of the whole app, and that copy draws itself over the first. So what they share stands apart.
+          manualChunks: (id) => (/preload-helper|commonjsHelpers|@babel\/runtime|node_modules\/fflate/.test(id) ? "helpers" : undefined),
+          chunkFileNames: "solar-studio-[name]-[hash].js",
           assetFileNames: (assetInfo) => {
             if (assetInfo.name && assetInfo.name.endsWith(".css")) {
               return "solar-studio.css";
