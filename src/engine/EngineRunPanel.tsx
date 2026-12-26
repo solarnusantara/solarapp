@@ -15,6 +15,9 @@ import { RACKING_OPTIONS } from "./racking";
 import { LOAD_SHAPES } from "./autoInputs";
 import { EXPORT_MODE_DEFAULT_LABEL, EXPORT_MODE_OPTIONS } from "./exportMode";
 import { moduleCountMismatch } from "./moduleCount";
+import { engineNote } from "./designKey";
+import RoofTypeAsk from "../v2/RoofTypeAsk";
+import { NO_SLOPE } from "../v2/shading";
 
 const inp: React.CSSProperties = { padding: "5px 8px", borderRadius: 6, border: "1px solid #364b38", background: "#0d1410", color: "inherit", width: "100%" };
 const card: React.CSSProperties = { border: "1px solid #233527", borderRadius: 10, padding: 12, marginTop: 10 };
@@ -67,6 +70,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
   const ad = layoutToScene(layout);
   const busy = eng.status === "running" || eng.status === "linking";
   const unavailable = eng.status === "unavailable";
+  const slope = ad.blocking.find((b) => b.code === "ROOF_SLOPE_UNKNOWN");
   const latLon = ad.latitude !== null && ad.longitude !== null ? { lat: ad.latitude, lon: ad.longitude } : null;
 
   return (
@@ -84,6 +88,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
             P50 {Math.round(eng.result.output.annual_p50_kwh).toLocaleString("id-ID")} kWh · PR {eng.result.output.performance_ratio_pct.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
           </div>
         )}
+        {(() => { const old = engineNote(eng.result, ref.current); return old ? <div style={{ fontSize: 12, color: "#fbbf24", marginTop: 4 }}>{old.title}. {old.body}</div> : null; })()}
       </div>
 
       <Fold on={tucked}>
@@ -164,6 +169,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
 
       </Fold>
 
+      {slope && <div role="alert"><RoofTypeAsk projectId={projectId} message={slope.message} /></div>}
       <div style={{ ...card, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button className="primary-button" disabled={busy || !projectId} onClick={() => void eng.run().then((ok) => { if (ok) onDone?.(); })}>{busy ? "Menghitung…" : "Hitung (SolarApp Engine)"}</button>
         {section !== "assumptions" && <button className="secondary-button" disabled={busy || !projectId} onClick={() => void eng.buildCircuit()}>Buat sirkuit (SolarApp)</button>}
@@ -173,7 +179,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
       </div>
       {(() => { const mc = moduleCountMismatch(ad.moduleCount, eng.result); return mc ? <div role="alert" style={{ color: "#fbbf24", fontSize: 12, marginTop: 6 }}>{mc.message}</div> : null; })()}
       {eng.error && <div style={{ color: "#f87171", fontSize: 12, marginTop: 6 }}>{eng.error}</div>}
-      {eng.errors.length > 0 && <ul style={{ color: "#f87171", fontSize: 12 }}>{eng.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
+      {eng.errors.length > 0 && <ul style={{ color: "#f87171", fontSize: 12 }}>{eng.errors.filter((e) => !e.startsWith(NO_SLOPE)).map((e, i) => <li key={i}>{e}</li>)}</ul>}
       {eng.circuit && (
         <div style={{ fontSize: 12, marginTop: 6 }}>{micro ? "Sirkuit mikroinverter dibuat" : `Sirkuit dibuat: ${eng.circuit.stringing.reduce((n, r) => n + r.string_count, 0)} string`}
           {eng.circuit.issues.map((i, k) => <div key={k} style={{ color: "#fbbf24" }}>[{i.code}] {i.message}</div>)}</div>

@@ -10,6 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
 import { readUi } from "./v2/flag";
 import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
+import RoofTypeAsk from "./v2/RoofTypeAsk";
+import { NO_SLOPE } from "./v2/shading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
@@ -1303,7 +1305,7 @@ export default function PVLayout3D({
     return (
       <View3DFrame
         canvas={<div ref={hostRef} className="s2-3d-host" />}
-        notice={glFailed && <WebGLUnavailable lang="id" />}
+        notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
         modules={panelCount} kwp={capacity} obstacles={obstacleCount}
         sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
         zone={zone} onKeep={projectId && !glFailed ? (k) => void keepPictures(k) : undefined} keep={keep}

@@ -1,7 +1,7 @@
 // Which design an engine result belongs to, and whether it may stand as the project's yearly energy.
 import { haversineDistanceKm } from "../gisSolarService";
 import { lossesOf } from "../v2/losses";
-import { roofPlanes, unknownSlopes } from "../pv/roofPlanes";
+import { roofPlanes, slopeGap, unknownSlopes } from "../pv/roofPlanes";
 import { changedLosses } from "./projectConditions";
 import type { SavedLayout } from "./layoutStore";
 import type { EngineResultSummary } from "./types/local";
@@ -67,12 +67,16 @@ export function missingFromRun(r: EngineResultSummary): string[] {
   return out;
 }
 
-export interface EngineNote { id: "stale" | "partial"; title: string; body: string }
+export interface EngineNote { id: "stale" | "partial"; title: string; body: string; /** The run predates the roof type: it stays on screen under this note, never as current. */ beforeRoofType?: boolean }
 /** Why a stored engine result is not used for the energy, or null when it can be. */
 export function engineNote(r: EngineResultSummary | null | undefined, layout: unknown): EngineNote | null {
   if (!r) return null;
   const missing = missingFromRun(r);
   if (missing.length) return { id: "partial", title: "Hasil Hitung belum lengkap, jadi tidak dipakai", body: `Saat dijalankan, ${missing.join(", ")}. Energi memakai simulasi per jam. Lengkapi, lalu hitung ulang.` };
+  if (r.design_key !== designKey(layout) && slopeGap(layout as SavedLayout, (layout as any)?.settings?.system === "Ground-mounted")) {
+    const kwh = n((r.output as any)?.annual_p50_kwh);
+    return { id: "stale", beforeRoofType: true, title: "Hasil Hitung sebelum jenis atap diketahui", body: `Hitung terakhir ${new Date(r.ran_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}${kwh === null ? "" : `: ${(kwh / 1000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MWh per tahun`}. Ini bukan hasil layout sekarang.` };
+  }
   if (r.design_key !== designKey(layout)) return { id: "stale", title: "Hasil Hitung dari layout lama", body: "Layout atau inverter berubah setelah dihitung. Energi memakai simulasi per jam untuk layout sekarang. Hitung ulang kalau perlu laporan produksi." };
   const losses = lossesOf(layout as SavedLayout | null, null), own = new Set(losses.own);
   if ((layout as any)?.settings?.conditions?.rackingType) own.add("rackingType");

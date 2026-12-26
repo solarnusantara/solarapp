@@ -221,7 +221,7 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
   // A sloping roof puts its modules and what stands on it at their height above the eaves; a flat one stays at 0.
   const planes = roofPlanes(layout, (layout.settings as any)?.system === "Ground-mounted");
   // Height is not guessed: a run would otherwise take an unknown roof as a flat one.
-  if (slopeGap(layout, (layout.settings as any)?.system === "Ground-mounted")) blocking.push({ code: "ROOF_SLOPE_UNKNOWN", message: "Kemiringan atap belum diisi: pilih Jenis atap di Survey, supaya tinggi modul dan bayangan diketahui." });
+  if (slopeGap(layout, (layout.settings as any)?.system === "Ground-mounted")) blocking.push({ code: "ROOF_SLOPE_UNKNOWN", message: "Kemiringan atap belum diisi: pilih jenis atap, supaya tinggi modul dan bayangan diketahui." });
   for (const [segId, panels] of perSeg) {
     const plane = planes.find((x) => x.id === String(segId));
     const seg = segById.get(segId)!;

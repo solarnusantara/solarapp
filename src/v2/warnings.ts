@@ -9,12 +9,13 @@ import { NO_SLOPE, type Shading } from "./shading";
 import { LOSS_FIELDS, type ProjectLosses } from "./losses";
 import type { ModuleId } from "./steps";
 
-export interface Warning { id: string; title: string; body: string; action?: { label: string; to: ModuleId; /** The control that solves it, as in places.ts. */ at?: string; press?: string[] } }
+export interface Warning { id: string; title: string; body: string; action?: { label: string; to: ModuleId; /** The control that solves it, as in places.ts. */ at?: string; press?: string[] }; /** Project whose roof type is asked right in the message. */ roofTypeOf?: string }
 
 export function collectWarnings(x: {
   design: StudioDesign; energy: Energy | null; energyFailed: boolean; losses: ProjectLosses; shading: Shading;
   /** Why the stored engine result is not used. */
   engine?: EngineNote | null;
+  projectId?: string | null;
 }): Warning[] {
   const { design: d, energy: e, energyFailed, losses, shading, engine } = x;
   const w: Warning[] = [];
@@ -30,7 +31,7 @@ export function collectWarnings(x: {
   for (const v of d.solution?.validations ?? d.micro?.checks ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string", at: "Pemeriksaan string" } });
   }
-  if (d.slopeUnknown.length) w.push({ id: "roof-slope", title: NO_SLOPE, body: `Tinggi modul di ${d.slopeUnknown.slice(0, 4).map(localName).join(", ")}${d.slopeUnknown.length > 4 ? " dan lainnya" : ""} belum diketahui. Pilih Jenis atap di Survey: dak beton berarti atap datar, metal atau genteng berarti modul mengikuti kemiringan.`, action: { label: "Isi di Survey", to: "survey" } });
+  if (d.slopeUnknown.length) w.push({ id: "roof-slope", title: NO_SLOPE, body: `Tinggi modul di ${d.slopeUnknown.slice(0, 4).map(localName).join(", ")}${d.slopeUnknown.length > 4 ? " dan lainnya" : ""} belum diketahui. Dak beton berarti atap datar, metal atau genteng berarti modul mengikuti kemiringan.`, roofTypeOf: x.projectId ?? undefined });
   const conv = conversionOf(d);
   if (conv.kind === "unknown") w.push({ id: "mlpe-data", title: d.micro ? "Energi mikroinverter butuh datasheet" : "Energi optimiser butuh datasheet", body: `Isi ${conv.missing.map((m) => m.text).join(", ")}. Sampai itu terisi, energi tidak dihitung.`, action: { label: "Isi datasheet", to: "string" } });
   const vac = d.solution ? acVoltage(d.solution.inverter.acVoltage) : null;

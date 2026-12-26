@@ -18,7 +18,9 @@ const JOIN_MM = 2000;
 
 /** How the roof under a segment lies, from what the project stores. It is never guessed from how the modules are drawn. */
 export type Lie = "slope" | "level" | "unknown";
-const PITCHED = ["Metal, bentang lebar", "Metal, standing seam", "Genteng", "Carport"];
+/** The one list of roof types, offered by Survey and by every message that asks for it. */
+export const ROOF_TYPES = ["Metal, bentang lebar", "Metal, standing seam", "Dak beton", "Genteng", "Tanah", "Carport"];
+const PITCHED = ROOF_TYPES.filter((t) => t !== "Dak beton" && t !== "Tanah");
 export function lieOf(seg: any, layout: SavedLayout | null): Lie {
   const tilt = seg.tilt === null || seg.tilt === undefined || seg.tilt === "" ? NaN : Number(seg.tilt);
   const settings = (layout?.settings ?? {}) as any, kind: string = settings.survey?.roofType ?? "", racking: string = settings.conditions?.rackingType ?? "";

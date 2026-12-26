@@ -83,6 +83,8 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     setLayout((s) => (s.id === id ? { ...s, status: "loading" } : { id, data: null, status: "loading" }));
     // An empty server document can still have a local draft from before the project was synced.
     session.open()
+      // open() keeps answering with the first document it read; edits made since are in session.doc.
+      .then((first) => session.doc ?? first)
       .then((doc) => (doc && Object.keys(doc).length ? (doc as SavedLayout) : loadLayout(id)))
       .then((data) => live && setLayout({ id, data, status: "ok" }));
     const onSaved = (e: Event) => {
@@ -175,7 +177,7 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
   const warnings = useMemo(
-    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside }), ...ruleWarnings(layout.data, design)] : []),
+    () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design)] : []),
     [id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
   );
 
