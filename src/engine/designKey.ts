@@ -1,11 +1,19 @@
 // Which design an engine result belongs to, and whether it may stand as the project's yearly energy.
 import { haversineDistanceKm } from "../gisSolarService";
 import { lossesOf } from "../v2/losses";
+import { roofPlanes, unknownSlopes } from "../pv/roofPlanes";
 import { changedLosses } from "./projectConditions";
 import type { SavedLayout } from "./layoutStore";
 import type { EngineResultSummary } from "./types/local";
 
 const n = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 1000) / 1000);
+
+/** Module and obstacle heights follow from the roof planes. Raise the version when that geometry changes. Flat roofs add nothing. */
+function roofKey(layout: any): unknown[] {
+  const ground = layout.settings?.system === "Ground-mounted", planes = roofPlanes(layout, ground), unknown = unknownSlopes(layout, ground);
+  if (!planes.length && !unknown.length) return [];
+  return [["roof-1", planes.map((p) => [p.id, n(p.tan), n(p.ux), n(p.uy), n(p.eave), p.polygon.map((q) => [n(q.x), n(q.y)])]), unknown.length]];
+}
 
 /** Changes when something changes that the yearly energy depends on. Names, colours, pictures and prices are left out. */
 export function designKey(layout: any): string {
@@ -24,6 +32,7 @@ export function designKey(layout: any): string {
     ...(e.otherInverters?.length ? [e.otherInverters.map((o: any) => [o.id, n(o.count)])] : []),
     ...(e.manualStrings?.length ? [e.manualStrings.map((s: any) => [s.inverter, s.mppt, s.modules])] : []),
     ...(layout.settings?.load?.id ? [`load:${layout.settings.load.id}`] : []),
+    ...roofKey(layout),
     ...(layout.settings?.siteData?.mlpe ? [((s: any) => [s.mlpe, n(s.microPer), n(s.microW), n(s.microEff), n(s.microVac), n(s.optPer), n(s.optEff)])(layout.settings.siteData)] : []),
   ];
   // Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question.

@@ -16,16 +16,42 @@ const RAD = Math.PI / 180;
 /** Two parts of one slope closer than this continue each other: a walkway or a skylight strip between them. */
 const JOIN_MM = 2000;
 
+/** How the roof under a segment lies, from what the project stores. It is never guessed from how the modules are drawn. */
+export type Lie = "slope" | "level" | "unknown";
+const PITCHED = ["Metal, bentang lebar", "Metal, standing seam", "Genteng", "Carport"];
+export function lieOf(seg: any, layout: SavedLayout | null): Lie {
+  const tilt = seg.tilt === null || seg.tilt === undefined || seg.tilt === "" ? NaN : Number(seg.tilt);
+  const settings = (layout?.settings ?? {}) as any, kind: string = settings.survey?.roofType ?? "", racking: string = settings.conditions?.rackingType ?? "";
+  // Rows with a pitch of their own stand on frames: the tilt is theirs, and the roof under them is level.
+  if (tilt <= 3 || Number(seg.rowSpacing) > 0 || kind === "Dak beton" || kind === "Tanah" || racking === "tilted" || racking === "ground") return "level";
+  return Number.isFinite(tilt) && (PITCHED.includes(kind) || racking === "flush") ? "slope" : "unknown";
+}
+
+const drawn = (layout: SavedLayout | null): any[] => ((layout?.segments ?? []) as any[]).filter((s) => s.visible !== false && s.polygon?.length >= 3);
+
+/** Names of the segments whose height is not known, because nobody has said what kind of roof this is. */
+export function unknownSlopes(layout: SavedLayout | null, ground: boolean): string[] {
+  return ground ? [] : drawn(layout).filter((s) => lieOf(s, layout) === "unknown").map((s) => String(s.name || s.id));
+}
+
+/** Whether an unknown height changes what is shaded: something stands on or around the roof, or there is a second part to hide behind. */
+export function slopeGap(layout: SavedLayout | null, ground: boolean): boolean {
+  if (!unknownSlopes(layout, ground).length) return false;
+  return drawn(layout).length > 1 || ((layout?.obstacles ?? []) as any[]).some((o) => Number(o.heightM) > 0) || drawn(layout).some((s) => s.parapets?.some((h: any) => Number(h) > 0));
+}
+
 /**
- * Segments that lie on a sloping roof: modules flush on it, so the map holds their foreshortened size (`slopeNorth`).
- * Ground tables, racks with a row pitch and flat roofs have no plane of their own. Eaves are taken as level with each other.
+ * The sloping planes of the roof. Eaves are taken as level with each other. Ground tables and level roofs have none,
+ * and neither does a segment of unknown slope: ask `unknownSlopes` before reading 0 as a height.
+ * Sections and elevations (roof/elevation.ts, cad/mountingSheets.ts) still work out their own heights: they are to take
+ * `lieOf` and `riseAt` from here instead.
  */
 export function roofPlanes(layout: SavedLayout | null, ground: boolean): RoofPlane[] {
   if (ground) return [];
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
-  const found = ((layout?.segments ?? []) as any[]).flatMap((s) => {
+  const found = drawn(layout).flatMap((s) => {
     const tilt = Number(s.tilt);
-    if (s.visible === false || s.slopeNorth === undefined || s.slopeNorth === null || s.rowSpacing !== undefined || !(tilt > 3) || !(s.polygon?.length >= 3)) return [];
+    if (lieOf(s, layout) !== "slope") return [];
     // The segment faces downhill; its azimuth is a compass bearing and the drawing is turned by `north`.
     const a = ((Number(s.azimuth) || 0) + north) * RAD, ux = -Math.sin(a), uy = Math.cos(a), polygon: Pt[] = s.polygon.map((p: any) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0 }));
     const xs = polygon.map((p) => p.x), ys = polygon.map((p) => p.y);

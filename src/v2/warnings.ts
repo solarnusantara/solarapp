@@ -5,7 +5,7 @@ import type { EngineNote } from "../engine/designKey";
 import type { Energy } from "./energy";
 import { acVoltage } from "./electrical";
 import { localName, num } from "./format";
-import type { Shading } from "./shading";
+import { NO_SLOPE, type Shading } from "./shading";
 import { LOSS_FIELDS, type ProjectLosses } from "./losses";
 import type { ModuleId } from "./steps";
 
@@ -30,6 +30,7 @@ export function collectWarnings(x: {
   for (const v of d.solution?.validations ?? d.micro?.checks ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string", at: "Pemeriksaan string" } });
   }
+  if (d.slopeUnknown.length) w.push({ id: "roof-slope", title: NO_SLOPE, body: `Tinggi modul di ${d.slopeUnknown.slice(0, 4).map(localName).join(", ")}${d.slopeUnknown.length > 4 ? " dan lainnya" : ""} belum diketahui. Pilih Jenis atap di Survey: dak beton berarti atap datar, metal atau genteng berarti modul mengikuti kemiringan.`, action: { label: "Isi di Survey", to: "survey" } });
   const conv = conversionOf(d);
   if (conv.kind === "unknown") w.push({ id: "mlpe-data", title: d.micro ? "Energi mikroinverter butuh datasheet" : "Energi optimiser butuh datasheet", body: `Isi ${conv.missing.map((m) => m.text).join(", ")}. Sampai itu terisi, energi tidak dihitung.`, action: { label: "Isi datasheet", to: "string" } });
   const vac = d.solution ? acVoltage(d.solution.inverter.acVoltage) : null;
@@ -39,8 +40,8 @@ export function collectWarnings(x: {
   if (energyFailed) w.push({ id: "sim", title: "Simulasi energi gagal", body: "Server simulasi atau data cuaca tidak menjawab. Angka energi dikosongkan." });
   if (e?.source === "hourly") {
     const shaded = shading.state === "ok" && !losses.own.has("shadingLossPct");
-    if (shading.state === "need" && !losses.own.has("shadingLossPct")) w.push({
-      id: "shading", title: "Bayangan belum dihitung", body: `Tinggi belum diisi: ${[...new Set(shading.missing)].slice(0, 4).map(localName).join(", ")}${new Set(shading.missing).size > 4 ? " dan lainnya" : ""}. Sementara ini memakai asumsi.`,
+    if (shading.state === "need" && shading.missing.some((m) => m !== NO_SLOPE) && !losses.own.has("shadingLossPct")) w.push({
+      id: "shading", title: "Bayangan belum dihitung", body: `Tinggi belum diisi: ${[...new Set(shading.missing.filter((m) => m !== NO_SLOPE))].slice(0, 4).map(localName).join(", ")}${new Set(shading.missing).size > 4 ? " dan lainnya" : ""}. Sementara ini memakai asumsi.`,
       action: shading.missing.length === 1 && shading.missing[0].startsWith("Tinggi atap") ? { label: "Isi di Survey", to: "survey" } : { label: "Isi tingginya", to: "layout", at: "Tinggi bangunan dan parapet" },
     });
     const open = LOSS_FIELDS.length - losses.own.size - (shaded ? 1 : 0);

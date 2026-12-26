@@ -4,7 +4,8 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { surveyOf } from "./survey";
 import { buildingShade, parapetsOf, rackTables, rowShade } from "./roof/shade";
-import { heightAt, roofPlanes } from "../pv/roofPlanes";
+import { heightAt, roofPlanes, slopeGap } from "../pv/roofPlanes";
+export const NO_SLOPE = "Kemiringan atap belum diisi";
 import { spin } from "../pv/turned";
 
 interface Rect { x: number; y: number; w: number; h: number }
@@ -131,6 +132,7 @@ export function shadeSources(layout: SavedLayout | null, ground: boolean): { mis
   const missing = drawn.filter((o) => typeof o.heightM !== "number" || !Number.isFinite(o.heightM)).map((o) => String(o.label || "Penghalang"));
   // A tree stands on the ground, so what reaches above the modules depends on the height of the roof.
   if (roofM === undefined && drawn.some((o) => isTree(o.label))) missing.push("Tinggi atap di Survey");
+  if (slopeGap(layout, ground)) missing.push(NO_SLOPE);
   const planes = roofPlanes(layout, ground);
   // What is built on the roof stands on the slope; a tree stands on the ground and is measured from the eaves.
   return { missing, obstacles: missing.length ? [] : drawn.map((o) => {
@@ -145,7 +147,7 @@ export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading 
   const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [];
   // The hourly simulator only knows the tilt and bearing of a plane, so rows in front of rows are worked out here too.
   const walls = parapetsOf(layout), tables = rackTables(layout, d.ground), rows = rowShade(tables) !== undefined, roof = roofPlanes(layout, d.ground);
-  if ((!drawn.length && !walls.length && !rows && roof.length < 2) || !d.coords || !d.planes.length) return { state: "none" };
+  if ((!drawn.length && !walls.length && !rows && roof.length < 2 && !slopeGap(layout, d.ground)) || !d.coords || !d.planes.length) return { state: "none" };
   const { missing, obstacles } = shadeSources(layout, d.ground);
   if (missing.length) return { state: "need", missing };
   const north = Number((layout?.site as any)?.rotationDeg) || 0;

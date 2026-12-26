@@ -9,7 +9,7 @@
 // with A = site.boxes[0].rotationAngle (the exact angle; `site.rotationDeg` is Math.round'ed and
 // the user can edit it afterwards without moving the polygons), origin = site.coordinates and
 // minRx/maxRy recomputed from site.polygonPoints. No physics here, geometry only.
-import { heightAt, riseAt, roofPlanes } from "../pv/roofPlanes";
+import { heightAt, riseAt, roofPlanes, slopeGap } from "../pv/roofPlanes";
 import type { FieldSegment as HelioSegment, Keepout, ModuleInstance, Scene } from "./types";
 import type { SavedLayout } from "./layoutStore";
 import { isRacking } from "./racking";
@@ -220,6 +220,8 @@ export function layoutToScene(layout: SavedLayout): SceneAdapterResult {
 
   // A sloping roof puts its modules and what stands on it at their height above the eaves; a flat one stays at 0.
   const planes = roofPlanes(layout, (layout.settings as any)?.system === "Ground-mounted");
+  // Height is not guessed: a run would otherwise take an unknown roof as a flat one.
+  if (slopeGap(layout, (layout.settings as any)?.system === "Ground-mounted")) blocking.push({ code: "ROOF_SLOPE_UNKNOWN", message: "Kemiringan atap belum diisi: pilih Jenis atap di Survey, supaya tinggi modul dan bayangan diketahui." });
   for (const [segId, panels] of perSeg) {
     const plane = planes.find((x) => x.id === String(segId));
     const seg = segById.get(segId)!;

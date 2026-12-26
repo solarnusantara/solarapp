@@ -1,5 +1,7 @@
 // Panel rendered in PVLayout steps 4/5: economic inputs, equipment picker, Asumsi form and the
 // "Hitung (SolarApp Engine)" button with status/warnings. State lives in the parent (PVLayout owns persistence).
+import { isMicro } from "../v2/mlpe";
+import { siteOf } from "../v2/siteData";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import ComponentPicker, { type PickerValue } from "./ComponentPicker";
 import ConditionForm from "./ConditionForm";
@@ -47,6 +49,8 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
   const getLayout = useCallback(() => ref.current, []);
   const eng = useEngine({ projectId, projectName, getLayout });
   const patch = (p: Partial<EngineInputs>) => onInputs({ ...inputs, ...p });
+  // Microinverters are the inverter: nothing about a string inverter is asked, the run takes it from their datasheet.
+  const micro = isMicro(siteOf(layout));
   const [modPick, setModPick] = useState<PickerValue>({ sku: null, characterizationId: inputs.module_characterization_id ?? "" });
   const [invPick, setInvPick] = useState<PickerValue>({ sku: null, characterizationId: inputs.inverter_characterization_id ?? "" });
   useEffect(() => {
@@ -96,7 +100,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
                 <option value="">{EXPORT_MODE_DEFAULT_LABEL}</option>
                 {EXPORT_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select></label>
-            <NumIn label="Kapasitas AC inverter (kW)" value={inputs.inverter_ac_kw} onChange={(v) => patch({ inverter_ac_kw: v })} />
+            {!micro && <NumIn label="Kapasitas AC inverter (kW)" value={inputs.inverter_ac_kw} onChange={(v) => patch({ inverter_ac_kw: v })} />}
             <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Golongan tarif PLN (mis. I-3, B-2)
               <input style={inp} value={inputs.pln_tariff_code} onChange={(e) => patch({ pln_tariff_code: e.target.value })} /></label>
             <NumIn label="Daya tersambung (kVA)" value={inputs.contracted_power_kva} onChange={(v) => patch({ contracted_power_kva: v })} />
@@ -119,11 +123,11 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
         <div style={card}><b>Peralatan (pustaka SolarApp)</b>
           <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginTop: 6 }}>
             <div><div style={{ fontSize: 12, marginBottom: 4 }}>Modul PV</div><ComponentPicker kind="module" value={modPick} onChange={setModPick} /></div>
-            <div><div style={{ fontSize: 12, marginBottom: 4 }}>Inverter</div><ComponentPicker kind="inverter" value={invPick} onChange={setInvPick} /></div>
+            {!micro && <div><div style={{ fontSize: 12, marginBottom: 4 }}>Inverter</div><ComponentPicker kind="inverter" value={invPick} onChange={setInvPick} /></div>}
           </div>
           <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", marginTop: 8 }}>
-            <NumIn label="Jumlah inverter" value={inputs.inverter_count} onChange={(v) => patch({ inverter_count: v })} hint="Isi salah satu: jumlah inverter ATAU target DC/AC" />
-            <NumIn label="Target DC/AC" value={inputs.target_dc_ac} onChange={(v) => patch({ target_dc_ac: v })} />
+            {!micro && <><NumIn label="Jumlah inverter" value={inputs.inverter_count} onChange={(v) => patch({ inverter_count: v })} hint="Isi salah satu: jumlah inverter ATAU target DC/AC" />
+            <NumIn label="Target DC/AC" value={inputs.target_dc_ac} onChange={(v) => patch({ target_dc_ac: v })} /></>}
             <NumIn label="Suhu minimum sel (°C)" value={inputs.t_min_c} onChange={(v) => patch({ t_min_c: v })} hint="Untuk batas panjang string (Voc dingin)" />
             <label style={{ display: "grid", gap: 2, fontSize: 12 }}>Sumber suhu minimum
               <input style={inp} value={inputs.t_min_source ?? ""} onChange={(e) => patch({ t_min_source: e.target.value })} placeholder="mis. data BMKG stasiun …" /></label>
@@ -142,7 +146,7 @@ export default function EngineRunPanel({ projectId, projectName, layout, inputs,
                 <input style={inp} value={inputs.string_len_source ?? ""} onChange={(e) => patch({ string_len_source: e.target.value })} placeholder="mis. Dokumen DED: 15 string × 20" /></label>
             </>)}
             <NumIn label="NOCT modul (°C)" value={inputs.noct_c} onChange={(v) => patch({ noct_c: v })} hint="Wajib bila file PAN tidak memuat NOCT (datasheet)" />
-            <NumIn label="Tegangan AC inverter (V)" value={inputs.ac_voltage_v} onChange={(v) => patch({ ac_voltage_v: v })} hint="Hanya bila karakterisasi tidak menyebut satu tegangan" />
+            {!micro && <NumIn label="Tegangan AC inverter (V)" value={inputs.ac_voltage_v} onChange={(v) => patch({ ac_voltage_v: v })} hint="Hanya bila karakterisasi tidak menyebut satu tegangan" />}
           </div>
         </div>
       )}

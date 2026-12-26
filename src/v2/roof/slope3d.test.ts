@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { heightAt, roofPlanes } from "../../pv/roofPlanes";
+import { designKey } from "../../engine/designKey";
+import { layoutToScene } from "../../engine/sceneAdapter";
+import { heightAt, lieOf, roofPlanes, slopeGap, unknownSlopes } from "../../pv/roofPlanes";
 import { wingOf, wingRise } from "../../pv/wing";
-import { moduleShade, shadeSources, sunAt } from "../shading";
+import { moduleShade, NO_SLOPE, shadeSources, sunAt } from "../shading";
 import { buildingShade, moduleLoss, parapetsOf, slopeShade } from "./shade";
 
 const TAN = Math.tan((30 * Math.PI) / 180);
 const seg = (id: string, x0: number, x1: number, azimuth: number, extra: object = {}) => ({ id, polygon: [{ x: x0, y: 0 }, { x: x1, y: 0 }, { x: x1, y: 20000 }, { x: x0, y: 20000 }], tilt: 30, azimuth, slopeNorth: 0, visible: true, ...extra });
 /** A gable with its ridge north to south at x = 10 m: the west side faces west, the east side east. */
-const gable: any = { segments: [seg("west", 0, 10000, 270), seg("east", 10000, 20000, 90)] };
+const metal = { survey: { roofType: "Metal, standing seam" } };
+const gable: any = { settings: metal, segments: [seg("west", 0, 10000, 270), seg("east", 10000, 20000, 90)] };
 const planes = roofPlanes(gable, false);
 const dark = (bearing: number, elevation: number, x: number) => slopeShade(planes)!((bearing * Math.PI) / 180, Math.tan((elevation * Math.PI) / 180))!(x, 10000);
 
@@ -20,23 +23,30 @@ describe("height of a sloping roof", () => {
   });
   it.each([0, 90, 180, 270])("faces downhill towards %i degrees", (azimuth) => {
     // The point near the edge the segment faces is low, its opposite high.
-    const p = roofPlanes({ segments: [seg("a", 0, 20000, azimuth)] } as any, false), a = (azimuth * Math.PI) / 180, mid = { x: 10000, y: 10000 };
+    const p = roofPlanes({ settings: metal, segments: [seg("a", 0, 20000, azimuth)] } as any, false), a = (azimuth * Math.PI) / 180, mid = { x: 10000, y: 10000 };
     const low = heightAt(p, mid.x + 9000 * Math.sin(a), mid.y - 9000 * Math.cos(a)), high = heightAt(p, mid.x - 9000 * Math.sin(a), mid.y + 9000 * Math.cos(a));
     expect(high - low).toBeCloseTo(18 * TAN, 4);
   });
   it("turns with the drawing", () => {
     // North is 90 degrees to the right on the page: a roof facing north falls towards the right.
-    const p = roofPlanes({ site: { rotationDeg: 90 }, segments: [seg("a", 0, 20000, 0, { slopeNorth: 90 })] } as any, false);
+    const p = roofPlanes({ settings: metal, site: { rotationDeg: 90 }, segments: [seg("a", 0, 20000, 0, { slopeNorth: 90 })] } as any, false);
     expect(heightAt(p, 1000, 10000)).toBeGreaterThan(heightAt(p, 19000, 10000));
   });
   it("continues one slope split in two parts", () => {
-    const p = roofPlanes({ segments: [seg("low", 0, 10000, 270), seg("up", 11000, 20000, 270)] } as any, false);
+    const p = roofPlanes({ settings: metal, segments: [seg("low", 0, 10000, 270), seg("up", 11000, 20000, 270)] } as any, false);
     expect(heightAt(p, 11000, 10000)).toBeCloseTo(11 * TAN, 2);
   });
-  it("has no plane for a flat roof, a rack with a row pitch or a ground table", () => {
-    expect(roofPlanes({ segments: [seg("a", 0, 10000, 0, { slopeNorth: undefined })] } as any, false)).toEqual([]);
-    expect(roofPlanes({ segments: [seg("a", 0, 10000, 0, { tilt: 0 }), seg("b", 0, 10000, 0, { rowSpacing: 800 })] } as any, false)).toEqual([]);
-    expect(roofPlanes(gable, true)).toEqual([]);
+  it("has no plane for a level roof, a rack with a row pitch or a ground table", () => {
+    const roof = (kind: string, extra: object = {}) => ({ settings: { survey: { roofType: kind } }, segments: [seg("a", 0, 10000, 0, extra)] }) as any;
+    // A flat deck with tilted modules and no row pitch: the drawing alone would look like a slope.
+    expect([lieOf(seg("a", 0, 1, 0), roof("Dak beton")), lieOf(seg("a", 0, 1, 0, { rowSpacing: 800 }), roof("")), lieOf(seg("a", 0, 1, 0, { tilt: 0 }), roof(""))]).toEqual(["level", "level", "level"]);
+    expect([roofPlanes(roof("Dak beton"), false), unknownSlopes(roof("Dak beton"), false), roofPlanes(gable, true)]).toEqual([[], [], []]);
+    expect(lieOf(seg("a", 0, 1, 0), { settings: { conditions: { rackingType: "flush" } } } as any)).toBe("slope");
+  });
+  it("is unknown, not guessed, while nobody has said what the roof is", () => {
+    const bare: any = { segments: gable.segments, obstacles: [{ x: 1000, y: 1000, w: 500, h: 500, heightM: 1 }] };
+    expect([roofPlanes(bare, false), unknownSlopes(bare, false), slopeGap(bare, false)]).toEqual([[], ["west", "east"], true]);
+    expect(shadeSources(bare, false)).toEqual({ missing: [NO_SLOPE], obstacles: [] });
   });
   it("is the height 3D draws", () => {
     const w = wingOf(gable.segments[0], { x: 0, y: 0 }, 0, null, planes[0]);
@@ -66,8 +76,8 @@ describe("things on a slope", () => {
   const obstacle = { x: 4000, y: 9000, w: 1000, h: 1000, heightM: 1 };
   const panel = (x: number) => [{ x, y: 9000, w: 1000, h: 1000 }];
   const lossOn = (l: any, x: number) => moduleShade(panel(x), shadeSources(l, false).obstacles, -7, 0, buildingShade(parapetsOf(l), [], []), (a, b) => heightAt(roofPlanes(l, false), a, b))[0];
-  const one: any = { segments: [seg("a", 0, 10000, 270)], obstacles: [obstacle] };
-  const flat: any = { segments: [seg("a", 0, 10000, 270, { slopeNorth: undefined })], obstacles: [obstacle] };
+  const one: any = { settings: metal, segments: [seg("a", 0, 10000, 270)], obstacles: [obstacle] };
+  const flat: any = { settings: { survey: { roofType: "Dak beton" } }, segments: [seg("a", 0, 10000, 270, { slopeNorth: undefined })], obstacles: [obstacle] };
   it("stands on the roof: less shade uphill of it, more downhill", () => {
     expect(lossOn(one, 5600)).toBeLessThan(lossOn(flat, 5600));
     expect(lossOn(one, 2400)).toBeGreaterThan(lossOn(flat, 2400));
@@ -76,12 +86,31 @@ describe("things on a slope", () => {
     const old = moduleShade(panel(5600), [obstacle], -7, 0);
     expect(lossOn(flat, 5600)).toBe(old[0]);
     expect(shadeSources(flat, false).obstacles).toEqual([obstacle]);
-    expect(parapetsOf({ segments: [seg("a", 0, 10000, 270, { slopeNorth: undefined, parapets: [1000] })] } as any)[0]).not.toHaveProperty("za");
+    expect(parapetsOf({ settings: { survey: { roofType: "Dak beton" } }, segments: [seg("a", 0, 10000, 270, { slopeNorth: undefined, parapets: [1000] })] } as any)[0]).not.toHaveProperty("za");
   });
   it("measures 3,000 modules on a gable in seconds", () => {
     const panels = Array.from({ length: 3000 }, (_, i) => ({ x: (i % 50) * 390, y: Math.floor(i / 50) * 320, w: 350, h: 300 }));
     const t = performance.now();
     moduleLoss({ ...gable, obstacles: [obstacle] }, false, panels, shadeSources({ ...gable, obstacles: [obstacle] } as any, false).obstacles, -7, 0);
     console.log(`3000 modules on a gable: ${Math.round(performance.now() - t)} ms`);
+  });
+});
+
+describe("results computed before the roof was what it is now", () => {
+  const panels = [{ id: 1, x: 2000, y: 2000, w: 1000, h: 2000 }];
+  const layout = (kind: string, tilt = 30): any => ({ settings: { survey: { roofType: kind } }, segments: [seg("a", 0, 10000, 270, { tilt, panels, moduleWatts: 580 })] });
+  it("lapse when a plane, its direction or what is known about it changes", () => {
+    const sloped = designKey(layout("Genteng"));
+    expect(new Set([sloped, designKey(layout("Genteng", 20)), designKey(layout("Dak beton")), designKey(layout(""))]).size).toBe(4);
+    expect(designKey({ ...layout("Genteng"), segments: [{ ...layout("Genteng").segments[0], polygon: gable.segments[1].polygon }] })).not.toBe(sloped);
+  });
+  it("keep the key of a flat roof as it was", () => {
+    const { settings: _s, ...bare } = layout("Dak beton");
+    expect(designKey(layout("Dak beton"))).toBe(designKey({ ...bare, settings: {} , segments: [{ ...bare.segments[0], rowSpacing: 800 }] }));
+  });
+  it("send the engine the module at its height on the slope", () => {
+    const z = (kind: string) => layoutToScene(layout(kind)).scene.modules[0].center_enu[2];
+    expect(z("Genteng")).toBeCloseTo(2.5 * TAN, 6);
+    expect(z("Dak beton")).toBe(0);
   });
 });

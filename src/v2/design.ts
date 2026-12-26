@@ -15,6 +15,7 @@ import { siteOf, type SiteData } from "./siteData";
 import { pinsOf, type NamedPin } from "./pins";
 import { groundingInputs, rodOhm } from "./earth";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
+import { unknownSlopes } from "../pv/roofPlanes";
 import { onRoof } from "../pv/slope";
 import type { TurnedBox } from "../pv/turned";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
@@ -24,6 +25,8 @@ export interface SegmentInfo { id: string; name: string; modules: number; dcKwp:
 
 export interface StudioDesign {
   modules: number;
+  /** Segments on a roof whose kind nobody has said: their height is unknown. */
+  slopeUnknown: string[];
   /** null while nothing is drawn: the capacity typed on the project is not a design result. */
   dcKwp: number | null;
   moduleWatts: number;
@@ -193,6 +196,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     tilt: planes[0]?.tilt ?? (fin(s.tilt) || 10), tiltSet: planes.length ? planes.every((p) => p.tilt !== null) : !!fin(s.tilt), azimuth: planes[0]?.azimuth ?? fin(first?.azimuth ?? s.azimuth) ?? 0,
     coords: siteCoords(layout, project), address: (layout?.site?.address || project?.address || project?.city || "").trim() || null,
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
+    slopeUnknown: unknownSlopes(layout, s.system === "Ground-mounted" || project?.type === "Ground-mounted"),
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
   if (design.solution && isMicro(design.site)) {
