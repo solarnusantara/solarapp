@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HourlySimResponse } from "../api";
+import { branchResults } from "./branchCheck";
 import { microCircuit } from "../engine/microCircuit";
 import { wantedConditions } from "../engine/projectConditions";
 import type { ConditionSet, Scene } from "../engine/types";
@@ -50,5 +51,15 @@ describe("runs of one plant added together", () => {
     expect(s.losses.clippingPct).toBeCloseTo(2.5);
     expect(s.monthly[0].clippingKwh).toBe(2);
     expect([s.heatmap12x24, s.hourlyAcKwh]).toEqual([[[2, 4]], [56000]]);
+  });
+});
+
+describe("AC branch tests", () => {
+  const micro = { branches: [{ no: 1, units: [0, 1, 2] }] } as any;
+  const at = (r: object) => branchResults(micro, { branchTests: { 1: r } } as any)[0];
+  const all = { pe: true, polarity: true, live: true, vac: 231, ins: 50, seen: 3, n: 3 };
+  it("needs every test, and every unit seen", () => {
+    expect([at({}).state, at(all).state, at({ ...all, vac: undefined }).state]).toEqual(["todo", "ok", "check"]);
+    expect([at({ ...all, seen: 2 }).state, at({ ...all, ins: 0.4 }).state, at({ ...all, n: 4 }).state]).toEqual(["fail", "fail", "check"]);
   });
 });
