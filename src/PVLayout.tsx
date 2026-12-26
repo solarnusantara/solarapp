@@ -1,3 +1,4 @@
+import { useHeldPins } from "./v2/useHeldPins";
 import { PlanEquipmentLayer, PlanEquipmentPanel } from "./v2/PlanEquipment";
 import { ModuleLayer } from "./pv/ModuleLayer";
 import { addModule, moveModules, type Edit } from "./pv/moduleEdit";
@@ -866,6 +867,7 @@ export default function PVLayout({
         tMaxCellC: saved.electricalConfig.tMaxCellC ?? ELECTRICAL_DEFAULTS.tMaxCellC,
         inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
         mdpPin: saved.electricalConfig.mdpPin ?? null,
+        ...(saved.electricalConfig.heldPins ? { heldPins: saved.electricalConfig.heldPins } : {}),
         cableAirC: saved.electricalConfig.cableAirC ?? null,
         acLaying: saved.electricalConfig.acLaying ?? null,
       };
@@ -2279,6 +2281,8 @@ export default function PVLayout({
     );
   }, [sidedPanels, keepouts, roofLines, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
 
+  useHeldPins(segments, electricalSolution, changeElectrical, setNotice);
+
   /** Largest label scale, in mm, at which no two pieces of equipment overlap. A label is about 46 by 21. */
   const pinRoom = useMemo(() => {
     const s = electricalSolution, at = [...s.inverterPins, ...(s.acPanels.length > 1 ? s.acPanels : []), s.mdpPin];
@@ -3205,7 +3209,7 @@ export default function PVLayout({
               onChange={changeElectrical}
               onAutoRecommend={handleAutoRecommendInverter}
               onResetPins={() => {
-                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
+                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null }));
                 setNotice(isId ? "Posisi inverter dan panel AC kembali otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
               }}
             />

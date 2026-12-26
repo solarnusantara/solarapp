@@ -181,6 +181,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       tMaxCellC: fin(cfg?.tMaxCellC) ?? rec.tMaxCellC,
       inverterPins: Array.isArray(cfg?.inverterPins) ? cfg.inverterPins : [],
       mdpPin: cfg?.mdpPin ?? null,
+      ...(cfg?.heldPins?.inverters ? { heldPins: cfg.heldPins } : {}),
       cableAirC: fin(cfg?.cableAirC) || null,
       acLaying: cfg?.acLaying ?? null,
     };
