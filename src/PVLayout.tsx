@@ -34,6 +34,7 @@ import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
 import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
 import { canShade, moduleLoss } from "./v2/roof/shade";
+import { ShadeLegend, ShadeMapLayer, type Sunlit } from "./v2/roof/ShadeMap";
 import Heights from "./v2/roof/Heights";
 import RoofExtras from "./v2/roof/RoofExtras";
 import { useRoofChecks } from "./v2/roof/useRoofChecks";
@@ -1386,6 +1387,15 @@ export default function PVLayout({
     return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
   }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
   const [shadeLimit, setShadeLimit] = useState(5);
+  // The whole roof at once, only while the map is open; dragging keeps the last picture away instead of showing a wrong one.
+  const [sunMap, setSunMap] = useState(false);
+  const sunlit = useMemo<Sunlit | null>(() => {
+    if (!sunMap || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return null;
+    const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any, panels = segments.filter((s) => s.visible !== false).flatMap((s) => s.panels);
+    if (!panels.length) return null;
+    const { missing, obstacles: high } = shadeSources(here, ground);
+    return { panels, missing, lost: missing.length ? [] : moduleLoss(here, ground, panels, high, site.coordinates.lat, north) };
+  }, [sunMap, segments, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
   const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
@@ -2925,7 +2935,8 @@ export default function PVLayout({
                   </g>
                 ))}
 
-                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
+                {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
+                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
 
@@ -3379,13 +3390,15 @@ export default function PVLayout({
           onFit={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
           onUndo={() => { draw.cancel(); handleUndo(); }}
           onRedo={() => { draw.cancel(); handleRedo(); }}
+          sunMap={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setSunMap(false)} /> : null}
+          onSunMap={() => setSunMap(!sunMap)}
           onLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key as keyof LayerState] }))}
           onMap={() => setIsMapsModalOpen(true)}
           starter={starter}
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{roof.broken.length > 0 && activeStep !== 6 && toolMode === "select" && selectedIds.size === 0 && <button type="button" className="s2-rule-chip" title={roof.broken.join(" ")} onClick={() => { setActiveStep(6); void reveal({ at: "Periksa jalur dan tepi" }); }}><TriangleAlert size={14} aria-hidden="true" />{roof.broken.length > 1 ? `${roof.broken.length} aturan atap dilanggar` : roof.broken[0]}<b>Lihat</b></button>}{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+          overlay={<>{!sunMap && roof.broken.length > 0 && activeStep !== 6 && toolMode === "select" && selectedIds.size === 0 && <button type="button" className="s2-rule-chip" title={roof.broken.join(" ")} onClick={() => { setActiveStep(6); void reveal({ at: "Periksa jalur dan tepi" }); }}><TriangleAlert size={14} aria-hidden="true" />{roof.broken.length > 1 ? `${roof.broken.length} aturan atap dilanggar` : roof.broken[0]}<b>Lihat</b></button>}{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
             <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onDwg={() => void handleExportDwg()}

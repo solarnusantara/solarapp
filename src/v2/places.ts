@@ -22,6 +22,7 @@ const PLACES: Place[] = [
   { label: "Varian layout", to: "layout", at: "Varian", words: "alternatif opsi variant bandingkan" },
   { label: "Jarak tepi per sisi", to: "layout", at: "Jarak tepi per sisi", words: "setback" },
   { label: "Tinggi bangunan dan parapet", to: "layout", at: "Tinggi bangunan dan parapet", words: "eave ridge gutter talang nok" },
+  { label: "Peta bayangan", to: "layout", at: "Peta bayangan", words: "heatmap warna merah kuning hijau solar access shading irradiance matahari" },
   { label: "Bayangan per modul", to: "layout", at: "Bayangan per modul", words: "shading teduh matikan modul" },
   { label: "Periksa jalur dan jarak tepi", to: "layout", press: kit, at: "Periksa jalur dan tepi", words: "pemadam kebakaran k3 fire access walkway" },
   { label: "Pemberat atap datar", to: "layout", press: kit, at: "Pemberat (atap datar)", words: "ballast blok beton membran" },

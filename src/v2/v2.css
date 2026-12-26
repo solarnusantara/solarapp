@@ -719,3 +719,9 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-site-group[open]{padding-bottom:20px!important}.s2-site-group[open]>*+*{margin-top:4px}.s2-site-group[open]>.s2-form-3{margin-top:14px}
 .sv2 .s2-site-group{display:block;margin:0;min-height:0}.s2-site-pick button{padding-inline:10px}
 .s2-equip{display:flex;flex-wrap:wrap;gap:8px}.s2-equip .s2-btn{flex:1 1 auto;white-space:normal}
+.sv2 .s2-float>.s2-sun{display:block;flex:0 1 640px;max-width:640px;height:auto;margin-right:max(0px,calc(100% - 640px));padding:6px 12px 10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px;white-space:normal}
+.s2-sun header{display:flex;align-items:center;gap:12px}.s2-sun header span{color:var(--muted)}.s2-sun header .s2-icon{margin-left:auto}.s2-sun .s2-icon{width:28px;min-height:28px;padding:0}
+.s2-sun p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.45}
+.s2-sun ul{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px}.s2-sun li{display:flex;gap:7px}
+.s2-sun i{width:14px;height:14px;margin-top:2px;border-radius:3px;flex:none}.s2-sun li span{white-space:nowrap}.s2-sun small{display:block;color:var(--muted);font-variant-numeric:tabular-nums}
+.s2-float .s2-menu-btn.is-on{color:var(--green)}

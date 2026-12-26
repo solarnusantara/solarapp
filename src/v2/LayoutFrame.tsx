@@ -3,7 +3,7 @@ import { DwgVersion } from "./DwgVersion";
 import { RowPitch } from "./LayoutHelp";
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler, Sun } from "lucide-react";
 import { Rail, type RailGroup } from "./Rail";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
@@ -266,7 +266,7 @@ export interface LayoutFrameProps {
   starter: boolean; onDraft: (file: File) => void; onCopy: () => void; canCopy: boolean;
   /** Menu on the canvas. */
   overlay: ReactNode;
-  onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDwg: () => void; onDxfBack: () => void; onCsv: () => void;
+  /** The key of the sun map while it is open. */ sunMap: ReactNode; onSunMap: () => void; onLayer: (key: string) => void; onMap: () => void; onDxf: () => void; onDwg: () => void; onDxfBack: () => void; onCsv: () => void;
 }
 
 export const LAYERS: Array<[string, string]> = [["satellite", "Citra latar"], ["siteBoundary", "Batas area"], ["fieldSegments", "Segmen"], ["pvModules", "Modul"], ["walkway", "Jalur jalan"], ["keepouts", "Penghalang"], ["roofBuilding", "Bangunan"], ["equipment", "Inverter, kabel dan perlengkapan"]];
@@ -339,9 +339,11 @@ export function LayoutFrame(p: LayoutFrameProps) {
           </div>
         )}
         <div className="s2-float">
+          {p.sunMap}
           <div><button type="button" className="s2-menu-btn" onClick={p.onCommand} title="Ketik perintah seperti di CAD (Ctrl+K)"><Terminal size={14} aria-hidden="true" />Perintah</button></div>
           <div><button type="button" onClick={() => p.onZoom(p.zoom / 1.2)} aria-label="Perkecil"><Minus size={14} /></button><button type="button" onClick={p.onFit} title="Pas ke layar (F)">{Math.round(p.zoom * 100)}%</button><button type="button" onClick={() => p.onZoom(p.zoom * 1.2)} aria-label="Perbesar"><Plus size={14} /></button></div>
           <div><button type="button" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Urungkan (Ctrl+Z)"><Undo2 size={14} /></button><button type="button" onClick={p.onRedo} disabled={!p.canRedo} aria-label="Ulangi (Ctrl+Y)"><Redo2 size={14} /></button></div>
+          <div><button type="button" className={p.sunMap ? "s2-menu-btn is-on" : "s2-menu-btn"} aria-pressed={!!p.sunMap} onClick={p.onSunMap} title="Warna tiap modul menurut sinar yang hilang karena bayangan"><Sun size={14} aria-hidden="true" />Peta bayangan</button></div>
           <div><Menu label="Tampilan" button={<><Layers size={14} aria-hidden="true" />Tampilan</>}>{LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={!!p.layers[k]} onChange={() => p.onLayer(k)} />{label}</label>)}</Menu></div>
           <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onDwg}>Gambar CAD (DWG)</button><DwgVersion /><button type="button" onClick={p.onDxfBack}>Masukkan DXF yang sudah diedit</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
         </div>
