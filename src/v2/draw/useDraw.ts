@@ -2,8 +2,9 @@
 // PVLayout owns the roof and the undo steps; it takes each change through `commit`.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { displacement, type Command } from "../commands";
+import { extentOf } from "./emit";
 import { shift } from "./geom";
-import { ringOf, stateOf } from "./items";
+import { outlineOf, ringOf, stateOf } from "./items";
 import { refKey, type Pattern, type Ref, type World, type Pt } from "./model";
 import { erase, transform, type Change, type Generate } from "./ops";
 import { Index, SNAPS, type SnapKind } from "./snap";
@@ -73,6 +74,15 @@ export function useDraw(a: DrawArgs) {
     setSel(list);
     apply(start(cmd, list, { ...ctx(), ...(o.mode && { dimMode: o.mode }) }));
   };
+  /** Hangs a copy of these on the pointer by their top left corner. False when none of them is left. */
+  const paste = (refs: Ref[]): boolean => {
+    const w = latest.current.world, there = refs.filter((r) => stateOf(w, r).shown), pts = there.flatMap((r) => r.k === "o" ? [extentOf(w, [w.drawObjects[r.id]])].filter((b) => !!b) : outlineOf(w, r) ?? []);
+    if (!pts.length) return false;
+    latest.current.quiet();
+    last.current = "copy"; committed.current = false; setSel(there);
+    setState({ cmd: "copy", phase: "base", once: true, sel: there, pts: [{ x: Math.min(...pts.map((p) => p.x)), y: Math.min(...pts.map((p) => p.y)) }] });
+    return true;
+  };
   const send = (ev: Ev) => { if (state) apply(step(state, ev, ctx())); };
   const cancel = () => { setState(null); };
   /** Takes back the last point of the command in progress. False when ordinary undo should do it. */
@@ -133,7 +143,7 @@ export function useDraw(a: DrawArgs) {
   };
 
   return {
-    state, sel: chosen, setSel, run, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
+    state, sel: chosen, setSel, run, paste, send, cancel, undoPoint, apply: commitChange, eraseSel, box, commands, index, px, ctx,
     repeat: () => { if (!last.current) return false; run(last.current); return true; },
     measure: (r: Ref) => measureText(ctx(), r),
     layer, setCurrent,

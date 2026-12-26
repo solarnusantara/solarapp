@@ -872,7 +872,7 @@ export default function PVLayout({
   const liveFill = useRef(false);
   const [livePanels, setLivePanels] = useState<{ id: string; panels: Panel[] } | null>(null);
   const lastTool = useRef<Tool>("polygon");
-  const clip = useRef<{ segment: FieldSegment } | { keepout: "walkway" | "obstacle"; rect: { x: number; y: number; w: number; h: number; label?: string; heightM?: number } } | null>(null);
+  const clip = useRef<{ segment: FieldSegment } | { keepout: "walkway" | "obstacle"; rect: { x: number; y: number; w: number; h: number; label?: string; heightM?: number } } | { refs: DrawRef[] } | null>(null);
   const [menu, setMenu] = useState<CanvasTarget | null>(null);
   /** Kept in this tab so another page of the same PDF can be shown. */
   const draftFile = useRef<{ file: File; page: number; pages: number } | null>(null);
@@ -1360,6 +1360,13 @@ export default function PVLayout({
       { label: "Unduh gambar DXF", names: ["dxf", "dxfout"], run: () => handleExportDxf() }, { label: "Simpan", names: ["save", "qsave"], run: () => { void saveDraft(); setNotice("Tersimpan. Perubahan memang disimpan otomatis."); } },
     ];
   };
+  /** Drawn objects travel with whatever was chosen along with them. */
+  const drawnClip = () => (draw.sel.some((r) => r.k === "o") ? { refs: draw.sel } : null);
+  const pasteClip = () => {
+    const c = clip.current;
+    if (!c || !("refs" in c)) pickTool("place");
+    else if (!draw.paste(c.refs)) setNotice("Objek yang disalin sudah dihapus.");
+  };
   const copyPicked = () => {
     const k = selectedKeepout && keepoutViews.find((v) => sameKeepout(v, selectedKeepout));
     if (k) clip.current = { keepout: k.kind, rect: { x: k.x, y: k.y, w: k.w, h: k.h, heightM: obstacles.find((o) => k.kind === "obstacle" && o.id === k.id)?.heightM } };
@@ -1367,10 +1374,10 @@ export default function PVLayout({
     else return;
     pickTool("place");
   };
-  const clipOutline = (): Pt[] | null => { const c = clip.current; return !c ? null : "segment" in c ? c.segment.polygon : rectOf(c.rect, { x: c.rect.x + c.rect.w, y: c.rect.y + c.rect.h }); };
+  const clipOutline = (): Pt[] | null => { const c = clip.current; return !c || "refs" in c ? null : "segment" in c ? c.segment.polygon : rectOf(c.rect, { x: c.rect.x + c.rect.w, y: c.rect.y + c.rect.h }); };
   const placeCopy = (dx: number, dy: number) => {
     const c = clip.current;
-    if (!c) return;
+    if (!c || "refs" in c) return;
     if ("segment" in c) {
       const src = c.segment, k = { obstacles, walkways }, id = `seg-${Date.now()}`, polygon = moveBy(src.polygon, dx, dy);
       const seg: FieldSegment = { ...src, id, name: nextName(segments.map((s) => s.name)), color: SEGMENT_PALETTE[segments.length % SEGMENT_PALETTE.length], polygon };
@@ -1477,7 +1484,7 @@ export default function PVLayout({
     paste: (e) => {
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "") || isMapsModalOpen) return;
       const file = [...(e.clipboardData?.files ?? [])][0];
-      if (file) { e.preventDefault(); void addDraft(file); } else if (clip.current) { e.preventDefault(); pickTool("place"); }
+      if (file) { e.preventDefault(); void addDraft(file); } else if (clip.current) { e.preventDefault(); pasteClip(); }
     },
   };
   useEffect(() => {
@@ -1490,6 +1497,8 @@ export default function PVLayout({
   const keysV2 = (e: KeyboardEvent): boolean => {
     const k = e.key.toLowerCase();
     if (e.ctrlKey || e.metaKey) {
+      const drawnRefs = (k === "c" || k === "d") && !window.getSelection()?.toString() ? drawnClip() : null;
+      if (drawnRefs) { clip.current = drawnRefs; if (k === "d") pasteClip(); else setNotice("Disalin. Ctrl+V lalu klik untuk menaruh."); return true; }
       if (k === "c" && !window.getSelection()?.toString() && (selectedKeepout || !starter)) {
         const tool = toolMode; copyPicked(); setToolMode(tool); setNotice("Disalin. Ctrl+V lalu klik untuk menaruh.");
         return true;
@@ -1551,7 +1560,7 @@ export default function PVLayout({
       items.push(null, ["Hapus segmen", () => handleDeleteSegment(seg.id)]);
     }
     if (!t.keepout && !seg) items.push(["Gambar area", () => pickTool("polygon"), "P"], ["Gambar kotak", () => pickTool("rectangle"), "R"], ["Penghalang", () => pickTool("keepout"), "K"], ["Pas ke layar", () => { setZoom(1); setPan({ x: 0, y: 0 }); }, "F"]);
-    if (clip.current && !t.keepout) items.push(null, ["Tempel", () => pickTool("place"), "Ctrl+V"]);
+    if (clip.current && !t.keepout) items.push(null, ["Tempel", pasteClip, "Ctrl+V"]);
     return items;
   };
 

@@ -12,6 +12,7 @@ export interface State {
   cmd: Cmd; phase: string; sel: Ref[]; pts: Anchor[];
   /** Typed radius, distance or turn that stays for the rest of the command. */ n?: number;
   mode?: DimMode | "linear"; text?: string; from?: Ref; at?: Pt; box?: [Pt, Pt]; count?: number; sweep?: number;
+  /** A paste: placed once, and the copy is what stays chosen. */ once?: boolean;
 }
 export type Ev =
   | { type: "point"; at: Anchor }
@@ -93,7 +94,7 @@ export function prompt(s: State): string {
       return ["Titik pertama (h datar, v tegak, s sejajar, r jari-jari, sudut)", "Titik kedua", "Tempat garis ukuran"][n];
     case "hatch": return "Klik bentuk tertutup yang diarsir, Esc selesai";
     case "insert": return "Klik tempat simbol, r 90 untuk memutar, Esc selesai";
-    case "move": case "copy": return n ? `Titik tujuan, atau ketik @x,y atau panjang${s.cmd === "copy" ? ", Enter selesai" : ""}` : "Titik dasar";
+    case "move": case "copy": return n ? `Titik tujuan, atau ketik @x,y atau panjang${s.cmd === "copy" && !s.once ? ", Enter selesai" : ""}` : "Titik dasar";
     case "rotate": return s.phase === "ref" ? (n ? "Titik kedua garis acuan" : "Titik pertama garis acuan") : s.phase === "new" ? "Sudut baru: ketik derajat atau klik arahnya" : n ? "Sudut putar dalam derajat (berlawanan jarum jam), klik, atau r untuk acuan" : "Pusat putaran";
     case "mirror": return s.phase === "keep" ? "Hapus aslinya? ketik y untuk hapus, Enter untuk simpan keduanya" : n ? "Titik kedua garis cermin" : "Titik pertama garis cermin";
     case "array": return s.phase === "centre" ? "Pusat susunan melingkar" : s.phase === "side-object" ? "Klik garis jalur" : "Ketik kolom x baris @ jarak, misalnya 4x3@2 atau 4x3@2;3. Melingkar: p 6. Sepanjang garis: j 8";
@@ -335,7 +336,7 @@ function point(s: State, at: Anchor, c: Ctx): Out {
       if (!prev) return more();
       const done = transform(c.world, s.sel, delta(prev, at), s.cmd === "copy", c.generate);
       // The copies are not chosen: the next one is made of the originals again.
-      return s.cmd === "copy" ? finish(s, "why" in done ? done : { ...done, select: undefined }, s) : finish(s, done);
+      return s.cmd === "copy" && !s.once ? finish(s, "why" in done ? done : { ...done, select: undefined }, s) : finish(s, done);
     }
     case "stretch": return !prev ? more() : finish(s, stretch(c.world, s.sel, s.box![0], s.box![1], { x: at.x - prev.x, y: at.y - prev.y }, c.generate));
     case "rotate": {
