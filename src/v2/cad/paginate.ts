@@ -8,6 +8,8 @@ interface Box { x0: number; y0: number; x1: number; y1: number }
 interface Block { box: Box; ents: number[] }
 /** Blocks closer than this are one thing. */
 const GUTTER = 3, GAP = 5;
+/** mm: the largest a legend sample is, also how far its words stand, and how far under a heading its text starts. */
+const SAMPLE = 16, HEAD_GAP = 10;
 
 function boxOf(e: Ent): Box | null {
   if (e.k === "text") return e.h > 0 ? textBox(e, textW) : null;
@@ -40,14 +42,49 @@ function cut(items: Array<{ box: Box; i: number }>, page: Box): Block[] {
   return [...cut(items.filter((q) => q.box[lo] < at), page), ...cut(items.filter((q) => q.box[lo] >= at), page)];
 }
 
+/** A legend sample follows its words to the next page, the rest of the sample follows it, and a heading follows what it heads. */
+function follow(blocks: Block[], moved: Set<Block>, boxes: Map<number, Box>, ents: Ent[]) {
+  const home = new Map(blocks.flatMap((b) => b.ents.map((i) => [i, b] as const)));
+  const small = (i: number) => { const a = boxes.get(i)!; return ents[i].k !== "text" && a.x1 - a.x0 <= SAMPLE && a.y1 - a.y0 <= SAMPLE; };
+  const followed: number[] = [];
+  const send = (i: number, to: Block | undefined) => {
+    const block = home.get(i)!;
+    if (!to || !moved.has(to) || moved.has(block)) return;
+    block.ents.splice(block.ents.indexOf(i), 1);
+    to.ents.push(i);
+    to.box = around([to.box, boxes.get(i)!]);
+    home.set(i, to);
+    followed.push(i);
+  };
+  const all = [...boxes], texts = all.filter(([i]) => ents[i].k === "text");
+  // Only what stands near a moved block can follow it; a roof sheet has thousands of things that do not.
+  const near = (i: number, a: Box, reach: number) => !moved.has(home.get(i)!) && [...moved].some((m) => m.box.x0 - a.x1 <= reach && a.x0 - m.box.x1 <= reach && m.box.y0 - a.y1 <= reach && a.y0 - m.box.y1 <= reach);
+  for (const [i, a] of all) if (small(i) && near(i, a, SAMPLE)) {
+    const words = texts.find(([, b]) => b.x0 - a.x1 >= -0.5 && b.x0 - a.x1 <= SAMPLE && b.y0 < a.y1 && b.y1 > a.y0);
+    if (words) send(i, home.get(words[0]));
+  }
+  // The strokes of one sample that do not stand beside the words themselves.
+  for (let n = 0; n < followed.length; n++) {
+    const a = boxes.get(followed[n])!;
+    for (const [i, b] of all) if (small(i) && b.x0 - a.x1 < GUTTER && a.x0 - b.x1 < GUTTER && b.y0 - a.y1 < GUTTER && a.y0 - b.y1 < GUTTER) send(i, home.get(followed[n]));
+  }
+  for (const [i, a] of texts) {
+    const e = ents[i];
+    if (e.k !== "text" || !e.b || !near(i, a, HEAD_GAP)) continue;
+    const under = all.filter(([j, b]) => j !== i && (ents[j].k === "text" || small(j)) && b.y0 - a.y1 >= -0.5 && b.y0 - a.y1 <= HEAD_GAP && b.x0 < a.x1 && b.x1 > a.x0).sort((p, q) => p[1].y0 - q[1].y0)[0];
+    if (under) send(i, home.get(under[0]));
+  }
+}
+
 /** The pages of one composed sheet, each inside `page`. The first keeps the window on the roof. */
 export function paginate(pen: Pen, page: Box): Pen[] {
   const items = pen.ents.flatMap((e, i) => { const box = e.k === "line" && e.divider ? null : boxOf(e); return box ? [{ box, i }] : []; });
   const inside = (b: Box) => within(b, page);
   if (items.every((q) => inside(q.box))) return [pen];
-  const blocks = cut(items, page), stay = blocks.filter((b) => inside(b.box));
+  const blocks = cut(items, page), stay = blocks.filter((b) => inside(b.box)), rest = blocks.filter((b) => !inside(b.box));
+  follow(blocks, new Set(rest), new Map(items.map((q) => [q.i, q.box])), pen.ents);
   // The rest is packed in reading order, column by column.
-  const moved = blocks.filter((b) => !inside(b.box)).sort((a, b) => a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0);
+  const moved = rest.sort((a, b) => a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0);
   const pages: Array<Array<{ ents: number[]; dx: number; dy: number }>> = [stay.map((b) => ({ ents: b.ents, dx: 0, dy: 0 }))];
   let x = page.x0, y = page.y0, wide = 0, fresh = true;
   for (const b of moved) {

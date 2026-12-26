@@ -267,7 +267,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-float .s2-menu-list:not(.is-open){transform:translateY(6px) scale(.98)}
 .s2-float label{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:13px;cursor:pointer}
 .s2-float input,.s2-side input[type=range]{accent-color:var(--text-2)}
-.s2-toast{position:absolute;top:12px;left:50%;max-width:min(520px,90%);margin:0;padding:8px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px;transform:translateX(-50%);pointer-events:none;animation:s2-toast 4.5s cubic-bezier(.65,0,.35,1) both}
+.s2-toast{position:absolute;top:64px;z-index:30;left:50%;max-width:min(520px,90%);margin:0;padding:8px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);font-size:13px;transform:translateX(-50%);pointer-events:none;animation:s2-toast 4.5s cubic-bezier(.65,0,.35,1) both}
 @keyframes s2-toast{0%{opacity:0;transform:translate(-50%,-8px)}7%,90%{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-8px);visibility:hidden}}
 .s2-obj-title{display:flex;align-items:center;gap:2px}
 .sv2 .s2-obj-title input{flex:1;min-width:0;padding:4px 6px;margin-left:-6px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);font:600 15px "Space Grotesk",sans-serif}
@@ -743,6 +743,7 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-roofmap i.is-cross{background-image:repeating-linear-gradient(45deg,transparent 0 3px,#0c100f 3px 4px),repeating-linear-gradient(-45deg,transparent 0 3px,#0c100f 3px 4px)}
 .s2-roofmap i.is-dot{background-image:radial-gradient(#0c100f 30%,transparent 34%);background-size:5px 5px}
 .s2-roofmap .s2-link{font-size:inherit}
+.s2-map-gaps ul{margin:4px 0 0;padding-left:16px}.s2-map-gaps li{margin-top:2px}
 .s2-map-one,.s2-map-wind,.s2-map-fixes{margin-top:8px}
 .s2-roofmap ol{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 .s2-map-one small,.s2-map-fixes small,.s2-map-list small{display:block;color:var(--muted);font-size:12px;line-height:1.45}

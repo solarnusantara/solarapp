@@ -51,7 +51,7 @@ export function StrengthPanel({ data, view, check, onCheck, design, layout, proj
       {ground ? <p>Peta ini untuk modul di atap. Untuk tiang tanah, lihat Struktur dan mounting.</p> : !data.modules.length ? <p>Taruh modul dulu.</p> : <>
         <label className="s2-map-check">Cek yang ditampilkan<select className="s2-select" value={check ?? ""} onChange={(e) => onCheck((e.target.value || null) as CheckKind | null)}><option value="">Yang menentukan (terberat)</option>{checksOf(data).map((k) => <option key={k} value={k}>{CHECK_LABEL[k]}</option>)}</select></label>
         <ul className="s2-map-key">{STRENGTH_CLASSES.map((c, i) => <li key={c.label}><i className={c.hatch ? `is-${c.hatch}` : ""} style={{ backgroundColor: c.color }} /><span>{c.label}<small>{num(counts[i])} modul</small></span></li>)}</ul>
-        {data.gaps.length > 0 && <p className="s2-map-gaps">Belum diisi: {data.gaps.map((g: Gap, i) => <span key={g.key}>{i > 0 && "; "}<Link go={onGo} to={g}>{g.text}</Link></span>)}</p>}
+        {data.gaps.length > 0 && <div className="s2-map-gaps">Belum diisi:<ul>{data.gaps.map((g: Gap) => <li key={g.key}><Link go={onGo} to={g}>{g.text}</Link></li>)}</ul></div>}
         {data.rail.length > 0 && <ul className="rz-notes" aria-label="Susunan rel gagal">{data.rail.map((x) => <li key={x} className="is-warn">{x}</li>)}</ul>}
         {module ? <div className="s2-map-one" aria-live="polite">
           <b>Modul terpilih: {module.state === "over" ? "lewat kapasitas" : module.state === "missing" ? "data kurang" : `${percent(module.ratio)} terpakai`}</b>

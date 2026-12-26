@@ -42,6 +42,13 @@ type TextKey = "title" | "place" | "grid" | "tariff" | "mounting" | "contactName
 
 const SLIDE_W = 1440, SLIDE_H = 810, GAP = 24;
 
+/** What to do when there is no proposal yet: never ask for something the project already has. */
+export function deckMissing(modules: number, located: boolean): { title: string; body: string; to: "layout" | "location" | "energy"; button: string } {
+  if (modules && located) return { title: "Energi belum ada", body: "Proposal butuh energi tahunan. Tab Energi menunjukkan apa yang masih kurang.", to: "energy", button: "Buka Energi" };
+  const body = "Cukup titik lokasi dan modul di layout. ID pelanggan PLN tidak wajib.";
+  return { title: "Proposal belum bisa dibuat", body, to: modules ? "location" : "layout", button: modules ? "Isi lokasi" : "Buka Layout" };
+}
+
 export default function DeckScreen({ data, projects, go }: { data: StudioData; projects: api.Project[]; go: (m: ModuleId) => void }) {
   const { project, design: d, forReport: e, layout, session } = data, id = project?.id ?? null, brand = useBrand(), account = useAccount();
   const [stored, setStored] = useState<Stored | "failed" | null>(null);
@@ -86,11 +93,12 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   }, [shown]);
 
   const battery = useBatteryPrint(data), study = useBattery(data).result, tariff = useTariff(data.project, data.layout, data.engineResult);
+  const missing = deckMissing(d.modules, !!d.coords);
   if (!e || !(d.solution || d.micro) || !plan || !project || !layout) return (
     <Screen label="Proposal"><Title>Proposal indikatif</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan proposal" body="Menunggu energi dari simulasi." />
         : data.energyStatus === "error" ? <Empty title="Energi belum ada" body="Simulasi tidak selesai. Proposal tidak dibuat dengan angka kosong." action={<button type="button" className="s2-btn" onClick={data.retry}>Coba lagi</button>} />
-        : <Empty title="Proposal belum bisa dibuat" body="Cukup titik lokasi dan modul di layout. ID pelanggan PLN tidak wajib." action={<button type="button" className="s2-btn is-primary" onClick={() => go(d.modules ? "location" : "layout")}>{d.modules ? "Isi lokasi" : "Buka Layout"}</button>} />}
+        : <Empty title={missing.title} body={missing.body} action={<button type="button" className="s2-btn is-primary" onClick={() => go(missing.to)}>{missing.button}</button>} />}
     </Screen>
   );
 
