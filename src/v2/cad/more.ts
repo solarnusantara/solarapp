@@ -68,14 +68,17 @@ function siteSheet({ design: d, plan, project, turn }: MoreInput): MoreSheet {
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
   for (const o of outlines) p.mLine("SEGMEN", o, true);
   plan.blocks.forEach((b) => p.text(p.X(b.x + b.w / 2), p.Y(b.y + b.h / 2) + 1.2, `Array ${b.name}`, { h: 3, a: "m", b: true, clear: true }));
-  // Labels of things that stand close together step down until each has its own line.
-  const used: Array<{ x: number; y: number }> = [];
-  for (const q of [...plan.inverters, ...plan.panels]) {
-    const x = p.X(q.x); let y = p.Y(q.y);
-    p.box("INVERTER", x - 1.2, y - 0.8, 2.4, 1.6, "#fff");
-    while (used.some((u) => Math.abs(u.x - x) < 14 && Math.abs(u.y - y) < 3)) y += 3.2;
-    used.push({ x, y }); p.text(x + 2, y + 0.8, q.label, { h: 2, clear: true });
+  // A label stands beside its thing, or a little further off with a line back where neighbours are in the way. A thing
+  // with no room at all goes unnamed here; the electrical plans name every one.
+  const stuff = [...plan.inverters, ...plan.panels], taken: Room[] = stuff.map((q) => ({ x: p.X(q.x) - 1.2, y: p.Y(q.y) - 0.8, w: 2.4, h: 1.6 }));
+  for (const q of stuff) p.box("INVERTER", p.X(q.x) - 1.2, p.Y(q.y) - 0.8, 2.4, 1.6, "#fff");
+  for (const q of stuff) {
+    const x = p.X(q.x), y = p.Y(q.y), w = textW(q.label, 2), spot = place([{ x: x + 2, y: y - 1.2, w, h: 2.4 }, ...around8(x, y, w, 2.4, 8)], taken);
+    if (!spot) continue;
+    if (Math.hypot(spot.x + w / 2 - x, spot.y + 1.2 - y) > w / 2 + 6) p.line("UKURAN", [x, y], [spot.x + w / 2, spot.y + 1.2]);
+    p.text(spot.x, spot.y + 2, q.label, { h: 2, clear: true });
   }
+  const used: Array<{ x: number; y: number }> = stuff.map((q) => ({ x: p.X(q.x), y: p.Y(q.y) }));
   for (const q of plan.pins) {
     const x = p.X(q.x); let y = p.Y(q.y);
     p.circle("INVERTER", x, y, 1.4, "#fff");
