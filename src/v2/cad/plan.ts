@@ -16,7 +16,7 @@ interface Area { x: number; y: number; w: number; h: number }
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
 /** Which placed things belong on which plan. */
-const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder"], earth: ["electrode", "airTerminal", "downLead"] };
+const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder", "battery"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder", "battery"], earth: ["electrode", "airTerminal", "downLead"] };
 const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
 function extent(plan: Plan, kind: PlanKind) {
   const free = kind === "layout" && plan.draw ? extentOf(plan.draw) : null, more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
@@ -67,6 +67,13 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
   if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
+  // Battery cabinets at their datasheet size, with the free space the datasheet asks for.
+  const bat = plan.battery, at = pinsFor(plan, kind).find((q) => q.kind === "battery");
+  if (bat?.size && at) {
+    const w = bat.size.w * bat.count, h = bat.size.d, c = bat.clear, x = at.x - w / 2, y = at.y - h / 2;
+    p.mBox("INVERTER", { x, y, w, h });
+    if (c) p.mLine("BELUM_ADA", [{ x: x - c.side, y: y - c.back }, { x: x + w + c.side, y: y - c.back }, { x: x + w + c.side, y: y + h + c.front }, { x: x - c.side, y: y + h + c.front }], true);
+  }
   if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
     // The number stands at the longest leg, where equipment does not cover it.

@@ -13,6 +13,7 @@ import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
 import { siteOf, type SiteData } from "./siteData";
 import { pinsOf, type NamedPin } from "./pins";
+import { batteryOf, type Battery } from "./battery";
 import { groundingInputs, rodOhm } from "./earth";
 import { mountingTypeOf, type ConditionSetSettings } from "../gisSolarService";
 import { onRoof } from "../pv/slope";
@@ -58,6 +59,7 @@ export interface StudioDesign {
   stringOpts?: StringOpts;
   /** Things placed on the plan besides modules and inverters. */
   pins?: NamedPin[];
+  /** The project's battery; absent for most projects. */ battery?: Battery;
   /** Resistance of one earth rod from the soil data, when all of it is given. */
   rodOhm?: number | null;
 }
@@ -195,6 +197,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     ground: s.system === "Ground-mounted" || project?.type === "Ground-mounted",
     solution, config, panels, roofPanels, inverterChosen: !!cfg?.inverterId, suggestionFits, site: siteOf(layout), stringOpts: stringOptsOf(layout), pins: pinsOf(layout), rodOhm: rodOhm(groundingInputs(layout)),
   };
+  const battery = batteryOf(layout);
+  if (battery) design.battery = battery;
   if (design.solution && isMicro(design.site)) {
     const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;
     design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });

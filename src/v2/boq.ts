@@ -1,7 +1,7 @@
 // Bill of quantities: quantities come from the design every time it is opened; people own the prices and any extra lines.
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
-import { dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
+import { batteryFeeder, dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
 import { cableList } from "./cad/cables";
 import { racewayLines } from "./raceway";
@@ -22,11 +22,11 @@ export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | n
 
 export const CATEGORY: Record<string, string> = {
   "PV Module": "Modul PV", Inverter: "Inverter", Cable: "Kabel", Electrical: "Proteksi", Mounting: "Mounting", Structure: "Struktur", "Cable Tray": "Tray kabel",
-  Grounding: "Grounding", Civil: "Sipil", Service: "Jasa", "Transport & Shipping": "Pengiriman", Permits: "Perizinan", "O&M": "O&M", Other: "Lainnya",
+  Grounding: "Grounding", Civil: "Sipil", Service: "Jasa", "Transport & Shipping": "Pengiriman", Permits: "Perizinan", "O&M": "O&M", Battery: "Baterai", Other: "Lainnya",
 };
 export const UNITS = ["pcs", "unit", "m", "m²", "btg", "kg", "set", "lot", "titik", "blok", "paket", "roll", "box"];
 
-type Line = Omit<BoqRow, "unitPrice" | "riskPct" | "auto">;
+type Line = Omit<BoqRow, "unitPrice" | "riskPct" | "auto"> & { /** A price typed where the thing was designed; it wins over the stored one. */ price?: number };
 /** Our estimate of the mounting gives way to the racking maker's bill: shown on request, never counted. */
 export const counted = <T extends { replaced?: boolean }>(rows: T[]): T[] => rows.filter((r) => !r.replaced);
 export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[] {
@@ -37,6 +37,16 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
   const s = d.solution, rows = inverterRows(d);
   add("sync-pv", "PV Module", d.module ? `${d.module.manufacturer} ${d.module.model}` : `Modul PV ${num(d.moduleWatts)} Wp`, `${num(d.moduleWatts)} Wp, ${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`, "pcs", d.modules, d.moduleChosen ? `Layout, ${num(d.segments.length || 1)} segmen` : "Tebakan dari ukuran dan daya, tipe belum dipilih");
   if (d.micro) microLines(d, add);
+  const b = d.battery;
+  if (b) {
+    add("sync-batt-unit", "Battery", b.name, `${num(b.capacityKwh / b.count, 1)} kWh, ${num(b.powerKw / b.count, 1)} kW, ${b.coupling === "ac" ? "sambungan AC (pastikan PCS termasuk)" : "sambungan DC ke inverter hybrid"}`, "unit", b.count, b.source ? `Baterai. ${b.source}` : "Baterai");
+    if (b.priceIdr) out[out.length - 1].price = b.priceIdr;
+    const f = batteryFeeder(d, rows);
+    if (f) {
+      add("sync-batt-mccb", "Battery", f.mccbA ? `MCCB baterai ${num(f.mccbA)} A` : "MCCB baterai, di luar deret", "QB1, panel ACDB", "unit", 1, "Listrik, Proteksi");
+      add("sync-batt-cable", "Battery", f.cable ? `Kabel baterai ${f.cable.label}` : "Kabel baterai, penampang belum ada", "Baterai ke panel ACDB", "m", f.lengthM, f.lengthM === null ? "Taruh baterai di denah (menu Kabel)" : "Jalur di denah");
+    } else add("sync-batt-cable", "Battery", "Kabel DC baterai", "Ke port baterai inverter hybrid, menurut pembuat inverter", "set", 1, "Sambungan DC");
+  }
   if (s) {
     const o = s.optimiser, dcV = dcPeakV(s);
     if (o) add("sync-optimiser", "Electrical", o.model ?? "Optimiser, tipe belum diisi", o.per ? `${num(o.per)} modul per unit` : "Jumlah modul per unit belum diisi", "unit", o.units, o.units === null ? "Isi modul per optimiser di layar String" : "Dihitung per string");
@@ -138,7 +148,8 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
     const s = byId.get(l.id);
     // A price belongs to the product, not to the line: another module or cable size starts without one.
     const same = s && (s.description === l.description || (l.id === "sync-mt-support" && s.description === "Dudukan atap") || !["sync-mt-support", "sync-pv", "sync-inv-1", "sync-inv-2", "sync-dc-cable", "sync-ac-cable", "sync-pe", "sync-incomer"].includes(l.id));
-    return { ...l, unitPrice: same ? n0(s.unitPrice) : 0, ...(same && s.priceFrom ? { priceFrom: s.priceFrom } : {}), riskPct: n0(s?.riskPct), auto: true };
+    const { price, ...line } = l;
+    return { ...line, unitPrice: price ?? (same ? n0(s.unitPrice) : 0), ...(price ? { priceFrom: "Menu Baterai" } : same && s.priceFrom ? { priceFrom: s.priceFrom } : {}), riskPct: n0(s?.riskPct), auto: true };
   });
   const own = stored.filter((i) => !isGenerated(i.id) || KEEP.has(i.id) || (n0(i.unitPrice) > 0 && !lines.some((l) => l.id === i.id)))
     .map((i): BoqRow => ({ ...i, quantity: n0(i.quantity), unitPrice: n0(i.unitPrice), riskPct: n0(i.riskPct), from: isGenerated(i.id) && !KEEP.has(i.id) ? "Dari BoQ lama" : "Diisi manual", auto: false }));

@@ -1,7 +1,8 @@
 // Single line diagram. Solid lines come from the design; dashed ones need survey, utility or datasheet values.
 import { cablePath } from "../../pv/cableRoute";
 import type { ElectricalSolution } from "../../electricalEngine";
-import { dcPeakV, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
+import { dcPeakV, peSizeMm2, serviceText, type BatteryFeeder, type InverterRow, type Protection, type ServiceCable } from "../electrical";
+import type { Battery } from "../battery";
 import { num } from "../format";
 import { BUILT_IN, breaking, type SiteData } from "../siteData";
 import type { Pen } from "./pen";
@@ -10,7 +11,7 @@ import type { Join } from "../joins";
 import { stringsText, type StringPlan } from "./strings";
 
 export const PER_SHEET = 5;
-export interface SldInput { joins?: Join[]; rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; site: SiteData; /** AC panel to the main panel, once its length is known. */ service: ServiceCable | null; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
+export interface SldInput { joins?: Join[]; rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; strings: StringPlan; page: number; site: SiteData; /** AC panel to the main panel, once its length is known. */ service: ServiceCable | null; /** The battery and, when it sits on the AC side, its feeder. */ battery?: Battery | null; feeder?: BatteryFeeder | null; /** Which AC panel, when there is more than one; its own transformer follows. */ of?: { no: number; count: number; kva: number | null } }
 const mm2 = (v: number) => num(v, v % 1 ? 1 : 0);
 export const tag = (r: InverterRow) => r.label.replace("INV-", "");
 
@@ -35,12 +36,14 @@ export const SYMBOL = {
   inverter(p: Pen, x: number, y: number, three: boolean) { p.box("SIMBOL", x - 7, y - 7, 14, 14); p.line("SIMBOL", [x - 7, y + 7], [x + 7, y - 7]); p.text(x - 4, y - 2.4, "=", { h: 3, a: "m" }); p.text(x + 3.4, y + 5, three ? "3~" : "1~", { h: 2.5, a: "m" }); },
   meter(p: Pen, x: number, y: number, l: "SIMBOL" | "BELUM_ADA") { p.box(l, x - 5, y - 5, 10, 10); p.line("SIMBOL", [x - 5, y - 1.8], [x + 5, y - 1.8]); p.text(x, y + 2.2, "kWh", { h: 2, a: "m" }); },
   transformer(p: Pen, x: number, y: number, l: "SIMBOL" | "BELUM_ADA") { p.circle(l, x - 2.3, y, 4); p.circle(l, x + 2.3, y, 4); },
+  /** Long and short plates of two cells in an enclosure. */
+  battery(p: Pen, x: number, y: number) { p.box("SIMBOL", x - 6, y - 5, 12, 10); [-2.7, -0.9, 0.9, 2.7].forEach((v, i) => p.line("SIMBOL", [x - (i % 2 ? 2 : 4), y + v], [x + (i % 2 ? 2 : 4), y + v])); },
 };
 /** Strokes through a line: how many conductors it stands for. */
 const cores = (p: Pen, x: number, y: number, n: string) => { p.line("SIMBOL", [x - 1.4, y + 1.4], [x + 1.4, y - 1.4]); p.text(x + 2, y - 0.2, n, { h: 1.8 }); };
 
 const X0 = 24, X1 = 296, BUS = 150, PE_BAR = 179;
-export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service, joins = [] }: SldInput) {
+export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, site, service, joins = [], battery, feeder }: SldInput) {
   const tray = site.trayWmm && site.trayHmm ? `tray ${num(site.trayWmm)}×${num(site.trayHmm)}` : "tray belum diukur", out = site.outsideTray ? `${site.outsideTray.toLowerCase().replace("pvc", "PVC").replace("dalam ", "")}${site.conduit ? ` ${site.conduit}` : ""}` : "sisanya belum dipilih";
   // What each cable is and what it lies in.
   const laid = (type: string, inTray: boolean | undefined) => `${type}, ${inTray ? tray : out}`;
@@ -97,6 +100,19 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   p.text(c + 5, 165, `QA0 incomer ${num(inc.incomerA)} A`, { b: true, w: cw }); p.text(c + 5, 168, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A`, { w: cw }); p.text(c + 5, 171, icu, { w: cw });
   p.line("PE", [X0 + 9, PE_BAR], [X0 + 9, 222]); SYMBOL.earth(p, X0 + 9, 225);
   p.text(X0 + 14, 226, `Elektroda bumi${site.electrode ? `, ${site.electrode}` : ""}, tahanan diukur saat commissioning`);
+  // The battery, once, with the first panel. AC side: its own breaker on the busbar. DC side: the port of the hybrid inverter.
+  if (battery && (!of || of.no === 1)) {
+    const bx = sx > 200 ? sx - 30 : 232, lines = [`BT1 ${battery.count} × ${battery.name}`, `${num(battery.capacityKwh, 1)} kWh, ${num(battery.powerKw, 1)} kW`];
+    if (battery.bus === "panel-ac" && feeder) {
+      p.line("KABEL_AC", [bx, BUS], [bx, 161]); SYMBOL.breaker(p, bx, 166); p.line("KABEL_AC", [bx, 171], [bx, 209]); cores(p, bx, 188, feeder.threePhase ? "3 + N" : "1 + N");
+      p.text(bx - 3, 165, `QB1 ${num(feeder.mccbA)} A`, { a: "e", b: true });
+      p.text(bx + 4, 192, "WB1", { b: true }); p.text(bx + 4, 195, feeder.cable ? `${mm2(feeder.cable.sizeMm2)} mm² ${feeder.cable.material}, ${feeder.lengthM === null ? "panjang belum ada" : `${num(feeder.lengthM, 0)} m`}` : "penampang belum ada");
+      p.text(bx + 4, 198, `I ${num(feeder.currentA, 1)} A`);
+    } else {
+      p.line("BELUM_ADA", [bx, 190], [bx, 209]); p.text(bx, 188, "WB1 ke port baterai INV-1 (hybrid)", { a: "m", b: true });
+    }
+    SYMBOL.battery(p, bx, 214); lines.forEach((t, i) => p.text(bx, 224 + i * 3, t, { a: "m", b: !i }));
+  }
   if (pages > 1) p.text(X1 - 2, 132, `Lanjut ke ${pages - 1} lembar berikutnya`, { a: "e" });
   if (of) {
     p.text(c + 3, 192, `WA0 ke trafo TR${of.no}`, { b: true }); p.text(c + 3, 195, "kabel paralel atau busduct, menunggu jarak");
@@ -116,7 +132,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
 }
 
 /** A sample of every symbol used, so nobody has to guess. */
-export function symbols(p: Pen, x: number, y: number, optimisers = false): number {
+export function symbols(p: Pen, x: number, y: number, optimisers = false, battery = false): number {
   const list: Array<[(cx: number, cy: number) => void, string]> = [
     [(a, b) => SYMBOL.array(p, a, b), "Array modul surya"], [(a, b) => SYMBOL.inverter(p, a, b, true), "Inverter DC ke AC"],
     [(a, b) => SYMBOL.isolator(p, a, b), "Isolator, pemisah"], [(a, b) => SYMBOL.breaker(p, a, b), "Pemutus daya (MCCB)"],
@@ -124,6 +140,7 @@ export function symbols(p: Pen, x: number, y: number, optimisers = false): numbe
     [(a, b) => SYMBOL.earth(p, a, b), "Pembumian"], [(a, b) => SYMBOL.transformer(p, a, b, "SIMBOL"), "Transformator"],
   ];
   if (optimisers) list.push([(a, b) => SYMBOL.optimiser(p, a, b), "Optimiser"]);
+  if (battery) list.push([(a, b) => SYMBOL.battery(p, a, b), "Baterai"]);
   list.forEach(([f, t], i) => { const cx = x + 8 + (i % 2) * 50, cy = y + 6 + Math.floor(i / 2) * 15; f(cx, cy); p.text(cx + 9, cy + 0.8, t, { w: 32 }); });
   y += 15 * Math.ceil(list.length / 2) + 1;
   for (const [l, t] of [["BELUM_ADA", "Butuh data survey, PLN atau datasheet"], ["BATAS_PANEL", "Batas satu panel"], ["PE", "Konduktor pelindung (PE)"]] as const) { p.line(l, [x, y], [x + 14, y]); p.text(x + 17, y + 0.8, t); y += 4; }

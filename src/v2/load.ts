@@ -5,7 +5,7 @@ import { fileUrl, putFile } from "./files";
 
 const HOURS = 8760, DAY = 86400000, WEEK = 7 * 24;
 export type LoadUnit = "kwh" | "kw";
-export interface LoadFile { name: string; stepMin: number; /** Clock of the meter, hours ahead of UTC. */ utcOffsetH: number; hourly: number[] }
+export interface LoadFile { name: string; stepMin: number; /** Clock of the meter, hours ahead of UTC. */ utcOffsetH: number; hourly: number[]; /** kWh per interval, kept when the meter reads finer than an hour: peaks hide inside an hourly average. */ fine?: number[] }
 export interface LoadChoice { id: string; name: string; stepMin: number; utcOffsetH: number; kwh: number; /** Highest average over one interval. */ peakKw: number; /** Hours the meter really measured; the others repeat the same hour of the same weekday. */ measured: number }
 export interface ParsedLoad { file: LoadFile; peakKw: number; measured: number; unit: LoadUnit; notes: string[] }
 
@@ -71,11 +71,12 @@ export function parseLoad(text: string, fileName: string, o: { unit: LoadUnit | 
   if (rows[rows.length - 1].t - rows[0].t >= 366 * DAY) throw new Error("Berkas memuat lebih dari satu tahun. Sisakan 12 bulan terakhir.");
   if (rows.length > 100 && rows[rows.length - 1].v > rows[0].v * 1.02 && rows.every((r, i) => !i || r.v >= rows[i - 1].v)) throw new Error("Angkanya terus naik, jadi ini angka berdiri meter. Pakai pemakaian per interval.");
   const per = 60 / step, sum = new Float64Array(HOURS), count = new Uint8Array(HOURS), hourly = new Array<number>(HOURS).fill(NaN);
+  const parts = per > 1 ? new Float64Array(HOURS * per) : null;
   let peakKw = 0;
   for (const r of rows) {
     const i = hourOf(r.t), kwh = unit === "kwh" ? r.v : r.v / per;
     peakKw = Math.max(peakKw, kwh * per);
-    if (i !== null) { sum[i] += kwh; count[i]++; }
+    if (i !== null) { sum[i] += kwh; count[i]++; if (parts) parts[i * per + Math.floor(new Date(r.t).getUTCMinutes() / step)] += kwh; }
   }
   let measured = 0;
   for (let i = 0; i < HOURS; i++) if (count[i] === per) { hourly[i] = sum[i]; measured++; }
@@ -88,11 +89,13 @@ export function parseLoad(text: string, fileName: string, o: { unit: LoadUnit | 
   for (let i = 0; i < HOURS; i++) if (Number.isNaN(hourly[i])) hourly[i] = total[slots[i]] / seen[slots[i]];
   const rounded = hourly.map((x) => Math.round(x * 1000) / 1000);
   if (!rounded.some((x) => x > 0)) throw new Error("Semua beban nol.");
+  // Hours the meter did not fully measure are split evenly over their intervals.
+  const fine = parts ? Array.from({ length: HOURS * per }, (_, j) => { const i = Math.floor(j / per); return Math.round((count[i] === per ? parts[j] : rounded[i] / per) * 1000) / 1000; }) : null;
   const notes = [
     ...(measured < HOURS ? [`${n0(measured)} jam terukur. ${n0(HOURS - measured)} jam lain diisi rata-rata hari dan jam yang sama.`] : []),
     ...(empty ? [`${n0(empty)} baris kosong dilewati.`] : []),
   ];
-  return { file: { name: fileName.replace(/\.[^.]+$/, "").slice(0, 100) || "Beban", stepMin: step, utcOffsetH: o.utcOffsetH, hourly: rounded }, peakKw, measured, unit, notes };
+  return { file: { name: fileName.replace(/\.[^.]+$/, "").slice(0, 100) || "Beban", stepMin: step, utcOffsetH: o.utcOffsetH, hourly: rounded, ...(fine ? { fine } : {}) }, peakKw, measured, unit, notes };
 }
 
 export const totalOf = (hourly: number[]) => hourly.reduce((a, b) => a + b, 0);

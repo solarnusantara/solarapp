@@ -4,12 +4,15 @@
 import { useRef, useState } from "react";
 import type { ElectricalSolution } from "../electricalEngine";
 import { cablePath } from "../pv/cableRoute";
+import { batteryOf } from "./battery";
 import { num } from "./format";
 import { PIN_KINDS, firstPin, pinsOf, type NamedPin } from "./pins";
 import { siteOf } from "./siteData";
 import { Section } from "./ui";
 
-const KINDS = ["lvmdp", "meter", "trafo", "isolator"] as const;
+const KINDS = ["lvmdp", "meter", "trafo", "isolator", "battery"] as const;
+/** The battery is offered only where one is designed. */
+const offered = (doc: unknown) => KINDS.filter((k) => k !== "battery" || !!batteryOf(doc));
 type Session = { patch: (fn: (doc: any) => any) => unknown } | null | undefined;
 type Solution = Pick<ElectricalSolution, "acPanels" | "trays">;
 
@@ -28,9 +31,13 @@ export function PlanEquipmentLayer({ doc, solution, session, X, Y, size, mmPerPx
   const [live, setLive] = useState<{ id: string; x: number; y: number } | null>(null), from = useRef<{ cx: number; cy: number; x: number; y: number } | null>(null);
   const pins = pinsOf(doc as never).filter((p) => (KINDS as readonly string[]).includes(p.kind)), shown = (p: NamedPin) => (live?.id === p.id ? { ...p, ...live } : p);
   const moved = live ? { ...(doc as any), sitePins: { ...(doc as any)?.sitePins, [live.id]: { ...(doc as any)?.sitePins?.[live.id], x: live.x, y: live.y } } } : doc;
-  const run = mainRun(moved, solution);
+  const run = mainRun(moved, solution), battery = batteryOf(doc);
   return (
     <g>
+      {/* The cabinets at their datasheet size in a row, and the free space they ask for. */}
+      {battery?.size && pins.filter((p) => p.kind === "battery").slice(0, 1).map((p) => { const q = shown(p), w = battery.size!.w * battery.count, h = battery.size!.d, c = battery.clear;
+        const box = (l: number, t: number, bw: number, bh: number, dash?: boolean) => <rect x={X(q.x + l)} y={Y(q.y + t)} width={Math.abs(X(q.x + l + bw) - X(q.x + l))} height={Math.abs(Y(q.y + t + bh) - Y(q.y + t))} fill={dash ? "none" : "#7c3aed55"} stroke="#c4b5fd" strokeDasharray={dash ? "4 3" : undefined} />;
+        return <g key="foot" pointerEvents="none">{box(-w / 2, -h / 2, w, h)}{c && box(-w / 2 - c.side, -h / 2 - c.back, w + 2 * c.side, h + c.back + c.front, true)}</g>; })}
       {run && <polyline points={run.pts.map((q) => `${X(q.x)},${Y(q.y)}`).join(" ")} fill="none" stroke="#ef4444" strokeWidth={2 * size} pointerEvents="none" />}
       {pins.map((p) => { const q = shown(p), w = Math.max(26, p.tag.length * 7 + 10); return (
         <g key={p.id} tabIndex={0} role="button" aria-label={`${p.tag}, ${PIN_KINDS[p.kind].label}. Geser atau pakai tombol panah.`} style={{ cursor: "grab" }} transform={`translate(${X(q.x)}, ${Y(q.y)}) scale(${size})`}
@@ -58,7 +65,7 @@ export function PlanEquipmentPanel({ doc, solution, session }: { doc: unknown; s
   return (
     <Section title="Panel induk dan peralatan AC">
       <div className="s2-equip">
-        {KINDS.map((k, i) => (k === "isolator" || !firstPin(pins, k)) && <button key={k} type="button" className="s2-btn" disabled={!session} onClick={() => add(k, i)}>Taruh {PIN_KINDS[k].label}</button>)}
+        {offered(doc).map((k, i) => (k === "isolator" || !firstPin(pins, k)) && <button key={k} type="button" className="s2-btn" disabled={!session} onClick={() => add(k, i)}>Taruh {PIN_KINDS[k].label}</button>)}
       </div>
       <p className="s2-note">{typed ? `Kabel ACDB ke LVMDP ${num(typed, 1)} m, diketik di Data lapangan.` : run ? `Kabel ACDB ke LVMDP ${num(Math.max(5, run.mm / 1000 + 5), 1)} m: jalur di gambar ditambah 5 m naik turun.`
         : solution.acPanels.length > 1 ? "Ada beberapa panel AC: panjang ke trafo belum dihitung." : "Taruh LVMDP lalu geser ke tempatnya. Jalur kabel mengikuti tray."}</p>

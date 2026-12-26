@@ -5,7 +5,7 @@ import { cablePath, type Route } from "../../pv/cableRoute";
 import { trayPaths, roofKitOf } from "../roofKit";
 import { DC_OD, DC_OD_SOURCE, NYY_OD, NYY_OD_SOURCE } from "../cableData";
 import type { StudioDesign } from "../design";
-import { inverterRows, peSizeMm2, protection, serviceCable, mainRouteM, type InverterRow } from "../electrical";
+import { batteryFeeder, inverterRows, peSizeMm2, protection, serviceCable, mainRouteM, type InverterRow } from "../electrical";
 import { acFactors, calcDcVoltageDropPct } from "../../electricalEngine";
 import { firstPin } from "../pins";
 import { stringRuns, type StringRun } from "../stringRuns";
@@ -45,10 +45,21 @@ export function cableList(d: StudioDesign, rows: InverterRow[] = inverterRows(d)
     out.push({ tag: `WA${n}`, kind: "ac", from: r.label, to: acdb(r.panel), type: ac.label, sizeMm2: ac.sizeMm2, cores, lengthM: r.acLengthM, currentA: r.ibA, izA: s.acIzA, dropPct: r.acDropPct, odMm: site.acOdMm ?? nyy(cores, ac.sizeMm2, ac.material), route });
     out.push({ tag: `PE${n}`, kind: "pe", from: r.label, to: acdb(r.panel), type: "Penghantar PE (Cu)", sizeMm2: pe, cores: 1, lengthM: r.acLengthM, currentA: null, izA: null, dropPct: null, odMm: site.peOdMm ?? nyy(1, pe, "Cu"), route });
   }
+  const b = d.battery;
+  if (b && rows.length) {
+    const f = batteryFeeder(d, rows), pin = d.pins && firstPin(d.pins, "battery"), panel = s.acPanels[0], route = pin && panel ? cablePath(pin, panel, trays) : null;
+    // Behind a hybrid inverter the DC cable is the inverter maker's: nothing here gives its size or current.
+    if (!f) out.push({ tag: "WB1", kind: "dc", from: "Baterai BT1", to: "Port baterai INV-1", type: "belum ada", sizeMm2: null, cores: 2, lengthM: null, currentA: null, izA: null, dropPct: null, odMm: null, route: null });
+    else {
+      const cores = f.threePhase ? 4 : 2, pe = f.cable ? peSizeMm2(f.cable.sizeMm2) : null;
+      out.push({ tag: "WB1", kind: "ac", from: "Baterai BT1", to: acdb(0), type: f.cable?.label ?? "belum ada", sizeMm2: f.cable?.sizeMm2 ?? null, cores, lengthM: f.lengthM, currentA: f.currentA, izA: f.izA, dropPct: f.dropPct, odMm: f.cable ? nyy(cores, f.cable.sizeMm2, f.cable.material) : null, route });
+      out.push({ tag: "PEB1", kind: "pe", from: "Baterai BT1", to: acdb(0), type: "Penghantar PE (Cu)", sizeMm2: pe, cores: 1, lengthM: f.lengthM, currentA: null, izA: null, dropPct: null, odMm: pe ? nyy(1, pe, "Cu") : null, route });
+    }
+  }
   if (!many && rows.length) {
     const service = serviceCable(d, rows, protection(d, rows, 0)?.incomerA ?? null), to = d.pins && firstPin(d.pins, "lvmdp"), route = to ? cablePath(s.acPanels[0], to, trays) : null, cores = rows[0].threePhase ? 4 : 2;
     for (let k = 1; k <= (service?.runs ?? 1); k++)
-      out.push({ tag: (service?.runs ?? 1) > 1 ? `WA0.${k}` : "WA0", kind: "main", from: "ACDB", to: "LVMDP", type: service?.cable.label ?? "belum ada", sizeMm2: service?.cable.sizeMm2 ?? null, cores, lengthM: service?.lengthM ?? site.lvmdpM ?? mainRouteM(d), currentA: rows.reduce((a, r) => a + r.ibA, 0) / (service?.runs ?? 1), izA: service ? service.izA / service.runs : null, dropPct: service?.dropPct ?? null, odMm: service ? site.acOdMm ?? nyy(cores, service.cable.sizeMm2, service.cable.material) : null, route });
+      out.push({ tag: (service?.runs ?? 1) > 1 ? `WA0.${k}` : "WA0", kind: "main", from: "ACDB", to: "LVMDP", type: service?.cable.label ?? "belum ada", sizeMm2: service?.cable.sizeMm2 ?? null, cores, lengthM: service?.lengthM ?? site.lvmdpM ?? mainRouteM(d), currentA: (rows.reduce((a, r) => a + r.ibA, 0) + (batteryFeeder(d, rows)?.currentA ?? 0)) / (service?.runs ?? 1), izA: service ? service.izA / service.runs : null, dropPct: service?.dropPct ?? null, odMm: service ? site.acOdMm ?? nyy(cores, service.cable.sizeMm2, service.cable.material) : null, route });
   } else for (let k = 0; k < s.acPanels.length && rows.length; k++)
     out.push({ tag: `WA0-${k + 1}`, kind: "main", from: acdb(k), to: `TR${k + 1}`, type: "belum ada", sizeMm2: null, cores: 4, lengthM: null, currentA: s.acPanels[k].amps, izA: null, dropPct: null, odMm: null, route: null });
   const rod = d.pins && firstPin(d.pins, "electrode"), bar = s.acPanels[0];

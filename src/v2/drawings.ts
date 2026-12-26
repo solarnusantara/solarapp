@@ -50,6 +50,7 @@ export interface Plan {
   cables: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
   /** Things placed by hand, and the routes from the AC panel to the main panel and to the earth electrode. */
   pins: NamedPin[];
+  battery?: StudioDesign["battery"];
   mainRoute: Array<{ x: number; y: number }> | null;
   earthRoute: Array<{ x: number; y: number }> | null;
   /** One bonding point at the start of every rail. */
@@ -118,7 +119,7 @@ export function planOf(d: StudioDesign, layout: SavedLayout | null): Plan | null
   const drawn = (layout?.site as any)?.polygonCorners, edges = blocks.flatMap((b) => b.outline).map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
   const site = Array.isArray(drawn) && drawn.length > 2 && drawn.every((q: any) => Number.isFinite(q?.x) && Number.isFinite(q?.y)) && around(drawn.map((q: any) => ({ x: q.x, y: q.y, w: 0, h: 0 }))).w > 1000 ? drawn : null;
   const purlins = d.ground ? [] : [...new Set(inputs.roofs?.values() ?? [])].flatMap((f) => purlinLines(f).map(([a, b]) => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })));
-  return { eaves: eavesOf(layout), off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
+  return { eaves: eavesOf(layout), off: offModules((layout?.segments ?? []) as any), draw: worldOf(layout), purlins, site, away: everything.length - keepouts.length, splices, supports, mids, ends, modules, blocks, keepouts, rails, inverters, panels, cables, kit, pins, battery: d.battery, mainRoute: run("lvmdp"), earthRoute: run("electrode"), bonds: rails.map((r) => ({ x: r.x1, y: r.y1 })), posts, box: around(modules), view: around([...modules, ...keepouts, ...edges, ...spots]) };
 }
 
 export function fitScale(box: Rect, area: { w: number; h: number }): number {

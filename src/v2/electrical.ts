@@ -130,7 +130,7 @@ export const MAX_RUNS = 8;
 /** AC panel to the main panel: the fewest parallel cables, then the thinnest, that carry the incomer and stay within 2 %. */
 export function serviceCable(d: StudioDesign, rows: InverterRow[], incomerA: number | null): ServiceCable | null {
   const r = rows[0];
-  return r ? serviceFor(d, { m: d.site.lvmdpM ?? mainRouteM(d), amps: rows.reduce((a, x) => a + x.ibA, 0), threePhase: r.threePhase, vac: r.vac, incomerA }) : null;
+  return r ? serviceFor(d, { m: d.site.lvmdpM ?? mainRouteM(d), amps: rows.reduce((a, x) => a + x.ibA, 0) + (batteryFeeder(d, rows)?.currentA ?? 0), threePhase: r.threePhase, vac: r.vac, incomerA }) : null;
 }
 export function serviceFor(d: StudioDesign, { m, amps, threePhase, vac, incomerA }: { m: number | null; amps: number; threePhase: boolean; vac: number; incomerA: number | null }): ServiceCable | null {
   if (!m || !incomerA || !d.config) return null;
@@ -141,6 +141,19 @@ export function serviceFor(d: StudioDesign, { m, amps, threePhase, vac, incomerA
   return null;
 }
 export const serviceText = (c: ServiceCable): string => `${c.runs > 1 ? `${c.runs} × ` : ""}${c.cable.label}`;
+
+export interface BatteryFeeder { currentA: number; mccbA: number | null; cable: IecCableOption | null; izA: number | null; lengthM: number | null; dropPct: number | null; threePhase: boolean; vac: number }
+/** The AC feeder between an AC coupled battery and the first AC panel; null for a DC coupled one or none. */
+export function batteryFeeder(d: StudioDesign, rows: InverterRow[]): BatteryFeeder | null {
+  const b = d.battery, s = d.solution, r = rows[0];
+  if (!b || b.coupling !== "ac" || !s || !r) return null;
+  const threePhase = b.phases === 3, vac = b.acVoltage ?? r.vac;
+  const currentA = b.acCurrentA ?? (b.powerKw * 1000) / ((threePhase ? Math.sqrt(3) : 1) * vac * POWER_FACTOR), mccbA = nextUp(BREAKERS_A, 1.25 * currentA);
+  const pin = d.pins && firstPin(d.pins, "battery"), at = s.acPanels[0];
+  const lengthM = pin && at ? Math.max(5, cableRun(pin, at, s.trays).mm / 1000 + 5) : null;
+  const cable = (mccbA && d.config && IEC_AC_CABLES.find((c) => c.ampacityA * acFactors(c, d.config!, 1).total >= mccbA && (lengthM === null || acDrop(lengthM, currentA, threePhase, vac, c) <= 2))) || null;
+  return { currentA, mccbA, cable, izA: cable ? cable.ampacityA * acFactors(cable, d.config!, 1).total : null, lengthM, dropPct: cable && lengthM !== null ? acDrop(lengthM, currentA, threePhase, vac, cable) : null, threePhase, vac };
+}
 
 export interface ProtectionRow { item: string; rule: string; value: number | null; unit: string; digits: number; picked: string | null; check: Check; source: string }
 export interface Protection { dc: ProtectionRow[]; ac: ProtectionRow[]; earth: ProtectionRow[]; mccbA: number | null; incomerA: number | null; spdUc: number | null }
@@ -166,7 +179,7 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
   const fuse = maxFuse === null ? null : nextUp(PV_FUSES_A, 1.5 * isc);
   const fuseFits = fuse !== null && maxFuse !== null && fuse <= Math.min(maxFuse, 2.4 * isc);
 
-  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), mates = rows.filter((x) => x.panel === r.panel), total = mates.reduce((a, x) => a + x.ibA, 0), incomerA = nextUp(BREAKERS_A, 1.25 * total);
+  const mccbA = nextUp(BREAKERS_A, 1.25 * r.ibA), mates = rows.filter((x) => x.panel === r.panel), bat = batteryFeeder(d, rows), batA = r.panel === 0 ? bat?.currentA ?? 0 : 0, total = mates.reduce((a, x) => a + x.ibA, 0) + batA, incomerA = nextUp(BREAKERS_A, 1.25 * total);
   const u0 = r.threePhase ? r.vac / Math.sqrt(3) : r.vac;
   const spdUc = nextUp([275, 320, 385, 440, 480, 600], 1.1 * u0);
   const cable = `${s.acCable.sizeMm2} mm² ${s.acCable.material}`;
@@ -189,7 +202,8 @@ export function protection(d: StudioDesign, rows: InverterRow[], index: number):
       { item: "Koordinasi kabel", rule: "In ≤ KHA kabel", value: s.acIzA, unit: "A", digits: 0, picked: cable, check: mccbA && mccbA <= s.acIzA ? "ok" : "error",
         source: mccbA && mccbA <= s.acIzA ? layingText(s) : `KHA kurang dari MCCB. ${layingText(s)}` },
       { item: "Kapasitas putus", rule: "Icu ≥ arus hubung singkat", value: isc3?.ka ?? null, unit: "kA", digits: 1, picked: isc3 ? `≥ ${num(Math.ceil(isc3.ka * 10 - 1e-9) / 10, 1)} kA` : null, check: isc3 ? "ok" : "need", source: !isc3 ? "Isi di Data lapangan, dari PLN atau pelat nama trafo" : isc3.from === "PLN" ? "Data PLN" : `Di terminal trafo ${num(site.trafoKva)} kVA, uk ${num(site.trafoUkPct, 2)} %; IEC 60909, c 1,05` },
-      { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: `${mates.length} inverter` },
+      { item: "Incomer ACDB", rule: "In ≥ 1,25 × ΣIb", value: 1.25 * total, unit: "A", digits: 1, picked: incomerA ? `${incomerA} A` : null, check: incomerA ? "ok" : "error", source: batA ? `${mates.length} inverter dan baterai` : `${mates.length} inverter` },
+      ...(bat && r.panel === 0 ? [{ item: "MCCB baterai", rule: "In ≥ 1,25 × arus baterai", value: 1.25 * bat.currentA, unit: "A", digits: 1, picked: bat.mccbA ? `${bat.mccbA} A` : null, check: bat.mccbA && bat.cable ? "ok" as const : "error" as const, source: d.battery!.currentFromDatasheet ? "Arus dari datasheet baterai; deret IEC 60947" : "Arus dari daya lepas; deret IEC 60947" }] : []),
       ...(s.acPanels.length > 1 ? [] : [{ item: "Busbar LVMDP", rule: "In busbar ≥ In utama + In incomer ACDB", value: site.lvmdpMainA && incomerA ? busA : null, unit: "A", digits: 0, picked: site.lvmdpBusA ? `${num(site.lvmdpBusA)} A` : null,
         check: !site.lvmdpMainA || !site.lvmdpBusA || !incomerA ? "need" as const : site.lvmdpBusA >= busA ? "ok" as const : "warn" as const,
         source: !site.lvmdpMainA || !site.lvmdpBusA ? "Isi di Data lapangan, dari survey" : site.lvmdpBusA >= busA ? "Dua sumber bekerja bersama" : "Dua sumber bekerja bersama bisa melebihi busbar. Pindahkan titik sambung atau perkecil pemutus utama" }]),
