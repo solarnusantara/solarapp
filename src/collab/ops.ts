@@ -10,7 +10,7 @@ const LISTS = new Set(["segments", "obstacles", "walkways", "overlays"]);
 /** Written as one value: their parts only make sense together. */
 const WHOLE = new Set(["site"]);
 /** Settings that are forms of many fields: two people filling different fields must both be kept. */
-const FORMS = new Set(["survey", "siteData"]);
+export const FORMS = new Set(["survey", "siteData"]);
 /** `panels` is derived from the segments by the server; the others describe the save, not the design. */
 const SKIP = new Set(["panels", "projectId", "savedAt"]);
 /** Regenerating an array changes every module; one value is then cheaper than a list of changes. */

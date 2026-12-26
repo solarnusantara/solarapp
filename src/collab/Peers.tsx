@@ -106,7 +106,9 @@ export function ClashBanner({ session }: { session: LayoutSession | null }) {
   if (!clash) return null;
   return (
     <div className="s2-clash" role="alert">
-      <p><b>Diubah orang lain selama koneksi terputus: {clash.names.join(", ")}.</b> Yang tampil sekarang versi mereka. Perubahan Anda di bagian ini belum dipakai.</p>
+      {clash.live
+        ? <p><b>Diubah juga oleh orang lain (atau di tab lain): {clash.names.join(", ")}.</b> Yang tampil sekarang versi terbaru, bukan isian Anda.</p>
+        : <p><b>Diubah orang lain selama koneksi terputus: {clash.names.join(", ")}.</b> Yang tampil sekarang versi mereka. Perubahan Anda di bagian ini belum dipakai.</p>}
       <button type="button" className="s2-btn" onClick={() => session!.resolveClash(true)}>Pakai versi saya</button>
       <button type="button" className="s2-btn is-primary" onClick={() => session!.resolveClash(false)}>Biarkan versi mereka</button>
     </div>
