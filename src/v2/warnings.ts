@@ -1,4 +1,5 @@
 // What a project still needs, worked out from its data. Nothing here is a stored to-do list.
+import { conversionOf } from "./mlpe";
 import type { StudioDesign } from "./design";
 import type { EngineNote } from "../engine/designKey";
 import type { Energy } from "./energy";
@@ -29,8 +30,8 @@ export function collectWarnings(x: {
   for (const v of d.solution?.validations ?? d.micro?.checks ?? []) {
     if (v.status === "fail" || (v.status === "warn" && v.id !== "isc-mppt")) w.push({ id: `val-${v.id}`, title: v.label, body: v.detail, action: { label: "Periksa string", to: "string", at: "Pemeriksaan string" } });
   }
-  if (d.micro) w.push({ id: "micro-energy", title: "Energi belum bisa dihitung untuk mikroinverter", body: "Simulasi belum bisa memodelkan mikroinverter, jadi energi, ekonomi dan proposal dikosongkan." });
-  if (e && d.solution?.optimiser) w.push({ id: "opt-losses", title: "Rugi optimiser belum dihitung", body: "Energi di sini dihitung seperti tanpa optimiser. Rugi dan manfaat optimiser belum masuk.", action: { label: "Lihat energi", to: "energy" } });
+  const conv = conversionOf(d);
+  if (conv.kind === "unknown") w.push({ id: "mlpe-data", title: d.micro ? "Energi mikroinverter butuh datasheet" : "Energi optimiser butuh datasheet", body: `Isi ${conv.missing.map((m) => m.text).join(", ")}. Sampai itu terisi, energi tidak dihitung.`, action: { label: "Isi datasheet", to: "string" } });
   const vac = d.solution ? acVoltage(d.solution.inverter.acVoltage) : null;
   if (vac && vac > 415) w.push({
     id: "vac", title: `Keluaran inverter ${num(vac)} V`, body: "Jaringan tegangan rendah PLN 400 V. Perlu trafo atau inverter lain.", action: { label: "Ganti inverter", to: "string", at: "Pilihan inverter" },

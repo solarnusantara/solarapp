@@ -44,13 +44,6 @@ type Props = { data: StudioData; go: (m: ModuleId) => void };
 /** Without a place of its own in the engine, an account from outside would share the runs of every client. */
 export default function CalcScreen(p: Props) {
   const full = useFullEngine();
-  // The calculation knows only string inverters: for microinverters it would draw one nobody has.
-  if (p.data.design.micro) return (
-    <Screen label="Perhitungan"><Title>Perhitungan</Title>
-      <Empty title="Tidak bisa dihitung untuk mikroinverter" body="Perhitungan penuh hanya mengenal inverter string. Hitungan listrik mikroinverter ada di lembar EL-004 dan di Laporan."
-        action={<button type="button" className="s2-btn is-primary" onClick={() => p.go("report")}>Buka Laporan</button>} />
-    </Screen>
-  );
   if (full) return <Full {...p} />;
   return (
     <Screen label="Perhitungan"><Title>Perhitungan</Title>

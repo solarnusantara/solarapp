@@ -37,6 +37,14 @@ export function autoInputs(x: { design: StudioDesign; bills: PowerCalculatorData
   const need = (keys: Array<keyof EngineInputs>, text: string, to: AutoInputs["missing"][number]["to"]) => { if (keys.some(blank)) missing.push({ keys, text, to }); };
 
   put({ racking: d.ground ? "fixed_tilt" : "flush_mount" }, "Pemasangan", d.ground ? "Meja miring tetap" : "Menempel atap", "Jenis proyek");
+  const micro = d.micro?.plant;
+  if (micro) put({ inverter_ac_kw: (micro.units * micro.unitW) / 1000 }, "Daya AC", `${num((micro.units * micro.unitW) / 1000, 1)} kW`, "Mikroinverter");
+  if (d.micro && d.config) {
+    put({ t_min_c: d.config.tMinC, t_min_source: "Batas desain di Listrik" }, "Suhu terendah", `${num(d.config.tMinC)} °C`, "Listrik, batas desain");
+    const air = Math.round(d.config.tMaxCellC - HEATING_C);
+    put({ t_amb_max_c: air, t_amb_max_source: `Suhu sel ${num(d.config.tMaxCellC)} °C di Listrik, NOCT dianggap 45 °C` }, "Suhu udara tertinggi", `${num(air)} °C`, "Listrik, batas desain");
+    put({ ac_voltage_v: micro?.vac }, "Tegangan AC", `${num(micro?.vac)} V`, "Datasheet mikroinverter");
+  }
   if (s && d.config) {
     put({ inverter_ac_kw: s.acNameplateKw }, "Daya AC", `${num(s.acNameplateKw, 1)} kW`, "Listrik, String");
     // The engine takes either a number of inverters or a ratio, never both.
@@ -52,7 +60,7 @@ export function autoInputs(x: { design: StudioDesign; bills: PowerCalculatorData
     ["module", parts.module, d.module?.model, "module_sku_id", "module_characterization_id", "Modul"],
     ["inverter", parts.inverter, s?.inverter.model, "inverter_sku_id", "inverter_characterization_id", "Inverter"],
   ] as const) {
-    if (!blank(ch)) continue;
+    if (!blank(ch) || (kind === "inverter" && d.micro)) continue;
     if (sku) put({ [id]: sku.id, [ch]: defaultCharacterization(sku) }, label, sku.model, "Sama dengan proyek");
     else if (parts.done) missing.push({ keys: [ch], text: `${label} ${model ?? ""} belum ada di perpustakaan perhitungan. Unggah berkasnya di bawah, atau pilih tipe lain`.replace("  ", " "), to: kind === "module" ? "layout" : "string" });
   }

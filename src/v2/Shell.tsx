@@ -1,3 +1,4 @@
+import { conversionOf } from "./mlpe";
 import { Fragment, useState } from "react";
 import { ArrowRight, BadgeCheck, ChevronDown, CircleCheck, FileText, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import type { Project, SonusUser } from "../api";
@@ -155,7 +156,7 @@ export function Footer({ data, go }: { data: StudioData; go: (m: ModuleId) => vo
         {busy ? <><LoaderCircle size={14} className="s2-spin" aria-hidden="true" />Menghitung</>
           : energyStatus === "error" ? <><TriangleAlert size={14} aria-hidden="true" />Simulasi gagal<button type="button" className="s2-link" onClick={data.retry}>Coba lagi</button></>
           : e ? <><CircleCheck size={14} aria-hidden="true" />{e.engineLabel}{e.ranAt ? `, ${dateTime(e.ranAt)}` : `, ${e.weather}`}</>
-          : d.micro ? "Energi mikroinverter belum bisa dihitung" : "Belum dihitung"}
+          : conversionOf(d).kind === "unknown" ? "Isi datasheet untuk energi" : "Belum dihitung"}
       </div>
     </footer>
   );

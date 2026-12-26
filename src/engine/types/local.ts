@@ -93,6 +93,10 @@ export interface EngineResultSummary {
   load_id?: string | null;
   /** Losses and module temperature the run took from the project, so the next run knows which it may update. */
   conditions_applied?: import("../projectConditions").AppliedConditions;
+  /** Module electronics the run was made with; absent for plain strings and older results. */
+  mlpe?: "micro" | "optimiser";
+  /** Losses of the project that the electronics decided instead, so a change to them does not make the run old. */
+  set_by_mlpe?: string[];
 }
 
 export type EngineOutputSlim = Omit<

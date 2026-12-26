@@ -1,6 +1,6 @@
 import { cablePath } from "../pv/cableRoute";
 import { firstPin } from "./pins";
-import { REPLACED, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
+import { REPLACED, conversionOf, decidedByMlpe, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
@@ -19,7 +19,7 @@ import { onRoof } from "../pv/slope";
 import type { TurnedBox } from "../pv/turned";
 import { AUTHENTIC_PV_MODULES, type PVModuleSpec } from "../pvDatabase";
 
-export interface Plane { tilt: number | null; azimuth: number | null; modules: number; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }> }
+export interface Plane { tilt: number | null; azimuth: number | null; modules: number; /** Modules of each segment on this plane: a micro unit never spans two. */ blocks: number[]; kwp: number; panels: Array<{ x: number; y: number; w: number; h: number; rot?: number }> }
 export interface SegmentInfo { id: string; name: string; modules: number; dcKwp: number; tilt: number | null; azimuth: number | null }
 
 export interface StudioDesign {
@@ -147,8 +147,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
     if (!x.modules) continue;
     const hit = planes.find((p) => samePlane(p, x));
     const at = (segs.find((s) => s.id === x.id)?.panels ?? []).map((p: any) => ({ x: Number(p.x) || 0, y: Number(p.y) || 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined }));
-    if (hit) { hit.modules += x.modules; hit.kwp += x.dcKwp; hit.panels.push(...at); }
-    else planes.push({ tilt: x.tilt, azimuth: x.azimuth, modules: x.modules, kwp: x.dcKwp, panels: at });
+    if (hit) { hit.modules += x.modules; hit.kwp += x.dcKwp; hit.panels.push(...at); hit.blocks.push(x.modules); }
+    else planes.push({ tilt: x.tilt, azimuth: x.azimuth, modules: x.modules, blocks: [x.modules], kwp: x.dcKwp, panels: at });
   }
 
   const moduleId = first?.moduleId || s.moduleId || cfg?.moduleId || null;
@@ -197,7 +197,7 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   };
   if (design.solution && isMicro(design.site)) {
     const s = design.solution, c = design.config!, mdp = c.mdpPin ?? s.mdpPin;
-    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, isc: s.moduleSpec.isc, wp: s.moduleSpec.powerWp, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });
+    design.micro = microDesign({ panels, blocks: segments.map((g) => g.modules), site: design.site, config: c, vocColdV: s.vocColdPerMod, module: { wp: s.moduleSpec.powerWp, voc: s.moduleSpec.voc, vmp: s.moduleSpec.vmp, imp: s.moduleSpec.imp, isc: s.moduleSpec.isc, tempCoeffVoc: s.moduleSpec.tempCoeffVoc, tempCoeffPmax: s.moduleSpec.tempCoeffPmax }, panel: { x: mdp.x, y: mdp.y }, trays: trayPaths(layout) });
     design.solution = null;
     // Onward to the main panel: a typed length, or the run from the AC panel to its mark along the tray.
     const u = design.micro, to = design.pins && firstPin(design.pins, "lvmdp");
@@ -229,23 +229,30 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   return design;
 }
 
-/** The 8,760-hour request, built with the report's rules. null when location or layout is missing. */
+/** The 8,760-hour request, built with the report's rules. null when location, layout or a datasheet figure of the module electronics is missing. */
 export function buildSimRequest(d: StudioDesign, c: ConditionSetSettings, shade: PlaneShade[] | null = null): HourlySimRequest | null {
-  if (!d.coords || !d.dcKwp || !d.solution) return null;
+  const conv = conversionOf(d);
+  if (!d.coords || !d.dcKwp || conv.kind === "unknown") return null;
+  const micro = conv.kind === "micro" ? conv.plant : null, s = d.solution;
+  if (!micro && !s) return null;
+  const stringEff = s ? s.inverter.euroEfficiencyPct || c.inverterEfficiencyPct || 98.4 : 0;
+  /** AC power of the units on one roof direction, kW: each direction clips on its own. */
+  const unitsKw = (blocks: number[]) => (micro ? (blocks.reduce((a, n) => a + Math.ceil(n / micro.per), 0) * micro.unitW) / 1000 : undefined);
   return {
     lat: d.coords.lat, lng: d.coords.lng,
     capacityKwp: Number(d.dcKwp.toFixed(2)),
-    inverterAcKw: d.solution.acNameplateKw || d.dcKwp,
+    inverterAcKw: micro ? (micro.units * micro.unitW) / 1000 : s!.acNameplateKw || d.dcKwp,
     tiltDeg: d.tilt, azimuthDeg: d.azimuth,
     tempCoeffPmaxPctPerC: d.module?.tempCoeffPmax ?? c.cellTempCoeffPctPerC ?? -0.35,
-    inverterEffPct: d.solution.inverter.euroEfficiencyPct || c.inverterEfficiencyPct || 98.4,
+    inverterEffPct: micro ? micro.effPct : conv.kind === "optimiser" ? (stringEff * conv.effPct) / 100 : stringEff,
+    ...(conv.kind !== "string" && { mlpe: { kind: conv.kind, effPct: micro ? micro.effPct : (conv as { effPct: number }).effPct, stringEffPct: micro ? null : stringEff } }),
     mountingType: mountingTypeOf(c, d.ground, d.tilt),
     albedo: 0.2,
-    soilingPct: c.soilingFlatPct ?? 4.5, shadingPct: shade ? 0 : c.shadingLossPct ?? 2.0, mismatchPct: c.mismatchLossPct ?? 1.5,
-    lidPct: c.lidLossPct ?? 1.0, dcLossPct: c.dcWiringLossPct ?? 1.5, acLossPct: c.acWiringLossPct ?? 1.0,
+    soilingPct: c.soilingFlatPct ?? 4.5, shadingPct: shade ? 0 : c.shadingLossPct ?? 2.0, mismatchPct: decidedByMlpe(conv).includes("mismatchLossPct") ? 0 : c.mismatchLossPct ?? 1.5,
+    lidPct: c.lidLossPct ?? 1.0, dcLossPct: decidedByMlpe(conv).includes("dcWiringLossPct") ? 0 : c.dcWiringLossPct ?? 1.5, acLossPct: c.acWiringLossPct ?? 1.0,
     availabilityPct: c.availabilityPct ?? 98.8, weatherYear: 2024,
     planes: d.planes.length
-      ? d.planes.map((p, i) => ({ tiltDeg: p.tilt ?? d.tilt, azimuthDeg: p.azimuth ?? d.azimuth, kwp: p.kwp, ...(shade && { beamShade: shade[i].beam, diffuseShade: shade[i].diffuse }) }))
-      : [{ tiltDeg: d.tilt, azimuthDeg: d.azimuth, kwp: d.dcKwp }],
+      ? d.planes.map((p, i) => ({ tiltDeg: p.tilt ?? d.tilt, azimuthDeg: p.azimuth ?? d.azimuth, kwp: p.kwp, ...(micro && { acKw: unitsKw(p.blocks) }), ...(shade && { beamShade: shade[i].beam, diffuseShade: shade[i].diffuse }) }))
+      : [{ tiltDeg: d.tilt, azimuthDeg: d.azimuth, kwp: d.dcKwp, ...(micro && { acKw: unitsKw([d.modules]) }) }],
   };
 }

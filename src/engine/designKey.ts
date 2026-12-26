@@ -24,6 +24,7 @@ export function designKey(layout: any): string {
     ...(e.otherInverters?.length ? [e.otherInverters.map((o: any) => [o.id, n(o.count)])] : []),
     ...(e.manualStrings?.length ? [e.manualStrings.map((s: any) => [s.inverter, s.mppt, s.modules])] : []),
     ...(layout.settings?.load?.id ? [`load:${layout.settings.load.id}`] : []),
+    ...(layout.settings?.siteData?.mlpe ? [((s: any) => [s.mlpe, n(s.microPer), n(s.microW), n(s.microEff), n(s.microVac), n(s.optPer), n(s.optEff)])(layout.settings.siteData)] : []),
   ];
   // Two 32-bit hashes (cyrb53): short enough to store, and a change going unnoticed is out of the question.
   const text = JSON.stringify(parts);
@@ -47,7 +48,7 @@ export function weatherDistanceKm(r: EngineResultSummary): number | null {
 export function missingFromRun(r: EngineResultSummary): string[] {
   const out: string[] = [];
   if (!r.components?.module) out.push("tipe modul belum dipilih");
-  if (!r.components?.inverter) out.push("inverter belum dipilih");
+  if (!r.components?.inverter && r.mlpe !== "micro") out.push("inverter belum dipilih");
   else if (!r.circuit_auto?.circuit) out.push("string belum disusun");
   if (!r.weather_used) out.push("cuacanya dari kota acuan, bukan dari titik proyek");
   else {
@@ -66,6 +67,7 @@ export function engineNote(r: EngineResultSummary | null | undefined, layout: un
   if (r.design_key !== designKey(layout)) return { id: "stale", title: "Hasil Hitung dari layout lama", body: "Layout atau inverter berubah setelah dihitung. Energi memakai simulasi per jam untuk layout sekarang. Hitung ulang kalau perlu laporan produksi." };
   const losses = lossesOf(layout as SavedLayout | null, null), own = new Set(losses.own);
   if ((layout as any)?.settings?.conditions?.rackingType) own.add("rackingType");
+  for (const k of r.set_by_mlpe ?? []) own.delete(k);
   const changed = changedLosses(r.conditions_applied, losses.condition, own, r.input?.racking ?? undefined);
   if (changed.length) return { id: "stale", title: "Rugi-rugi berubah setelah dihitung", body: `Berubah: ${changed.join(", ")}. Energi memakai simulasi per jam dengan angka sekarang. Hitung ulang untuk memperbaruinya.` };
   return null;

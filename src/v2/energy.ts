@@ -35,6 +35,8 @@ export interface Energy {
   weatherSource?: string | null;
   /** From before the engine worked out the direct light of NASA data itself; about a tenth too low. */
   weatherShort?: boolean;
+  /** What the figures leave out or simplify, for the loss list and the documents. */
+  notes?: string[];
 }
 
 const nn = (v: unknown): number | null => (isNum(v) ? v : null);
@@ -94,8 +96,18 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
   const parts = [c.weatherVariabilityPct, c.systemVariabilityPct].filter(isNum);
   const sigma = parts.length ? Math.hypot(...parts) : null;
   const p = (z: number) => (sigma === null ? null : sim.energyAcKwh * (1 - (z * sigma) / 100));
+  const x = sim.mlpe, micro = x?.kind === "micro", off = (label: string, key: string, why: string) => line(key, label, 0, why);
+  // The server applies one conversion figure; with optimisers it is two devices, told apart again here.
+  const conversion = !x ? [line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter")]
+    : micro ? [line("inverter", "Konversi mikroinverter", l.inverterEffPct, "Datasheet mikroinverter")]
+    : [line("optimiser", "Optimiser", 100 - x.effPct, "Datasheet optimiser"), line("inverter", "Inverter", 100 - x.stringEffPct!, "Datasheet inverter")];
+  const notes = !x ? undefined : [
+    "Bayangan dihitung sebagai bagian cahaya yang hilang per bidang atap. Rugi tambahan karena modul teduh dirangkai seri tidak dimodelkan, jadi manfaat elektronik di modul saat teduh tidak tampak di angka ini.",
+    ...(micro ? ["Clipping dihitung per bidang atap dengan jumlah daya semua unit. Unit yang tidak penuh tidak dihitung tersendiri.", "Daya siaga malam dan penurunan daya karena suhu unit tidak dihitung.", "Kabel modul ke mikroinverter dan drop per cabang tidak dihitung satu per satu; kabel AC memakai persentase proyek."]
+      : ["Efisiensi optimiser dipakai tetap sepanjang tahun."]),
+  ];
   return {
-    source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
+    notes, source: "hourly", engineLabel: `Simulasi ${sim.hoursSimulated.toLocaleString("id-ID")} jam`, weather: sim.weatherName ?? `NASA POWER ${sim.weatherYear}`, ranAt: null,
     p50Kwh: sim.energyAcKwh, specificYield: nn(sim.specificYield), prPct: isNum(sim.pr) ? sim.pr * 100 : null,
     poa: nn(sim.poaKwhM2), ghi: nn(sim.ghiKwhM2), monthlyKwh: months, heatmap: sim.heatmap12x24?.length === 12 ? sim.heatmap12x24 : null,
     losses: [
@@ -104,11 +116,11 @@ export function energyFromHourly(sim: HourlySimResponse | null, c: ConditionSetS
       fromCond("soiling", "Debu", l.soilingPct, "soilingFlatPct"),
       shaded ? line("shading", "Bayangan", l.shadingPct, "Dari penghalang, parapet dan baris di depan") : fromCond("shading", "Bayangan", l.shadingPct, "shadingLossPct"),
       line("temperature", "Suhu modul", l.temperaturePct, "Simulasi per jam"),
-      fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
+      micro || (x && l.mismatchPct === 0) ? off("Beda antar modul (mismatch)", "mismatch", "Tiap modul punya input sendiri") : fromCond("mismatch", "Beda antar modul (mismatch)", l.mismatchPct, "mismatchLossPct"),
       fromCond("lid", "Penurunan awal modul (LID)", l.lidPct, "lidLossPct"),
-      fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
-      line("inverter", "Inverter", l.inverterEffPct, "Datasheet inverter"),
-      line("clipping", "Terpotong di inverter (clipping)", l.clippingPct, "Simulasi per jam"),
+      micro ? off("Kabel DC", "dc", "Tidak ada kabel string") : fromCond("dc", "Kabel DC", l.dcWiringPct, "dcWiringLossPct"),
+      ...conversion,
+      line("clipping", micro ? "Terpotong di mikroinverter (clipping)" : "Terpotong di inverter (clipping)", l.clippingPct, "Simulasi per jam"),
       fromCond("ac", "Kabel AC", l.acWiringPct, "acWiringLossPct"),
       fromCond("availability", "Ketersediaan sistem", l.availabilityPct, "availabilityPct"),
     ],
