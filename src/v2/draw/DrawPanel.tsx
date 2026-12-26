@@ -28,7 +28,7 @@ export function DrawPanel({ draw }: { draw: Draw }) {
   const inEdit = editing(world);
   const setLayer = (l: Layer, patch: Partial<Layer>) => draw.apply({ layers: { [l.id]: { ...l, ...patch } } });
   const used = new Set(Object.values(world.drawObjects).map((o) => o.layer));
-  const buttons = (list: Array<[Cmd, string]>) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><CadIcon cmd={c} /><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}</div>;
+  const buttons = (list: Array<[Cmd, string]>, beside?: ReactNode) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><CadIcon cmd={c} /><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}{beside}</div>;
   const more = (list: Array<[Cmd, string]>, label: string) => <details className="s2-draw-more" open={list.some(([c]) => c === state?.cmd) || undefined}><summary>{label}</summary>{buttons(list)}</details>;
   return (
     <>
@@ -36,11 +36,10 @@ export function DrawPanel({ draw }: { draw: Draw }) {
         <p>Mengubah isi simbol <b>{world.drawBlocks[inEdit.block]?.name}</b>. Semua salinannya ikut.</p>
         <div className="s2-draw-pair"><button type="button" className="s2-btn is-primary" onClick={() => draw.symbolEdit(true)}>Simpan isi</button><button type="button" className="s2-btn" onClick={() => draw.symbolEdit(false)}>Batal ubah</button></div>
       </div>}
-      <Section title="Gambar">{buttons(DRAW)}
-        <label className="s2-field">Simbol untuk disisipkan<select className="s2-select" value={draw.symbol} onChange={(e) => draw.setSymbol(e.target.value)}>
+      <Section title="Gambar">{buttons(DRAW, <label className="s2-draw-symbol">Simbol untuk disisipkan<select className="s2-select" value={draw.symbol} onChange={(e) => draw.setSymbol(e.target.value)}>
           {SYMBOLS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           {Object.values(world.drawBlocks).map((b) => <option key={b.id} value={b.id}>Blok: {b.name}</option>)}
-        </select></label>
+        </select></label>)}
         {more(DRAW_MORE, "Lainnya: tabel, daftar simbol, penutup")}
       </Section>
       <Section title="Ubah">{buttons(EDIT)}{more(MORE, "Lainnya: luruskan, deret, fillet, putus, dan lain-lain")}<p className="s2-note">Ketik huruf perintah di gambar, atau Ctrl+K. Enter, Spasi, atau klik kanan menyelesaikan. Esc membatalkan.</p></Section>

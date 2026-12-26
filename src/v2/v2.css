@@ -688,9 +688,10 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-keys dl{margin:0}.s2-keys dl>div{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:3px 0;break-inside:avoid;font-size:13px;line-height:18px}
 .s2-keys dt,.s2-keys dd{margin:0}.s2-keys dd{color:var(--text-2)}.s2-keys kbd{font:500 12px/18px "DM Sans",sans-serif;color:var(--text)}
 .s2-draw-fold>div{display:flex;flex-direction:column;gap:10px;padding:8px 0 4px}
-.s2-draw-sel{position:sticky;bottom:-16px;z-index:2;max-height:38vh;overflow-y:auto;overflow-x:hidden;margin:0 -16px -16px;padding:12px 16px 16px;background:var(--panel);border-top:1px solid var(--border-strong)}
+.s2-draw-sel{position:sticky;bottom:-16px;z-index:2;max-height:max(180px,min(38vh,calc(100vh - 580px)));overflow-y:auto;overflow-x:hidden;margin:0 -16px -16px;padding:12px 16px 16px;background:var(--panel);border-top:1px solid var(--border-strong)}
 .s2-draw-editing{display:grid;gap:6px;padding:8px;border:1px solid var(--green);border-radius:8px;font-size:13px}.s2-draw-editing p{margin:0}
 .s2-draw-file{justify-content:center;cursor:pointer}.s2-draw-file input{position:absolute;opacity:0;width:1px;height:1px}.s2-draw-file:focus-within{outline:2px solid var(--green)}
 .sv2 .s2-prompt{left:12px;right:12px;width:fit-content;margin-inline:auto;transform:none;white-space:normal;text-align:center}
 /* Three tools to a row, so both the drawing and the changing ones stay in view above what is picked. */
-.sv2 .s2-draw-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.sv2 .s2-draw-grid .s2-btn{position:relative;flex-direction:column;justify-content:center;gap:2px;min-height:48px;padding:4px 2px;text-align:center;font-size:12px;line-height:1.15}.sv2 .s2-draw-grid span{flex:none}.sv2 .s2-draw-grid kbd{position:absolute;top:2px;right:4px;font-size:10px}
+.sv2 .s2-draw-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}.sv2 .s2-draw-grid .s2-btn{position:relative;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:9px 1px 3px;text-align:center;font-size:11px;line-height:1.1}.sv2 .s2-draw-grid span{flex:none}.sv2 .s2-draw-grid kbd{position:absolute;top:1px;right:3px;font-size:9px}
+.sv2 .s2-draw-symbol{grid-column:span 2;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;color:var(--muted);font-size:10px;line-height:1.1}.sv2 .s2-draw-symbol .s2-select{width:100%;min-width:0;height:30px;font-size:12px}
