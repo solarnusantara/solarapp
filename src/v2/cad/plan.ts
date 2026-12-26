@@ -136,10 +136,10 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
   const per = s.per;
   if (plan.only !== undefined) s = { strings: s.strings.filter((x) => x.at.every((i) => plan.modules[i].block === plan.only)), spare: s.spare.filter((i) => plan.modules[i].block === plan.only) };
   for (const x of s.strings) { const from = p.ents.length; p.mLine("STRING", x.at.map(mid)); p.mark(from, `str:${x.key}`); }
-  // A short stroke across the string between two optimisers.
-  if (per) for (const x of s.strings) for (let k = per; k < x.at.length; k += per) {
-    const a = p.at(mid(x.at[k - 1])), b = p.at(mid(x.at[k])), len = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (-(b.y - a.y) / len) * 1.2, y: ((b.x - a.x) / len) * 1.2 }, c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    p.line("STRING", [c.x - u.x, c.y - u.y], [c.x + u.x, c.y + u.y]);
+  // One optimiser box over the modules it serves, counted from the plus end.
+  if (per) for (const x of s.strings) for (let k = 0; k < x.at.length; k += per) {
+    const mine = x.at.slice(k, k + per).map(mid), c = p.at({ x: mine.reduce((a, q) => a + q.x, 0) / mine.length, y: mine.reduce((a, q) => a + q.y, 0) / mine.length });
+    p.box("STRING", c.x - 1.1, c.y - 0.8, 2.2, 1.6, "#fff"); p.line("STRING", [c.x - 1.1, c.y + 0.8], [c.x + 1.1, c.y - 0.8]);
   }
   for (const i of s.spare) { const m = plan.modules[i]; p.mLine("SISA_MODUL", [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y + m.h }]); p.mLine("SISA_MODUL", [{ x: m.x + m.w, y: m.y }, { x: m.x, y: m.y + m.h }]); }
   for (const x of s.strings) {

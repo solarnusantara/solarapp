@@ -29,6 +29,8 @@ export const SYMBOL = {
   fuse(p: Pen, x: number, y: number, dir: Dir = "y") { const a = turn(x, y, dir); p.line("SIMBOL", a(0, -4), a(0, 4)); p.line("SIMBOL", a(-1.2, -2.5), a(1.2, -2.5), a(1.2, 2.5), a(-1.2, 2.5), a(-1.2, -2.5)); },
   spd(p: Pen, x: number, y: number, l: "SIMBOL" | "BELUM_ADA" = "SIMBOL") { p.box(l, x - 1.6, y - 3, 3.2, 6); p.line("SIMBOL", [x, y - 3], [x, y + 0.6]); p.line("SIMBOL", [x - 0.8, y - 0.8], [x, y + 0.8], [x + 0.8, y - 0.8]); p.line("SIMBOL", [x - 0.9, y + 1.4], [x + 0.9, y + 1.4]); },
   earth(p: Pen, x: number, y: number) { p.line("SIMBOL", [x, y - 3], [x, y]); [2.6, 1.7, 0.8].forEach((w, i) => p.line("SIMBOL", [x - w, y + i * 0.9], [x + w, y + i * 0.9])); },
+  /** DC to DC: one box with a stroke, "=" on both sides. */
+  optimiser(p: Pen, x: number, y: number) { p.box("SIMBOL", x - 4, y - 3, 8, 6, "#fff"); p.line("SIMBOL", [x - 4, y + 3], [x + 4, y - 3]); p.text(x - 2, y - 0.6, "=", { h: 2, a: "m" }); p.text(x + 2, y + 2.4, "=", { h: 2, a: "m" }); },
   array(p: Pen, x: number, y: number) { p.box("SIMBOL", x - 6, y - 4, 12, 8); p.line("SIMBOL", [x - 6, y - 4], [x, y], [x + 6, y - 4]); },
   inverter(p: Pen, x: number, y: number, three: boolean) { p.box("SIMBOL", x - 7, y - 7, 14, 14); p.line("SIMBOL", [x - 7, y + 7], [x + 7, y - 7]); p.text(x - 4, y - 2.4, "=", { h: 3, a: "m" }); p.text(x + 3.4, y + 5, three ? "3~" : "1~", { h: 2.5, a: "m" }); },
   meter(p: Pen, x: number, y: number, l: "SIMBOL" | "BELUM_ADA") { p.box(l, x - 5, y - 5, 10, 10); p.line("SIMBOL", [x - 5, y - 1.8], [x + 5, y - 1.8]); p.text(x, y + 2.2, "kWh", { h: 2, a: "m" }); },
@@ -50,6 +52,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3, q, { h: 1.8, w, b: !k }));
     SYMBOL.array(p, x, 24);
+    if (opt) { SYMBOL.optimiser(p, x, 39); p.text(x - 5, 40, `OP${opt.per ? ` 1:${opt.per}` : ""}`, { h: 1.8, a: "e" }); }
     say(20.5, `PV${n}`, `${stringsText(mine)} modul`, `${num((mine.reduce((a, q) => a + q.at.length, 0) * m.powerWp) / 1000, 2)} kWp${r.unassigned ? `, ${r.unassigned} modul sisa` : ""}`, ...(opt ? [opt.per ? `${num(mine.reduce((a, q) => a + Math.ceil(q.at.length / opt.per!), 0))} optimiser 1:${opt.per}` : "optimiser, jumlah belum ada"] : []));
     p.line("KABEL_DC", [x, 28], [x, 49]);
     cores(p, x, 33, `2 × ${r.strings}`);
@@ -113,13 +116,14 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
 }
 
 /** A sample of every symbol used, so nobody has to guess. */
-export function symbols(p: Pen, x: number, y: number): number {
+export function symbols(p: Pen, x: number, y: number, optimisers = false): number {
   const list: Array<[(cx: number, cy: number) => void, string]> = [
     [(a, b) => SYMBOL.array(p, a, b), "Array modul surya"], [(a, b) => SYMBOL.inverter(p, a, b, true), "Inverter DC ke AC"],
     [(a, b) => SYMBOL.isolator(p, a, b), "Isolator, pemisah"], [(a, b) => SYMBOL.breaker(p, a, b), "Pemutus daya (MCCB)"],
     [(a, b) => SYMBOL.spd(p, a, b), "SPD, pengaman surja"], [(a, b) => SYMBOL.fuse(p, a, b), "Fuse"],
     [(a, b) => SYMBOL.earth(p, a, b), "Pembumian"], [(a, b) => SYMBOL.transformer(p, a, b, "SIMBOL"), "Transformator"],
   ];
+  if (optimisers) list.push([(a, b) => SYMBOL.optimiser(p, a, b), "Optimiser"]);
   list.forEach(([f, t], i) => { const cx = x + 8 + (i % 2) * 50, cy = y + 6 + Math.floor(i / 2) * 15; f(cx, cy); p.text(cx + 9, cy + 0.8, t, { w: 32 }); });
   y += 15 * Math.ceil(list.length / 2) + 1;
   for (const [l, t] of [["BELUM_ADA", "Butuh data survey, PLN atau datasheet"], ["BATAS_PANEL", "Batas satu panel"], ["PE", "Konduktor pelindung (PE)"]] as const) { p.line(l, [x, y], [x + 14, y]); p.text(x + 17, y + 0.8, t); y += 4; }

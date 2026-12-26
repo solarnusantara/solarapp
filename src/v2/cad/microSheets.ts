@@ -110,16 +110,16 @@ function threeLines(d: StudioDesign): Draft[] {
     const p = new Pen(), shown = m.branches.slice(page * PER_THREE, (page + 1) * PER_THREE), step = 46;
     shown.forEach((b, i) => {
       const x = 30 + step * i, ph = phaseName(three, b.no), say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(x + PITCH * 2 + 3, y + k * 3, q, { h: 1.8, w: step - PITCH * 2 - 5, b: !k }));
-      p.box("SIMBOL", x - 4, 30, PITCH * 2 + 8, 16); p.text(x + PITCH, 39.5, "=/~", { h: 3, a: "m" });
+      p.box("SIMBOL", x - 4, 30, PITCH * 2 + 4, 16); p.text(x + PITCH, 39.5, "=/~", { h: 3, a: "m" });
       say(32, `Cabang ${b.no}`, `MI${b.units[0].no} - MI${b.units.at(-1)!.no}`, b.currentA === null ? "arus belum ada" : `${num(b.currentA, 1)} A`);
       [ph, "N", "PE"].forEach((n, k) => p.text(x + k * PITCH + 0.8, 50, n, { h: 1.6 }));
       p.line("KABEL_AC", [x, 46], [x, 85]); pole(p, x, 90, "SIMBOL"); p.line("KABEL_AC", [x, 95], [x, busY(bars.indexOf(ph))]); joint(p, x, busY(bars.indexOf(ph)));
       p.line("KABEL_AC", [x + PITCH, 46], [x + PITCH, busY(bars.length - 1)]); joint(p, x + PITCH, busY(bars.length - 1));
       p.line("PE", [x + PITCH * 2, 46], [x + PITCH * 2, peY]); joint(p, x + PITCH * 2, peY);
       say(64, `WA${b.no}`, b.cable ? `${mm2(b.cable.sizeMm2)} mm² ${b.cable.material}` : "kabel belum ada", b.runM === null ? "panjang belum ada" : `L ${num(b.runM, 0)} m`);
-      say(88, `QB${b.no}, ${b.breakerA === null ? "belum ada" : `${num(b.breakerA)} A`}`, "1 kutub, N tidak diputus");
+      say(88, `QB${b.no}, ${b.breakerA === null ? "belum ada" : `${num(b.breakerA)} A`}`, "1 kutub");
     });
-    p.box("BATAS_PANEL", 22, 80, 280, peY + 48 - 80); p.text(300, 84, "ACDB, panel AC surya", { h: 2.2, a: "e", b: true });
+    p.box("BATAS_PANEL", 22, 80, 280, peY + 48 - 80); p.text(300, peY + 45, "ACDB, panel AC surya", { h: 2.2, a: "e", b: true });
     bars.forEach((n, k) => { p.line("BUSBAR", [28, busY(k)], [296, busY(k)]); p.text(27, busY(k) + 0.8, n, { h: 2, a: "e", b: true }); });
     p.line("PE", [28, peY], [296, peY]); p.text(27, peY + 0.8, "PE", { h: 2, a: "e", b: true });
     if (!page) {
@@ -131,7 +131,7 @@ function threeLines(d: StudioDesign): Draft[] {
       const last = 170 + (bars.length - 1) * 12; p.line("PE", [170, peY + 26], [last + 8, peY + 26], [last + 8, peY]); joint(p, last + 8, peY);
       p.text(last + 12, peY + 16, `FA1 SPD AC tipe ${lightning(d.site).spd}`, { b: true });
     }
-    strip(p, ["Titik hitam adalah sambungan. Garis yang bersilang tanpa titik tidak tersambung.", ...(three ? ["Cabang dibagi bergiliran ke L1, L2 dan L3."] : [])], page ? [] : m.missing);
+    strip(p, ["Titik hitam adalah sambungan. Garis yang bersilang tanpa titik tidak tersambung.", "Netral tidak diputus di pemutus cabang.", ...(three ? ["Cabang dibagi bergiliran ke L1, L2 dan L3."] : [])], page ? [] : m.missing);
     out.push(sheet(page ? `three-${page + 1}` : "three", page ? `EL-005-${page + 1}` : "EL-005", three ? "Diagram tiga garis mikroinverter" : "Diagram pengawatan AC mikroinverter", p, [], "Diagram rangkaian"));
   }
   return out;

@@ -163,10 +163,10 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     };
     const common = {
       kind: "string" as const, table: wiring,
-      signs: [...base, { l: "STRING", t: "Urutan modul dalam satu string" }, { l: "STRING", as: "dot", t: "Ujung plus" }, { l: "STRING", as: "ring", t: "Ujung minus" }, ...(strings.spare.length ? [{ l: "SISA_MODUL", as: "cross", t: "Modul belum masuk string" } as Sign] : [])] as Sign[],
+      signs: [...base, { l: "STRING", t: "Urutan modul dalam satu string" }, { l: "STRING", as: "dot", t: "Ujung plus" }, { l: "STRING", as: "ring", t: "Ujung minus" }, ...(s.optimiser?.per ? [{ l: "STRING", as: "box", t: "Optimiser" } as Sign] : []), ...(strings.spare.length ? [{ l: "SISA_MODUL", as: "cross", t: "Modul belum masuk string" } as Sign] : [])] as Sign[],
       notes: [
         numberingNote(d.stringOpts),
-        s.optimiser ? `Tegangan adalah batas DC inverter; tegangan string diatur optimiser. ${s.optimiser.per ? `Satu optimiser tiap ${s.optimiser.per} modul berurutan dari ujung plus, garis pendek di denah adalah batasnya.` : "Jumlah modul per optimiser belum diisi."}` : `Tegangan adalah Voc string terpanjang pada ${num(s.tMinC)} °C.`, routeNote(d.stringOpts),
+        s.optimiser ? `Tegangan adalah batas DC inverter; tegangan string diatur optimiser. ${s.optimiser.per ? `Satu optimiser tiap ${s.optimiser.per} modul berurutan dari ujung plus, kotak kecil di denah adalah optimisernya.` : "Jumlah modul per optimiser belum diisi."}` : `Tegangan adalah Voc string terpanjang pada ${num(s.tMinC)} °C.`, routeNote(d.stringOpts),
         ...(strings.spare.length ? [`${strings.spare.length} modul belum tersambung ke string. Kurangi modulnya atau ubah jumlah modul per string.`] : []),
         ...(odd.length ? [`String ${names(odd)} lebih pendek dari pasangan paralelnya di MPPT yang sama. Pindahkan ke MPPT sendiri.`] : []),
         ...(mixed.length ? [`String ${names(mixed)} memakai modul dari bidang dengan arah berbeda. Arusnya mengikuti bidang yang paling gelap.`] : []), ...placeNote,
@@ -233,7 +233,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       drawOverview(p, { rows, prot, panels, page });
       panes(p, TITLE.y);
       table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Panel AC dan trafo", widths: [0.14, 0.36, 0.16, 0.16, 0.18], head: ["Panel", "Inverter", "Arus", "Incomer", "Trafo"], rows: part.map((q, i) => [`ACDB-${page * PER_OVERVIEW + i + 1}`, spans(q.units.map((u) => u + 1)), `${num(q.amps, 0)} A`, v0(prot[q.units[0]].incomerA, "A"), v0(q.kva, "kVA")]) });
-      let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"));
+      let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"), !!s.optimiser);
       if (!page) y = arrayData(p, y);
       y = notes(p, y, "Catatan", ["Inverter dibagi ke panel AC menurut letaknya, sampai incomer paling besar 4.000 A.", "Trafo diambil dari deret IEC 60076-1, sama atau di atas jumlah daya semu inverter.", "Garis putus-putus adalah usulan sampai syarat sambung PLN ada."]);
       if (!page && missing.length) notes(p, y, "Data yang belum ada", missing.map((m) => m.text));
@@ -246,7 +246,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
         drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, service, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
         panes(p, TITLE.y);
         table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acIzA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", s.optimiser ? (s.optimiser.iOut === null ? "belum ada" : `${num(s.optimiser.iOut, 1)} A`) : `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`]]) });
-        let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"));
+        let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"), !!s.optimiser);
         if (first && !many) y = arrayData(p, y);
         y = notes(p, y, "Catatan", [`Huruf kode: W kabel, Q pemutus dan pemisah, F proteksi. Angka terakhir nomor inverter.`, `Kemampuan kabel AC ${num(s.acIzA)} A. ${layingText(s)}.`, ...feeder, ...(s.acCable.id !== s.acCableAuto.id ? [`Kabel AC tersimpan ${num(s.acCable.sizeMm2)} mm². Hasil hitungan untuk MCCB dan drop tegangan: ${num(s.acCableAuto.sizeMm2)} mm².`] : []), ...(strings.spare.length && first ? [`${strings.spare.length} modul belum tersambung ke string.`] : []), ...joinList(d, rows).filter((j) => mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).some((r) => r.index === j.inverter)).slice(0, 6).map((j) => `${joinText(j)}.`)]);
         if (first && !many && missing.length) notes(p, y, "Data yang belum ada", missing.map((m) => m.text));
