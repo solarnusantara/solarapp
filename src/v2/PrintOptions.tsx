@@ -5,6 +5,7 @@ import type { DrawingSet } from "./cad/set";
 import type { SetEdits } from "./setEdits";
 import type { StudioData } from "./useStudioData";
 import { DwgVersion } from "./DwgVersion";
+import { Fold } from "./ui";
 
 export function PrintOptions({ data, set, edits, colour, setColour, chosen, setChosen }: { data: StudioData; set: DrawingSet; edits: SetEdits; colour: boolean; setColour: (on: boolean) => void; /** Sheet ids; null means all of them. */ chosen: ReadonlySet<string> | null; setChosen: (v: Set<string> | null) => void }) {
   const paper = paperOf((data.layout as any)?.paper), ids = set.sheets.map((s) => s.id), on = (id: string) => !chosen || chosen.has(id), n = ids.filter(on).length;
@@ -15,8 +16,8 @@ export function PrintOptions({ data, set, edits, colour, setColour, chosen, setC
   };
   const rows = set.index.filter((r) => !r.off);
   return (
-    <details className="gb-pick">
-      <summary>{`Pilihan cetak: ${paper}, ${colour ? "berwarna" : "hitam"}, ${chosen ? `${n} dari ${ids.length} lembar` : "semua lembar"}`}</summary>
+    <Fold title="Pilihan cetak" warn={!!chosen} state={`${paper}, ${colour ? "berwarna" : "hitam"}, ${chosen ? `${n} dari ${ids.length} lembar` : "semua lembar"}`}>
+      <div className="gb-pick">
       <label className="s2-field">Ukuran kertas<select className="s2-select" value={paper} disabled={!edits.canWrite} onChange={(e) => edits.change([["paper", "", e.target.value as PaperName]])}>
         {(Object.keys(PAPERS) as PaperName[]).reverse().map((k) => <option key={k} value={k}>{`${PAPER_NOTE[k]}, ${PAPERS[k].w} × ${PAPERS[k].h} mm`}</option>)}</select></label>
       <label className="s2-check"><input type="checkbox" checked={colour} onChange={(e) => setColour(e.target.checked)} />Garis berwarna, bukan hitam</label>
@@ -34,6 +35,7 @@ export function PrintOptions({ data, set, edits, colour, setColour, chosen, setC
         </div>
       </div>
       <DwgVersion />
-    </details>
+      </div>
+    </Fold>
   );
 }
