@@ -12,7 +12,7 @@ import type { Gap } from "../siteData";
 import { surveyOf } from "../survey";
 import { APPROVAL, attachSheet, inverterSheet, sheet, source, strip, supportSheets, type Draft } from "./details";
 import { Detail, dimText, mmText, runsText } from "./detailKit";
-import { STRIP_X, scaleBar, table } from "./frame";
+import { STRIP_X, TITLE, scaleBar, table } from "./frame";
 import { Pen, textW, type Pt, type View } from "./pen";
 
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
@@ -38,7 +38,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
   const flat = lines[0].flat, edges = roof ?? mods.flatMap((m) => [{ x: m.x, y: m.y }, { x: m.x + m.w, y: m.y + m.h }]);
   const x0 = Math.min(...edges.map((q) => q.x)), y1 = Math.max(...edges.map((q) => q.y));
   const all = around([...mods, ...edges.map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }))]);
-  const area = { x: 44, y: 14, w: 250, h: 144 }, scale = fitScale(all, area);
+  const area = { x: 44, y: 14, w: STRIP_X - 54, h: TITLE.y - 97 }, scale = fitScale(all, area);
   const view: View = { scale, px: area.x + (area.w - all.w / scale) / 2, py: area.y + (area.h - all.h / scale) / 2, mx: all.x, my: all.y }, p = new Pen(view);
   if (roof) p.mLine("SEGMEN", roof, true);
   for (const m of mods) p.mBox("PV_MODUL", m);
@@ -87,7 +87,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     row.n.push(`R${n + 1}`); kinds.set(key, row);
   });
   const rows = [...kinds.values()], shown = rows.slice(0, 11);
-  table(p, 24, 180, 276, { title: "Rel dan dudukannya", widths: [0.17, 0.11, 0.09, 0.4, 0.23], head: ["Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: shown.map((r) => [r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]) });
+  table(p, 24, TITLE.y - 61, STRIP_X - 28, { title: "Rel dan dudukannya", widths: [0.17, 0.11, 0.09, 0.4, 0.23], head: ["Rel", flat ? "Awal dari kiri" : "Awal dari bawah", "Panjang", "Jarak dudukan, berurutan dari awal rel", "Sambungan, dari awal rel"], rows: shown.map((r) => [r.n.length > 5 ? `${r.n.slice(0, 4).join(" ")} dan ${r.n.length - 4} lagi` : r.n.join(" "), num(r.start), num(r.len), r.sup, r.cut]) });
   const missing: Gap[] = [
     ...(d.ground || inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]),
     ...needs(d.site, "Panjang rel lewat dari modul dan kantilever terpanjang, dari manual rel", ["endOverhangMm", "cantileverPct"], "railSource"),
@@ -102,7 +102,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     ...(names.length <= 60 ? [`Jarak tiap rel: ${names.join(", ")}.`] : [`${names.length} rel. Jarak tiap rel dibaca dari DXF lembar ini.`]),
     source("Sumber data rel", d.site.railSource), APPROVAL,
   ], missing);
-  p.text(294, 175, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
+  p.text(STRIP_X - 10, TITLE.y - 66, `Skala 1:${num(scale)}`, { h: 2, a: "e" });
   return { ...sheet(`setout-${b.name}`, `PV-003-${b.name}`, `Patokan rel dan dudukan blok ${b.name}`, p, missing, "Gambar tata letak") };
 }
 
@@ -111,7 +111,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   const frames = [...new Set(inputs.roofs?.values() ?? [])].filter((f) => f.zones && f.plan.length);
   const t = frames.length ? takeoffOf(false, d.roofPanels, inputs) : null;
   if (!t?.zones) return null;
-  const area = { x: 28, y: 16, w: 262, h: 168 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = fitScale(view0, area);
+  const area = { x: 28, y: 16, w: STRIP_X - 42, h: TITLE.y - 73 }, view0 = around([plan.box, ...frames.flatMap((f) => f.plan.map((q) => ({ ...spin(q, f.rot), w: 0, h: 0 })))]), scale = fitScale(view0, area);
   const view: View = { scale, px: area.x + (area.w - view0.w / scale) / 2, py: area.y + (area.h - view0.h / scale) / 2, mx: view0.x, my: view0.y }, p = new Pen(view);
   for (const m of plan.modules) p.mBox("PV_MODUL", m);
   for (const f of frames) {
@@ -132,7 +132,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   }
   for (const s of plan.supports) p.circle("DUDUKAN", p.X(s.x), p.Y(s.y), 0.45, "#fff");
   const z = frames[0].zones!, sp = (k: Zone) => z.spacingM[k] ?? inputs.supportSpacingM;
-  table(p, 24, 196, 200, { title: "Isi tiap zona", widths: [0.2, 0.16, 0.2, 0.2, 0.24], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak dudukan paling jauh"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada"]) });
+  table(p, 24, TITLE.y - 45, 200, { title: "Isi tiap zona", widths: [0.2, 0.16, 0.2, 0.2, 0.24], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak dudukan paling jauh"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada"]) });
   // Samples hatched like the plan, so edge and corner can be told apart.
   p.text(STRIP_X, 156, "KETERANGAN", { h: 2.2, b: true });
   ([["KOP_TIPIS", `Zona tepi, lebar ${num(z.edgeMm / 1000, 2)} m`, [1]], ["PENGHALANG", "Zona sudut, dua tepi bertemu", [1, -1]]] as const).forEach(([layer, label, dirs], i) => {
@@ -143,7 +143,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   });
   p.line("SEGMEN", [STRIP_X, 177], [STRIP_X + 12, 177]); p.text(STRIP_X + 15, 177.8, "Tepi atap");
   p.circle("DUDUKAN", STRIP_X + 6, 183, 0.8, "#fff"); p.text(STRIP_X + 15, 183.8, "Dudukan");
-  scaleBar(p, 26, 191, scale);
+  scaleBar(p, 26, TITLE.y - 50, scale);
   const missing: Gap[] = [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...(z.spacingM.edge && z.spacingM.corner ? [] : [{ text: "Jarak dudukan zona tepi dan sudut, dari ahli struktur", to: "mounting" as const }])];
   strip(p, [source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
   return sheet("wind-zones", "ST-002", "Zona angin atap dan dudukan", p, missing, "Gambar tata letak");

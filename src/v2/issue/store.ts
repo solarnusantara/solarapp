@@ -1,12 +1,13 @@
 // The frozen sheets of an issue: gzipped, packed into JSON files under the server's limit of 4 MB, written
 // once under a fresh id. An unchanged sheet keeps pointing at the file that already holds it.
+import type { PaperName } from "../cad/paper";
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from "fflate";
 import type { Frozen } from "../asBuilt";
 import type { Dim, Ent, View } from "../cad/pen";
 import type { CadSheet } from "../cad/set";
 import { sigOf, lastOf, nextCode, type Issue, type IssueStatus, type Override } from "./model";
 
-export interface FrozenSheet { no: string; title: string; ents: Ent[]; body: number; view: View; scale: number | null }
+export interface FrozenSheet { paper?: PaperName; no: string; title: string; ents: Ent[]; body: number; view: View; scale: number | null }
 interface Pack { v: 1; s: Record<string, string>; f?: string }
 /** The server takes 4 MB a file and 150 files a project, photos included. */
 export const PACK_MAX = 3_200_000;
@@ -79,7 +80,7 @@ export async function packSheets(sheets: CadSheet[], frozen?: Frozen): Promise<A
   let pack: Pack = { v: 1, s: {}, ...(frozen && { f: squash(frozen) }) }, size = pack.f?.length ?? 0;
   const close = () => { out.push({ json: JSON.stringify(pack), ids: Object.keys(pack.s) }); pack = { v: 1, s: {} }; size = 0; };
   for (const s of sheets) {
-    const z = squash({ no: s.no, title: s.title, ents: encode(s.ents), body: s.body, view: s.view, scale: s.scale });
+    const z = squash({ no: s.no, title: s.title, ents: encode(s.ents), body: s.body, view: s.view, scale: s.scale, paper: s.paper });
     if (z.length > PACK_MAX) throw new Error(`Lembar ${s.no} terlalu besar untuk disimpan.`);
     if (size + z.length > PACK_MAX && Object.keys(pack.s).length) close();
     pack.s[s.id] = z; size += z.length + s.id.length + 8;

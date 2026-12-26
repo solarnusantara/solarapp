@@ -21,7 +21,8 @@ export interface Frozen {
 export interface Change { key: string; subject: string; detail: string }
 export interface Reason { detail: string; text: string; by: string; at: string }
 export interface SitePhoto { key: string; by: string; at: string }
-export interface AsBuilt { base: Frozen; rev: string; by: string; at: string; done?: { by: string; at: string; changes: Change[] } | null }
+export interface Lock { by: string; at: string; changes: Change[]; reasons: Record<string, Reason>; photos: Record<string, SitePhoto> }
+export interface AsBuilt { base: Frozen; rev: string; by: string; at: string; done?: { by: string; at: string; changes: Change[] } | null; /** Once set it stays: the record as it was signed off. */ locked?: Lock }
 
 const map = (v: unknown): Record<string, any> => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, any> : {});
 export const asBuiltOf = (l: SavedLayout | null): AsBuilt | null => { const a = (l as any)?.asBuilt; return a?.base?.roofs ? a : null; };
@@ -156,3 +157,12 @@ export function changesOf(was: Frozen, now: Frozen): Change[] {
 /** A reason was given for one exact change; when the change moves on, the reason no longer explains it. */
 export const reasonFor = (c: Change, reasons: Record<string, Reason>): Reason | null => (reasons[c.key]?.detail === c.detail ? reasons[c.key] : null);
 export const sameChanges = (a: Change[], b: Change[]) => a.length === b.length && a.every((c, i) => c.key === b[i].key && c.detail === b[i].detail);
+
+/** Locks a finished as-built. Its reasons and photos are copied in, so later writes elsewhere cannot touch them. */
+export function lockAsBuilt(doc: any, stamp: { by: string; at: string }): any {
+  const a = doc?.asBuilt as AsBuilt | undefined;
+  if (!a?.done || a.locked) return doc;
+  return { ...doc, asBuilt: { ...a, locked: { ...stamp, changes: a.done.changes, reasons: { ...doc.asBuiltReasons }, photos: { ...doc.asBuiltPhotos } } } };
+}
+/** Every write of the as-built goes through this, so a locked record is not changed by a screen that was open before. */
+export const unlessLocked = (f: (doc: any) => any) => (doc: any) => (doc?.asBuilt?.locked ? doc : f(doc));

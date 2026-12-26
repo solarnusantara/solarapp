@@ -1,0 +1,24 @@
+// Sheet sizes. A3 is what the sheets are designed on; A2 and A1 give the drawings more room, A4 is A3 made smaller.
+import type { Ent, Pane, Pt, View } from "./pen";
+
+export const PAPERS = { A4: { w: 297, h: 210 }, A3: { w: 420, h: 297 }, A2: { w: 594, h: 420 }, A1: { w: 841, h: 594 } } as const;
+export type PaperName = keyof typeof PAPERS;
+export const paperOf = (v: unknown): PaperName => (typeof v === "string" && v in PAPERS ? (v as PaperName) : "A3");
+export const PAPER_NOTE: Record<PaperName, string> = { A4: "A4, lembar A3 diperkecil", A3: "A3", A2: "A2", A1: "A1" };
+
+/** The same shapes `k` times as large, seen from the point `o`. Sizes written in dimensions stay the true ones. */
+export function resize(ents: Ent[], view: View, k: number, o: Pt): { ents: Ent[]; view: View } {
+  const X = (x: number) => o.x + (x - o.x) * k, Y = (y: number) => o.y + (y - o.y) * k, P = <T extends Pt>(p: T): T => ({ ...p, x: X(p.x), y: Y(p.y) });
+  const pane = <T extends { x0: number; y0: number; x1: number; y1: number }>(p: T): T => ({ ...p, x0: X(p.x0), y0: Y(p.y0), x1: X(p.x1), y1: Y(p.y1) });
+  const out = ents.map((e): Ent => {
+    if (e.k === "line") return { ...e, pts: e.pts.map(P) };
+    if (e.k === "area") return { ...e, rings: e.rings.map((r) => r.map(P)) };
+    if (e.k === "circle") return { ...P(e), r: e.r * k };
+    if (e.k === "image") return { ...P(e), w: e.w * k, h: e.h * k };
+    return { ...P(e), h: e.h * k, ...(e.dim && { dim: { ...e.dim, a: P(e.dim.a), b: P(e.dim.b), at: P(e.dim.at) } }) };
+  });
+  // Paper stays paper (scale 1, no window); a plan keeps showing the same roof.
+  if (view.scale === 1 && !view.pane && !view.panes) return { ents: out, view };
+  const moved = <T extends { scale: number; px: number; py: number }>(v: T): T => ({ ...v, scale: v.scale / k, px: X(v.px), py: Y(v.py) });
+  return { ents: out, view: { ...moved(view), ...(view.pane && { pane: pane(view.pane) }), ...(view.panes && { panes: view.panes.map((p): Pane => pane(moved(p))) }) } };
+}

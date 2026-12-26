@@ -1,5 +1,5 @@
 import SimPackage from "./SimPackage";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Revisions from "./issue/Revisions";
 import { CommentRegister, RfiRegister, type Ask } from "./issue/Registers";
 import { lastOf, issuesOf } from "./issue/model";
@@ -7,16 +7,17 @@ import { withComments } from "./issue/sheets";
 import { sheetSig } from "./issue/store";
 import "./issue/issue.css";
 import "./gambar.css";
-import { Download, Package, MapPin, Printer } from "lucide-react";
+import { Download, Package, MapPin, PencilLine, Printer } from "lucide-react";
 import KopForm from "./KopForm";
 import OwnEditor, { OwnPanel } from "./OwnEditor";
 import { SheetList } from "./SheetList";
 import { useSetEdits } from "./setEdits";
+import { PrintOptions } from "./PrintOptions";
+import { PAPERS, paperOf, type PaperName } from "./cad/paper";
 import { download } from "./download";
 import { dxfToDwg } from "./dwg";
 import { SCALES, type Plan } from "./drawings";
 import Ents from "./cad/Ents";
-import { A3 } from "./cad/frame";
 import { toDxf } from "./cad/dxfOut";
 import { Pen } from "./cad/pen";
 import { proposePins, withPins } from "./cad/place";
@@ -43,13 +44,18 @@ export const PAPER_CSS = `
 .dw text{fill:#111;font-family:"DM Sans",Arial,sans-serif;font-size:3.2px}
 .dw .f{fill:none;stroke:#111;stroke-width:.35}.dw .c{text-anchor:middle}.dw .b{font-weight:700}`;
 
-export const SheetSvg = ({ sheet }: { sheet: CadSheet }) => (
-  <svg className="dw" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${A3.w} ${A3.h}`} role="img" aria-label={`${sheet.no}, ${sheet.title}`}><rect width={A3.w} height={A3.h} fill="#fff" /><Ents ents={sheet.ents} /></svg>
-);
+export const SheetSvg = ({ sheet, colour }: { sheet: { no: string; title: string; ents: CadSheet["ents"]; paper?: PaperName }; colour?: boolean }) => {
+  const { w, h } = PAPERS[sheet.paper ?? "A3"];
+  return <svg className="dw" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${sheet.no}, ${sheet.title}`}><rect width={w} height={h} fill="#fff" /><Ents ents={sheet.ents} colour={colour} /></svg>;
+};
 export const useDrawings = ({ design, layout, project, energy }: StudioData) => { const owner = useBrand()?.name; return useMemo(() => drawingSet({ design, layout, project, energy: !!energy, owner }), [design, layout, project, !!energy, owner]); };
-export const printSheets = (title: string, svgs: string[]) => printDocument(title, `@page{size:A3 landscape;margin:0}body{margin:0}section{width:420mm;height:296.5mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg.dw{display:block;width:420mm;height:297mm}${PAPER_CSS}`, svgs.map((s) => `<section>${s}</section>`).join(""));
-export const saveDwg = async (s: CadSheet, name: string) => download(`${s.no} ${name}.dwg`, await dxfToDwg(toDxf(s.ents, s.view)), "image/vnd.dwg");
-export const saveDxf = (s: CadSheet, name: string) => download(`${s.no} ${name}.dxf`, toDxf(s.ents, s.view), "application/dxf");
+export const printSheets = (title: string, svgs: string[], paper: PaperName = "A3") => {
+  const { w, h } = PAPERS[paper];
+  // A hair short of the page, or some browsers add an empty one.
+  printDocument(title, `@page{size:${w}mm ${h}mm;margin:0}body{margin:0}section{width:${w}mm;height:${h - 0.5}mm;overflow:hidden;break-after:page}section:last-child{break-after:auto}svg.dw{display:block;width:${w}mm;height:${h}mm}${PAPER_CSS}`, svgs.map((s) => `<section>${s}</section>`).join(""));
+};
+export const saveDwg = async (s: CadSheet, name: string) => download(`${s.no} ${name}.dwg`, await dxfToDwg(toDxf(s.ents, s.view, undefined, s.paper)), "image/vnd.dwg");
+export const saveDxf = (s: CadSheet, name: string) => download(`${s.no} ${name}.dxf`, toDxf(s.ents, s.view, undefined, s.paper), "application/dxf");
 
 /** Fixes the proposed places of inverters and AC panel, so a change in the layout no longer moves them. */
 export function AcceptPlaces({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
@@ -94,13 +100,20 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const redlines = useRedlines(data), [drawing, setDrawing] = useState(false), [mark, setMark] = useState<Area | null>(null), [comment, setComment] = useState<string | null>(null);
   const open = (id: string) => { setPick(id); setDrawing(false); setMark(null); setComment(null); setItem(null); setKop(false); };
   const [view, setView] = useState<keyof typeof VIEWS>("sheets"), [ask, setAsk] = useState<Ask | null>(null), [marks, setMarks] = useState(false);
+  // On a low screen the sheet has scrolled away by the time the button in the side panel is pressed.
+  useEffect(() => { if (drawing) stage.current?.scrollIntoView({ block: "nearest" }); }, [drawing]);
   const show = (id: string, c: string | null = null) => { setView("sheets"); open(id); setComment(c); };
   const edits = useSetEdits(data), [done, setDone] = useState<string | null>(null), [every, setEvery] = useState(false), [inside, setInside] = useState<string | null>(null);
+  // Colour is a choice of the person printing, kept on this computer; the choice of sheets lasts while the screen is open.
+  const [colour, setColourNow] = useState(() => localStorage.getItem("gambar-warna") === "1"), setColour = (on: boolean) => { setColourNow(on); localStorage.setItem("gambar-warna", on ? "1" : "0"); };
+  const [chosen, setChosen] = useState<Set<string> | null>(null), [writing, setWriting] = useState(false);
   if (!set) return (
     <Screen label="Gambar"><Title>Gambar</Title><Empty title="Belum ada yang bisa digambar" body="Lembar gambar dibuat dari modul di layout." action={<button type="button" className="s2-btn is-primary" onClick={() => go("layout")}>Buka Layout</button>} /></Screen>
   );
   const sheet = [...set.sheets, ...set.off].find((s) => s.id === pick) ?? set.sheets[0], name = project?.name ?? "Proyek", earth = groundingInputs(layout);
   const row = set.index.find((r) => r.id === sheet.id), own = !!row?.own;
+  // A composed sheet is always open for work; on the others writing is switched on.
+  const editing = (own || writing) && edits.canWrite && !drawing && !comment && !row?.off;
   // The same thing missing on several sheets is listed once, at the first of them.
   const everyGap = [...new Map(set.sheets.flatMap((s) => s.missing.map((gap) => [gap.text, { sheet: s.id, gap }] as const)).reverse()).values()].reverse();
   const toPanel = () => { const at = panel.current?.querySelector<HTMLElement>("select, input, textarea, summary, button"); at?.scrollIntoView({ block: "nearest" }); at?.focus(); };
@@ -114,37 +127,43 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
   const last = lastOf(issuesOf(layout), sheet.id), bound = last && last.entry.sig === sheetSig(sheet) ? { issue: last.issue.id, rev: last.entry.rev } : null;
   // Every sheet keeps its own scale; zero gives it back to the program.
   const setScale = (n: number) => void session?.patch((doc: any) => { const { [sheet.id]: _, ...rest } = doc.settings?.sheetScales ?? {}; return { ...doc, settings: { ...doc.settings, sheetScales: n ? { ...rest, [sheet.id]: n } : rest } }; });
+  const paper = paperOf((layout as any)?.paper), going = chosen ? set.sheets.filter((s) => chosen.has(s.id)) : set.sheets;
   /** What goes out: the sheets, with the comments drawn on them when asked. */
   const out = (list: CadSheet[]) => (marks ? (withComments(list, redlines.all) as CadSheet[]) : list);
-  const print = async () => printSheets(`${sheet.no} ${name}`, marks || own ? await import("react-dom/server").then(({ renderToStaticMarkup }) => out([sheet]).map((s) => renderToStaticMarkup(<SheetSvg sheet={s} />))) : [...(stage.current?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])].map((s) => s.innerHTML));
+  const print = async (list: CadSheet[]) => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    printSheets(`${list.length === 1 ? list[0].no : "Gambar"} ${name}`, out(list).map((s) => renderToStaticMarkup(<SheetSvg sheet={s} colour={colour} />)), paper);
+  };
   const counts = new Map<string, number>();
   for (const r of redlines.all) if (!r.outcome) counts.set(r.sheet, (counts.get(r.sheet) ?? 0) + 1);
   const side = (
     <>
       <Section title="Unduh">
         {redlines.all.length > 0 && <label className="s2-check"><input type="checkbox" checked={marks} onChange={(e) => setMarks(e.target.checked)} />Sertakan komentar di berkas</label>}
-        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy} onClick={() => void make("Membuat paket", async () => {
+        <PrintOptions data={data} set={set} edits={edits} colour={colour} setColour={setColour} chosen={chosen} setChosen={setChosen} />
+        <button type="button" className="s2-btn is-wide is-primary" disabled={!!busy || !going.length} onClick={() => void make("Membuat paket", async () => {
           setDone(null);
-          const list = out(set.sheets), extra = await extraFiles(data.design, layout, (f) => fetchAttachment(project!.id, f)), { zip, failed } = await packSet(list, name, setBusy, { extra });
+          const list = out(going), extra = await extraFiles(data.design, layout, (f) => fetchAttachment(project!.id, f)), { zip, failed } = await packSet(list, name, setBusy, { extra, colour });
           download(`Gambar ${name}.zip`, zip, "application/zip");
           const others = Object.keys(extra).length;
           setDone(`Paket selesai: ${list.length} lembar, PDF, DWG, DXF${others ? `, dan ${others} berkas pendukung` : ""}.`);
           if (failed.length) return `DWG lembar ${failed.join(", ")} gagal dibuat. DXF-nya ada di paket.`;
         })}><Package size={14} aria-hidden="true" />Paket lengkap: PDF, DWG, DXF</button>
-        <button type="button" className="s2-btn is-wide" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(out(set.sheets), `Gambar ${name}`, { step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${set.sheets.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />Semua lembar, PDF A3</button>
+        <button type="button" className="s2-btn is-wide" disabled={!!busy || !going.length} onClick={() => void make("Membuat PDF", async () => download(`Gambar ${name}.pdf`, await sheetsPdf(out(going), `Gambar ${name}`, { colour, step: (n) => setBusy(`Membuat PDF, lembar ${n} dari ${going.length}`) }), "application/pdf"))}><Download size={14} aria-hidden="true" />{chosen ? `${going.length} lembar` : "Semua lembar"}, PDF {paper}</button>
+        <button type="button" className="s2-btn is-wide" disabled={!!busy || !going.length} onClick={() => void print(going)}><Printer size={14} aria-hidden="true" />Cetak {chosen ? `${going.length} lembar` : "semua lembar"}</button>
         <div className="s2-files" role="group" aria-label={`Unduh lembar ${sheet.no}`}><span>Lembar ini</span>
-          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf(out([sheet]), `${sheet.no} ${name}`), "application/pdf"))}>PDF</button>
+          <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat PDF", async () => download(`${sheet.no} ${name}.pdf`, await sheetsPdf(out([sheet]), `${sheet.no} ${name}`, { colour }), "application/pdf"))}>PDF</button>
           <button type="button" className="s2-btn" disabled={!!busy} onClick={() => void make("Membuat DWG", () => saveDwg(out([sheet])[0], name))}>DWG</button>
           <button type="button" className="s2-btn" onClick={() => saveDxf(out([sheet])[0], name)}>DXF</button>
-          <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={() => void print()}><Printer size={14} aria-hidden="true" /></button>
+          <button type="button" className="s2-btn" title="Cetak lembar ini" aria-label="Cetak lembar ini" onClick={() => void print([sheet])}><Printer size={14} aria-hidden="true" /></button>
         </div>
         <ListDownload data={data} sheet={sheet.id} />
         {busy && <p className="s2-note" role="status">{busy}...</p>}
         {done && !busy && <p className="s2-note gb-done" role="status">{done}</p>}
         {wrong && <p className="s2-note is-error" role="alert">{wrong}</p>}
-        <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit.</p>
+        <p className="s2-note">Di DWG dan DXF, atap ada di Model dengan ukuran sebenarnya, kop dan tabel di tab Lembar. Modul berupa blok dan ukuran berupa dimensi, jadi bisa langsung diedit. Format DWG: AutoCAD 2000.</p>
       </Section>
-      {own && <OwnPanel data={data} set={set} id={sheet.id} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} />}
+      {editing && <OwnPanel data={data} set={set} id={sheet.id} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} />}
       <RedlinePanel store={redlines} sheet={sheet.id} sheets={new Map(set.sheets.map((s) => [s.id, s.no]))} draft={mark} drawing={drawing} active={comment} setDrawing={setDrawing} setDraft={setMark} setActive={setComment} openSheet={open} bound={bound} ask={(c) => { setAsk({ subject: c.text.slice(0, 80), question: c.text, sheet: c.sheet }); setView("rfi"); }} />
       <SimPackage data={data} go={go} />
       {set.proposed && sheet.missing.some((m) => m.to === "cad") && <AcceptPlaces data={data} go={go} />}
@@ -152,9 +171,9 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       {!own && <Section title="Isi lembar">
         <Row label="Modul" value={num(data.design.modules)} />
         <Row label="Ukuran array" value={`${num(set.plan.box.w / 1000, 2)} × ${num(set.plan.box.h / 1000, 2)} m`} />
-        {sheet.fit && session ? <label className="s2-field"><span>Skala di A3</span><select className="s2-select" value={sheet.scale === sheet.fit ? "" : String(sheet.scale)} onChange={(e) => setScale(Number(e.target.value))}>
+        {sheet.fit && session ? <label className="s2-field"><span>Skala di {paper}</span><select className="s2-select" value={sheet.scale === sheet.fit ? "" : String(sheet.scale)} onChange={(e) => setScale(Number(e.target.value))}>
           <option value="">{`Otomatis, 1:${num(sheet.fit)}`}</option>{SCALES.filter((n) => n > sheet.fit! && n <= sheet.fit! * 10).map((n) => <option key={n} value={n}>{`1:${num(n)}`}</option>)}</select></label>
-          : <Row label="Skala di A3" value={sheet.scale ? `1:${num(sheet.scale)}` : "Tanpa skala"} />}
+          : <Row label={`Skala di ${paper}`} value={sheet.scale ? `1:${num(sheet.scale)}` : "Tanpa skala"} />}
       </Section>}
       <Section title="Kop gambar">
         <button type="button" className="s2-btn is-wide" aria-pressed={kop} onClick={() => setKop(!kop)}>{kop ? "Kembali ke lembar" : "Logo, perusahaan, pemeriksa"}</button>
@@ -185,10 +204,10 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       </aside>
       <Screen label="Gambar" side={side}>
         {kop ? <><Title sub="Dipakai di semua lembar proyek ini.">Kop gambar</Title><style>{PAPER_CSS}</style><KopForm data={data} /></> : <>
-          <Title sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
+          <Title end={!own && !row?.off && edits.canWrite ? <button type="button" className="s2-btn" aria-pressed={writing} onClick={() => { setWriting(!writing); setItem(null); setDrawing(false); setComment(null); }}><PencilLine size={14} aria-hidden="true" />{writing ? "Selesai menulis" : "Tulis di lembar"}</button> : undefined} sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
           <style>{PAPER_CSS}</style>
-          <div ref={stage} className="rl-stage">{own && !drawing && !comment && !row?.off ? <OwnEditor key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} /></div>}
-            {!(own && !drawing && !comment && !row?.off) && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} />}</div>
+          <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}
+            {!editing && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} pen={redlines.pen} />}</div>
         </>}
       </Screen>
     </div>

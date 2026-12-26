@@ -3,16 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import type { StudioData } from "./useStudioData";
 
 /** `id` empty means the whole value, such as the order of the sheets. */
-export type Write = [key: "sheetSet" | "ownSheets" | "ownItems" | "sheetOrder", id: string, value: unknown];
+export type Write = [key: "sheetSet" | "ownSheets" | "ownItems" | "sheetOrder" | "paper", id: string, value: unknown];
 
 export const apply = (writes: Write[]) => (doc: any) => writes.reduce((d, [key, id, value]) => {
-  if (!id) return { ...d, [key]: value ?? [] };
+  if (!id) return { ...d, [key]: value ?? (key === "paper" ? "A3" : []) };
   const all = { ...d[key] };
   if (value === undefined) delete all[id]; else all[id] = value;
   return { ...d, [key]: all };
 }, doc);
 /** What puts back what `writes` is about to change. */
-export const inverse = (doc: any, writes: Write[]): Write[] => writes.map(([key, id]): Write => [key, id, id ? doc?.[key]?.[id] : doc?.[key] ?? []]).reverse();
+export const inverse = (doc: any, writes: Write[]): Write[] => writes.map(([key, id]): Write => [key, id, id ? doc?.[key]?.[id] : doc?.[key]]).reverse();
 
 export function useSetEdits({ layout, session }: StudioData) {
   const stack = useRef<Write[][]>([]), now = useRef<any>(layout), [count, setCount] = useState(0), [failed, setFailed] = useState(false);

@@ -34,3 +34,7 @@
 .gb-kop{display:grid;gap:14px;max-width:720px}.gb-kop fieldset{display:grid;gap:12px;margin:0;padding:0;border:0;max-width:560px}.gb-kop>label{max-width:560px}
 .gb-logo{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.gb-logo input{position:absolute;width:1px;height:1px;opacity:0}.gb-logo label:focus-within{outline:2px solid var(--focus)}
 .gb-done{color:var(--green)}
+.gb-pick>summary{cursor:pointer;min-height:32px;display:flex;align-items:center;font-size:12px;font-weight:600}
+.gb-pick[open]{display:grid;gap:8px}
+.gb-pick-list{display:grid;gap:10px;max-height:260px;overflow:auto;padding:4px 0}
+.gb-pick fieldset{display:grid;gap:4px;margin:0;padding:0;border:0}.gb-pick fieldset>label+label{padding-left:18px}

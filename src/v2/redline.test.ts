@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaOf, cloudPath, numbered, redlinesOf } from "./redline";
+import { areaOf, cloudPath, numbered, redlinesOf, sketchOf } from "./redline";
 
 const paper = { w: 420, h: 297 }, r = { sheet: "sld", area: [10, 20], text: "Ganti MCCB", by: "Ani", at: "2026-12-26T01:00:00Z" };
 describe("komentar pada gambar", () => {
@@ -15,4 +15,19 @@ describe("komentar pada gambar", () => {
     expect(redlinesOf({ a: { ...r, outcome: "apa", answer: "x" } }).a).toEqual(r);
   });
   it("menomori menurut waktu", () => expect(numbered(redlinesOf({ z: r, a: { ...r, at: "2026-12-26T02:00:00Z" } })).map((x) => [x.id, x.n])).toEqual([["z", 1], ["a", 2]]));
+});
+
+describe("coretan bebas dan foto", () => {
+  const paper = { w: 420, h: 297 };
+  it("menyimpan kotak di depan dan menipiskan titik", () => {
+    const s = sketchOf([[10, 10], [10.2, 10.1], [20, 15], [30, 40], [500, 40]], paper)!;
+    expect(s.slice(0, 4)).toEqual([10, 10, 420, 40]);
+    expect(s).toHaveLength(4 + 8);
+    expect(sketchOf([[1, 1], [1.1, 1]], paper)).toBeNull();
+  });
+  it("membaca kembali coretan dan foto, membuang yang rusak", () => {
+    const r = redlinesOf({ a: { sheet: "s", area: [1, 1, 9, 9], text: "t", ink: [1, 1, 9, 9], photos: ["abc-1", 5, "x y/.."] } });
+    expect(r.a.ink).toEqual([1, 1, 9, 9]);
+    expect(r.a.photos).toEqual(["abc-1"]);
+  });
 });

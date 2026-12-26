@@ -6,11 +6,19 @@ import { fitText, textW, wrapText, type Layer, type Pen } from "./pen";
 import type { HistoryRow } from "../issue/model";
 import { dateText, type Kop } from "./kop";
 
-export const A3 = { w: 420, h: 297 } as const;
+import { PAPERS, type PaperName } from "./paper";
+
+export const A3 = PAPERS.A3;
 /** Inside the 0,7 mm frame: 20 mm to file on the left, 10 mm elsewhere. */
-export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 } as const;
-export const STRIP_X = 304;
-export const TITLE = { x: 230, y: 241, w: 180, h: 46 } as const;
+export const FRAME = { x0: 20, y0: 10, x1: 410, y1: 287 };
+export let STRIP_X = 304;
+export const TITLE = { x: 230, y: 241, w: 180, h: 46 };
+let paper: PaperName = "A3";
+/** Moves the frame, the strip and the title block to a sheet of this size. Whoever changes it puts A3 back. */
+export function usePaper(name: PaperName) {
+  const { w, h } = PAPERS[name];
+  paper = name; FRAME.x1 = w - 10; FRAME.y1 = h - 10; STRIP_X = w - 116; TITLE.x = w - 190; TITLE.y = h - 56;
+}
 const OWNER = "PT Tripower Solar Nusantara";
 
 export interface TitleData { project: string; address: string; client: string; title: string; type: string; no: string; sheet: number; sheets: number; scale: string; capacity: string; meta: ReportMeta; date: string; /** Name of the company that owns the drawing, without a logo; left out for Solar Nusantara. */ owner?: string; /** Issued revisions of this sheet; the latest three are listed under the signatures. */ history?: HistoryRow[]; /** What the drafter set in the title block. */ kop?: Kop }
@@ -20,12 +28,14 @@ export function frame(p: Pen, t: TitleData) {
   p.box("BINGKAI", x0, y0, x1 - x0, y1 - y0);
   // Grid reference: fields of 50 mm counted from the axes of the sheet, letters without I and O.
   p.box("KOP", x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10);
-  const xs = [x0, 60, 110, 160, 210, 260, 310, 360, x1], ys = [y0, 48.5, 98.5, 148.5, 198.5, 248.5, y1];
-  xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== 210) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
-  ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== 148.5) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEF"[i], { h: 3.2, a: "m" }); } });
+  const { w, h } = PAPERS[paper], cx = w / 2, cy = h / 2;
+  const marks = (from: number, to: number, c: number) => { const out: number[] = []; for (let v = c - 50 * Math.floor((c - from) / 50); v < to; v += 50) if (v > from) out.push(v); return [from, ...out, to]; };
+  const xs = marks(x0, x1, cx), ys = marks(y0, y1, cy);
+  xs.slice(1).forEach((x, i) => { for (const y of [y0 - 5, y1]) { if (i < xs.length - 2 && x !== cx) p.line("KOP", [x, y], [x, y + 5]); p.text((xs[i] + x) / 2, y + 4.1, String(i + 1), { h: 3.2, a: "m" }); } });
+  ys.slice(1).forEach((y, i) => { for (const x of [x0 - 5, x1]) { if (i < ys.length - 2 && y !== cy) p.line("KOP", [x, y], [x + 5, y]); p.text(x + 2.5, (ys[i] + y) / 2 + 1.6, "ABCDEFGHJKLM"[i], { h: 3.2, a: "m" }); } });
   // Centring marks end at the frame: inside it they ran through headings and table rows.
-  for (const [a, b] of [[[210, 5], [210, 10]], [[210, 292], [210, 287]], [[15, 148.5], [20, 148.5]], [[415, 148.5], [410, 148.5]]] as const) p.line("BINGKAI", [...a], [...b]);
-  p.text(x1, 296, "A3", { h: 2.5, a: "e" });
+  for (const [a, b] of [[[cx, 5], [cx, 10]], [[cx, h - 5], [cx, h - 10]], [[15, cy], [20, cy]], [[w - 5, cy], [w - 10, cy]]] as const) p.line("BINGKAI", [...a], [...b]);
+  p.text(x1, h - 1, paper, { h: 2.5, a: "e" });
   titleBlock(p, t);
 }
 
@@ -76,7 +86,7 @@ export function titleBlock(p: Pen, t: TitleData) {
     extra.forEach((f, i) => p.text(x + 81.2 + (i % 2) * 50, y + 28 - band + Math.floor(i / 2) * 3.5 + 2.5, [f.label, f.value].filter(Boolean).join(": "), { h: 1.6, w: 48 }));
   }
   v(118, 28, 37); v(142, 28, 37); v(164, 28, 37); v(130, 37, h); v(146, 37, h); v(164, 37, h);
-  cell(80, 28, 38, "Status", m.status); cell(118, 28, 24, "Tanggal terbit", t.date); cell(142, 28, 22, "Skala", t.scale); cell(164, 28, 16, "Ukuran", "A3");
+  cell(80, 28, 38, "Status", m.status); cell(118, 28, 24, "Tanggal terbit", t.date); cell(142, 28, 22, "Skala", t.scale); cell(164, 28, 16, "Ukuran", paper);
   cell(80, 37, 50, "Nomor gambar", t.no, 3.5, true); cell(130, 37, 16, "Revisi", m.rev || "0"); cell(146, 37, 18, "Lembar", t.sheet ? `${t.sheet} / ${t.sheets}` : "-", t.sheets > 99 ? 1.9 : 2.5); cell(164, 37, 16, "Bahasa", "id");
 }
 

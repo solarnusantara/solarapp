@@ -14,7 +14,7 @@ import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
-import { FRAME, STRIP_X, TITLE, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
+import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { STANDARDS, SYSTEM_TESTS, calculations, designBasis, stringTests, utilityDocuments } from "./documents";
 import { unplaced } from "./place";
@@ -29,9 +29,10 @@ import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 import { kopOf } from "./kop";
 import { arrange, groupOf, numbersFor, reword, sheetSetOf, type Group } from "./manage";
+import { PAPERS, paperOf, resize, type PaperName } from "./paper";
 import { drawOwn, itemsOf, ownGroup, ownNo, ownSheetsOf, ownView } from "./own";
 
-export interface CadSheet { id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
+export interface CadSheet { /** Left out means A3. */ paper?: PaperName; id: string; no: string; title: string; ents: Ent[]; view: View; scale: number | null; /** The largest scale at which it fits, when it has one to choose. */ fit?: number; /** How many of `ents` are the drawing itself; clouds and title block follow. */ body: number; /** Fingerprint where the drawing lists revisions, which must not count as a change. */ sig?: string; /** What is not on it yet, each with where it comes from. */ missing: Gap[] }
 /** One line of the set as the drafter arranges it, left out ones included. `def` is what the program would call it. */
 export interface IndexRow { id: string; group: Group; no: string; title: string; def: { no: string; title: string }; off: boolean; own: boolean }
 export interface DrawingSet { sheets: CadSheet[]; /** Left out by the drafter: drawn so they can be looked at, never printed or issued. */ off: CadSheet[]; index: IndexRow[]; /** Sheets that cannot be drawn, and why. */ blocked: Array<{ no: string; title: string; why: string }>; plan: Plan; proposed: boolean; strings: StringPlan | null }
@@ -42,7 +43,24 @@ const MAX_TABLE_H = 130;
 /** Below this a string number on a module cannot be read. */
 const LEGIBLE_MM = 2.4;
 
-export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | null; project: Project | null; /** Whether there is an energy result to hand in. */ energy?: boolean; /** See `TitleData.owner`. */ owner?: string }): DrawingSet | null {
+/** Sheets whose own scales are written in the drawing: they are laid out again for a larger paper, never just enlarged. */
+const RELAID = new Set(["Detail", "Potongan"]);
+
+export function drawingSet(given: Given): DrawingSet | null {
+  const paper = paperOf((given.layout as any)?.paper);
+  usePaper(paper === "A4" ? "A3" : paper);
+  try {
+    const set = compose(given, paper);
+    if (!set || paper === "A3") return set;
+    // A4 is the finished A3 sheet made smaller, frame and all; the other sizes are already laid out.
+    const sized = (s: CadSheet): CadSheet => (paper === "A4" ? { ...s, ...resize(s.ents, s.view, PAPERS.A4.w / A3.w, { x: 0, y: 0 }), sig: s.sig && `${s.sig}-A4`, paper } : { ...s, paper });
+    return { ...set, sheets: set.sheets.map(sized), off: set.off.map(sized) };
+  } finally { usePaper("A3"); }
+}
+
+type Given = { design: StudioDesign; layout: SavedLayout | null; project: Project | null; /** Whether there is an energy result to hand in. */ energy?: boolean; /** See `TitleData.owner`. */ owner?: string };
+
+function compose(given: Given, paper: PaperName): DrawingSet | null {
   const { layout, project, design: d } = given, proposed = unplaced(d), plan = planOf(d, layout);
   if (!plan) return null;
   const s = d.solution, rows = inverterRows(d), prot = rows.map((_, i) => protection(d, rows, i)!), inputs = mountingInputs(layout), meta = reportMeta(layout), turn = Number((layout?.site as any)?.rotationDeg) || 0;
@@ -62,6 +80,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void; group?: Group; own?: boolean; renamed?: boolean; scaleText?: string };
+  const build = () => {
   let drafts: Draft[] = [];
   const blocked: DrawingSet["blocked"] = [];
 
@@ -75,7 +94,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     drawPlan(p, src, o.kind, { north: turn, strings });
     panes(p, bottom);
     scaleBar(p, FRAME.x0 + 6, bottom - 4, view.scale);
-    north(p, 397, 27, turn);
+    north(p, FRAME.x1 - 13, 27, turn);
     if (tables[0]) table(p, FRAME.x0 + 4, bottom + 2, 202, tables[0]);
     let y = legend(p, 14, o.signs);
     y = Math.max(y, 40);
@@ -170,7 +189,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
     const first = parts.reduce<(typeof parts)[number] | null>((a, q) => (!a || q.slopeM > a.slopeM ? q : a), null), section = first && sectionOf(first, inputs);
     if (!section) blocked.push({ no: "PV-004", title: "Potongan meja", why: "Isi jarak bebas ke tanah di Struktur dan mounting" });
     else {
-      const { shapes, labels, box: b } = sectionShapes(section), t = tableTable(d, layout), bottom = Math.min(TITLE.y, FRAME.y1 - tableH(t) - 4), area = { w: 264, h: bottom - FRAME.y0 - 20 };
+      const { shapes, labels, box: b } = sectionShapes(section), t = tableTable(d, layout), bottom = Math.min(TITLE.y, FRAME.y1 - tableH(t) - 4), area = { w: STRIP_X - 40, h: bottom - FRAME.y0 - 20 };
       const scale = fitScale({ x: 0, y: 0, w: (b.x1 - b.x0) * 1000, h: (b.y1 - b.y0) * 1000 }, area), p = new Pen({ scale, px: FRAME.x0 + 8 + (area.w - ((b.x1 - b.x0) * 1000) / scale) / 2, py: FRAME.y0 + 8 + (area.h - ((b.y1 - b.y0) * 1000) / scale) / 2, mx: b.x0 * 1000, my: -b.y1 * 1000 });
       for (const q of shapes) p.mLine(q.layer === "MODUL" ? "PV_MODUL" : q.layer, q.points.map(([x, y]) => ({ x: x * 1000, y: -y * 1000 })));
       for (const l of labels) p.text(p.X(l.x * 1000) + (l.side ?? 0) * 1.5, p.Y(-l.y * 1000) + 1, l.text, { h: 2.5, a: l.side ? (l.side < 0 ? "e" : undefined) : "m" });
@@ -264,9 +283,33 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   // Numbers stay in their series; the list reads in order.
   const rank = ["GN", "PV", "CV", "EL", "SG", "TS", "ST", "BQ", "DOC"];
   drafts.sort((a, b) => rank.indexOf(a.no.split("-")[0]) - rank.indexOf(b.no.split("-")[0]));
+  return { drafts, blocked };
+  };
+  const made = build(), blocked = made.blocked;
+  let drafts = made.drafts;
+  /** Tables, diagrams and forms have no scale: composed on A3, then enlarged to fill the paper, clear of the title block. */
+  const enlarge = (q: Draft): Draft => {
+    const k = Math.min((PAPERS[paper].w - 30) / 390, (PAPERS[paper].h - 20) / 277), big = resize(q.pen.ents, q.pen.view, k, { x: FRAME.x0, y: FRAME.y0 }), pen = new Pen(big.view);
+    for (const e of big.ents) pen.ents.push(e);
+    return { ...q, pen };
+  };
+  if (paper === "A2" || paper === "A1") {
+    usePaper("A3");
+    const small = build().drafts;
+    usePaper(paper);
+    const wide = new Map(drafts.map((q) => [q.id, q]));
+    drafts = small.map((q) => { const w = wide.get(q.id); return w && (w.scale !== null || RELAID.has(w.type)) ? w : enlarge(q); });
+  }
 
+  // Where things the drafter placed are measured; an A4 sheet is composed as A3.
+  const width = paper === "A4" ? A3.w : PAPERS[paper].w;
+  /** What the drafter wrote on a sheet the program drew. */
+  const written = (id: string, pen: Pen) => {
+    const items = itemsOf(layout, id, width).filter((i) => i.t !== "view"), pane = pen.view.pane;
+    if (items.length) for (const e of drawOwn(items, { plan, strings, north: turn, world: plan.draw, ...(pane && { under: { ...pane, scale: pen.view.scale } }) }).ents) pen.ents.push(e);
+  };
   const mine: Draft[] = ownSheetsOf(layout).map((o) => {
-    const made = drawOwn(itemsOf(layout, o.id), { plan, strings, north: turn, world: plan.draw }), pen = new Pen(ownView(made.panes));
+    const made = drawOwn(itemsOf(layout, o.id, width), { plan, strings, north: turn, world: plan.draw }), pen = new Pen(ownView(made.panes));
     for (const e of made.ents) pen.ents.push(e);
     return { id: o.id, no: ownNo(o), title: o.title, type: "Gambar", group: ownGroup(o), own: true, renamed: true, scale: made.scales.length === 1 ? made.scales[0] : null, scaleText: made.scales.length > 1 ? "Sesuai gambar" : undefined, missing: [], pen };
   });
@@ -280,7 +323,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const say = reword(moved), rowOf = new Map(index.map((q) => [q.id, q]));
   const renumber = (p: Pen) => { if (moved.size) p.ents.forEach((e, i) => { if (e.k !== "text") return; const t = say(e.t); if (t !== e.t) p.ents[i] = { ...e, t }; }); };
   const finish = (q: Draft): Draft => {
-    if (!q.own) renumber(q.pen);
+    if (!q.own) { renumber(q.pen); written(q.id, q.pen); }
     const r = rowOf.get(q.id)!;
     return { ...q, no: r.no, title: r.title, renamed: q.renamed || r.no !== q.no || r.title !== q.title };
   };
@@ -292,6 +335,7 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   const sigs = new Map(drafts.filter((q) => q.renamed).map((q) => [q.id, sigOf(mark(q))]));
 
   // The cover comes first and lists what follows, so it is made last.
+  usePaper("A3");
   const cover = new Pen(), verdict = { pass: "Lolos", warn: "Perlu dicek", fail: "Tidak lolos" } as Record<string, string>;
   const top = rowOf.get("cover")!, all = [{ no: top.no, title: top.title, scale: null as number | null }, ...drafts], half = 134;
   const x2 = 24 + half + 8;
@@ -306,12 +350,15 @@ export function drawingSet(given: { design: StudioDesign; layout: SavedLayout | 
   if (gaps.size > 24) cover.text(x2, y + 3.5, `${gaps.size - 24} data lain disebut di lembar masing-masing.`);
   // The list is drawn last: with issued revisions each row carries that sheet's own letter.
   const book = bookOf(layout, date), states = book && new Map(drafts.map((q) => [q.id, book(q.id, sigs.get(q.id) ?? sigOf(q.pen.ents))]));
+  written("cover", cover);
   const coverSig = sigOf([...cover.ents, ...all.map((q) => ({ k: "text" as const, l: "TEKS" as const, x: 0, y: 0, h: 0, t: `${q.no} ${q.title} ${q.scale}` }))]);
   if (states) states.set("cover", book!("cover", coverSig));
   const listEnd = table(cover, 24, 14, half, { title: "Daftar gambar", widths: [0.18, 0.44, 0.13, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: all.slice(0, 64).map((q, i) => { const r = states?.get(i ? drafts[i - 1].id : "cover"); return [q.no, q.title, q.scale ? `1:${num(q.scale)}` : "-", r ? r.rev : meta.rev || "0", r ? r.date : date]; }) });
   if (all.length > 64) cover.text(24, listEnd + 3.5, `${all.length - 64} lembar berikutnya memakai nomor lanjutan.`);
   cover.lines(TITLE.x, 232, 176, s && moved.get("GN-002") !== null ? say("Standar acuan dan dasar desain ada di GN-002.") : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
+  usePaper(paper === "A4" ? "A3" : paper);
   drafts.unshift({ id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover });
+  if (paper === "A2" || paper === "A1") drafts[0] = enlarge(drafts[0]);
 
   const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const kop = kopOf(layout);

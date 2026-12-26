@@ -1,6 +1,7 @@
 // Everything a revision adds to a sheet: what differs from another revision, clouds, the superseded stamp
 // and review comments. All of it is made of `Ent`s, so screen, PDF and DXF show the same.
-import { STRIP_X, TITLE } from "../cad/frame";
+import { PAPERS, type PaperName } from "../cad/paper";
+import { FRAME, STRIP_X, TITLE } from "../cad/frame";
 import { textW, type Ent, type Layer, type Pt, type View } from "../cad/pen";
 
 export type Box = [number, number, number, number];
@@ -22,7 +23,7 @@ const ROOF: ReadonlySet<Layer> = new Set(["BATAS_AREA", "SEGMEN", "PENGHALANG", 
 /** On the roof and in the drawing pane; the legend beside it uses the same layers. */
 const onRoof = (e: Ent) => e.k !== "text" && e.k !== "image" && ROOF.has(e.l) && (e.k === "circle" ? [e] : e.k === "line" ? e.pts : e.rings.flat()).every((p) => p.x < STRIP_X - 4 && p.y < TITLE.y);
 
-export interface Placed { ents: Ent[]; body: number; view: View }
+export interface Placed { ents: Ent[]; body: number; view: View; paper?: PaperName }
 /**
  * Two versions of a sheet, ready to compare. A plan that grew is drawn at another scale or place; the old one is then
  * laid onto the new roof by its real coordinates, and only what is on the roof counts as changed.
@@ -30,6 +31,8 @@ export interface Placed { ents: Ent[]; body: number; view: View }
 export function compareSheets(was: Placed | null, now: Placed | null): Diff {
   const a = was ? was.ents.slice(0, was.body) : [], b = now ? now.ents.slice(0, now.body) : [];
   const p = was?.view, q = now?.view;
+  // On another paper size everything moved; a cloud around all of it would say nothing.
+  if (was && now && (was.paper ?? "A3") !== (now.paper ?? "A3")) return { same: b, added: [], removed: [] };
   if (!p || !q || (p.scale === q.scale && p.px === q.px && p.py === q.py && p.mx === q.mx && p.my === q.my)) return diffEnts(a, b);
   const at = (c: Pt): Pt => ({ x: q.px + (p.mx + (c.x - p.px) * p.scale - q.mx) / q.scale, y: q.py + (p.my + (c.y - p.py) * p.scale - q.my) / q.scale });
   const moved = a.filter(onRoof).map((e): Ent => (e.k === "line" ? { ...e, pts: e.pts.map(at) } : e.k === "circle" ? { ...e, ...at(e), r: (e.r * p.scale) / q.scale } : e));
@@ -47,7 +50,7 @@ export function diffEnts(was: Ent[], now: Ent[]): Diff {
 }
 export const onLayer = (ents: Ent[], l: Layer): Ent[] => ents.map((e) => ({ ...e, l }));
 
-const CELL = 5, NX = Math.ceil(420 / CELL), NY = Math.ceil(297 / CELL);
+const CELL = 5, NX = Math.ceil(PAPERS.A1.w / CELL), NY = Math.ceil(PAPERS.A1.h / CELL);
 /** The areas of the paper where something changed, a few millimetres wider than the change. */
 export function changedBoxes(ents: Ent[]): Box[] {
   const hit = new Uint8Array(NX * NY);
@@ -81,7 +84,7 @@ export function changedBoxes(ents: Ent[]): Box[] {
         if (u >= 0 && u < NX && v >= 0 && v < NY && hit[k] && !seen[k]) { seen[k] = 1; todo.push(k); }
       }
     }
-    boxes.push([Math.max(6, x0 * CELL - 1), Math.max(6, y0 * CELL - 1), Math.min(414, (x1 + 1) * CELL + 1), Math.min(291, (y1 + 1) * CELL + 1)]);
+    boxes.push([Math.max(6, x0 * CELL - 1), Math.max(6, y0 * CELL - 1), Math.min(PAPERS.A1.w - 6, (x1 + 1) * CELL + 1), Math.min(PAPERS.A1.h - 6, (y1 + 1) * CELL + 1)]);
   }
   // Boxes that run into each other are one.
   for (let merged = true; merged; ) {
@@ -109,7 +112,7 @@ export function cloudPts([x0, y0, x1, y1]: Box, arc = 6): Pt[] {
 }
 /** A cloud with the revision in a triangle at its corner. */
 export function cloudEnts(box: Box, label: string): Ent[] {
-  const x = Math.min(box[2] + 1, 405), y = Math.max(box[1] - 1, 15);
+  const x = Math.min(box[2] + 1, FRAME.x1 - 5), y = Math.max(box[1] - 1, 15);
   return [{ k: "line", l: "REVISI", pts: cloudPts(box), close: true },
     { k: "line", l: "REVISI", pts: [{ x, y: y - 4 }, { x: x + 4, y: y + 2.5 }, { x: x - 4, y: y + 2.5 }], close: true, fill: "#fff" },
     { k: "text", l: "REVISI", x, y: y + 1.6, h: 2.2, t: label, a: "m", b: true }];
@@ -122,11 +125,12 @@ export function supersededEnts(rev: string): Ent[] {
     { k: "text", l: "CAP", x, y, h: 9, t, a: "m", b: true }];
 }
 
-export interface Mark { n: number; area: [number, number] | Box }
+export interface Mark { n: number; area: [number, number] | Box; ink?: number[] }
 /** Numbered pins and clouds of review comments. */
 export function markEnts(marks: Mark[]): Ent[] {
-  return marks.flatMap(({ n, area: a }): Ent[] => [
-    ...(a.length === 4 ? [{ k: "line" as const, l: "KOMENTAR" as const, pts: cloudPts(a), close: true }] : []),
+  return marks.flatMap(({ n, area: a, ink }): Ent[] => [
+    ...(ink ? [{ k: "line" as const, l: "KOMENTAR" as const, pts: Array.from({ length: ink.length / 2 }, (_, i) => ({ x: ink[2 * i], y: ink[2 * i + 1] })) }] : []),
+    ...(a.length === 4 && !ink ? [{ k: "line" as const, l: "KOMENTAR" as const, pts: cloudPts(a), close: true }] : []),
     { k: "circle", l: "KOMENTAR", x: a[0], y: a[1], r: 3.4, fill: "#fff" },
     { k: "text", l: "KOMENTAR", x: a[0], y: a[1] + 1.2, h: 2.4, t: String(n), a: "m", b: true },
   ]);

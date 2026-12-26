@@ -1,10 +1,10 @@
 // Composing a sheet: place things on the paper, drag and resize them, and pan the roof inside a window.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Hand, Image as ImageIcon, MousePointer2, Ruler, Slash, Square, StickyNote, Table2, Trash2, Type } from "lucide-react";
+import { ArrowUpRight, Hand, Image as ImageIcon, MousePointer2, Ruler, Slash, Square, Stamp, StickyNote, Table2, Trash2, Type } from "lucide-react";
 import Ents from "./cad/Ents";
-import { A3 } from "./cad/frame";
+import { PAPERS } from "./cad/paper";
 import { GROUPS, TITLE_MAX } from "./cad/manage";
-import { CONTENTS, PHOTO_MAX, heightOf, itemsOf, ownSheetsOf, type Content, type Item, type ViewItem } from "./cad/own";
+import { CONTENTS, PHOTO_MAX, STAMPS, stampSize, heightOf, itemsOf, ownSheetsOf, type Content, type Item, type ViewItem } from "./cad/own";
 import type { Ent, Pt } from "./cad/pen";
 import type { CadSheet, DrawingSet } from "./cad/set";
 import { SCALES, fitScale } from "./drawings";
@@ -14,7 +14,7 @@ import type { SetEdits, Write } from "./setEdits";
 import type { StudioData } from "./useStudioData";
 import { Section } from "./ui";
 
-const TOOLS = [["select", "Pilih", MousePointer2], ["view", "Tampilan atap", Square], ["text", "Teks", Type], ["note", "Catatan", StickyNote], ["line", "Garis", Slash], ["dim", "Ukuran", Ruler], ["table", "Tabel", Table2], ["image", "Gambar", ImageIcon]] as const;
+const TOOLS = [["select", "Pilih", MousePointer2], ["view", "Tampilan atap", Square], ["text", "Teks", Type], ["note", "Catatan", StickyNote], ["line", "Garis", Slash], ["arrow", "Panah", ArrowUpRight], ["stamp", "Stempel", Stamp], ["dim", "Ukuran", Ruler], ["table", "Tabel", Table2], ["image", "Gambar", ImageIcon]] as const;
 type Tool = (typeof TOOLS)[number][0];
 type Box = { x0: number; y0: number; x1: number; y1: number };
 /** A handle moves one corner or end; without one the whole item moves, or the roof inside a window. */
@@ -26,6 +26,8 @@ const span = (pts: Pt[]): Box => ({ x0: Math.min(...pts.map((p) => p.x)), y0: Ma
 export function boxOf(i: Item): Box {
   if (i.t === "view" || i.t === "image") return { x0: i.x, y0: i.y, x1: i.x + i.w, y1: i.y + i.h };
   if (i.t === "note" || i.t === "table") return { x0: i.x, y0: i.y, x1: i.x + i.w, y1: i.y + heightOf(i) };
+  if (i.t === "stamp") { const s = stampSize(i.text); return { x0: i.x, y0: i.y, x1: i.x + s.w, y1: i.y + s.h }; }
+  if (i.t === "arrow") return span([i.a, i.b]);
   if (i.t === "line") return span(i.pts);
   if (i.t === "dim") return span([i.a, i.b, i.at]);
   return { x0: i.at.x, y0: i.at.y - i.h - 0.5, x1: i.at.x + Math.max(...i.text.split("\n").map((t) => t.length), 1) * i.h * 0.8, y1: i.at.y + (i.text.split("\n").length - 1) * i.h * 1.65 + 1 };
@@ -34,6 +36,7 @@ export function moved(i: Item, dx: number, dy: number): Item {
   const by = <T extends Pt>(p: T): T => ({ ...p, x: r1(p.x + dx), y: r1(p.y + dy) });
   if (i.t === "line") return { ...i, pts: i.pts.map(by) };
   if (i.t === "dim") return { ...i, a: by(i.a), b: by(i.b), at: by(i.at) };
+  if (i.t === "arrow") return { ...i, a: by(i.a), b: by(i.b) };
   if (i.t === "text") return { ...i, at: by(i.at) };
   return by(i);
 }
@@ -47,7 +50,7 @@ function dragged(d: Drag): Item {
     return i;
   }
   if (d.handle && i.t === "line") return { ...i, pts: i.pts.map((p, k) => (k === (d.handle === "a" ? 0 : i.pts.length - 1) ? d.to : p)) };
-  if (d.handle && i.t === "dim") return { ...i, [d.handle]: d.to };
+  if (d.handle && (i.t === "dim" || i.t === "arrow")) return { ...i, [d.handle]: d.to };
   return moved(i, dx, dy);
 }
 /** The line of a new dimension stands 7 mm above, or left of, what it measures. */
@@ -56,19 +59,21 @@ const beside = (a: Pt, b: Pt): Pt => {
   return { x: r1((a.x + b.x) / 2 + s * nx * 7), y: r1((a.y + b.y) / 2 + s * ny * 7) };
 };
 
-export default function OwnEditor({ data, set, sheet, edits, selected, select, inside, setInside }: { data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
-  const items = itemsOf(data.layout, sheet.id), chosen = items.find((i) => i.id === selected) ?? null;
+export default function OwnEditor({ data, set, sheet, edits, selected, select, inside, setInside, own }: { own: boolean; data: StudioData; set: DrawingSet; sheet: CadSheet; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
+  const page = PAPERS[sheet.paper ?? "A3"], items = itemsOf(data.layout, sheet.id, page.w), chosen = items.find((i) => i.id === selected) ?? null;
   const [tool, setTool] = useState<Tool>("select"), [drag, setDrag] = useState<Drag | null>(null), [wrong, setWrong] = useState<string | null>(null);
   const svg = useRef<SVGSVGElement>(null), paper = useRef<DOMRect | null>(null), file = useRef<HTMLInputElement>(null);
   useEffect(() => { if (inside && inside !== selected) setInside(null); }, [selected]);
-  const save = (i: Item) => edits.change([["ownItems", i.id, i]]);
+  const save = (i: Item) => edits.change([["ownItems", i.id, { ...i, pw: page.w }]]);
+  // Windows on the roof belong to sheets the drafter composes; on the others one writes and marks.
+  const tools = own ? TOOLS : TOOLS.filter(([k]) => k !== "view");
   const make = <T extends Item["t"]>(t: T, more: object) => {
     const id = `it-${crypto.randomUUID()}`, item = { id, sheet: sheet.id, z: items.reduce((m, i) => Math.max(m, i.z), 0) + 1, t, ...more } as unknown as Item;
     save(item); select(id); setTool("select");
   };
   const drop = () => { if (chosen) { edits.change([["ownItems", chosen.id, undefined]]); select(null); } };
 
-  const at = (e: { clientX: number; clientY: number }): Pt => { const b = paper.current ?? svg.current!.getBoundingClientRect(); return { x: r1(((e.clientX - b.left) / b.width) * A3.w), y: r1(((e.clientY - b.top) / b.height) * A3.h) }; };
+  const at = (e: { clientX: number; clientY: number }): Pt => { const b = paper.current ?? svg.current!.getBoundingClientRect(); return { x: r1(((e.clientX - b.left) / b.width) * page.w), y: r1(((e.clientY - b.top) / b.height) * page.h) }; };
   /** Ends of lines and dimensions catch on the corners of what is drawn. */
   const snap = (p: Pt): Pt => {
     let best = p, near = 1.8;
@@ -85,7 +90,7 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
     // Where the paper is when the drag starts holds until it ends, also when the text around it changes height.
     paper.current = svg.current!.getBoundingClientRect();
     // Read the place before anything can move the paper under the pointer; focusing must not scroll it.
-    const p = tool === "line" || tool === "dim" ? snap(at(e)) : at(e);
+    const p = tool === "line" || tool === "dim" || tool === "arrow" ? snap(at(e)) : at(e);
     svg.current!.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId);
     const handle = (e.target as SVGElement).dataset.handle as Handle | undefined;
     if (tool !== "select") { setDrag({ from: p, to: p, handle: null }); return; }
@@ -94,7 +99,7 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
     select(i?.id ?? null);
     if (i) setDrag({ from: p, to: p, item: i, handle: null, pan: inside === i.id });
   };
-  const move = (e: ReactPointerEvent) => { if (drag) setDrag({ ...drag, to: drag.handle === "a" || drag.handle === "b" || tool === "line" || tool === "dim" ? snap(at(e)) : at(e) }); };
+  const move = (e: ReactPointerEvent) => { if (drag) setDrag({ ...drag, to: drag.handle === "a" || drag.handle === "b" || tool === "line" || tool === "dim" || tool === "arrow" ? snap(at(e)) : at(e) }); };
   const up = () => {
     paper.current = null;
     if (!drag) return;
@@ -104,7 +109,9 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
     if (tool === "view") {
       const box = small ? { x: from.x, y: from.y, w: 120, h: 90 } : { x, y, w: Math.max(30, w), h: Math.max(20, h) }, v = set.plan.view;
       make("view", { ...box, show: "layout", scale: fitScale(v, { w: box.w - 24, h: box.h - 24 }), cx: Math.round(v.x + v.w / 2), cy: Math.round(v.y + v.h / 2) });
-    } else if (tool === "text") make("text", { at: from, text: "Teks", h: 2.5 });
+    } else if (tool === "stamp") make("stamp", { x: from.x, y: from.y, text: STAMPS[0] });
+    else if (tool === "arrow" && !small) make("arrow", { a: from, b: to, text: "Keterangan" });
+    else if (tool === "text") make("text", { at: from, text: "Teks", h: 2.5 });
     else if (tool === "note") make("note", { x: from.x, y: from.y, w: small ? 90 : Math.max(30, w), title: "Catatan", text: "1. " });
     else if (tool === "table") make("table", { x: from.x, y: from.y, w: small ? 120 : Math.max(30, w), title: "Tabel", rows: [["Kolom 1", "Kolom 2", "Kolom 3"], ["", "", ""], ["", "", ""]] });
     else if (tool === "line" && !small) make("line", { pts: [from, to] });
@@ -133,22 +140,23 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
   return (
     <>
       <div className="gb-tools" role="toolbar" aria-label="Alat lembar">
-        {TOOLS.map(([k, label, Icon]) => <button type="button" key={k} className="s2-btn" disabled={!edits.canWrite} aria-pressed={tool === k} onClick={() => { if (k === "image") { setTool("select"); file.current!.click(); } else { setTool(k); setInside(null); } }}><Icon size={14} aria-hidden="true" />{label}</button>)}
+        {tools.map(([k, label, Icon]) => <button type="button" key={k} className="s2-btn" disabled={!edits.canWrite} aria-pressed={tool === k} onClick={() => { if (k === "image") { setTool("select"); file.current!.click(); } else { setTool(k); setInside(null); } }}><Icon size={14} aria-hidden="true" />{label}</button>)}
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/svg+xml" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void picture(f); }} />
       </div>
-      <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : tool === "line" || tool === "dim" ? "Tarik dari titik awal ke titik akhir." : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
+      <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : tool === "line" || tool === "dim" || tool === "arrow" ? "Tarik dari titik awal ke titik akhir." : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
       <div className="s2-paper gb-stage">
-        <svg ref={svg} className={`dw ${tool === "select" ? (inside ? "is-pan" : "") : "is-placing"}`} viewBox={`0 0 ${A3.w} ${A3.h}`} tabIndex={0} aria-label={`${sheet.no}, ${sheet.title}. Panah memindahkan yang dipilih, Delete menghapus.`}
+        <svg ref={svg} className={`dw ${tool === "select" ? (inside ? "is-pan" : "") : "is-placing"}`} viewBox={`0 0 ${page.w} ${page.h}`} tabIndex={0} aria-label={`${sheet.no}, ${sheet.title}. Panah memindahkan yang dipilih, Delete menghapus.`}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { paper.current = null; setDrag(null); }} onKeyDown={key} onDoubleClick={(e) => { const i = hit(at(e)); if (i?.t === "view") { select(i.id); setInside(i.id); } }}>
-          <rect width={A3.w} height={A3.h} fill="#fff" /><Ents ents={still} />
+          <rect width={page.w} height={page.h} fill="#fff" /><Ents ents={still} />
           {vb && <><clipPath id="gb-pane"><rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} /></clipPath><g clipPath="url(#gb-pane)"><g transform={`translate(${drag!.to.x - drag!.from.x} ${drag!.to.y - drag!.from.y})`}><Ents ents={sliding} /></g></g></>}
           {focus && box && <g>
-            {(focus.t !== "line" && focus.t !== "dim") && <rect className={`gb-sel ${inside === focus.id ? "is-pan" : ""}`} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />}
+            {(focus.t !== "line" && focus.t !== "dim" && focus.t !== "arrow") && <rect className={`gb-sel ${inside === focus.id ? "is-pan" : ""}`} x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} />}
             {focus.t === "line" && <><path className="gb-sel" d={`M${focus.pts.map((p) => `${p.x} ${p.y}`).join("L")}`} />{grip(focus.pts[0], "a")}{grip(focus.pts.at(-1)!, "b")}</>}
+            {focus.t === "arrow" && <><path className="gb-sel" d={`M${focus.a.x} ${focus.a.y}L${focus.b.x} ${focus.b.y}`} />{grip(focus.a, "a")}{grip(focus.b, "b")}</>}
             {focus.t === "dim" && <><path className="gb-sel" d={`M${focus.a.x} ${focus.a.y}L${focus.at.x} ${focus.at.y}L${focus.b.x} ${focus.b.y}`} />{grip(focus.a, "a")}{grip(focus.b, "b")}{grip(focus.at, "at")}</>}
             {(focus.t === "view" || focus.t === "image" || focus.t === "note" || focus.t === "table") && inside !== focus.id && grip({ x: box.x1, y: focus.t === "note" || focus.t === "table" ? box.y0 : box.y1 }, "size")}
           </g>}
-          {drag && !drag.item && (tool === "line" || tool === "dim" ? <line className="gb-sel" x1={drag.from.x} y1={drag.from.y} x2={drag.to.x} y2={drag.to.y} /> : tool === "view" ? <rect className="gb-sel" x={Math.min(drag.from.x, drag.to.x)} y={Math.min(drag.from.y, drag.to.y)} width={Math.abs(drag.to.x - drag.from.x)} height={Math.abs(drag.to.y - drag.from.y)} /> : null)}
+          {drag && !drag.item && (tool === "line" || tool === "dim" || tool === "arrow" ? <line className="gb-sel" x1={drag.from.x} y1={drag.from.y} x2={drag.to.x} y2={drag.to.y} /> : tool === "view" ? <rect className="gb-sel" x={Math.min(drag.from.x, drag.to.x)} y={Math.min(drag.from.y, drag.to.y)} width={Math.abs(drag.to.x - drag.from.x)} height={Math.abs(drag.to.y - drag.from.y)} /> : null)}
         </svg>
       </div>
     </>
@@ -157,9 +165,10 @@ export default function OwnEditor({ data, set, sheet, edits, selected, select, i
 
 /** The side panel: what is selected, or the sheet itself. */
 export function OwnPanel({ data, set, id, edits, selected, select, inside, setInside }: { data: StudioData; set: DrawingSet; id: string; edits: SetEdits; selected: string | null; select: (id: string | null) => void; inside: string | null; setInside: (id: string | null) => void }) {
-  const items = itemsOf(data.layout, id), i = items.find((x) => x.id === selected), own = ownSheetsOf(data.layout).find((s) => s.id === id);
-  if (!own) return null;
-  const save = (p: object) => edits.change([["ownItems", i!.id, { ...i!, ...p }]]);
+  const width = PAPERS[[...set.sheets, ...set.off].find((s) => s.id === id)?.paper ?? "A3"].w;
+  const items = itemsOf(data.layout, id, width), i = items.find((x) => x.id === selected), own = ownSheetsOf(data.layout).find((s) => s.id === id);
+  if (!own && !i) return null;
+  const save = (p: object) => edits.change([["ownItems", i!.id, { ...i!, ...p, pw: width }]]);
   const text = (label: string, value: string, commit: (v: string) => void, area = false, max = 500) => (
     <label className="s2-field">{label}{area
       ? <textarea key={`${selected}${value}`} className="s2-input gb-area" rows={5} maxLength={max * 4} defaultValue={value} onBlur={(e) => e.target.value !== value && commit(e.target.value)} />
@@ -169,6 +178,7 @@ export function OwnPanel({ data, set, id, edits, selected, select, inside, setIn
     <label className="s2-field">{label}<input key={`${selected}${value}`} className="s2-input" type="number" min={min} max={max} step="0.5" defaultValue={value} onBlur={(e) => { const v = Number(e.target.value); if (v >= min && v <= max && v !== value) commit(v); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
   );
   if (!i) {
+    if (!own) return null;
     const rename = (title: string) => { const { title: _, ...rest } = (data.layout as any)?.sheetSet?.[id] ?? {}; edits.change([["ownSheets", id, { ...own, title: title.trim() || "Lembar sendiri" }], ["sheetSet", id, Object.keys(rest).length ? rest : undefined] as Write]); };
     return (
       <Section title="Lembar ini">
@@ -178,7 +188,7 @@ export function OwnPanel({ data, set, id, edits, selected, select, inside, setIn
       </Section>
     );
   }
-  const names = { view: "Tampilan atap", note: "Catatan", table: "Tabel", image: "Gambar", text: "Teks", line: "Garis", dim: "Ukuran" };
+  const names = { view: "Tampilan atap", note: "Catatan", table: "Tabel", image: "Gambar", text: "Teks", line: "Garis", dim: "Ukuran", arrow: "Panah", stamp: "Stempel" };
   const cols = i.t === "table" ? Math.max(...i.rows.map((r) => r.length)) : 0;
   return (
     <Section title={names[i.t]}>
@@ -203,6 +213,11 @@ export function OwnPanel({ data, set, id, edits, selected, select, inside, setIn
         </div>
       </>}
       {i.t === "image" && <><p className="s2-note">{i.name}</p>{size("Lebar, mm", i.w, (w) => save({ w, h: r1((i.h * w) / i.w) }), 10, 390)}<p className="s2-note">Di DXF dan DWG tempat gambar ini berupa kotak bernama. Gambarnya ada di layar dan PDF.</p></>}
+      {i.t === "arrow" && text("Tulisan di pangkal panah", i.text, (v) => save({ text: v }), true)}
+      {i.t === "stamp" && <>
+        <label className="s2-field">Isi stempel<select className="s2-select" value={(STAMPS as readonly string[]).includes(i.text) ? i.text : ""} onChange={(e) => e.target.value && save({ text: e.target.value })}>{!(STAMPS as readonly string[]).includes(i.text) && <option value="">{i.text}</option>}{STAMPS.map((t) => <option key={t}>{t}</option>)}</select></label>
+        {text("Atau tulis sendiri", i.text, (v) => v.trim() && save({ text: v.trim().toUpperCase() }), false, 40)}
+      </>}
       {i.t === "dim" && <p className="s2-note">Di atas tampilan atap angkanya ukuran sebenarnya menurut skala tampilan, di luar itu ukuran di kertas.</p>}
       <button type="button" className="s2-btn is-wide" onClick={() => { edits.change([["ownItems", i.id, undefined]]); select(null); }}><Trash2 size={14} aria-hidden="true" />Hapus</button>
     </Section>

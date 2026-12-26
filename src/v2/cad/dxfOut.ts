@@ -1,6 +1,7 @@
 // DXF in the format of AutoCAD 2000, which AutoCAD and every program beside it opens. What a drafter would have drawn as one
 // thing leaves as one thing: a module is a block, a dimension a dimension, an outline one polyline. The roof stands in the
 // model at true size; the frame, legend and tables stand on the sheet, which looks at the roof through a viewport.
+import { PAPERS, type PaperName } from "./paper";
 import { LAYERS, type Dim, type Ent, type Layer, type Pt, type View } from "./pen";
 
 type Code = string | number;
@@ -12,7 +13,7 @@ const r = (v: number) => Number(v.toFixed(3)) + 0;
 /** Pen widths a CAD file can hold, in hundredths of a millimetre. */
 const WIDTHS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 const width = (mm: number) => WIDTHS.reduce((a, b) => (Math.abs(b - mm * 100) < Math.abs(a - mm * 100) ? b : a));
-const SHEET_W = 420, SHEET_H = 297, STYLE = "TEKNIK";
+const STYLE = "TEKNIK";
 
 const pointsOf = (e: Ent): Pt[] => (e.k === "image" ? [{ x: e.x, y: e.y }, { x: e.x + e.w, y: e.y + e.h }] : e.k === "line" ? e.pts : e.k === "area" ? e.rings.flat() : e.k === "circle" ? [{ x: e.x - e.r, y: e.y - e.r }, { x: e.x + e.r, y: e.y + e.r }] : [e]);
 /** Name of the layer in the file: a person's own one, without the signs CAD does not allow. */
@@ -20,7 +21,8 @@ const own = (e: Ent): string => (e.as ? e.as.name.replace(/[<>/\\":;?*|=,']/g, "
 interface Space { block: string; paper: boolean; at: (p: Pt) => [number, number]; k: number }
 
 /** `lineScale` is how much longer the dashes of a line are than on paper. */
-export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
+export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: PaperName = "A3"): string {
+  const { w: SHEET_W, h: SHEET_H } = PAPERS[sheet];
   // Fixed handles below 100 belong to the tables; everything else is numbered on from there.
   let last = 0xff;
   const id = () => (++last).toString(16).toUpperCase();
@@ -134,7 +136,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale): string {
   const layer = (name: string, aci: number, type: string, pen: number, more: Code[] = []) => row("LAYER", "1", "Layer", name, [62, aci, 6, type, ...more, 370, pen, 390, 13]);
   const space = (name: string, begin: string, end: string, rec: string): Code[] => [0, "BLOCK", 5, begin, 330, rec, 100, "AcDbEntity", ...(rec === PAPER ? [67, 1] : []), 8, "0", 100, "AcDbBlockBegin", 2, name, 70, 0, 10, 0, 20, 0, 30, 0, 3, name, 1, "", 0, "ENDBLK", 5, end, 330, rec, 100, "AcDbEntity", ...(rec === PAPER ? [67, 1] : []), 8, "0", 100, "AcDbBlockEnd"];
   const dictionary = (h: string, owner: string | number, list: Array<[string, string]>): Code[] => [0, "DICTIONARY", 5, h, 330, owner, 100, "AcDbDictionary", 281, 1, ...list.flatMap(([n, v]) => [3, n, 350, v])];
-  const layout = (h: string, name: string, order: number, rec: string, flags: number, more: Code[]): Code[] => [0, "LAYOUT", 5, h, 330, "D", 100, "AcDbPlotSettings", 1, "", 2, "DWG To PDF.pc3", 4, "ISO_full_bleed_A3_(420.00_x_297.00_MM)", 6, "", 40, 0, 41, 0, 42, 0, 43, 0, 44, SHEET_W, 45, SHEET_H, 46, 0, 47, 0, 48, 0, 49, 0, 140, 0, 141, 0, 142, 1, 143, 1, 70, flags, 72, 1, 73, 0, 74, 5, 7, "monochrome.ctb", 75, 16, 147, 1, 148, 0, 149, 0, 100, "AcDbLayout", 1, name, 70, 1, 71, order, 10, 0, 20, 0, 11, SHEET_W, 21, SHEET_H, 12, 0, 22, 0, 32, 0, 14, order ? 0 : r(x0), 24, order ? 0 : r(y0), 34, 0, 15, order ? SHEET_W : r(x1), 25, order ? SHEET_H : r(y1), 35, 0, 146, 0, 13, 0, 23, 0, 33, 0, 16, 1, 26, 0, 36, 0, 17, 0, 27, 1, 37, 0, 76, 1, 330, rec, ...more];
+  const layout = (h: string, name: string, order: number, rec: string, flags: number, more: Code[]): Code[] => [0, "LAYOUT", 5, h, 330, "D", 100, "AcDbPlotSettings", 1, "", 2, "DWG To PDF.pc3", 4, `ISO_full_bleed_${sheet}_(${SHEET_W.toFixed(2)}_x_${SHEET_H.toFixed(2)}_MM)`, 6, "", 40, 0, 41, 0, 42, 0, 43, 0, 44, SHEET_W, 45, SHEET_H, 46, 0, 47, 0, 48, 0, 49, 0, 140, 0, 141, 0, 142, 1, 143, 1, 70, flags, 72, 1, 73, 0, 74, 5, 7, "monochrome.ctb", 75, 16, 147, 1, 148, 0, 149, 0, 100, "AcDbLayout", 1, name, 70, 1, 71, order, 10, 0, 20, 0, 11, SHEET_W, 21, SHEET_H, 12, 0, 22, 0, 32, 0, 14, order ? 0 : r(x0), 24, order ? 0 : r(y0), 34, 0, 15, order ? SHEET_W : r(x1), 25, order ? SHEET_H : r(y1), 35, 0, 146, 0, 13, 0, 23, 0, 33, 0, 16, 1, 26, 0, 36, 0, 17, 0, 27, 1, 37, 0, 76, 1, 330, rec, ...more];
 
   const tables: Code[] = [
     ...table("VPORT", "8", 1, [0, "VPORT", 5, "23", 330, 8, 100, "AcDbSymbolTableRecord", 100, "AcDbViewportTableRecord", 2, "*Active", 70, 0, 10, 0, 20, 0, 11, 1, 21, 1, 12, middle[0], 22, middle[1], 13, 0, 23, 0, 14, 10, 24, 10, 15, 10, 25, 10, 16, 0, 26, 0, 36, 1, 17, 0, 27, 0, 37, 0, 40, tall, 41, 1.4, 42, 50, 43, 0, 44, 0, 50, 0, 51, 0, 71, 0, 72, 1000, 73, 1, 74, 3, 75, 0, 76, 0, 77, 0, 78, 0, 281, 0, 65, 0, 146, 0]),

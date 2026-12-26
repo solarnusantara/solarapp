@@ -121,3 +121,29 @@ describe("kop gambar", () => {
     expect([Math.min(...ring), Math.max(...ring)]).toEqual([0.2, 0.8]);
   });
 });
+
+describe("tulisan di lembar buatan program", () => {
+  const item = (id: string, sheet: string, more: object) => ({ id, sheet, z: 1, ...more });
+  const plain = build(roof()), at = (set: typeof plain, i: string) => set.sheets.find((s) => s.id === i)!;
+  const pane = at(plain, "layout").view.pane!, x = pane.x0 + 30, y = pane.y0 + 30;
+  const items = {
+    a: item("a", "layout", { t: "arrow", a: { x, y }, b: { x: x + 20, y: y + 20 }, text: "Cek talang" }),
+    s: item("s", "layout", { t: "stamp", x, y: y + 40, text: "UNTUK PERSETUJUAN" }),
+    d: item("d", "layout", { t: "dim", mode: "aligned", a: { x, y: y + 60 }, b: { x: x + 50, y: y + 60 }, at: { x: x + 25, y: y + 54 } }),
+    c: item("c", "cover", { t: "text", at: { x: 30, y: 250 }, text: "Catatan di sampul", h: 2.5 }),
+  };
+  const set = build(roof({ ownItems: items }));
+  it("tercetak di lembarnya saja, membuatnya terbit ulang, dan ukurannya ukuran atap", () => {
+    expect(texts(at(set, "layout").ents)).toEqual(expect.arrayContaining(["Cek talang", "UNTUK PERSETUJUAN", String(50 * at(set, "layout").view.scale)]));
+    expect(texts(at(set, "cover").ents)).toContain("Catatan di sampul");
+    expect(sheetSig(at(set, "layout"))).not.toBe(sheetSig(at(plain, "layout")));
+    expect(sheetSig(at(set, "cover"))).not.toBe(sheetSig(at(plain, "cover")));
+    expect(at(set, "mounting").ents).toEqual(at(plain, "mounting").ents);
+    expect(toDxf(at(set, "layout").ents, at(set, "layout").view)).toContain("Cek talang");
+  });
+  it("pindah bersama ukuran kertas", () => {
+    const big = build(roof({ ownItems: items, paper: "A1" }));
+    const t = at(big, "layout").ents.find((e) => e.k === "text" && e.t === "UNTUK PERSETUJUAN")!;
+    expect(t.k === "text" && t.x).toBeGreaterThan(x * 1.9 + 30);
+  });
+});

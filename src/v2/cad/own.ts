@@ -8,6 +8,7 @@ import { num } from "../format";
 import { table } from "./frame";
 import { PAPER_VIEW, Pen, wrapText, type Ent, type Pane, type Pt } from "./pen";
 import { drawPlan } from "./plan";
+import { PAPERS } from "./paper";
 import type { StringPlan } from "./strings";
 import { isPicture } from "./kop";
 import { groupOf, TITLE_MAX, type Group } from "./manage";
@@ -17,14 +18,34 @@ export type Content = keyof typeof CONTENTS;
 export const PHOTO_MAX = 300_000;
 
 export interface OwnSheet { id: string; seq: number; title: string; group: Group }
-type Base = { id: string; sheet: string; z: number };
+/** `pw` is the width of the paper an item was placed on; left out means A3. */
+type Base = { id: string; sheet: string; z: number; pw?: number };
+export const STAMPS = ["SUDAH DIPERIKSA", "UNTUK PERSETUJUAN", "UNTUK KONSTRUKSI", "BELUM UNTUK KONSTRUKSI", "AS-BUILT"] as const;
+/** An arrow from `a`, where its words stand, to what it points at. */
+export type ArrowItem = Base & { t: "arrow"; a: Pt; b: Pt; text: string };
+export type StampItem = Base & { t: "stamp"; x: number; y: number; text: string };
 export type ViewItem = Base & { t: "view"; x: number; y: number; w: number; h: number; show: Content; scale: number; cx: number; cy: number };
 export type NoteItem = Base & { t: "note"; x: number; y: number; w: number; title: string; text: string };
 export type TableItem = Base & { t: "table"; x: number; y: number; w: number; title: string; rows: string[][] };
 export type ImageItem = Base & { t: "image"; x: number; y: number; w: number; h: number; data: string; name: string };
 /** Writing, lines and dimensions are the objects of the free drawing, placed on the paper. */
 export type PaperObj = Base & Extract<Obj, { t: "line" | "text" | "dim" }>;
-export type Item = ViewItem | NoteItem | TableItem | ImageItem | PaperObj;
+export type Item = ViewItem | NoteItem | TableItem | ImageItem | PaperObj | ArrowItem | StampItem;
+
+export const stampSize = (text: string) => ({ w: text.length * 3.2 + 8, h: 9 });
+/** Every paper has the same shape, so what was placed on one stays at the same spot of another. */
+export function onPaper(i: Item, width: number): Item {
+  const k = width / (i.pw ?? PAPERS.A3.w);
+  if (k === 1) return i;
+  const P = <T extends Pt>(p: T): T => ({ ...p, x: p.x * k, y: p.y * k }), pw = width;
+  if (i.t === "line") return { ...i, pw, pts: i.pts.map(P) };
+  if (i.t === "dim") return { ...i, pw, a: P(i.a), b: P(i.b), at: P(i.at) };
+  if (i.t === "arrow") return { ...i, pw, a: P(i.a), b: P(i.b) };
+  if (i.t === "text") return { ...i, pw, at: P(i.at) };
+  if (i.t === "stamp") return { ...P(i), pw };
+  if (i.t === "note" || i.t === "table") return { ...P(i), pw, w: i.w * k };
+  return { ...P(i), pw, w: i.w * k, h: i.h * k };
+}
 
 const finite = (...v: unknown[]) => v.every((n) => typeof n === "number" && Number.isFinite(n));
 export function validItem(v: any): v is Item {
@@ -34,6 +55,8 @@ export function validItem(v: any): v is Item {
     case "note": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.text === "string" && typeof v.title === "string";
     case "table": return finite(v.x, v.y, v.w) && v.w > 0 && typeof v.title === "string" && Array.isArray(v.rows) && v.rows.length > 0 && v.rows.every((r: unknown) => Array.isArray(r) && r.length > 0 && r.every((c) => typeof c === "string"));
     case "image": return finite(v.x, v.y, v.w, v.h) && v.w > 0 && v.h > 0 && isPicture(v.data, PHOTO_MAX) && typeof v.name === "string";
+    case "arrow": return !!v.a && !!v.b && finite(v.a.x, v.a.y, v.b.x, v.b.y) && typeof v.text === "string";
+    case "stamp": return finite(v.x, v.y) && typeof v.text === "string" && v.text.length > 0;
     case "line": case "text": case "dim": return validObj({ layer: "0", ...v });
     default: return false;
   }
@@ -44,7 +67,7 @@ export const ownSheetsOf = (layout: SavedLayout | null | undefined): OwnSheet[] 
   .filter((s) => s && typeof s.id === "string" && finite(s.seq) && typeof s.title === "string")
   .map((s) => ({ id: s.id, seq: s.seq, title: s.title.trim().slice(0, TITLE_MAX) || "Lembar sendiri", group: ["GN", "PV", "EL", "TS", "ST", "DOC"].includes(s.group) ? s.group : "LT" }))
   .sort((a, b) => a.seq - b.seq || a.id.localeCompare(b.id));
-export const itemsOf = (layout: SavedLayout | null | undefined, sheet: string): Item[] => values((layout as any)?.ownItems).filter((v) => validItem(v) && v.sheet === sheet).sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
+export const itemsOf = (layout: SavedLayout | null | undefined, sheet: string, width: number = PAPERS.A3.w): Item[] => values((layout as any)?.ownItems).filter((v) => validItem(v) && v.sheet === sheet).map((v) => onPaper(v, width)).sort((a, b) => a.z - b.z || a.id.localeCompare(b.id));
 export const ownNo = (s: Pick<OwnSheet, "seq">) => `LT-${String(s.seq).padStart(3, "0")}`;
 export const ownGroup = (s: OwnSheet): Group => (s.group === "LT" ? groupOf("LT") : s.group);
 
@@ -120,7 +143,7 @@ export function clip(ents: Ent[], r: Rect): Ent[] {
 // ------------------------------------------------------------------ drawing
 export const viewRect = (v: ViewItem): Rect => ({ x0: v.x, y0: v.y, x1: v.x + v.w, y1: v.y + v.h });
 export const viewPane = (v: ViewItem): Pane => ({ ...viewRect(v), scale: v.scale, px: v.x + v.w / 2, py: v.y + v.h / 2, mx: v.cx, my: v.cy });
-export interface OwnContext { plan: Plan; strings: StringPlan | null; north: number; world: World | undefined }
+export interface OwnContext { plan: Plan; strings: StringPlan | null; north: number; world: World | undefined; /** The window of a sheet the program drew, for dimensions written on it. */ under?: Rect & { scale: number } }
 
 function windowEnts(v: ViewItem, c: OwnContext): Ent[] {
   const p = new Pen(viewPane(v));
@@ -130,7 +153,7 @@ function windowEnts(v: ViewItem, c: OwnContext): Ent[] {
 }
 
 /** The window a paper dimension measures in, so it can tell the size on the roof. */
-export const scaleAt = (views: ViewItem[], a: Pt, b: Pt): number => [...views].reverse().find((v) => inside(a, viewRect(v)) && inside(b, viewRect(v)))?.scale ?? 1;
+export const scaleAt = (views: ViewItem[], a: Pt, b: Pt, under?: OwnContext["under"]): number => [...views].reverse().find((v) => inside(a, viewRect(v)) && inside(b, viewRect(v)))?.scale ?? (under && inside(a, under) && inside(b, under) ? under.scale : 1);
 
 const ROW = 3.4;
 export function noteLines(n: NoteItem): string[] { return n.text.split("\n").flatMap((t) => (t.trim() ? wrapText(t, n.w - 4, 2) : [""])); }
@@ -154,12 +177,21 @@ export function drawOwn(items: Item[], c: OwnContext): { ents: Ent[]; panes: Pan
     } else if (it.t === "table") {
       const n = Math.max(...it.rows.map((r) => r.length)), pad = (r: string[]) => Array.from({ length: n }, (_, i) => r[i] ?? "");
       table(p, it.x, it.y, it.w, { title: it.title, head: pad(it.rows[0]), rows: it.rows.slice(1).map(pad), widths: Array(n).fill(1 / n) }, 4.5);
+    } else if (it.t === "arrow") {
+      const { a, b } = it, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = (b.x - a.x) / l, v = (b.y - a.y) / l, back = (s: number): Pt => ({ x: b.x - u * 3 + -v * s, y: b.y - v * 3 + u * s });
+      p.ents.push({ k: "line", l: "GAMBAR", pts: [a, b] }, { k: "line", l: "GAMBAR", pts: [b, back(1), back(-1)], close: true, fill: "solid" });
+      // The words stand on the far side of the tail from the point.
+      it.text.split("\n").forEach((t, k, all) => p.text(a.x + (b.x >= a.x ? -1 : 1), a.y + 1 + (k - (all.length - 1) / 2) * 4, t, { h: 2.5, a: b.x >= a.x ? "e" : undefined, clear: true }));
+    } else if (it.t === "stamp") {
+      const { w, h } = stampSize(it.text);
+      p.box("CAP", it.x, it.y, w, h, "#fff");
+      p.text(it.x + w / 2, it.y + h / 2 + 1.8, it.text, { h: 3.6, b: true, a: "m", l: "CAP" });
     } else if (it.t === "image") p.ents.push({ k: "image", l: "LOGO", x: it.x, y: it.y, w: it.w, h: it.h, data: it.data, name: it.name });
     else {
       const from = p.ents.length, w: World = { drawObjects: {}, drawLayers: {}, drawBlocks: {}, segments: [], obstacles: [], walkways: [], modules: [], north: 0 };
       emit(p, w, [{ ...it, layer: "0" } as Obj]);
       if (it.t !== "dim") continue;
-      const k = scaleAt(views, it.a, it.b);
+      const k = scaleAt(views, it.a, it.b, c.under);
       if (k !== 1) for (let i = from; i < p.ents.length; i++) { const e = p.ents[i]; if (e.k === "text" && e.dim) p.ents[i] = { ...e, t: String(Math.round(e.dim.mm * k)), dim: { ...e.dim, mm: e.dim.mm * k } }; }
     }
   }
