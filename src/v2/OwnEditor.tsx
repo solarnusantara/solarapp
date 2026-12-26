@@ -166,6 +166,7 @@ export default function OwnEditor({ colour, data, set, sheet: shown, edits, sele
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/svg+xml" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void picture(f); }} />
       </div>
       <p className="s2-note" role="status">{wrong ?? (inside ? "Tarik di dalam tampilan untuk menggeser atap. Esc untuk selesai." : tool === "select" ? "Klik untuk memilih, tarik untuk memindah. Klik dua kali tampilan atap untuk menggeser isinya." : ask ? (ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris, misalnya 3x4, lalu Enter") : pointing ? `${promptOf(tool as PointTool, pts.length)}. Esc batal.` : tool === "view" ? "Tarik kotak, atau klik sekali." : "Klik tempatnya di kertas.")}</p>
+      {shown.unfitted && <p className="s2-note">Bingkai klien tidak tampil saat menulis. Isi lembar dipasang ke dalamnya otomatis.</p>}
       {ask && <form className="gb-ask" onSubmit={(e) => { e.preventDefault(); typedIn(); }}>
         <input className="s2-input" autoFocus maxLength={500} aria-label={ask.tool === "text" ? "Tulis catatan" : ask.tool === "arrow" ? "Tulis keterangan" : "Kolom x baris"} placeholder={ask.tool === "table" ? "3x3" : ""} value={ask.typed} onChange={(e) => setAsk({ ...ask, typed: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") { stop(); setTool("select"); } }} />
         <button type="submit" className="s2-btn">Pakai</button>
