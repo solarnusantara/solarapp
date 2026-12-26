@@ -211,7 +211,7 @@ export function StringScreen({ data, go }: Props) {
           <p className="s2-note">{s.manualStrings ? "String disusun sendiri untuk proyek ini." : "String dibagi rata ke semua MPPT."} {!draft && <EditStrings data={data} start={setDraft} />}</p>
         </Section>
         <JoinPanel data={data} row={row} rows={rows} />
-        <EngineReport id={s.manualStrings ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
+        <EngineReport id={s.manualStrings || s.optimiser ? null : data.engineDesignId} render={(id) => <StringingPanel designId={id} />} />
       </Screen>
     </div>
   );
@@ -284,7 +284,7 @@ export function CableScreen({ data, go }: Props) {
         ]} />
         {!s.placed && <div className="s2-next"><CircleAlert size={16} aria-hidden="true" /><span>Panjang AC memakai posisi inverter dan panel AC yang ditempatkan otomatis. Geser di Layout kalau di lapangan berbeda.</span><button type="button" className="s2-btn" onClick={() => go("layout")}>Buka Layout</button></div>}
       </Section>
-      <EngineReport id={data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
+      <EngineReport id={s.optimiser ? null : data.engineDesignId} render={(id) => <WireSchedulePanel designId={id} />} />
     </Screen>
   );
 }

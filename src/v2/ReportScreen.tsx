@@ -191,14 +191,15 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   const inverterTable = (list: InverterRow[]) => <T head={["Unit", "Modul", "String", "kWp", "DC/AC", "Drop DC, %", "Pemeriksaan"]} right={[1, 2, 3, 4, 5]} rows={list.map(inverterCells)} />;
   pages.push({ key: "electrical", title: "Listrik", body: <>
     <h1>Listrik</h1><p className="sub">{s.inverterSummaryLabel}{d.inverterChosen ? "" : ", saran otomatis yang belum disetujui"}</p>
-    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]} /></div>
+    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ...((s.optimiser ? [["Tegangan string", "Diatur optimiser, cek di alat pembuatnya"]] : [["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]) as Array<[string, string]>)]} /></div>
       <div><h2>Inverter</h2><Pairs rows={[["Tipe", s.inverter.model], ["Daya AC", `${num(s.inverter.ratedPowerKw)} kW`], ["Batas tegangan DC", `${num(s.inverter.maxDcVoltageV)} V`], ["Rentang MPPT", `${num(s.inverter.mpptVoltageRangeV[0])} sampai ${num(s.inverter.mpptVoltageRangeV[1])} V`], ["MPPT, input DC", `${num(s.inverter.mpptCount)}, ${num(s.inverter.totalDcInputs)}`], ["Kabel DC, kabel AC", `${num(s.stringCable.sizeMm2)} mm², ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`]]} /></div></div>
     <h2>Pemeriksaan</h2><T head={["Hal", "Hasil", "Keterangan"]} rows={s.validations.map((v) => [v.label, v.status === "pass" ? "Lolos" : v.status === "fail" ? <span className="bad">Tidak lolos</span> : "Perlu dicek", v.detail])} />
     <h2>Per inverter</h2>{inverterTable(inv[0])}
   </> });
   inv.slice(1).forEach((l, i) => pages.push({ key: "electrical", title: "Listrik", body: <><h1>Per inverter, lanjutan {i + 1}</h1><div style={{ height: "5mm" }} />{inverterTable(l)}</> }));
   const limits = { modules: s.chosenModulesPerString, vocColdV: s.stringVocColdV, vmpHotV: s.stringVmpHotV, maxDcV: s.inverter.maxDcVoltageV, mpptMinV: s.inverter.mpptVoltageRangeV[0], mpptMaxV: s.inverter.mpptVoltageRangeV[1] };
-  if (limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
+  // Module sums say nothing behind optimisers.
+  if (!s.optimiser && limits.modules > 0 && limits.vocColdV > 0) { const w = stringChecks(limits); pages.push({ key: "voltage", title: "Tegangan string", body: <>
     <h1>Tegangan string</h1><p className="sub">{num(limits.modules)} modul per string pada {s.inverter.model}</p><div style={{ height: "8mm" }} />
     <VoltageWindow {...limits} vmpNomV={s.stringVmpNomV} />
     <h2>Panjang string lain</h2>
