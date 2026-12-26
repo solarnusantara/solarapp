@@ -4,6 +4,8 @@ import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { peSizeMm2, protection, serviceCable, serviceText, type InverterRow } from "./electrical";
 import { approvalText } from "./siteData";
+import { EARTH_MAX_OHM, groundingInputs, rodOhm } from "./earth";
+export { EARTH_MAX_OHM, groundingInputs, rodOhm, type GroundingInputs } from "./earth";
 import { num } from "./format";
 import { letter } from "./drawings";
 import { onRoof } from "../pv/slope";
@@ -14,16 +16,6 @@ import { surveyOf } from "./survey";
 export interface SheetTable { title: string; head: string[]; widths: number[]; rows: string[][]; notes: string[] }
 const G = 9.80665;
 const AREA_W = 290;
-
-/** Grounding data a person has to measure or decide. */
-export interface GroundingInputs { soilOhmM: number | null; rodM: number | null; rodMm: number | null }
-export const groundingInputs = (l: SavedLayout | null): GroundingInputs => ({ soilOhmM: null, rodM: null, rodMm: null, ...((l?.settings as any)?.grounding ?? {}) });
-export const EARTH_MAX_OHM = 5;
-/** Resistance to earth of one vertical rod in even soil (Dwight; IEEE 142 table 4-5). */
-export function rodOhm(g: GroundingInputs): number | null {
-  if (!g.soilOhmM || !g.rodM || !g.rodMm) return null;
-  return (g.soilOhmM / (2 * Math.PI * g.rodM)) * (Math.log((8 * g.rodM) / (g.rodMm / 1000)) - 1);
-}
 
 /** Weight of one module, or null when it is unknown or more than one type is drawn. */
 export function moduleKg(layout: SavedLayout | null, d: StudioDesign): { kg: number | null; oneType: boolean } {
