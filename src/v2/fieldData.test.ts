@@ -12,7 +12,7 @@ const seg = (): FieldSegment => {
 };
 const doc = (siteData: SiteData = {}, more: any = {}): any => ({ settings: { system: "Rooftop", areaWidth: 90000, areaHeight: 60000, siteData, ...more }, segments: [seg()] });
 const full: SiteData = {
-  gridSkMva: 250, gridXr: 7, trafoPkKw: 6.5, trafoTapPct: 0, trafoCableRuns: 4, sourcePct: 101, sourceMinPct: 98, invPf: 1, acdbBusA: 630,
+  skMaxMva: 250, skOne: "Ya, dipakai sebagai maksimum dan minimum", gridXr: 7, trafoPkKw: 6.5, trafoTapPct: 0, trafoCableRuns: 4, sourcePct: 101, sourceMinPct: 98, invPf: 1, acdbBusA: 630,
   trafoKva: 630, trafoUkPct: 4, lvmdpMainA: 800, lvmdpBusA: 1600, lvmdpM: 40, meter: "Lewat trafo arus (CT)", earthing: "TN-C-S", dcIsolator: "Bawaan inverter", dcSpd: "Bawaan inverter, tipe II", uvV: 195.5, ovV: 253, ufHz: 47.5, ofHz: 51.5,
   dropRoute: "Sisi timur, lewat shaft", trayWmm: 200, trayHmm: 100, electrode: "Taman timur", peRoute: "Satu tray dengan kabel DC", purlinDir: "Melintang lereng", purlinPitchMm: 1200, purlinFirstMm: 150,
   approvedBy: "A. Contoh", approvedNo: "123", approvedAt: "2026-12-01", approvedDoc: "S-1", docInverter: "sertifikat.pdf", docShort: "a", docFlow: "b", docHarmonics: "c", docStability: "d", docForecast: "e",

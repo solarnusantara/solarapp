@@ -73,7 +73,7 @@ function drawNet(p: Pen, view: Diagram, from: number) {
 function inputs(d: StudioDesign, many: boolean): string[][] {
   // Only what this arrangement of transformers reads.
   const ctx = { ground: false, many, cls: 3 as const };
-  const site = d.site, keys: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "iscKaAt", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "meter"];
+  const site = d.site, keys: SiteKey[] = ["trafoKva", "trafoUkPct", "iscMaxKa", "iscMinKa", "iscOne", "iscKaAt", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "meter"];
   return [...GROUPS, ...STUDY_GROUPS].flatMap((g) => g.fields.filter((f) => (STUDY_GROUPS.includes(g) || keys.includes(f.key)) && (!f.when || f.when(ctx)) && filled(site, f.key))
     .map((f) => [f.label, `${f.kind === "number" ? num(site[f.key] as number, f.digits ?? 0) : String(site[f.key])}${f.unit ? ` ${f.unit}` : ""}`, f.key === "harmSpectrum" ? site.harmSource ?? "Sumber belum diisi" : g.from]))
     .filter((r, i, all) => all.findIndex((x) => x[0] === r[0]) === i);
@@ -112,7 +112,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
   drawing(scHead, { fault: true }, attached("docShort"), (p, y) => notes(p, y, "Cara hitung", [
     "IEC 60909: I\"k3 = c·Un / (√3·|Zk|), c = 1,05 (sumber 20 kV 1,10); satu fase minimum dengan c = 0,95 dan penghantar pada suhu akhir gangguan.",
     "Inverter sebagai sumber arus sebesar arus gangguan datasheetnya, ditambahkan di tiap titik tegangan rendah.",
-    "Trafo: uk dari data isian, dengan koreksi K_T atas reaktansi per unit. Puncak: ip = κ·√2·I\"k.", ...open(scGaps), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."]), ...s.notCovered.filter((x) => !/spektrum|Beban trafo/.test(x))]));
+    "Trafo: uk dari data isian, dengan koreksi K_T atas reaktansi per unit. Puncak: ip = κ·√2·I\"k.", ...open(scGaps), ...s.assumed.filter((a) => a.startsWith("PLN hanya memberi")), ...(s.scComplete ? [] : ["Tanda ≥: belum termasuk kontribusi inverter."]), ...s.notCovered.filter((x) => !/spektrum|Beban trafo/.test(x))]));
   const ka = (v: number | null | undefined, d = 2, ...limits: Array<number | undefined>) => (v == null ? "-" : beside(v, d, ...limits));
   out.push(...paged({ ...scHead, id: "grid-short-t", no: "EL-008-T", title: "Hubung singkat per titik", missing: [] }, {
     title: "Arus hubung singkat per titik (kA)", widths: [0.19, 0.08, 0.09, 0.08, 0.08, 0.08, 0.07, 0.07, 0.07, 0.19], head: ["Titik", "|Zk| (mΩ)", "I\"k3", "Inverter", "I\"k1 min", "Puncak ip", "Icu", "Icw", "Ipk", "Hasil"],

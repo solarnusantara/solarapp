@@ -31,7 +31,7 @@ const span = (list: Array<[number | undefined, string]>): Span | undefined => {
 /** One way the network upstream can be: a grid strength with the transformer calculation, or PLN's current itself. */
 export interface Corner { sk: number | null; lvKa: number | null; /** With PLN's current: the ratio there, and whether it was read at the transformer's terminals. */ xr?: number; terminals?: boolean; from: string; readonly [sealed]: true }
 /** What the calculation may read directly. Everything with a second source is left out and arrives as a range. */
-export type NetSite = Omit<SiteData, "gridSkMva" | "iscKa" | "iscKaAt" | "iscKind" | "iscPoint" | "lvXr" | "loadPeakKw" | "loadDayMinKw" | "loadNormalKw">;
+export type NetSite = Omit<SiteData, "gridSkMva" | "skMaxMva" | "skMinMva" | "skOne" | "iscKa" | "iscMaxKa" | "iscMinKa" | "iscOne" | "iscKaAt" | "iscKind" | "iscPoint" | "lvXr" | "loadPeakKw" | "loadDayMinKw" | "loadNormalKw">;
 export interface Loads { peakKw?: Span; dayMinKw?: Span; dayKw?: Span }
 export interface Resolved {
   site: SiteData; supply: Supply; corners: Corner[]; grid?: Span; lvKa?: number; loads: Loads;
@@ -42,7 +42,7 @@ export interface Resolved {
   /** What had to be assumed about PLN's figure. */ notes: string[];
 }
 
-const CHECKED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "lvmdpBusA", "lvmdpM", "exportKw", ...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key))];
+const CHECKED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscMaxKa", "iscMinKa", "lvmdpBusA", "lvmdpM", "exportKw", ...STUDY_GROUPS.flatMap((g) => g.fields.map((f) => f.key))];
 /** A stored number outside what its field accepts is taken out and said, never computed with. */
 function clean(raw: SiteData): { site: SiteData; bad: Gap[] } {
   const site: Record<string, unknown> = { ...raw }, bad: Gap[] = [];
@@ -113,17 +113,18 @@ export function resolve(raw: SiteData, load?: LoadChoice | null): Resolved {
   const { site, bad } = clean(raw), { loads, gaps: loadGaps } = loadsFrom(site, load), { spectrum, gaps: spectrumGaps } = spectrumOf(site);
   const supply = readSupply(site);
   if (supply.unsidedKa) bad.push({ text: "Level tegangan arus hubung singkat dari PLN", key: "iscKaAt" });
-  const grid = span(supply.mv.map((c) => [c.value, c.from])), lvKa = supply.lv?.value;
+  const grid = span(supply.mv.map((c) => [c.value, c.from])), lvs = [...new Set(supply.lv.map((c) => c.value))], lvKa = lvs.length ? Math.max(...lvs) : undefined;
   const corner = (c: Omit<Corner, typeof sealed>) => c as Corner, plain = (sk: number | null, from: string) => corner({ sk, lvKa: null, from });
   const computed = !grid ? [plain(null, "hitungan trafo tanpa data jaringan")]
     : [plain(grid.low, `hitungan trafo dengan ${grid.lowFrom} ${num(grid.low, 0)} MVA`), ...(grid.high > grid.low ? [plain(grid.high, `hitungan trafo dengan ${grid.highFrom} ${num(grid.high, 0)} MVA`)] : [])];
   // PLN's current with every ratio and every place it may have been read.
   const xrs = site.lvXr ? [site.lvXr] : [LV_XR_LOW, LV_XR_HIGH], places = site.iscPoint ? [site.iscPoint === AT_TERMINALS] : [false, true];
-  const said = lvKa ? places.flatMap((terminals) => xrs.map((xr) => corner({ sk: grid?.low ?? null, lvKa, xr, terminals, from: `arus PLN ${num(lvKa, 1)} kA ${terminals ? "di terminal trafo" : "di LVMDP"}, X/R ${num(xr, 1)}` }))) : [];
+  const said = lvs.flatMap((ka) => places.flatMap((terminals) => xrs.map((xr) => corner({ sk: grid?.low ?? null, lvKa: ka, xr, terminals, from: `arus PLN ${num(ka, 1)} kA ${terminals ? "di terminal trafo" : "di LVMDP"}, X/R ${num(xr, 1)}` }))));
   const notes = !lvKa ? [] : [
     ...(site.lvXr ? [] : [`Rasio X/R di titik tegangan rendah belum diisi: dihitung dengan ${LV_XR_LOW} dan ${LV_XR_HIGH} (anggapan, bukan dari standar).`]),
     ...(site.iscPoint ? [] : ["Tempat ukur arus PLN belum diisi: dihitung sebagai arus di terminal trafo dan di LVMDP."]),
   ];
+  notes.push(...supply.single);
   // Without a transformer of its own the connection is only what PLN said about it.
   return { site, supply, point: site.iscPoint, xrOpen: !!lvKa && !site.lvXr, bad, loads, loadGaps, spectrum, spectrumGaps, notes, grid, lvKa, corners: site.trafoUkPct || !said.length ? [...computed, ...said] : said };
 }
@@ -134,20 +135,23 @@ export function impedanceNeeds(net: Network, r: Resolved): Gap[] {
   // A supply without a transformer of its own is described by the utility's current alone.
   // Read at the transformer's terminals, the cable from there to the panel is part of the connection.
   if (!net.many && !net.nodes.some((n) => n.feed?.kind === "trafo")) return !r.lvKa ? need(site, "gridXr") : r.corners.some((c) => c.terminals) ? need(site, "trafoCableMm2", "trafoCableM", "trafoCableRuns") : [];
-  const strength: Gap[] = r.grid ? [] : [{ text: "Daya hubung singkat jaringan, atau arus hubung singkat PLN di 20 kV", key: "gridSkMva" }];
+  const strength: Gap[] = r.grid ? [] : [{ text: "Daya hubung singkat jaringan, atau arus hubung singkat PLN di 20 kV", key: "skMaxMva" }];
   return [...strength, ...need(site, "gridXr", ...(net.many ? ["trafoKva" as const] : []), "trafoUkPct", "trafoPkKw", "trafoTapPct", "trafoCableMm2", "trafoCableRuns", net.many ? "trafoLvM" : "trafoCableM")];
 }
 
 /** Two statements about the network itself that cannot both be true. */
 function networkClashes(nets: Network[], r: Resolved): Gap[] {
   const out: Gap[] = [], g = r.grid;
-  const [a, b] = r.supply.mv;
-  // A figure PLN called the maximum may rightly lie above the other one, and a minimum below it.
-  if (g && a && b && apart(g.low, g.high) && !(b.max && b.value > a.value) && !(b.min && b.value < a.value)) out.push(clash("gridSkMva", `${g.lowFrom} ${num(g.low, 0)} MVA dan ${g.highFrom} ${num(g.high, 0)} MVA, selisih lebih dari ${AGREE_PCT} %`));
+  // Two figures for one bound that disagree, or a minimum above a maximum. A minimum may rightly lie below.
+  for (const [list, unit] of [[r.supply.mv, "MVA"], [r.supply.lv, "kA"]] as const) {
+    const found = list.flatMap((a, i) => list.slice(i + 1).map((b) => [a, b] as const)).find(([a, b]) => !a.unsaid && !b.unsaid && (((a.max && b.max) || (a.min && b.min)) ? apart(a.value, b.value)
+      : (a.min && a.value > b.value * (1 + AGREE_PCT / 100)) || (b.min && b.value > a.value * (1 + AGREE_PCT / 100))));
+    if (found) out.push(clash(found[0].key, `${found[0].from} ${num(found[0].value, 1)} ${unit} dan ${found[1].from} ${num(found[1].value, 1)} ${unit} tidak mungkin keduanya`));
+  }
   // PLN's current on the low voltage side against what transformer and grid give at the main panel.
   const calc = nets.filter((n) => !n.corner.lvKa && n.site.trafoUkPct), at_ = r.point;
-  if (r.lvKa && calc.length) {
-    const ka = r.lvKa, many = calc[0].many;
+  if (calc.length) for (const figure of r.supply.lv) {
+    const ka = figure.value, many = calc[0].many;
     // With the place not said, the figure is held against each of the two, since each is an answer somebody could give.
     const places = many || at_ === AT_TERMINALS ? ["trafo"] : at_ === AT_LVMDP ? ["main"] : ["trafo", "main"];
     const wrong = places.flatMap((kind) => {
@@ -158,11 +162,11 @@ function networkClashes(nets: Network[], r: Resolved): Gap[] {
       const least = Math.min(...at), most = Math.max(...at);
       // Without the grid strength the transformer figure is only the upper end.
       // A minimum may rightly lie below what transformer and grid can give.
-      return at.length && (ka > most * (1 + AGREE_PCT / 100) || (g && !r.supply.lv?.min && ka < least * (1 - AGREE_PCT / 100)))
+      return at.length && (ka > most * (1 + AGREE_PCT / 100) || (g && !(figure.min && !figure.max) && ka < least * (1 - AGREE_PCT / 100)))
         ? [`${num(least, 1)}${most - least > 0.05 ? ` sampai ${num(most, 1)}` : ""} kA ${kind === "trafo" ? "di terminal trafo" : "di LVMDP"}`] : [];
     });
     const said = `arus PLN ${num(ka, 1)} kA di tegangan rendah, sedangkan trafo dan jaringan memberi ${wrong.join(" dan ")}`;
-    if (wrong.length === places.length) out.push(clash("iscKa", said));
+    if (wrong.length === places.length) out.push(clash(figure.key, said));
     else if (wrong.length) out.push({ text: `Tempat ukur arus PLN: ${said}`, key: "iscPoint" });
   }
   return out;

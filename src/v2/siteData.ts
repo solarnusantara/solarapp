@@ -10,7 +10,8 @@ import { LPS_GROUP, type LightningSite } from "./lightning";
 import { MLPE_GROUPS, type MlpeSite } from "./mlpeSite";
 
 export interface SiteData extends MountSite, LightningSite, MlpeSite {
-  trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
+  trafoKva?: number; trafoUkPct?: number; iscMaxKa?: number; iscMinKa?: number; iscOne?: string; skMaxMva?: number; skMinMva?: number; skOne?: string;
+  /** Stored before the figures were told apart: PLN's current, what it was called, and the short circuit power. */ iscKa?: number; iscKind?: string; gridSkMva?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
   dropRoute?: string; trayWmm?: number; trayHmm?: number; electrode?: string; peRoute?: string;
@@ -19,17 +20,17 @@ export interface SiteData extends MountSite, LightningSite, MlpeSite {
   approvedBy?: string; approvedNo?: string; approvedAt?: string; approvedDoc?: string;
   docInverter?: string; docShort?: string; docFlow?: string; docHarmonics?: string; docStability?: string; docForecast?: string;
   // What the grid study needs beside the above.
-  iscKaAt?: string; trafoPkKw?: number; trafoTapPct?: number; sourcePct?: number; sourceMinPct?: number; capSteps?: number; lvmdpIpkKa?: number; acdbIpkKa?: number; gridSkMva?: number; gridXr?: number; trafoCableM?: number; trafoCableMm2?: string; trafoCableRuns?: number; trafoLvM?: number;
+  iscKaAt?: string; trafoPkKw?: number; trafoTapPct?: number; sourcePct?: number; sourceMinPct?: number; capSteps?: number; lvmdpIpkKa?: number; acdbIpkKa?: number; gridXr?: number; trafoCableM?: number; trafoCableMm2?: string; trafoCableRuns?: number; trafoLvM?: number;
   loadPeakKw?: number; loadDayMinKw?: number; loadNormalKw?: number; loadPf?: number;
   lvmdpIcuKa?: number; lvmdpIcwKa?: number; acdbBusA?: number; acdbIcuKa?: number; acdbIcwKa?: number;
-  invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; harmUnit?: string; lvXr?: number; iscPoint?: string; iscKind?: string; capKvar?: number; rideThrough?: string;
+  invFaultA?: number; invPf?: number; invPfMode?: string; harmSpectrum?: string; harmSource?: string; invThdPct?: number; harmUnit?: string; lvXr?: number; iscPoint?: string; capKvar?: number; rideThrough?: string;
   /** An engineer's sign-off; it holds only while the study still computes to `key`. */
   engSign?: { name: string; no: string; at: string; key: string };
   /** The study key each attached study was recorded for; it lapses when the design moves on. */ docFor?: Partial<Record<"docShort" | "docFlow" | "docHarmonics" | "docStability", string>>;
 }
 export type SiteKey = keyof SiteData;
 export const siteOf = (layout: SavedLayout | null): SiteData => {
-  const site = ((layout?.settings as any)?.siteData ?? {}) as SiteData, mm = purlinPitch(layout).mm ?? undefined;
+  const site = migrateSite((layout?.settings as any)?.siteData ?? {}), mm = purlinPitch(layout).mm ?? undefined;
   return mm === site.purlinPitchMm ? site : { ...site, purlinPitchMm: mm };
 };
 
@@ -38,7 +39,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId; /** Two thing
 
 /** Where the utility's fault current was read. */
 export const ISC_MV = "Di 20 kV", ISC_LV = "Di tegangan rendah";
-export const AT_TERMINALS = "Terminal trafo", AT_LVMDP = "LVMDP", ISC_MAX = "Maksimum", ISC_MIN = "Minimum", PERCENT = "Ya, memang persen";
+export const AT_TERMINALS = "Terminal trafo", AT_LVMDP = "LVMDP", ISC_MAX = "Maksimum", ISC_MIN = "Minimum", PERCENT = "Ya, memang persen", ONE = "Ya, dipakai sebagai maksimum dan minimum";
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
@@ -48,6 +49,11 @@ const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, a
 /** Choices of the transformer cable, the same list the calculation picks from. */
 const AC_CABLE_NAMES = IEC_AC_CABLES.map((x) => x.label);
 const study = (from = 2) => asked(from), studyOne = (c: SiteContext) => asked(2)(c) && !c.many, studyMany = (c: SiteContext) => asked(2)(c) && c.many;
+/** A current once stored with what PLN called it moves to that field. One nobody called stays, and is asked about. */
+export function migrateSite(site: SiteData): SiteData {
+  const { iscKa, iscKind, ...rest } = site, key = iscKind === ISC_MAX ? "iscMaxKa" : iscKind === ISC_MIN ? "iscMinKa" : null;
+  return iscKa === undefined || !key ? site : { ...rest, [key]: rest[key] ?? iscKa };
+}
 /** A statement about a value lapses with the value: the unit of a small spectrum is confirmed for one spectrum. */
 export function lapse(was: Partial<SiteData> | undefined, next: Record<string, unknown>): Record<string, unknown> {
   if (next.harmSpectrum !== was?.harmSpectrum || next.invThdPct !== was?.invThdPct) delete next.harmUnit;
@@ -56,10 +62,11 @@ export function lapse(was: Partial<SiteData> | undefined, next: Record<string, u
 /** What the grid study of the Listrik step needs; typed there or on the field data page, once. */
 export const STUDY_GROUPS: Group[] = [
   { id: "net", title: "Jaringan untuk kajian PLN", from: "PLN, pelat nama trafo dan survey", fields: [
-    { key: "gridSkMva", label: "Daya hubung singkat di titik 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Dipakai sebagai maksimum dan minimum. Perlu juga kalau arus PLN disebut hanya salah satunya." },
+    { key: "skMaxMva", label: "Daya hubung singkat maksimum di 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Untuk menilai pemutus." },
+    { key: "skMinMva", label: "Daya hubung singkat minimum di 20 kV", kind: "number", unit: "MVA", digits: 1, min: 1, max: 10000, when: study(), hint: "Dari PLN. Untuk menilai tegangan dan harmonisa." },
+    { key: "skOne", label: "PLN hanya memberi satu angka daya", kind: "choice", options: [ONE], when: study(), hint: "Hanya kalau surat PLN memang cuma memuat satu angka. Ditulis di lembar." },
     { key: "gridXr", label: "Rasio X/R jaringan", kind: "number", digits: 1, min: 0.1, max: 100, when: study(), hint: "Dari PLN, kalau ada." },
     { key: "iscPoint", label: "Arus PLN di tegangan rendah diukur di", kind: "choice", options: [AT_TERMINALS, AT_LVMDP], when: studyOne, hint: "Belum tahu: keduanya dihitung." },
-    { key: "iscKind", label: "Arus PLN itu nilai", kind: "choice", options: [ISC_MAX, ISC_MIN], when: study(), hint: "Tanya PLN. Maksimum untuk pemutus, minimum untuk tegangan dan harmonisa." },
     { key: "lvXr", label: "Rasio X/R di titik tegangan rendah", kind: "number", digits: 1, min: 0.1, max: 100, when: studyOne, hint: "Hanya dipakai bersama arus PLN di tegangan rendah. Kosong: dihitung dengan 1 dan 10." },
     { key: "sourcePct", label: "Tegangan sumber tertinggi", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
     { key: "sourceMinPct", label: "Tegangan sumber terendah", kind: "number", unit: "%", digits: 1, min: 80, max: 115, when: study(), hint: "Persen dari nominal, hasil ukur atau dari PLN." },
@@ -97,7 +104,9 @@ export const GROUPS: Group[] = [
   { id: "grid", title: "Trafo dan titik sambung", from: "PLN atau pelat nama trafo", fields: [
     { key: "trafoKva", label: "Daya trafo", kind: "number", unit: "kVA", min: 1, max: 100000 },
     { key: "trafoUkPct", label: "Impedansi trafo (uk)", kind: "number", unit: "%", digits: 2, min: 1, max: 20, hint: "Tertulis di pelat nama sebagai uk, Ucc atau impedance." },
-    { key: "iscKa", label: "Arus hubung singkat dari PLN", kind: "number", unit: "kA", digits: 1, min: 0.1, max: 300, hint: "Boleh kosong. Kalau kosong, dihitung dari daya dan impedansi trafo." },
+    { key: "iscMaxKa", label: "Arus hubung singkat maksimum dari PLN", kind: "number", unit: "kA", digits: 1, min: 0.1, max: 300, hint: "Boleh kosong. Kalau kosong, dihitung dari daya dan impedansi trafo." },
+    { key: "iscMinKa", label: "Arus hubung singkat minimum dari PLN", kind: "number", unit: "kA", digits: 1, min: 0.1, max: 300, hint: "Boleh kosong." },
+    { key: "iscOne", label: "PLN hanya memberi satu angka arus", kind: "choice", options: [ONE], hint: "Hanya kalau surat PLN memang cuma memuat satu angka. Ditulis di lembar." },
     { key: "iscKaAt", label: "Level tegangan arus itu", kind: "choice", options: [ISC_MV, ISC_LV], hint: "Wajib kalau arusnya diisi: lihat surat PLN." },
     { key: "mvPoint", label: "Titik sambung 20 kV dan nomor surat PLN", kind: "text", when: (c) => c.many },
     { key: "trafoPlace", label: "Letak trafo yang disetujui", kind: "text", when: (c) => c.many }] },
@@ -159,7 +168,8 @@ export interface ShortCircuit { ka: number; from: "PLN" | "trafo" }
 /** At the terminals of the transformer. Grid and cables before the panel are left out, so the real current is lower. */
 export function shortCircuit(s: SiteData, volts: number): ShortCircuit | null {
   // Only a current PLN read on this side counts here; one read at 20 kV says nothing about these terminals.
-  if (s.iscKa && s.iscKaAt === ISC_LV) return { ka: s.iscKa, from: "PLN" };
+  const said = s.iscMaxKa ?? s.iscKa ?? s.iscMinKa;
+  if (said && s.iscKaAt === ISC_LV) return { ka: said, from: "PLN" };
   if (!s.trafoKva || !s.trafoUkPct) return null;
   // K_T of IEC 60909-0 6.3.3 with all of uk as reactance, so that the figure stays on the safe side.
   const uk = s.trafoUkPct / 100, kt = (0.95 * C_MAX) / (1 + 0.6 * uk);

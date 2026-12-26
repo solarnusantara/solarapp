@@ -98,7 +98,7 @@ describe("harmonics", () => {
 });
 
 const flat = (n: number) => ({ settings: { areaWidth: 120000, areaHeight: 90000 }, segments: [{ id: "a", name: "a", tilt: 10, azimuth: 0, moduleWatts: 580, moduleWidth: 1134, moduleHeight: 2278, visible: true, panels: Array.from({ length: n }, (_, i) => ({ id: i + 1, x: (i % 40) * 1154, y: Math.floor(i / 40) * 2300, w: 1134, h: 2278 })) }] });
-const full = { capKvar: 0, sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, gridSkMva: 250, lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", invThdPct: 2.2, harmSource: "Laporan uji", exportKw: 0 };
+const full = { iscOne: "Ya, dipakai sebagai maksimum dan minimum", capKvar: 0, sourcePct: 101, sourceMinPct: 98, gridXr: 7, trafoTapPct: 0, invPf: 1, acdbIcwKa: 36, lvmdpIcwKa: 36, acdbIpkKa: 75, lvmdpIpkKa: 75, trafoCableM: 15, trafoCableMm2: "NYY 240 mm² (Cu)", trafoCableRuns: 4, trafoKva: 630, trafoUkPct: 4, trafoPkKw: 6.5, skMaxMva: 250, skOne: "Ya, dipakai sebagai maksimum dan minimum", lvmdpM: 40, lvmdpBusA: 1250, acdbBusA: 630, lvmdpIcuKa: 36, acdbIcuKa: 36, loadPeakKw: 300, loadNormalKw: 180, loadDayMinKw: 30, loadPf: 0.85, earthing: "TN-C-S", invFaultA: 180, harmSpectrum: "3=0,4;5=1,5;7=1,1;11=0,8;13=0,6;2-50=0", invThdPct: 2.2, harmSource: "Laporan uji", exportKw: 0 };
 const of = (layout: any, site = {}) => { const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...full, ...site } } }, null); return study({ design: d })!; };
 
 describe("the study of a design", () => {
@@ -139,7 +139,7 @@ describe("the study of a design", () => {
     expect(none.harmMissing.map((m) => m.key)).toContain("harmSpectrum");
   });
   it("takes a supply without its own transformer from the utility's fault current", () => {
-    const lv = of(flat(360), { trafoKva: undefined, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10, iscKaAt: "Di tegangan rendah" });
+    const lv = of(flat(360), { trafoKva: undefined, trafoUkPct: undefined, skMaxMva: undefined, iscMaxKa: 10, iscKaAt: "Di tegangan rendah" });
     expect(lv.sc!.get("main")!.ik3!).toBeCloseTo(10 + lv.sc!.get("main")!.inverters, 3);
     expect(lv.cases[0].flow!.converged).toBe(true);
   });
@@ -183,7 +183,7 @@ describe("results that cannot lie", () => {
   });
   // Every input a result rests on: without it, not one result of that kind is left a pass.
   const rests: Record<string, Array<"flow" | "fault" | "harm">> = {
-    gridSkMva: ["flow", "fault", "harm"], gridXr: ["flow", "fault", "harm"], trafoKva: ["flow", "fault", "harm"], trafoUkPct: ["flow", "fault", "harm"], trafoPkKw: ["flow", "fault", "harm"],
+    skMaxMva: ["flow", "fault", "harm"], gridXr: ["flow", "fault", "harm"], trafoKva: ["flow", "fault", "harm"], trafoUkPct: ["flow", "fault", "harm"], trafoPkKw: ["flow", "fault", "harm"],
     trafoTapPct: ["flow", "fault", "harm"], trafoCableM: ["flow", "fault", "harm"], trafoCableMm2: ["flow", "fault", "harm"], trafoCableRuns: ["flow", "fault", "harm"],
     sourcePct: ["flow"], sourceMinPct: ["flow"], invPf: ["flow"], loadPf: ["flow", "harm"], loadPeakKw: ["flow", "harm"], loadNormalKw: ["flow"], loadDayMinKw: ["flow"],
     lvmdpM: ["flow", "fault", "harm"], lvmdpBusA: ["flow"], acdbBusA: ["flow"], invFaultA: ["fault"], harmSpectrum: ["harm"], harmSource: ["harm"],
@@ -238,21 +238,21 @@ describe("results that cannot lie", () => {
 describe("what an independent check asked for", () => {
   const lv = "Di tegangan rendah", mvl = "Di 20 kV";
   it("needs the level of the utility's fault current, and refuses one the transformer contradicts", () => {
-    const none = of(flat(360), { iscKa: 12.5 });
+    const none = of(flat(360), { iscMaxKa: 12.5 });
     expect(none.basis.fault.gaps.map((g) => g.key)).toEqual(["iscKaAt"]);
-    const high = of(flat(360), { gridSkMva: undefined, iscKa: 10, iscKaAt: mvl });
+    const high = of(flat(360), { skMaxMva: undefined, iscOne: undefined, iscMaxKa: 10, iscKaAt: mvl });
     // The grid's 346 MVA plus what the plant feeds into a fault there.
     expect(high.mvMva).toBeCloseTo(Math.sqrt(3) * 20 * high.sc!.get("mv")!.ik3!, 6);
     expect(high.mvMva!).toBeGreaterThan(Math.sqrt(3) * 200);
-    // Not called a maximum or a minimum, it is neither.
-    expect(high.basis.flow.gaps.map((g) => g.key)).toEqual(["iscKind"]);
-    const wrong = of(flat(360), { iscKa: 30, iscKaAt: lv });
+    // Only a maximum: nothing says how weak the network can be.
+    expect(high.basis.flow.gaps.map((g) => g.key)).toEqual(["skMinMva"]);
+    const wrong = of(flat(360), { iscMaxKa: 30, iscKaAt: lv });
     expect(wrong.basis.fault.gaps.map((g) => g.text).join()).toContain("Bertentangan: arus PLN 30,0 kA");
-    expect(of(flat(360), { gridSkMva: 600 }).findings.map((f) => f.check)).toContain("cap");
+    expect(of(flat(360), { skMaxMva: 600 }).findings.map((f) => f.check)).toContain("cap");
   });
   it("gives no smallest fault current without the grid strength", () => {
     expect(of(flat(360)).sc!.get("main")!.ik1).toBeGreaterThan(1);
-    expect(of(flat(360), { gridSkMva: undefined }).sc!.get("main")!.ik1).toBeNull();
+    expect(of(flat(360), { skMaxMva: undefined }).sc!.get("main")!.ik1).toBeNull();
   });
   it("does not pass an incomplete spectrum, and judges the 3 % voltage of each order", () => {
     const some = of(flat(360), { harmSpectrum: "3=0,5", invThdPct: 6 });
@@ -311,10 +311,10 @@ describe("what an independent check asked for", () => {
   const N = (k: number) => `NYY ${k} mm² (Cu)`, spec = "3=0,5;5=1,8;7=1,2;11=0,9;13=0,7;17=0,4;19=0,3;23=0,3;25=0,2;2-50=0";
   const common = { sourcePct: 100, sourceMinPct: 100, trafoTapPct: 0, invPf: 1, trafoCableRuns: 1, harmSpectrum: spec, harmSource: "x" };
   const nets: Array<[string, any, object, Record<string, [number, number, number]>, number]> = [
-    ["250 kVA", flat(172), { trafoKva: 250, trafoUkPct: 4, trafoPkKw: 3.25, gridSkMva: 200, gridXr: 5, trafoCableM: 10, trafoCableMm2: N(240), lvmdpM: 30, loadPeakKw: 120, loadNormalKw: 70, loadDayMinKw: 15, loadPf: 0.88, earthing: "TN-C-S", invFaultA: 90 }, { "tr": [9.384, 9.474, 8.397], "main": [9.033, 9.123, 7.585], "acdb-0": [7.456, 7.546, 3.790], "inv-0": [7.085, 7.175, 3.275] }, 5.7735],
-    ["1.000 kVA", flat(586), { trafoKva: 1000, trafoUkPct: 5, trafoPkKw: 10.5, gridSkMva: 350, gridXr: 8, trafoCableM: 15, trafoCableMm2: N(240), trafoCableRuns: 4, lvmdpM: 60, loadPeakKw: 600, loadNormalKw: 380, loadDayMinKw: 60, loadPf: 0.85, earthing: "TN-S", invFaultA: 180 }, { "tr": [29.379, 29.739, 26.421], "main": [28.170, 28.530, 23.743], "acdb-0": [20.447, 20.807, 10.235], "inv-0": [15.879, 16.239, 6.281] }, 10.1036],
-    ["two transformers", plant(2), { trafoKva: 1600, trafoCableMm2: N(240), trafoCableRuns: 10, trafoUkPct: 6, trafoPkKw: 14, gridSkMva: 400, gridXr: 7, trafoLvM: 20, loadPeakKw: 1500, loadNormalKw: 900, loadDayMinKw: 200, loadPf: 0.9, earthing: "TN-S", invFaultA: 250 }, { "tr-0": [38.990, 43.240, 35.010], "acdb-0": [37.885, 42.135, 32.656], "inv-13": [14.745, 18.995, 4.780] }, 11.5470],
-    ["a weak grid", flat(360), { trafoKva: 315, trafoUkPct: 6, trafoPkKw: 4.5, gridSkMva: 15, gridXr: 1.5, trafoCableM: 80, trafoCableMm2: N(150), trafoCableRuns: 2, lvmdpM: 250, loadPeakKw: 180, loadNormalKw: 90, loadDayMinKw: 10, loadPf: 0.8, earthing: "TN-C-S", invFaultA: 180 }, { "tr": [5.972, 6.512, 5.891], "main": [5.340, 5.880, 4.215], "acdb-0": [4.040, 4.580, 2.047], "inv-2": [3.637, 4.177, 1.524] }, 0.4330],
+    ["250 kVA", flat(172), { trafoKva: 250, trafoUkPct: 4, trafoPkKw: 3.25, skMaxMva: 200, gridXr: 5, trafoCableM: 10, trafoCableMm2: N(240), lvmdpM: 30, loadPeakKw: 120, loadNormalKw: 70, loadDayMinKw: 15, loadPf: 0.88, earthing: "TN-C-S", invFaultA: 90 }, { "tr": [9.384, 9.474, 8.397], "main": [9.033, 9.123, 7.585], "acdb-0": [7.456, 7.546, 3.790], "inv-0": [7.085, 7.175, 3.275] }, 5.7735],
+    ["1.000 kVA", flat(586), { trafoKva: 1000, trafoUkPct: 5, trafoPkKw: 10.5, skMaxMva: 350, gridXr: 8, trafoCableM: 15, trafoCableMm2: N(240), trafoCableRuns: 4, lvmdpM: 60, loadPeakKw: 600, loadNormalKw: 380, loadDayMinKw: 60, loadPf: 0.85, earthing: "TN-S", invFaultA: 180 }, { "tr": [29.379, 29.739, 26.421], "main": [28.170, 28.530, 23.743], "acdb-0": [20.447, 20.807, 10.235], "inv-0": [15.879, 16.239, 6.281] }, 10.1036],
+    ["two transformers", plant(2), { trafoKva: 1600, trafoCableMm2: N(240), trafoCableRuns: 10, trafoUkPct: 6, trafoPkKw: 14, skMaxMva: 400, gridXr: 7, trafoLvM: 20, loadPeakKw: 1500, loadNormalKw: 900, loadDayMinKw: 200, loadPf: 0.9, earthing: "TN-S", invFaultA: 250 }, { "tr-0": [38.990, 43.240, 35.010], "acdb-0": [37.885, 42.135, 32.656], "inv-13": [14.745, 18.995, 4.780] }, 11.5470],
+    ["a weak grid", flat(360), { trafoKva: 315, trafoUkPct: 6, trafoPkKw: 4.5, skMaxMva: 15, gridXr: 1.5, trafoCableM: 80, trafoCableMm2: N(150), trafoCableRuns: 2, lvmdpM: 250, loadPeakKw: 180, loadNormalKw: 90, loadDayMinKw: 10, loadPf: 0.8, earthing: "TN-C-S", invFaultA: 180 }, { "tr": [5.972, 6.512, 5.891], "main": [5.340, 5.880, 4.215], "acdb-0": [4.040, 4.580, 2.047], "inv-2": [3.637, 4.177, 1.524] }, 0.4330],
   ];
   it.each(nets)("agrees within 0,5 %% with an independent solution of %s", (_, layout, site, buses, mvKa) => {
     const d = deriveDesign({ ...layout, settings: { ...layout.settings, siteData: { ...common, ...site } } }, null), s = study({ design: d })!;
@@ -341,7 +341,7 @@ describe("the sheets", () => {
     expect(text(signed.all.sheets.find((q) => q.no === "GN-002")!)).toContain("diperiksa Ahli Uji");
   });
   it("never words an unknown as a pass", () => {
-    const s = set({ invFaultA: undefined, harmSpectrum: undefined, loadPf: undefined, gridSkMva: undefined });
+    const s = set({ invFaultA: undefined, harmSpectrum: undefined, loadPf: undefined, skMaxMva: undefined });
     for (const q of grid(s)) expect(text(q).split("|")).not.toContain(VERDICT.lolos);
     expect(text(grid(s).find((q) => q.no === "EL-010")!)).toContain(VERDICT.belum);
   });
@@ -378,9 +378,9 @@ describe("inputs that contradict or are missing", () => {
     const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, U = (a: number, b: number) => a + (b - a) * R();
     const whole = of(flat(360)), lvKa = whole.sc!.get("main")!.grid!, ib = whole.net.rows[0].ibA, thd = Math.hypot(0.4, 1.5, 1.1, 0.8, 0.6);
     const pairs: Array<[() => object, Array<"flow" | "fault" | "harm">]> = [
-      [() => ({ iscKa: lvKa * U(0.05, 0.8), iscKaAt: lv }), [...all]], [() => ({ iscKa: lvKa * U(1.25, 4), iscKaAt: lv }), [...all]],
-      [() => { const gridSkMva = U(20, 400); return { gridSkMva, iscKa: (gridSkMva * (R() < 0.5 ? U(0.2, 0.85) : U(1.2, 3))) / (Math.sqrt(3) * 20), iscKaAt: mvl }; }, [...all]],
-      [() => ({ iscKa: U(1, 60) }), [...all]],
+      [() => ({ iscMaxKa: lvKa * U(0.05, 0.8), iscKaAt: lv }), [...all]], [() => ({ iscMaxKa: lvKa * U(1.25, 4), iscKaAt: lv }), [...all]],
+      [() => { const skMaxMva = U(20, 400); return { skMaxMva, iscMaxKa: (skMaxMva * (R() < 0.5 ? U(0.2, 0.85) : U(1.2, 3))) / (Math.sqrt(3) * 20), iscKaAt: mvl }; }, [...all]],
+      [() => ({ iscMaxKa: U(1, 60) }), [...all]],
       [() => ({ loadPeakKw: 100, loadNormalKw: U(120, 900) }), ["flow", "harm"]], [() => ({ loadPeakKw: 100, loadDayMinKw: U(120, 900), loadNormalKw: 100 }), ["flow", "harm"]],
       [() => ({ sourcePct: U(90, 99), sourceMinPct: U(100, 105) }), ["flow"]], [() => ({ invFaultA: ib * U(0.01, 0.95) }), ["fault"]],
       [() => ({ invThdPct: thd * U(0.1, 0.8) }), ["harm"]],
@@ -395,18 +395,18 @@ describe("inputs that contradict or are missing", () => {
     }
   });
   it("uses one network for faults, flow and harmonics, with PLN's current as the check", () => {
-    const base = of(flat(360)), said = of(flat(360), { iscKa: 5, iscKaAt: lv, lvmdpIcuKa: 8, acdbIcuKa: 8 });
+    const base = of(flat(360)), said = of(flat(360), { iscMaxKa: 5, iscKaAt: lv, lvmdpIcuKa: 8, acdbIcuKa: 8 });
     expect(said.sc!.get("main")!.ik3).toBeCloseTo(base.sc!.get("main")!.ik3!, 9);
     expect(said.findings.map((f) => f.check)).toContain("icu");
     none(said, [...all]);
-    const d60 = design(flat(360), { iscKa: 60, iscKaAt: lv }), duty = dutyOf(d60, 0)!, high = study({ design: d60 })!.sc!;
+    const d60 = design(flat(360), { iscMaxKa: 60, iscKaAt: lv }), duty = dutyOf(d60, 0)!, high = study({ design: d60 })!.sc!;
     // PLN's figure is for the main panel; the ACDB sees it through its cable.
     expect(high.get("main")!.grid).toBeCloseTo(60, 9);
     expect([duty.firm, duty.ka]).toEqual([false, high.get("acdb-0")!.ik3]);
     expect(duty.ka).toBeGreaterThan(base.sc!.get("acdb-0")!.ik3!);
   });
   it("judges a transformer's loading from its kVA alone", () => {
-    const s = of(flat(360), { trafoKva: 100, trafoUkPct: undefined, gridSkMva: undefined, iscKa: 10, iscKaAt: lv });
+    const s = of(flat(360), { trafoKva: 100, trafoUkPct: undefined, skMaxMva: undefined, iscMaxKa: 10, iscKaAt: lv });
     expect(s.findings.some((f) => f.check === "load" && f.node === "main")).toBe(true);
     expect(s.basis.flow.gaps.map((g) => g.key)).toContain("trafoUkPct");
     expect(verdicts(s).flow).not.toContain("lolos");
@@ -420,7 +420,7 @@ describe("inputs that contradict or are missing", () => {
     expect(only.tdd.worstPct).toBeNull();
   });
   it("counts the plant at the 500 MVA check", () => {
-    const s = of(flat(360), { gridSkMva: 499.9 });
+    const s = of(flat(360), { skMaxMva: 499.9 });
     expect(s.mvMva!).toBeGreaterThan(500);
     expect(s.findings.find((f) => f.check === "cap")!.text).toContain("termasuk kontribusi PLTS");
   });
@@ -450,7 +450,7 @@ describe("inputs that contradict or are missing", () => {
     expect(at(s.key).state).toBe("siap");
     expect([at("lama").state, at("lama").stale]).toEqual(["ahli", "docShort"]);
     // Nor over data that contradicts itself.
-    const torn = of(flat(360), { iscKa: 5, iscKaAt: lv });
+    const torn = of(flat(360), { iscMaxKa: 5, iscKaAt: lv });
     expect(requirements(torn, { ...full, docShort: "Laporan 1", docFor: { docShort: torn.key } }, 209, true)[0].state).toBe("data");
   });
   it("says when a fix makes something already past a limit worse, and lists what a bigger transformer drags along", () => {
@@ -467,26 +467,26 @@ describe("two sources of one quantity", () => {
   const lv = "Di tegangan rendah", mv = "Di 20 kV";
   const fault = (s: Study) => s.net.nodes.filter((n) => n.kind === "main").map((n) => faultVerdict(n, s.sc?.get(n.id), s.basis.fault))[0];
   it("fails Icu 23 kA when PLN says 24,9 kA on the low voltage side", () => {
-    const s = of(flat(360), { iscKa: 24.9, iscKaAt: lv, lvmdpIcuKa: 23, lvmdpIcwKa: 23, lvmdpIpkKa: 47 });
+    const s = of(flat(360), { iscMaxKa: 24.9, iscKaAt: lv, lvmdpIcuKa: 23, lvmdpIcwKa: 23, lvmdpIpkKa: 47 });
     expect(fault(s)).toBe("gagal");
     expect(s.sc!.get("main")!.grid).toBeCloseTo(24.9, 9);
-    expect(dutyOf(deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, iscKa: 24.9, iscKaAt: lv, lvmdpM: 1 } } } as any, null))!.ka).toBeGreaterThan(24.9);
+    expect(dutyOf(deriveDesign({ ...flat(360), settings: { ...flat(360).settings, siteData: { ...full, iscMaxKa: 24.9, iscKaAt: lv, lvmdpM: 1 } } } as any, null))!.ka).toBeGreaterThan(24.9);
   });
   it("takes the stronger of 100 MVA and 3,2 kA at 20 kV for Icu: 21,02 kA against 20,9", () => {
-    const s = of(flat(360), { gridSkMva: 100, iscKa: 3.2, iscKaAt: mv, lvmdpIcuKa: 20.9, lvmdpIcwKa: 20.9 });
+    const s = of(flat(360), { skMaxMva: 100, iscMaxKa: 3.2, iscKaAt: mv, lvmdpIcuKa: 20.9, lvmdpIcwKa: 20.9 });
     expect(s.sc!.get("main")!.ik3).toBeCloseTo(21.02, 2);
     expect(fault(s)).toBe("gagal");
-    expect(s.from.get("main")).toContain("arus PLN di 20 kV");
+    expect(s.from.get("main")).toContain("arus di 20 kV");
   });
   it("takes the weaker of 22 MVA and 0,58 kA at 20 kV for the voltage: 105,001 %", () => {
-    const s = of(flat(360), { gridSkMva: 22, gridXr: 1, iscKa: 0.58, iscKaAt: mv, sourcePct: 103.21, sourceMinPct: 98, exportKw: undefined, loadDayMinKw: 0 });
+    const s = of(flat(360), { skMaxMva: 22, gridXr: 1, iscMaxKa: 0.58, iscKaAt: mv, sourcePct: 103.21, sourceMinPct: 98, exportKw: undefined, loadDayMinKw: 0 });
     const top = Math.max(...s.cases.flatMap((c) => [...c.range!.values()].map((r) => r.vMax)));
     expect(top).toBeGreaterThan(105);
     expect(verdicts(s).flow).toContain("gagal");
   });
   it("compares PLN's low voltage current at the main panel, not behind the ACDB cable", () => {
-    const s = of(flat(360), { iscKa: 15.8, iscKaAt: lv });
-    expect(s.basis.fault.gaps.map((g) => g.key)).toContain("iscKa");
+    const s = of(flat(360), { iscMaxKa: 15.8, iscKaAt: lv });
+    expect(s.basis.fault.gaps.map((g) => g.key)).toContain("iscMaxKa");
     expect(verdicts(s).fault).not.toContain("lolos");
   });
   // The property behind all of them: a second source can only make a verdict harder.
@@ -511,12 +511,12 @@ describe("two sources of one quantity", () => {
     for (let i = 0; i < 60; i++) {
       const limits = { lvmdpIcuKa: U(19, 27), lvmdpIcwKa: U(19, 27), sourcePct: U(100, 105), sourceMinPct: U(92, 99), trafoKva: [400, 630, 1000][i % 3] };
       if (i % 3 === 0) {
-        const sk = U(40, 400), ka = (sk * U(0.91, 1.1)) / (Math.sqrt(3) * 20), x = { ...limits, gridSkMva: sk }, y = { ...limits, gridSkMva: undefined, iscKa: ka, iscKaAt: mv };
-        const both = of(flat(360), { ...x, iscKa: ka, iscKaAt: mv });
+        const sk = U(40, 400), ka = (sk * U(0.91, 1.1)) / (Math.sqrt(3) * 20), x = { ...limits, skMaxMva: sk }, y = { ...limits, skMaxMva: undefined, iscMaxKa: ka, iscKaAt: mv };
+        const both = of(flat(360), { ...x, iscMaxKa: ka, iscKaAt: mv });
         worse(both, of(flat(360), x)); worse(both, of(flat(360), y), true);
       } else if (i % 3 === 1) {
         // The panel figure and the transformer calculation.
-        const said = { iscKa: lvKa * U(0.92, 1.09), iscKaAt: lv }, both = of(flat(360), { ...limits, ...said });
+        const said = { iscMaxKa: lvKa * U(0.92, 1.09), iscKaAt: lv }, both = of(flat(360), { ...limits, ...said });
         worse(both, of(flat(360), limits)); worse(both, of(flat(360), { ...limits, ...said, trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined }), true);
       } else {
         const typed = { loadPeakKw: U(200, 600), loadNormalKw: U(100, 190), loadDayMinKw: U(20, 90) }, load = meter(typed.loadPeakKw * U(0.91, 1.09), typed.loadNormalKw * U(0.91, 1.09), typed.loadDayMinKw * U(0.91, 1.09));
@@ -541,7 +541,7 @@ describe("inputs that once passed", () => {
     expect(s.basis.fault.gaps.map((g) => g.key)).toContain("trafoPkKw");
     expect(verdicts(s).fault).not.toContain("lolos");
   });
-  it.each([{ gridXr: 0 }, { loadPf: 85 }, { invPf: 95 }, { invFaultA: 0 }, { gridSkMva: -1 }, { trafoKva: "630" }])("refuses the stored %o", (change) => {
+  it.each([{ gridXr: 0 }, { loadPf: 85 }, { invPf: 95 }, { invFaultA: 0 }, { skMaxMva: -1 }, { trafoKva: "630" }])("refuses the stored %o", (change) => {
     const s = of(flat(360), change);
     expect(s.open.map((g) => g.key)).toContain(Object.keys(change)[0]);
     expect(verdicts(s).flow.concat(verdicts(s).harm)).not.toContain("lolos");
@@ -605,7 +605,7 @@ describe("measured data only makes it harsher", () => {
 });
 
 describe("a supply known only from PLN's low voltage current", () => {
-  const only = { trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined, trafoTapPct: undefined, trafoCableM: undefined, trafoCableMm2: undefined, trafoCableRuns: undefined, gridSkMva: undefined, iscKa: 8, iscKaAt: "Di tegangan rendah", iscPoint: "LVMDP", sourcePct: 103.5, loadDayMinKw: 0, exportKw: undefined, lvmdpM: 20 };
+  const only = { trafoKva: undefined, trafoUkPct: undefined, trafoPkKw: undefined, trafoTapPct: undefined, trafoCableM: undefined, trafoCableMm2: undefined, trafoCableRuns: undefined, skMaxMva: undefined, iscMaxKa: 8, iscKaAt: "Di tegangan rendah", iscPoint: "LVMDP", sourcePct: 103.5, loadDayMinKw: 0, exportKw: undefined, lvmdpM: 20 };
   const top = (s: Study) => Math.max(...s.cases.flatMap((c) => [...c.range!.values()].map((r) => r.vMax)));
   it("does not borrow the 20 kV ratio: both a low and a high one are judged", () => {
     const s = of(flat(360), { ...only, gridXr: 7 });
@@ -615,11 +615,11 @@ describe("a supply known only from PLN's low voltage current", () => {
     expect(top(of(flat(360), { ...only, lvXr: 2 }))).toBeGreaterThan(105);
   });
   it("does not take a minimum for the breaking duty", () => {
-    expect(of(flat(360), { ...only, iscKind: "Minimum" }).basis.fault.gaps.map((g) => g.key)).toContain("iscKind");
+    expect(of(flat(360), { ...only, iscMaxKa: undefined, iscOne: undefined, iscMinKa: 8 }).basis.fault.gaps.map((g) => g.key)).toContain("iscMaxKa");
   });
   it("takes a current read at the terminals where the cable to the panel is long", () => {
     const base = of(flat(360), { trafoCableM: 80, trafoCableRuns: 2 }), at = +base.sc!.get("tr")!.grid!.toFixed(1);
-    const said = (iscPoint?: string) => of(flat(360), { trafoCableM: 80, trafoCableRuns: 2, iscKa: at, iscKaAt: "Di tegangan rendah", iscPoint }).open;
+    const said = (iscPoint?: string) => of(flat(360), { trafoCableM: 80, trafoCableRuns: 2, iscMaxKa: at, iscKaAt: "Di tegangan rendah", iscPoint }).open;
     expect(said("Terminal trafo")).toEqual([]);
     // It fits only one of the two places, so the place is asked.
     expect(said().map((g) => g.key)).toEqual(["iscPoint"]);
