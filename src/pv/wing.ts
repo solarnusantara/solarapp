@@ -22,7 +22,9 @@ export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: num
 /** Height of the roof above the top of the wall; zero at the eave, or at the lowest corner of a part with no plane. */
 export function wingRise(w: Wing, x: number, z: number): number {
   const reach = w.reach ?? (Math.abs(w.dx) * w.w + Math.abs(w.dz) * w.h) / 2;
-  return Math.max(0, Math.tan(w.pitch) * (reach - (x - w.cx) * w.dx - (z - w.cz) * w.dz));
+  const rise = Math.tan(w.pitch) * (reach - (x - w.cx) * w.dx - (z - w.cz) * w.dz);
+  // A known plane runs on past its eave as an overhang: clamping there would tilt the drawn roof away from its modules.
+  return w.reach === undefined ? Math.max(0, rise) : rise;
 }
 
 /** The turn that lays a flat module on this roof. */
