@@ -11,3 +11,4 @@
 .rl-reply{margin:0;padding-left:12px;border-left:2px solid var(--border);overflow-wrap:anywhere}.rl-reply small{opacity:.75}
 .rl-assign{display:grid;gap:8px}
 .iv-missing{display:grid;gap:4px;margin:6px 0}.iv-missing .s2-gap small{display:block;opacity:.75}
+.iv-thread{text-align:left;white-space:normal}

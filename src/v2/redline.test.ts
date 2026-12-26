@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { PAPER_VIEW } from "./cad/pen";
+import { withComments } from "./issue/sheets";
 import { areaOf, cloudPath, numbered, redlinesOf, sketchOf } from "./redline";
 
 const paper = { w: 420, h: 297 }, r = { sheet: "sld", area: [10, 20], text: "Ganti MCCB", by: "Ani", at: "2026-12-26T01:00:00Z" };
@@ -29,5 +31,22 @@ describe("coretan bebas dan foto", () => {
     const r = redlinesOf({ a: { sheet: "s", area: [1, 1, 9, 9], text: "t", ink: [1, 1, 9, 9], photos: ["abc-1", 5, "x y/.."] } });
     expect(r.a.ink).toEqual([1, 1, 9, 9]);
     expect(r.a.photos).toEqual(["abc-1"]);
+  });
+});
+
+describe("teks, penunjuk, ukuran dan cap pada komentar", () => {
+  const base = { sheet: "s", area: [10, 10], text: "Geser inverter", by: "Ani", at: "2026-12-26T01:00:00Z" };
+  it("disimpan utuh, yang rusak dibuang bentuknya saja", () => {
+    const shape = { k: "arrow", pts: [50, 50, 10, 10] };
+    expect(redlinesOf({ a: { ...base, shape } }).a.shape).toEqual(shape);
+    for (const bad of [{ k: "dim", pts: [1, 1, 2, 2] }, { k: "kotak", pts: [1, 1] }, { k: "text", pts: [1, "a"] }]) expect(redlinesOf({ a: { ...base, shape: bad } }).a.shape).toBeUndefined();
+  });
+  it("tercetak bersama nomornya, ikut ukuran kertas", () => {
+    const list = numbered(redlinesOf({ a: { ...base, shape: { k: "dim", pts: [10, 40, 60, 40, 10, 30] } }, b: { ...base, shape: { k: "stamp", pts: [100, 100], stamp: "REVISI" } } }));
+    const out = withComments([{ id: "s", no: "PV-001", title: "T", paper: "A1", ents: [], view: PAPER_VIEW, body: 0 }], list)[0].ents;
+    const words = out.flatMap((e) => (e.k === "text" ? [e.t] : []));
+    expect(words).toEqual(expect.arrayContaining(["Geser inverter", "REVISI", "1", "2"]));
+    const k = 841 / 420;
+    expect(out.some((e) => e.k === "line" && e.pts.length === 2 && Math.abs(e.pts[0].y - 30 * k) < 0.01 && Math.abs(e.pts[1].x - 60 * k) < 0.01)).toBe(true);
   });
 });

@@ -230,7 +230,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
           <ChosenVariant data={data} />
           <style>{PAPER_CSS}</style>
           <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} colour={colour} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}
-            {!editing && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} pen={redlines.pen} />}</div>
+            {!editing && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} store={redlines} />}</div>
         </>}
       </Screen>
     </div>

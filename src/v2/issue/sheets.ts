@@ -24,7 +24,7 @@ export function withComments(sheets: Shown[], list: Numbered[]): Shown[] {
   const used = list.filter((c) => sheets.some((s) => s.id === c.sheet)), out = sheets.map((s) => ({ ...s, ents: [...s.ents, ...markEnts(used.filter((c) => c.sheet === s.id).map((c) => {
     // Comments are placed in millimetres of an A3 sheet; every paper has the same shape, so they scale with it.
     const k = PAPERS[s.paper ?? "A3"].w / PAPERS.A3.w;
-    return { ...c, area: c.area.map((v) => v * k) as typeof c.area, ...(c.ink && { ink: c.ink.map((v) => v * k) }) };
+    return { ...c, area: c.area.map((v) => v * k) as typeof c.area, ...(c.ink && { ink: c.ink.map((v) => v * k) }), ...(c.shape && { shape: { ...c.shape, pts: c.shape.pts.map((v) => v * k) } }) };
   }))] }));
   if (!used.length) return out;
   const no = new Map(sheets.map((s) => [s.id, s.no]));

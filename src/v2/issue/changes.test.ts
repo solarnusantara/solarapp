@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesOf, type Frozen } from "../asBuilt";
+import { changesOf, reasonFor, reasonsFrom, type Frozen } from "../asBuilt";
 import { table } from "../cad/frame";
 import { PAPER_VIEW, Pen, type Ent } from "../cad/pen";
 import { overlay } from "./sheets";
@@ -60,5 +60,12 @@ describe("syarat terbit", () => {
     expect(blockersOf(set, [], [], true).gaps).toHaveLength(2);
     expect(studyOf({ settings: { studyInScope: true } })).toBe(true);
     expect(studyOf({})).toBe(false);
+  });
+});
+
+describe("catatan lapangan sebagai alasan", () => {
+  it("menjadi alasan tiap perubahan yang dipilih dan menyebut catatannya", () => {
+    const changes = [{ key: "atap:s1", subject: "Segmen A", detail: "2 modul dihapus" }], r = reasonsFrom(changes, "Ada pipa", { by: "Ani", at: "2026-12-26T01:00:00Z" }, "c-1");
+    expect(reasonFor(changes[0], r)).toMatchObject({ text: "Ada pipa", note: "c-1" });
   });
 });

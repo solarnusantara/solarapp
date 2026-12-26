@@ -3,7 +3,7 @@ import IssueForm from "./issue/IssueForm";
 import { useDrawings } from "./DrawingsScreen";
 import { issuesOf } from "./issue/model";
 import { Camera, Lock, Printer, X } from "lucide-react";
-import { asBuiltOf, changesOf, freeze, lockAsBuilt, reasonFor, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, unlessLocked, type Change, type Frozen, type Mod } from "./asBuilt";
+import { asBuiltOf, changesOf, freeze, lockAsBuilt, reasonFor, reasonsFrom, reasonsOf, roofDiffs, sameChanges, sitePhotosOf, unlessLocked, type Change, type Frozen, type Mod } from "./asBuilt";
 import { fileUrl } from "./files";
 import { useRedlines, when } from "./SheetComments";
 import { num } from "./format";
@@ -78,14 +78,17 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
   const history = [...((saved as any).past ?? []).map((p: any) => ({ at: p.at, text: `Pembanding revisi ${p.rev} dibekukan ${day(p.at)} oleh ${p.by}, lalu diganti` })), ...((saved as any).reopened ?? []).map((p: any) => ({ at: p.opened.at, text: `Diselesaikan ${day(p.at)} oleh ${p.by}, dibuka lagi ${day(p.opened.at)} oleh ${p.opened.by}` }))].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   const missing = changes.filter((c) => !reasonFor(c, reasons)), chosen = changes.filter((c) => picked.includes(c.key));
   const photosOf = (c: Change) => photos.filter(([, p]) => p.key === c.key);
-  const saveReason = () => { const t = text.trim(); void act(() => patch((doc) => ({ ...doc, asBuiltReasons: { ...doc.asBuiltReasons, ...Object.fromEntries(chosen.map((c) => [c.key, { detail: c.detail, text: t, ...stamp() }])) } })), () => { setText(""); setPicked([]); }); };
+  const give = (words: string, note?: string) => void act(() => patch((doc) => ({ ...doc, asBuiltReasons: { ...doc.asBuiltReasons, ...reasonsFrom(chosen, words, stamp(), note) } })), () => { setText(""); setPicked([]); });
+  const saveReason = () => give(text.trim());
+  /** Pictures taken with the field comment a change is explained by. */
+  const fromNote = (c: Change) => { const id = reasonFor(c, reasons)?.note; return id ? notes.find((n) => n.id === id) : undefined; };
   const addPhoto = (c: Change, file: File) => void act(async () => { const id = await storePicture(project!.id, file); return patch((doc) => ({ ...doc, asBuiltPhotos: { ...doc.asBuiltPhotos, [id]: { key: c.key, ...stamp() } } })); });
   const dropPhoto = (id: string) => void act(() => patch((doc) => { const { [id]: _old, ...rest } = doc.asBuiltPhotos ?? {}; return { ...doc, asBuiltPhotos: rest }; }));
   const print = () => printDocument(`As-built ${name}`, `@page{size:A4;margin:14mm}body{margin:0;font:9pt/1.4 Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}h1{font-size:17pt;margin:0 0 1mm}h2{font-size:11pt;margin:6mm 0 2mm}table{width:100%;border-collapse:collapse}th,td{padding:1.4mm;border-bottom:.2mm solid #ccc;text-align:left;vertical-align:top}tr,figure{break-inside:avoid}.g{display:grid;grid-template-columns:1fr 1fr;gap:4mm}figure{margin:0}img{width:100%;max-height:75mm;object-fit:contain}.sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8mm;margin-top:26mm}.sign div{border-top:.2mm solid #111;padding-top:1mm}${CSS}.ab-map{max-height:110mm}`,
     `<h1>Laporan as-built</h1><div>${esc(name)}</div><p>Dibandingkan dengan desain konstruksi revisi ${esc(saved.rev)}, dibekukan ${esc(day(saved.at))} oleh ${esc(saved.by)}. ${done ? `Diselesaikan ${esc(day(done.at))} oleh ${esc(done.by)}.` : "<b>Belum diselesaikan.</b>"}</p>
     ${drifted ? "" : `${map.current?.innerHTML ?? ""}<p>${LEGEND}</p>`}
     <h2>${shown.length ? `${num(shown.length)} perubahan` : "Terpasang sesuai desain, tanpa perubahan"}</h2>${shown.length ? `<table><thead><tr><th>Bagian</th><th>Perubahan</th><th>Alasan</th></tr></thead><tbody>${shown.map((c) => { const r = reasonFor(c, reasons); return `<tr><td><b>${esc(c.subject)}</b></td><td>${esc(c.detail)}</td><td>${r ? `${esc(r.text)}<br><small>${esc(r.by)}, ${esc(day(r.at))}</small>` : "Belum ada alasan"}</td></tr>`; }).join("")}</tbody></table>` : ""}
-    ${shown.some((c) => photosOf(c).length) ? `<h2>Foto</h2><div class="g">${shown.flatMap((c) => photosOf(c).map(([id]) => `<figure><img src="${esc(fileUrl(project!.id, id))}"><figcaption>${esc(c.subject)}</figcaption></figure>`)).join("")}</div>` : ""}
+    ${shown.some((c) => photosOf(c).length || fromNote(c)?.photos?.length) ? `<h2>Foto</h2><div class="g">${shown.flatMap((c) => [...(fromNote(c)?.photos ?? []).map((p) => [p] as const), ...photosOf(c)].map(([id]) => `<figure><img src="${esc(fileUrl(project!.id, id))}"><figcaption>${esc(c.subject)}</figcaption></figure>`)).join("")}</div>` : ""}
     ${notes.length ? `<h2>Catatan lapangan pada gambar</h2><table><thead><tr><th>Lembar</th><th>Catatan</th><th>Oleh</th></tr></thead><tbody>${notes.map((r) => `<tr><td>${r.n}. ${esc(sheetNo(r.sheet))}</td><td>${esc(r.text)}${(r.photos ?? []).map((p) => `<br><img style="width:60mm" src="${esc(fileUrl(project!.id, p))}">`).join("")}</td><td>${esc(r.by)}, ${esc(day(r.at))}</td></tr>`).join("")}</tbody></table>` : ""}
     <div class="sign"><div>Dipasang oleh</div><div>Diperiksa oleh</div><div>Disetujui oleh</div></div>`);
 
@@ -131,8 +134,9 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
       <div className="ab-list">{shown.map((c) => { const r = reasonFor(c, reasons); return (
         <div key={c.key} className="ab-item" data-change={c.key}>
           <label>{!done && <input type="checkbox" className="s2-check" checked={picked.includes(c.key)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, c.key] : p.filter((k) => k !== c.key)))} />}<span><b>{c.subject}</b><br />{c.detail}</span></label>
-          <p className={`s2-note ${r ? "" : "is-warn"}`}>{r ? `${r.text} (${r.by}, ${day(r.at)})` : reasons[c.key] ? `Perubahannya sudah berbeda dari alasan sebelumnya: ${reasons[c.key].text}` : "Belum ada alasan"}</p>
+          <p className={`s2-note ${r ? "" : "is-warn"}`}>{r ? `${r.text} (${r.by}, ${day(r.at)})${fromNote(c) ? `, dari catatan lapangan ${fromNote(c)!.n}` : ""}` : reasons[c.key] ? `Perubahannya sudah berbeda dari alasan sebelumnya: ${reasons[c.key].text}` : "Belum ada alasan"}</p>
           <div className="ab-photos">
+            {fromNote(c)?.photos?.map((p) => <a key={p} href={fileUrl(project!.id, p)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, p)} alt={`Foto catatan ${fromNote(c)!.n}`} /></a>)}
             {photosOf(c).map(([id]) => <figure key={id}><a href={fileUrl(project!.id, id)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, id)} alt={`Foto ${c.subject}`} /></a>{!done && <button type="button" aria-label="Hapus foto" disabled={busy} onClick={() => dropPhoto(id)}><X size={12} aria-hidden="true" /></button>}</figure>)}
             {!done && session && project && <label className="s2-btn"><Camera size={14} aria-hidden="true" />Foto<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addPhoto(c, f); }} /></label>}
           </div>
@@ -141,6 +145,7 @@ export default function AsBuiltScreen({ data, go, person }: { data: StudioData; 
         {notes.map((r) => <div key={r.id} className="ab-item">
           <p className="s2-note"><b>{r.n}. {sheetNo(r.sheet)}</b> {r.text} <small>{r.by}, {when(r.at)}</small></p>
           {!!r.photos?.length && <div className="ab-photos">{r.photos.map((p) => <a key={p} href={fileUrl(project!.id, p)} target="_blank" rel="noreferrer"><img src={fileUrl(project!.id, p)} alt={`Foto catatan ${r.n}`} /></a>)}</div>}
+          {!done && changes.length > 0 && <button type="button" className="s2-btn" disabled={busy || !session || !chosen.length} onClick={() => give(r.text, r.id)}>{chosen.length ? `Pakai sebagai alasan ${num(chosen.length)} perubahan` : "Centang perubahan untuk memakai catatan ini"}</button>}
         </div>)}
         <button type="button" className="s2-btn" onClick={() => go("cad")}>Tandai di Gambar</button>
       </Section>}

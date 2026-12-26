@@ -19,7 +19,11 @@ export interface Frozen {
   other?: Record<string, { label: string; value: string }>;
 }
 export interface Change { key: string; subject: string; detail: string }
-export interface Reason { detail: string; text: string; by: string; at: string }
+export interface Reason { detail: string; text: string; by: string; at: string; /** The field comment this came from; its photos belong to the change. */ note?: string }
+
+/** The reason as a field comment gives it, for each of the changes chosen. */
+export const reasonsFrom = (changes: Change[], text: string, stamp: { by: string; at: string }, note?: string): Record<string, Reason> =>
+  Object.fromEntries(changes.map((c) => [c.key, { detail: c.detail, text, ...stamp, ...(note && { note }) }]));
 export interface SitePhoto { key: string; by: string; at: string }
 export interface Lock { by: string; at: string; changes: Change[]; reasons: Record<string, Reason>; photos: Record<string, SitePhoto> }
 export interface AsBuilt { base: Frozen; rev: string; by: string; at: string; done?: { by: string; at: string; changes: Change[] } | null; /** Once set it stays: the record as it was signed off. */ locked?: Lock }

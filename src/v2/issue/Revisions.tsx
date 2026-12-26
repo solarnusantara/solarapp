@@ -113,7 +113,7 @@ function IssueView({ data, read, all, issue, compare, index }: { data: StudioDat
       })}
       <style>{PAPER_CSS}</style>
       {shown ? <div className="rl-stage"><div className="s2-paper">{svg(shown.ents, shown.paper)}</div>
-        <RedlineLayer items={mine.filter((c) => c.sheet === at.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} pen={comments.pen} /></div>
+        <RedlineLayer items={mine.filter((c) => c.sheet === at.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} store={comments} /></div>
         : <p className="s2-note" role="status">{error ?? "Membuka lembar"}</p>}
     </Screen>
   );

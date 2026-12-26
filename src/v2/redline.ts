@@ -8,6 +8,7 @@ export interface Redline {
   sheet: string; area: Area; text: string; by: string; at: string;
   /** A freehand stroke, x, y, x, y, in the millimetres of `area`. */ ink?: number[];
   /** Files stored with the project. */ photos?: string[];
+  /** Lettering, a leader, a dimension or a stamp on the sheet; `text` is what it says, `stamp` the word of a stamp. */ shape?: Shape;
   outcome?: "done" | "rejected"; answer?: string; answeredBy?: string; answeredAt?: string;
   /** The issued revision whose sheet was marked; empty on the working drawing. */
   issue?: string; rev?: string;
@@ -18,6 +19,9 @@ export interface Redline {
   /** Hidden from the drawings, never thrown away. */
   deleted?: { by: string; at: string };
 }
+export const SHAPES = ["text", "arrow", "dim", "stamp"] as const;
+/** Points as clicked, x, y, in the millimetres of `area`: a leader from its tip, a dimension with the place of its line last. */
+export interface Shape { k: (typeof SHAPES)[number]; pts: number[]; stamp?: string }
 export interface Note { by: string; at: string; text: string }
 export const isOpen = (r: Redline) => !r.outcome && !r.deleted;
 export type Redlines = Record<string, Redline>;
@@ -66,6 +70,9 @@ function extras(r: any): Partial<Redline> {
   const photos = Array.isArray(r.photos) ? r.photos.filter((p: unknown) => typeof p === "string" && /^[\w.-]{1,80}$/.test(p)).slice(0, MAX_PHOTOS) : [];
   if (photos.length) out.photos = photos;
   if (log.length) out.log = log;
+  const sh = r.shape;
+  if (sh && SHAPES.includes(sh.k) && Array.isArray(sh.pts) && sh.pts.length >= { text: 2, stamp: 2, arrow: 4, dim: 6 }[sh.k as Shape["k"]] && sh.pts.length <= 40 && sh.pts.length % 2 === 0 && sh.pts.every(isNum))
+    out.shape = { k: sh.k, pts: sh.pts, ...(str(sh.stamp, 40) && { stamp: str(sh.stamp, 40) }) };
   if (r.deleted) out.deleted = { by: str(r.deleted.by, 120), at: str(r.deleted.at, 40) };
   return out;
 }
