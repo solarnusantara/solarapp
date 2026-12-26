@@ -26,6 +26,7 @@ export interface DrawArgs {
   /** Fills the screen with the part between two corners. */ zoomTo: (a: Pt, b: Pt) => void;
   /** Selects modules of the roof, taken by a lasso or a crossing line. */ pickModules?: (ids: number[]) => void;
   /** Starts the last tool of the layout screen again. */ repeatTool?: () => void;
+  /** Shows the side panel of the drawing tools. */ open?: () => void;
 }
 
 export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang", zoom: "Perbesar bagian", scale: "Skala", align: "Luruskan 2 titik", break: "Putus", chamfer: "Chamfer", lengthen: "Ubah panjang", wipeout: "Penutup", table: "Tabel", schedule: "Daftar simbol", lasso: "Laso", fence: "Pilih lewat garis" };
@@ -65,6 +66,9 @@ export function useDraw(a: DrawArgs) {
 
   // What was selected and is gone, hidden or locked since is selected no longer.
   const chosen = useMemo(() => sel.filter((r) => { const s = stateOf(a.world, r); return s.shown && !s.locked; }), [sel, a.world]);
+  // The properties of a drawn object stand in the drawing panel, so picking one brings it up.
+  const drawnPicked = chosen.some((r) => r.k === "o");
+  useEffect(() => { if (drawnPicked) latest.current.open?.(); }, [drawnPicked]);
   const ctx = (): Ctx => ({ world: latest.current.world, generate: latest.current.generate, layer, px: px.current, symbol, pattern, spacing, textH, dimMode: "aligned", textStyle: a.world.drawStyles[textStyle] ? textStyle : undefined, dimStyle: a.world.drawStyles[dimStyle] ? dimStyle : undefined });
 
   const apply = (out: Out) => {
@@ -83,6 +87,7 @@ export function useDraw(a: DrawArgs) {
   const run = (cmd: Cmd, o: { mode?: Ctx["dimMode"] } = {}) => {
     const list = selection();
     latest.current.quiet();
+    latest.current.open?.();
     last.current = cmd;
     committed.current = false;
     setSel(list);

@@ -11,6 +11,7 @@ import { cssOf, layerOf, refKey, type Anchor, type LineType, type Obj, type Pt, 
 import { transform } from "./ops";
 import { SNAPS, type Hit, type SnapKind } from "./snap";
 import { hold, onGrid, track, type Held } from "./track";
+import { spaceJoins } from "./typing";
 import { preview, prompt, wants } from "./tools";
 import { NAMES, type Draw } from "./useDraw";
 
@@ -62,7 +63,7 @@ const Shapes = memo(function Shapes({ world, list, u, px }: { world: World; list
     {[...groups.entries()].map(([key, g]) => <g key={key}>
       {g.soft && <path d={g.soft} fill={g.color} fillOpacity={0.3} />}
       {g.fills && <path d={g.fills} fill={g.color} />}
-      {g.mm ? <path d={g.lines} stroke={g.color} strokeWidth={g.mm} strokeLinejoin="round" /> : <path d={g.lines} stroke={g.color} strokeWidth={g.px} strokeDasharray={DASH[g.line].join(" ") || undefined} vectorEffect="non-scaling-stroke" />}
+      {g.mm ? <path d={g.lines} stroke={g.color} strokeWidth={g.mm} strokeLinejoin="round" style={{ vectorEffect: "none" }} /> : <path d={g.lines} stroke={g.color} strokeWidth={g.px} strokeDasharray={DASH[g.line].join(" ") || undefined} vectorEffect="non-scaling-stroke" />}
     </g>)}
     {texts.map(({ p, color, key }) => {
       const h = p.h * 4.8 * px;
@@ -113,7 +114,7 @@ export function DrawLayer({ draw, scale, originX, originY, px: unit, locate, hos
   return (
     <g transform={`translate(${originX} ${originY}) scale(${scale})`}>
       {grid && <g pointerEvents="none">
-        <defs><pattern id="s2-grid" width={cell} height={cell} patternUnits="userSpaceOnUse"><path d={`M${cell} 0H0V${cell}`} fill="none" stroke="var(--border-strong)" strokeOpacity={0.55} strokeWidth={mm} /></pattern></defs>
+        <defs><pattern id="s2-grid" width={cell} height={cell} patternUnits="userSpaceOnUse"><path d={`M${cell} 0H0V${cell}`} fill="none" stroke="var(--border-strong)" strokeOpacity={0.55} strokeWidth={mm} style={{ vectorEffect: "none" }} /></pattern></defs>
         <rect x={-originX / scale - 1e5} y={-originY / scale - 1e5} width={4e5 + 4000 * mm} height={4e5 + 4000 * mm} fill="url(#s2-grid)" />
       </g>}
       {stack.map((s, i) => <g key={i}>
@@ -181,9 +182,10 @@ function Live({ draw, mm, locate, host, panHeld, idle, panning, grips }: Pick<Pr
       if (e.code !== "Space") return;
       const tap = tapped.current && Date.now() - tapped.current < 300;
       tapped.current = 0;
-      if (space.current && state) { space.current = false; stop(); submit(); }
+      // The release still reaches the layout screen, or it believes Space is held and pans instead of clicking.
+      if (space.current && state) { space.current = false; e.preventDefault(); if (spaceJoins(state.cmd, typed)) setTyped(`${typed} `); else submit(); }
       // A short tap with nothing running repeats the last command; held longer it was for panning.
-      else if (tap && !state) { stop(); if (!draw.repeat()) draw.repeatTool(); }
+      else if (tap && !state) { e.preventDefault(); if (!draw.repeat()) draw.repeatTool(); }
       return;
     }
     // Space also pans while the pointer drags, so it confirms only when let go without a drag.

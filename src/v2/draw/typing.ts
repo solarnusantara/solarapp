@@ -13,3 +13,7 @@ export function typedLetter(e: { key: string; repeat?: boolean; shiftKey?: boole
   if (before) return before + key;
   return idle && !TAKEN.has(key) ? key : null;
 }
+
+/** Letters that take a number after them; a space there separates, it does not confirm yet. */
+const OPTION: Record<string, RegExp> = { fillet: /^r$/i, insert: /^r$/i, chamfer: /^d$/i, circle: /^d$/i, pline: /^w$/i, lengthen: /^t$/i, array: /^[pj]( ?\d+)?$/i };
+export const spaceJoins = (cmd: string, typed: string): boolean => !!OPTION[cmd]?.test(typed);
