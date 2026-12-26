@@ -398,7 +398,7 @@ export function EditorialPage1(props: {
                 <td style={{ padding: "3.2px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{m.tempC.toFixed(1)}</td>
                 <td style={{ padding: "3.2px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{fmtIdNum(m.dailyKwh, 1)}</td>
                 <td style={{ padding: "3.2px 4px", textAlign: "right", fontWeight: 700, color: EDITORIAL_COLORS.ink }}>{fmtIdNum(m.kwh / 1000, 1)}</td>
-                <td style={{ padding: "3.2px 0 3.2px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>Rp {Math.round(m.savingsIdr).toLocaleString("id-ID")}</td>
+                <td style={{ padding: "3.2px 0 3.2px 4px", textAlign: "right", color: EDITORIAL_COLORS.subInk }}>{Number.isFinite(m.savingsIdr) ? `Rp ${Math.round(m.savingsIdr).toLocaleString("id-ID")}` : "belum dihitung"}</td>
               </tr>
             ))}
           </tbody>
@@ -409,7 +409,7 @@ export function EditorialPage1(props: {
               <td style={{ padding: "4.5px 4px", textAlign: "right", fontWeight: 700, color: EDITORIAL_COLORS.ink }}>{props.annualTempAvg.toFixed(1)}</td>
               <td style={{ padding: "4.5px 4px", textAlign: "right", color: EDITORIAL_COLORS.muted }}>—</td>
               <td style={{ padding: "4.5px 4px", textAlign: "right", fontWeight: 800, color: EDITORIAL_COLORS.olive }}>{fmtIdNum(mwhP50, 1)} MWh</td>
-              <td style={{ padding: "4.5px 4px", textAlign: "right", fontWeight: 800, color: EDITORIAL_COLORS.ink }}>Rp {Math.round(props.annualSavingsIdr).toLocaleString("id-ID")}</td>
+              <td style={{ padding: "4.5px 4px", textAlign: "right", fontWeight: 800, color: EDITORIAL_COLORS.ink }}>{Number.isFinite(props.annualSavingsIdr) ? `Rp ${Math.round(props.annualSavingsIdr).toLocaleString("id-ID")}` : "belum dihitung"}</td>
             </tr>
           </tfoot>
         </table>

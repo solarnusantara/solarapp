@@ -1,12 +1,24 @@
 import type { EconomicsData } from "../api";
+import { OLD_DEFAULT_TARIFF, typedTariff, type PvTariff } from "../tariff";
 
-export type Assumptions = Omit<EconomicsData, "capacityKwp" | "annualKwh" | "updatedBy" | "updatedAt">;
-export const DEFAULT_ASSUMPTIONS: Assumptions = { capexIdr: 0, tariffIdr: 1114.74, escalationPct: 3, omPct: 1, degradationPct: 0.45, discountRatePct: 8, lifetimeYears: 25 };
+type Stored = Omit<EconomicsData, "capacityKwp" | "annualKwh" | "updatedBy" | "updatedAt">;
+export type Assumptions = Omit<Stored, "tariffIdr"> & {
+  /** What a person typed; null = the price follows the customer's class. */ tariffIdr: number | null;
+  /** The stored price was the old automatic one, so it is no longer used. */ replaced?: boolean;
+};
+/** Assumptions with a price to count with. Without one there are no savings to show. */
+export type Priced = Assumptions & { tariffIdr: number };
+export function priced(a: Assumptions, pln: PvTariff | null, engineRate: number | null = null): Priced | null {
+  const tariffIdr = engineRate ?? a.tariffIdr ?? pln?.rate ?? null;
+  return tariffIdr === null ? null : { ...a, tariffIdr };
+}
+export const DEFAULT_ASSUMPTIONS: Assumptions = { capexIdr: 0, tariffIdr: null, escalationPct: 3, omPct: 1, degradationPct: 0.45, discountRatePct: 8, lifetimeYears: 25 };
 
 export function assumptionsFrom(d: EconomicsData | null): Assumptions {
   const out = { ...DEFAULT_ASSUMPTIONS };
-  if (d) for (const k of Object.keys(out) as Array<keyof Assumptions>) { const v = Number(d[k]); if (d[k] != null && Number.isFinite(v)) out[k] = v; }
-  if (out.tariffIdr <= 0) out.tariffIdr = DEFAULT_ASSUMPTIONS.tariffIdr;
+  if (d) for (const k of Object.keys(out) as Array<keyof Stored>) { const v = Number(d[k]); if (k !== "tariffIdr" && d[k] != null && Number.isFinite(v)) out[k] = v; }
+  out.tariffIdr = typedTariff(d?.tariffIdr);
+  if (Number(d?.tariffIdr) === OLD_DEFAULT_TARIFF) out.replaced = true;
   out.lifetimeYears = Math.round(Math.min(35, Math.max(5, out.lifetimeYears)));
   return out;
 }
@@ -18,7 +30,7 @@ export interface Economics { years: Year[]; npv: number | null; irrPct: number |
  * Same yearly model as the existing Ekonomi module: savings valued at the tariff, O&M as a share of capex rising with the tariff.
  * `share` is the part of the production used on site; what is exported earns nothing.
  */
-export function economics(annualKwh: number, a: Assumptions, share = 1): Economics {
+export function economics(annualKwh: number, a: Priced, share = 1): Economics {
   const years: Year[] = [];
   let saved = 0, net = -a.capexIdr, kwh = 0, om = 0, payback: number | null = null;
   for (let y = 1; y <= a.lifetimeYears; y++) {

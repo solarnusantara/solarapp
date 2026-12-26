@@ -52,7 +52,8 @@ import ReportPrField from "./reports/ReportPrField";
 import { useLayoutSession } from "./collab/session";
 import { loadUsedComponents } from "./catalogSearch";
 import { cacheShared, fetchStoredConditions, withConditions, withReport } from "./reports/shared";
-import { AUTO_PR, applyLossOverrides, applyReportPr, parseReportPr, reportPrError, simResponseToYield, type ReportPr } from "./reports/reportYield";
+import { AUTO_PR, applyLossOverrides, applyReportPr, parseReportPr, priceYield, reportPrError, simResponseToYield, type ReportPr } from "./reports/reportYield";
+import { useProjectPrice } from "./v2/useTariff";
 import { engineYield, lossLines, out as engineOut } from "./reports/model";
 import { pct as fmtPct, n as fmtNum, DASH } from "./reports/format";
 import type {
@@ -1692,7 +1693,8 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
     [simYield, reportData.result, targetProjId, conditionVersion]
   );
   // What the report prints.
-  const yieldData = useMemo(() => modelYield && applyReportPr(modelYield, reportPr), [modelYield, reportPr]);
+  const rate = useProjectPrice(targetProjId);
+  const yieldData = useMemo(() => modelYield && priceYield(applyReportPr(modelYield, reportPr), rate), [modelYield, reportPr, rate]);
   const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null);
 
   const handleDirectDownloadPdf = async (inModal: boolean) => {
@@ -2263,7 +2265,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                   <td style={{ padding: "4px 8px", textAlign: "right", color: "#0f172a", fontWeight: 700 }}>{yieldData.annualTemp.toFixed(1)}</td>
                   <td style={{ padding: "4px 8px", textAlign: "right", color: "#0f172a", fontWeight: 700 }}>—</td>
                   <td style={{ padding: "4px 8px", textAlign: "right", color: "#065f46", fontWeight: 800 }}>{yieldData.annualEnergyMwh.toLocaleString()} MWh</td>
-                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#065f46", fontWeight: 800 }}>Rp {yieldData.annualSavingsIdr.toLocaleString()}</td>
+                  <td style={{ padding: "4px 8px", textAlign: "right", color: "#065f46", fontWeight: 800 }}>{Number.isFinite(yieldData.annualSavingsIdr) ? `Rp ${yieldData.annualSavingsIdr.toLocaleString()}` : DASH}</td>
                 </tr>
               </tfoot>
             </table>
@@ -3170,7 +3172,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
         monthly={monthlyArr}
         annualGhiAvg={yieldData?.annualGhi ?? 5.0}
         annualTempAvg={yieldData?.annualTemp ?? 27.0}
-        annualSavingsIdr={yieldData?.annualSavingsIdr ?? 0}
+        annualSavingsIdr={yieldData?.annualSavingsIdr ?? NaN}
         losses={{
           iam: yieldData?.losses?.iam ?? 3.1,
           temperature: yieldData?.losses?.temperature ?? 5.3,
@@ -3817,7 +3819,7 @@ export default function EngineeringReport({ lang = "id", projectId = null, proje
                         {yieldData.annualEnergyMwh.toLocaleString()} MWh
                       </td>
                       <td style={{ textAlign: "right", padding: "7px 8px", color: "var(--green, #b8f36b)", fontWeight: 800 }}>
-                        Rp {yieldData.annualSavingsIdr.toLocaleString()}
+                        {Number.isFinite(yieldData.annualSavingsIdr) ? `Rp ${yieldData.annualSavingsIdr.toLocaleString()}` : DASH}
                       </td>
                     </tr>
                   </tfoot>

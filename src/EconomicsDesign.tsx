@@ -2,6 +2,8 @@ import { applyReportPr, parseReportPr } from "./reports/reportYield";
 import { useEffect, useMemo, useState } from "react";
 import { Download, RefreshCw, TrendingUp } from "lucide-react";
 import * as api from "./api";
+import { OLD_DEFAULT_TARIFF, TARIFF_SOURCE, typedTariff } from "./tariff";
+import { tariffOf, useCalculator } from "./v2/useTariff";
 import { fetchSolarClimatology } from "./gisSolarService";
 import { siteCoords } from "./v2/design";
 
@@ -83,7 +85,11 @@ export default function EconomicsDesign({
   const [capacityKwp, setCapacityKwp] = useState<number>(projectCapacityKwp || 0);
   const [annualKwh, setAnnualKwh] = useState<number>(0);
   const [capexIdr, setCapexIdr] = useState<number>(0);
-  const [tariffIdr, setTariffIdr] = useState<number>(1114.74);
+  // null = the price follows the customer's class.
+  const [typed, setTariffIdr] = useState<number | null>(null);
+  const calc = useCalculator(projectId);
+  const pln = calc === undefined || calc === "failed" ? null : tariffOf(null, calc, null).pln;
+  const tariffIdr = typed ?? pln?.rate ?? NaN, noPrice = !Number.isFinite(tariffIdr);
   const [escalationPct, setEscalationPct] = useState<number>(3.0);
   const [omPct, setOmPct] = useState<number>(1.0);
   const [degradationPct, setDegradationPct] = useState<number>(0.45);
@@ -109,7 +115,7 @@ export default function EconomicsDesign({
           setCapacityKwp(Number(remote.capacityKwp) || 0);
           setAnnualKwh(Number(remote.annualKwh) || 0);
           setCapexIdr(Number(remote.capexIdr) || 0);
-          setTariffIdr(Number(remote.tariffIdr) || 1114.74);
+          setTariffIdr(typedTariff(remote.tariffIdr));
           setEscalationPct(Number(remote.escalationPct) || 0);
           setOmPct(Number(remote.omPct) || 0);
           setDegradationPct(Number(remote.degradationPct) || 0);
@@ -128,7 +134,7 @@ export default function EconomicsDesign({
             if (Number.isFinite(d.capacityKwp)) setCapacityKwp(d.capacityKwp);
             if (Number.isFinite(d.annualKwh)) setAnnualKwh(d.annualKwh);
             if (Number.isFinite(d.capexIdr)) setCapexIdr(d.capexIdr);
-            if (Number.isFinite(d.tariffIdr)) setTariffIdr(d.tariffIdr);
+            setTariffIdr(typedTariff(d.tariffIdr));
             if (Number.isFinite(d.escalationPct)) setEscalationPct(d.escalationPct);
             if (Number.isFinite(d.omPct)) setOmPct(d.omPct);
             if (Number.isFinite(d.degradationPct)) setDegradationPct(d.degradationPct);
@@ -152,7 +158,7 @@ export default function EconomicsDesign({
       capacityKwp,
       annualKwh,
       capexIdr,
-      tariffIdr,
+      tariffIdr: typed ?? 0,
       escalationPct,
       omPct,
       degradationPct,
@@ -183,7 +189,7 @@ export default function EconomicsDesign({
     capacityKwp,
     annualKwh,
     capexIdr,
-    tariffIdr,
+    typed,
     escalationPct,
     omPct,
     degradationPct,
@@ -401,7 +407,7 @@ export default function EconomicsDesign({
               <RefreshCw size={14} /> {syncing ? "Menyinkronkan..." : "Sync Proyek & BOQ"}
             </button>
           )}
-          <button style={{ ...btnStyle, background: "#b8f36b", color: "#0c140d", borderColor: "#b8f36b" }} onClick={exportCsv}>
+          <button style={{ ...btnStyle, background: "#b8f36b", color: "#0c140d", borderColor: "#b8f36b" }} onClick={exportCsv} disabled={noPrice}>
             <Download size={14} /> Export CSV
           </button>
         </div>
@@ -413,7 +419,13 @@ export default function EconomicsDesign({
         </div>
       )}
 
+      <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted, #9eb2a8)" }}>
+        {noPrice ? `Hemat belum bisa dihitung: ${pln && pln.rate === null ? pln.why : "golongan tarif belum terbaca"}. Isi golongan tarif di Kalkulator daya, atau isi Tarif PLN di bawah.`
+          : typed !== null ? "Tarif diisi sendiri." : `Tarif Rp ${tariffIdr.toLocaleString("id-ID")}/kWh mengikuti ${pln?.rate != null ? pln.basis : ""}. Sumber: ${TARIFF_SOURCE}.`}
+      </p>
+
       {/* Top KPI Strip */}
+      {!noPrice && (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 12 }}>
         <div style={cardStyle}>
           <div style={{ fontSize: 11, color: "#9eb2a8" }}>Hemat Tahun 1 (Net)</div>
@@ -445,6 +457,8 @@ export default function EconomicsDesign({
         </div>
       </div>
 
+      )}
+
       {/* Input Parameters */}
       <section style={cardStyle}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
@@ -466,7 +480,7 @@ export default function EconomicsDesign({
           </label>
           <label style={fieldStyle}>
             Tarif PLN (Rp/kWh)
-            <input style={inputStyle} type="number" step="10" value={tariffIdr} onChange={(e) => setTariffIdr(Math.max(0, Number(e.target.value) || 0))} />
+            <input style={inputStyle} type="number" step="10" value={noPrice ? "" : tariffIdr} placeholder="Ikut golongan tarif" onChange={(e) => setTariffIdr(typedTariff(e.target.value))} />
           </label>
           <label style={fieldStyle}>
             Kenaikan Tarif (%/thn)
@@ -492,6 +506,7 @@ export default function EconomicsDesign({
       </section>
 
       {/* Cumulative Cashflow SVG Chart */}
+      {!noPrice && <>
       <section style={cardStyle}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
           Arus Kas Kumulatif ({lifetimeYears} Tahun)
@@ -553,6 +568,7 @@ export default function EconomicsDesign({
           </tbody>
         </table>
       </section>
+      </>}
     </div>
   );
 }

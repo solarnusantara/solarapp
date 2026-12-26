@@ -10,7 +10,7 @@ export function monthDays(hoursSimulated: number): number[] {
   return [31, hoursSimulated === 8784 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 }
 
-export function simResponseToYield(sim: HourlySimResponse, lat: number, lng: number, tariffIdr = 1114.74): SolarYieldResult {
+export function simResponseToYield(sim: HourlySimResponse, lat: number, lng: number, tariffIdr = NaN): SolarYieldResult {
   const days = monthDays(sim.hoursSimulated);
   const annualEnergyMwh = Number((sim.energyAcKwh / 1000).toFixed(1));
   const l = sim.losses;
@@ -52,6 +52,12 @@ export function simResponseToYield(sim: HourlySimResponse, lat: number, lng: num
     source: sim.source,
     fetchedAt: new Date().toISOString(),
   };
+}
+
+/** Fills in the savings of a yield that has none yet. Without a price they stay NaN, which every page prints as not computed. */
+export function priceYield(y: SolarYieldResult, rate: number | null): SolarYieldResult {
+  if (rate === null || Number.isFinite(y.annualSavingsIdr)) return y;
+  return { ...y, annualSavingsIdr: Math.round(y.monthly.reduce((a, m) => a + m.monthlyEnergyKwh, 0) * rate), monthly: y.monthly.map((m) => ({ ...m, savingsIdr: Math.round(m.monthlyEnergyKwh * rate) })) };
 }
 
 /** Every number that follows from energy moves together, so PR = energy / (kWp × POA) still holds. */

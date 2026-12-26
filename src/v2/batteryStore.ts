@@ -3,13 +3,13 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { engineNote } from "../engine/designKey";
 import { useFullEngine } from "./account";
-import { batteryResult, billNow, designedBattery, loadYearOf, needsEol, siteAc, studyKey, sweepCounts, type BatteryDesign, type BatteryResult, type Bill, type Study } from "./battery";
+import { batteryResult, designedBattery, loadYearOf, needsEol, siteAc, studyKey, sweepCounts, type BatteryDesign, type BatteryResult, type Bill, type Study } from "./battery";
 import { runStudy } from "./batteryRun";
 import { assumptionsFrom, type Assumptions } from "./economics";
 import { unitAt } from "./electrical";
 import { readLoad } from "./load";
-import type { PowerCalculatorData } from "../api";
-import { readCalculator, readEconomics } from "./stored";
+import { readEconomics } from "./stored";
+import { loadCalculator, tariffOf, useCalculator } from "./useTariff";
 import type { StudioData } from "./useStudioData";
 
 interface Entry { key: string; study: Study | null; step: string; error: string }
@@ -75,16 +75,14 @@ export function useBattery(data: StudioData): UseBattery {
   const d = designedBattery(layout), id = project?.id;
   const cached = useSyncExternalStore(subscribe, () => (id ? read(id) : null));
   const assume = useSyncExternalStore(subscribe, () => (id ? assumptionsNow(id) : null));
-  const [calc, setCalc] = useState<{ id: string; data: PowerCalculatorData | null } | "failed" | null>(null);
-  const [tick, setTick] = useState(0);
+  const calc = useCalculator(d ? id : null);
   useEffect(() => {
     let live = true;
     if (!id || !d) return;
     readEconomics(id).then((e) => live && seeAssumptions(id, assumptionsFrom(e)), () => {});
-    readCalculator(id).then((c) => live && setCalc({ id, data: c }), () => live && setCalc("failed"));
     return () => { live = false; };
-  }, [id, !!d, tick]);
-  const bill = calc === "failed" ? "failed" : calc && calc.id === id ? billNow(layout?.engine_inputs as Record<string, unknown> | undefined, calc.data, run ?? null) : null;
+  }, [id, !!d]);
+  const bill = calc === "failed" ? "failed" : calc !== undefined ? tariffOf(layout, calc, run).bill : null;
   const inverter = design.solution ? unitAt(design.solution, 0) : null;
   const result = batteryResult({
     design: d, site: siteAc(inverter), micro: !!design.micro, full, loadId: load?.id ?? null, measured: load?.measured ?? 0, fileYear: load?.calendarYear ?? null, run, bill, assume, cached,
@@ -102,7 +100,7 @@ export function useBattery(data: StudioData): UseBattery {
     result, assume,
     sweep: () => go((b) => sweepCounts(b.count)),
     retry: () => {
-      if (calc === "failed") { setCalc(null); setTick((n) => n + 1); }
+      if (calc === "failed" && id) void loadCalculator(id);
       if (id && key) write(id, { key, study: cached?.key === key ? cached.study : null, step: "", error: "" });
     },
   };

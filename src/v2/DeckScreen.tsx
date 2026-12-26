@@ -10,6 +10,8 @@ import { EditBar, Handles, elementAt } from "./DeckEditor";
 import { designOnly, mergeEdit, staleEdits, type DeckEdit } from "./deckEdits";
 import { FIXED, DECK_CSS, deckSlides } from "./DeckPages";
 import { useAccount, useBrand } from "./account";
+import { assumptionsFrom, priced } from "./economics";
+import { useTariff } from "./useTariff";
 import { SOURCE, boqCost, deckFacts, deckFlow, deckGaps, deckMeta, projectValue, type DeckMeta, type FlowState } from "./deck";
 import { planOf } from "./drawings";
 import { fileUrl, putFile } from "./files";
@@ -82,7 +84,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
     return () => o.disconnect();
   }, [shown]);
 
-  const battery = useBatteryPrint(data);
+  const battery = useBatteryPrint(data), tariff = useTariff(data.project, data.layout, data.engineResult);
   if (!e || !(d.solution || d.micro) || !plan || !project || !layout) return (
     <Screen label="Proposal"><Title>Proposal indikatif</Title>
       {data.energyStatus === "loading" ? <Empty title="Menyiapkan proposal" body="Menunggu energi dari simulasi." />
@@ -95,7 +97,8 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   const deck = deckMeta(layout), report = reportMeta(layout), survey = surveyOf(layout);
   const bills = read?.bills ? calculatorOf(read.bills, project) : null;
   const boq = read && boqCost(mergeBoq(lines, read.boq)), value = projectValue(deck, boq, read?.economics?.capexIdr ?? null);
-  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, tariffIdr: billRate(battery?.pvSaving ?? null, e.p50Kwh, data.selfUse?.share) ?? read?.economics?.tariffIdr ?? null, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
+  const price = read ? priced(assumptionsFrom(read.economics), tariff.pln, billRate(battery?.pvSaving ?? null, e.p50Kwh, data.selfUse?.share)) : null;
+  const starter = isStarter(layout), facts = deckFacts({ project, design: d, energy: e, report, deck, tariffIdr: price?.tariffIdr ?? null, usedShare: data.selfUse?.share ?? null, tariffGroup: bills?.tariffGroup ?? "", supply: survey.supply ?? "", starter });
 
   const view = picturesOf(layout).find((p) => p.kind === "view" && p.modules === d.modules), viewSrc = view ? fileUrl(project.id, view.id) : null;
   // Without a cropped map picture the coordinates are enough for a plain one.
@@ -111,6 +114,7 @@ export default function DeckScreen({ data, projects, go }: { data: StudioData; p
   // A string the inverter cannot take must not reach a client as a finished design.
   const unsafe = (d.solution?.validations ?? d.micro!.checks).filter((v) => v.status === "fail");
   const gaps = read ? deckGaps({ facts, deck, report, value, section: !!section, ground: d.ground, sitePicture: !!site || !!satellite, starter, unsafe }) : [];
+  if (read && !price) gaps.push({ id: "tariff", text: `Hemat tidak ditulis: ${tariff.pln && tariff.pln.rate === null ? tariff.pln.why : "data Kalkulator daya belum terbaca"}.`, to: "economics" });
   if (battery && !battery.ready) gaps.push({ id: "battery", text: "Hasil baterai belum mutakhir, jadi angkanya tidak ditulis.", to: "battery" });
   if (battery && value?.source === "capex") gaps.push({ id: "battery-value", text: "Nilai proyek dari capex PLTS di Ekonomi, belum termasuk baterai.", to: "economics" });
   const flow = deckFlow({ billsKwp: bills ? sizeSystems(bills, sizingInputs(layout)).systems?.[topologyOf(project.connection_type)].kwp ?? null : null, plnId: bills?.plnId ?? "", modules: d.modules, dcKwp: d.dcKwp, energyMwh: e.p50Kwh / 1000, boq, value });

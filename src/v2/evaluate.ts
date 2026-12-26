@@ -6,14 +6,15 @@ import { engineNote } from "../engine/designKey";
 import type { SavedLayout } from "../engine/layoutStore";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
-import { assumptionsFrom, economics, type Assumptions, type Economics } from "./economics";
+import { assumptionsFrom, economics, priced, type Assumptions, type Economics } from "./economics";
 import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
 import { loadOf, readLoad, type LoadChoice, type SelfUse } from "./load";
 import { localLosses, lossesOf } from "./losses";
 import { reportMeta } from "./report";
 import { shadingOf } from "./shading";
 import { simulate } from "./simulate";
-import { read, readEconomics } from "./stored";
+import { read, readCalculator, readEconomics } from "./stored";
+import { tariffOf } from "./useTariff";
 import { selfUseFor } from "./useStudioData";
 import { weatherOf } from "./weather";
 
@@ -22,9 +23,10 @@ export interface Evaluation { project: Project; design: StudioDesign; energy: En
 /** `given`: a layout already at hand, such as another variant of the same project. */
 export async function evaluate(project: Project, given?: SavedLayout): Promise<Evaluation> {
   const id = project.id, notes: string[] = [];
-  const [doc, stored, engine, saved] = await Promise.all([
+  const [doc, stored, engine, saved, calc] = await Promise.all([
     given ? Promise.resolve(given as any) : read(`/api/design/projects/${encodeURIComponent(id)}/layout`).catch(() => { throw new Error(`${project.name} tidak terbaca dari server.`); }),
     fetchStoredConditions(id), getEngineState(id).then((s) => s.helio_last_result ?? null, () => null), readEconomics(id).catch(() => undefined),
+    readCalculator(id).catch(() => undefined),
   ]);
   const layout: SavedLayout | null = doc && Object.keys(doc).length ? doc : null;
   await loadUsedComponents(layout);
@@ -44,8 +46,10 @@ export async function evaluate(project: Project, given?: SavedLayout): Promise<E
   const file = load && energy && !usedEngine ? await readLoad(id, load.id).catch(() => null) : null;
   const selfUse = energy && load ? selfUseFor(energy, usedEngine ? engine : null, sim, load, file) : null;
   if (saved === undefined) notes.push("Asumsi ekonomi tidak terbaca.");
-  const assumptions = saved === undefined ? null : assumptionsFrom(saved);
-  return { project, design, energy, load, selfUse, assumptions, money: energy && assumptions ? economics(energy.p50Kwh, assumptions, selfUse?.share) : null, notes };
+  const stated = saved === undefined ? null : assumptionsFrom(saved), pln = calc === undefined ? null : tariffOf(layout, calc, engine).pln;
+  const price = stated && priced(stated, pln);
+  if (stated && !price) notes.push(`Hemat belum bisa dihitung: ${pln && pln.rate === null ? pln.why : "data Kalkulator daya tidak terbaca"}.`);
+  return { project, design, energy, load, selfUse, assumptions: price || stated, money: energy && price ? economics(energy.p50Kwh, price, selfUse?.share) : null, notes };
 }
 
 /** Differences that have nothing to do with the design itself. */

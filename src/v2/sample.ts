@@ -47,7 +47,7 @@ export async function createSample(taken: string[]): Promise<Project> {
     const ok = await Promise.all([
       api.postWholeLayout(p.id, { ...layout, projectId: p.id, settings: { ...layout.settings, load } }),
       api.saveProjectCalculator(p.id, sampleBills(file)),
-      api.saveProjectEconomics(p.id, { ...DEFAULT_ASSUMPTIONS, capexIdr: KWP * CAPEX_PER_KWP, capacityKwp: KWP, annualKwh: 0 }),
+      api.saveProjectEconomics(p.id, { ...DEFAULT_ASSUMPTIONS, tariffIdr: 0, capexIdr: KWP * CAPEX_PER_KWP, capacityKwp: KWP, annualKwh: 0 }),
     ]);
     if (!ok.every(Boolean)) throw new Error("Isi proyek contoh tidak tersimpan.");
   } catch (e) {
