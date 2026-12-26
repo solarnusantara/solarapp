@@ -11,7 +11,7 @@ import { Section, Status, Screen, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
 import { buildingOf, setHeight } from "./roof/building";
 import { withRoofType } from "./RoofTypeAsk";
-import { ROOF_TYPES } from "../pv/roofPlanes";
+import { ROOF_TYPES, roofTypeLabel } from "../pv/roofPlanes";
 
 const OPTIONS = {
   roofType: ROOF_TYPES,
@@ -51,7 +51,7 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
   };
   const text = (k: "surveyor" | "date" | "lvmdp" | "route") => <TextField label={LABEL[k]} type={k === "date" ? "date" : "text"} value={s[k] ?? ""} onCommit={(v) => void save({ [k]: v })} />;
   const choice = (k: keyof typeof OPTIONS) => (
-    <label className="s2-field"><span>{LABEL[k]}</span><select value={s[k] ?? ""} onChange={(e) => void save({ [k]: e.target.value })}><option value="">Belum diisi</option>{[...new Set([...OPTIONS[k], ...(s[k] ? [s[k]!] : [])])].map((o) => <option key={o}>{o}</option>)}</select></label>
+    <label className="s2-field"><span>{LABEL[k]}</span><select value={s[k] ?? ""} onChange={(e) => void save({ [k]: e.target.value })}><option value="">Belum diisi</option>{[...new Set([...OPTIONS[k], ...(s[k] ? [s[k]!] : [])])].map((o) => <option key={o} value={o}>{roofTypeLabel(o)}</option>)}</select></label>
   );
   const number = (k: "heightM" | "capacityKnM2" | "supplyKva", label: string, unit: string, digits: number, max: number) => <NumberField label={label} unit={unit} digits={digits} min={0} max={max} value={(k === "heightM" ? buildingOf(layout).eaveM : s[k]) ?? NaN} onCommit={(v) => void (k === "heightM" ? session?.patch((doc) => setHeight(doc, v)) : save({ [k]: v }))} onClear={() => void (k === "heightM" ? session?.patch((doc) => setHeight(doc, undefined)) : save({ [k]: undefined }))} />;
   const setFinding = (id: number, p: Partial<Finding>) => void save((n) => ({ findings: (n.findings ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) }));
@@ -73,7 +73,7 @@ export default function SurveyScreen({ data, go }: { data: StudioData; go: (m: M
 
   const print = () => {
     const row = (k: string, v: unknown) => `<tr><th>${esc(k)}</th><td>${esc(v || "-")}</td></tr>`;
-    const val = (k: (typeof SURVEY_FIELDS)[number]) => { const v = s[k]; return typeof v === "number" ? num(v, v % 1 ? 2 : 0) : k === "date" && v ? new Date(`${v}T00:00`).toLocaleDateString("id-ID") : v; };
+    const val = (k: (typeof SURVEY_FIELDS)[number]) => { const v = s[k]; return typeof v === "number" ? num(v, v % 1 ? 2 : 0) : k === "roofType" && v ? roofTypeLabel(String(v)) : k === "date" && v ? new Date(`${v}T00:00`).toLocaleDateString("id-ID") : v; };
     printDocument(`Survey ${project?.name ?? ""}`, `@page{size:A4;margin:16mm}body{font:10pt/1.45 Arial,sans-serif;color:#111}h1{font-size:18pt;margin:0 0 2mm}h2{font-size:11pt;margin:7mm 0 2mm}table{width:100%;border-collapse:collapse}th,td{padding:1.6mm 1mm;border-bottom:.2mm solid #ccc;text-align:left;vertical-align:top}th{width:38%;font-weight:400;color:#555}.f th{width:auto;color:#111;font-weight:700}.p{display:grid;grid-template-columns:1fr 1fr;gap:4mm}.p figure{margin:0;break-inside:avoid}.p img{width:100%;height:60mm;object-fit:cover}figcaption{font-size:8pt;color:#555}`,
       `<h1>Survey lapangan</h1><div>${esc(project?.name)}</div><table>${row("Klien", project?.client_name)}${row("Alamat", design.address)}${row("Koordinat", design.coords && `${num(design.coords.lat, 5)}; ${num(design.coords.lng, 5)}`)}${SURVEY_FIELDS.map((k) => row(LABEL[k], val(k))).join("")}</table>
       <h2>Catatan</h2><div style="white-space:pre-wrap">${esc(s.notes || "-")}</div>

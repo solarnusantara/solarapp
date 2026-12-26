@@ -6,7 +6,7 @@ export const RACKING_OPTIONS: ReadonlyArray<{ value: Racking; label: string }> =
   { value: "fixed_tilt", label: "Rak miring (fixed tilt)" },
   { value: "flush_mount", label: "Menempel atap (flush mount)" },
   { value: "east_west", label: "Timur-barat (east-west)" },
-  { value: "carport", label: "Carport" },
+  { value: "carport", label: "Kanopi parkir (carport)" },
 ];
 
 export const isRacking = (v: unknown): v is Racking => RACKING_OPTIONS.some((o) => o.value === v);

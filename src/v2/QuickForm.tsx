@@ -47,7 +47,7 @@ export default function QuickForm({ done, open = false }: { done: (p: Project) =
     <form onSubmit={(x) => void start(x)} aria-label="Proposal cepat">
       <div>
         {field("client", "Klien", "PT Contoh")}{field("maps", "Link Maps atau koordinat", "https://maps.app.goo.gl/...")}{field("city", "Kota", "Indramayu, Jawa Barat")}
-        {pick("type", "Jenis", [["Rooftop", "Atap"], ["Ground-mounted", "Tanah"], ["Carport", "Carport"]])}{pick("connection", "Sambungan", [["On-Grid", "On-grid"], ["Hybrid", "Hybrid"], ["Off-Grid", "Off-grid"]])}
+        {pick("type", "Jenis", [["Rooftop", "Atap"], ["Ground-mounted", "Tanah"], ["Carport", "Kanopi parkir (carport)"]])}{pick("connection", "Sambungan", [["On-Grid", "On-grid"], ["Hybrid", "Hybrid"], ["Off-Grid", "Off-grid"]])}
         {pick("module", "Modul", MODULES.map((m) => [m.id, `${m.manufacturer} ${m.powerWp} Wp`]))}{pick("from", "Kapasitas dari", [["kwp", "Target kWp"], ["bills", "Tagihan PLN"]])}
         {f.from === "kwp" ? field("kwp", "Target kWp", "200") : <>{field("kwh", "kWh per bulan, tempel 1 sampai 12 angka", "12.500 13.100 12.900")}{field("kva", "Daya sambung, kVA", "197")}{field("tariff", "Golongan tarif", "I-2/TR")}{field("plnId", "ID pelanggan PLN", "")}</>}
       </div>

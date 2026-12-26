@@ -154,7 +154,7 @@ function InverterForm({ data }: { data: StudioData }) {
     <Section title="Pilihan inverter">
       <form className="s2-form" onSubmit={(e) => { e.preventDefault(); saveIfChanged(); }}>
         <div className="s2-field"><span>Tipe</span>
-          <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.manufacturer} ${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
+          <CatalogPicker kind="inverter" label="Tipe inverter" value={picked ? `${picked.model}, ${num(picked.ratedPowerKw)} kW` : ""} onPick={(inverterId) => { const next = { ...form, inverterId }; setForm(next); void save(next); }} /></div>
         {s.secondaryInverter && <p className="s2-note">Ditambah {num(s.secondaryInverterCount)} unit {s.secondaryInverter.manufacturer} {s.secondaryInverter.model}. <button type="button" className="s2-link" disabled={state.busy} onClick={() => void drop()}>Lepas inverter kedua</button></p>}
         <MoreInverters data={data} />
         <div className="s2-form-2">

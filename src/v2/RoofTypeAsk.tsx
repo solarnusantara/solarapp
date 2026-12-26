@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { LAYOUT_SAVED_EVENT } from "../api";
 import { useLayoutSession } from "../collab/session";
-import { ROOF_TYPES, typeSettled, unknownRoofs } from "../pv/roofPlanes";
+import { ROOF_TYPES, roofTypeLabel, typeSettled, unknownRoofs } from "../pv/roofPlanes";
 import { NumberField } from "./LayoutFrame";
 
 export const roofTypeOf = (doc: any): string => doc?.settings?.survey?.roofType ?? "";
@@ -53,7 +53,7 @@ export default function RoofTypeAsk({ projectId, message, className }: { project
       <label className="s2-field"><span>Jenis atap</span>
         <select className="s2-select" value={now} onChange={(e) => void pick(e.target.value)}>
           <option value="">Pilih jenis atap</option>
-          {[...new Set([...ROOF_TYPES, ...(now ? [now] : [])])].map((t) => <option key={t}>{t}</option>)}
+          {[...new Set([...ROOF_TYPES, ...(now ? [now] : [])])].map((t) => <option key={t} value={t}>{roofTypeLabel(t)}</option>)}
         </select>
       </label>
       {typeSettled(doc) && <>

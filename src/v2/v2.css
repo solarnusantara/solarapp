@@ -222,7 +222,7 @@ button.s2-foot-cell.is-warn{color:var(--warn);font-size:13px;cursor:pointer}
 .s2-chips i{width:9px;height:9px;border-radius:2px}.s2-chips small{color:var(--text-2);font-size:12px}
 .sv2 .s2-chips .is-on{border-color:var(--text-2);background:var(--border)}.sv2 .s2-chips .is-bad{border-color:var(--red,#ff8f8f)}
 .s2-form{display:flex;flex-direction:column;gap:10px;margin:0}
-.s2-form-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.s2-form-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.s2-form-2>.is-full{grid-column:1/-1}
 .s2-form select{min-width:0;width:100%}
 @media(max-width:1180px){.s2-with-left{flex-direction:column}.s2-left{flex:none;border-right:0;border-bottom:1px solid var(--border)}.s2-list{flex-direction:row}.s2-list button{flex:0 0 200px}}
 .s2-sub{display:block;padding-bottom:4px;color:var(--muted);font-size:12px}

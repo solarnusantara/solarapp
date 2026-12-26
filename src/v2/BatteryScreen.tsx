@@ -55,7 +55,7 @@ export function TariffPlain({ golongan, demand }: { golongan: string | null; dem
 }
 
 const Text = ({ label, value, hint, onCommit }: { label: string; value: string; hint?: string; onCommit: (v: string) => void }) => (
-  <label className="s2-field"><span>{label}</span><input key={value} defaultValue={value} placeholder={hint} onBlur={(e) => e.target.value !== value && onCommit(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>
+  <label className="s2-field is-full"><span>{label}</span><input key={value} defaultValue={value} placeholder={hint} onBlur={(e) => e.target.value !== value && onCommit(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /></label>
 );
 
 const fromSku = (s: any): Partial<BatteryUnit> => ({
@@ -117,7 +117,7 @@ export default function BatteryScreen({ data, go }: { data: StudioData; go: (m: 
       <Section title="Tujuan" end={<button type="button" className="s2-link" onClick={() => void save(null)}>Hapus baterai</button>}>
         <div className="s2-toggle s2-batt-toggle" role="group" aria-label="Tujuan baterai">{GOALS.map((g) => <button key={g.id} type="button" aria-pressed={d.goal === g.id} title={g.hint} onClick={() => set({ goal: g.id })}>{g.label}</button>)}</div>
         {d.goal === "peak" && <div className="s2-form-2">
-          <label className="s2-field"><span>Target puncak</span><select value={d.target.mode} onChange={(e) => set({ target: { mode: e.target.value as BatteryDesign["target"]["mode"], value: null } })}><option value="pct">Turunkan puncak bulanan</option><option value="kw">Batas kW tetap</option><option value="auto">Otomatis dari 24 jam terakhir</option></select></label>
+          <label className="s2-field is-full"><span>Target puncak</span><select value={d.target.mode} onChange={(e) => set({ target: { mode: e.target.value as BatteryDesign["target"]["mode"], value: null } })}><option value="pct">Turunkan puncak bulanan</option><option value="kw">Batas kW tetap</option><option value="auto">Otomatis dari 24 jam terakhir</option></select></label>
           {d.target.mode !== "auto" && <NumberField label={d.target.mode === "pct" ? "Turun sebesar" : "Batas"} unit={d.target.mode === "pct" ? "%" : "kW"} digits={1} min={0.1} max={d.target.mode === "pct" ? 99 : 1e7} value={d.target.value ?? NaN} onCommit={(v) => set({ target: { ...d.target, value: v } })} />}
         </div>}
         {d.goal === "self" && hasWbp(golongan) && <label className="s2-field is-check"><input type="checkbox" checked={!!d.wbpOnly} onChange={(e) => set({ wbpOnly: e.target.checked })} /><span>Lepas hanya di jam WBP</span></label>}

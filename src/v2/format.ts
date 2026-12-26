@@ -37,7 +37,7 @@ export const shortName = (name: string): string => localName(name.replace(/\s*\(
 /** Compass direction as written on the map: U, TL, T, TG, S, BD, B, BL. */
 export const compass = (deg: unknown): string => (isNum(deg) ? ["U", "TL", "T", "TG", "S", "BD", "B", "BL"][Math.round((((deg % 360) + 360) % 360) / 45) % 8] : DASH);
 /** Project types as stored, in words. */
-export const PROJECT_TYPE = { Rooftop: "Atap", "Ground-mounted": "Di atas tanah", Carport: "Carport" } as const;
+export const PROJECT_TYPE = { Rooftop: "Atap", "Ground-mounted": "Di atas tanah", Carport: "Kanopi parkir (carport)" } as const;
 /** Dates the server wrote in English; anything else is shown as it is. */
 export function localDate(text: string): string {
   const d = new Date(text);
