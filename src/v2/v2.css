@@ -762,3 +762,4 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-side>[hidden],.s2-side>.s2-swap[hidden]{display:none}.s2-side>.s2-toggle{flex:none}.s2-side .s2-roofmap ul.s2-map-key{flex-direction:column}.s2-map-check{display:block;margin-top:8px;font-size:12px;color:var(--muted)}.s2-side .s2-map-fixes>div{flex-direction:column;align-items:stretch;gap:6px}
 .is-two .s2-rule-chip{top:60px}
 .s2-side .s2-roofmap li.is-fail span,.s2-side .s2-roofmap .s2-map-list span{white-space:normal;overflow-wrap:anywhere}.s2-side .s2-roofmap header{flex-wrap:wrap;gap:4px 12px}
+.s2-not-signed{white-space:nowrap;align-self:flex-start}

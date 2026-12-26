@@ -43,6 +43,9 @@ export const Row = ({ label, value, tone }: { label: ReactNode; value: ReactNode
 export type Tone = "ok" | "warn" | "error" | "muted";
 export const Status = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className={`s2-status is-${tone}`}>{children}</span>;
 
+/** Beside the title of a screen whose result still needs an expert: seen without scrolling, never inside a fold. */
+export const NotSigned = ({ children }: { children: ReactNode }) => <span className="s2-status is-warn s2-not-signed" role="note">{children}</span>;
+
 export interface Col<T> { head: string; cell: (r: T, i: number) => ReactNode; right?: boolean; width?: string }
 export function Table<T>({ cols, rows, empty, label, foot, rowKey }: {
   cols: Col<T>[]; rows: T[]; empty: string; label: string; foot?: ReactNode[]; rowKey: (r: T, i: number) => string;
