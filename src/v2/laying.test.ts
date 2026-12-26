@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IEC_AC_CABLES, acFactors, recommendAcCable } from "../electricalEngine";
 import { deriveDesign } from "./design";
-import { plant } from "./cad/big.test";
+import { plant } from "./cad/plantFixture";
 import { inverterRows, layingText, protection } from "./electrical";
 
 const nyy = IEC_AC_CABLES.find((c) => c.id === "150-Cu")!, al = IEC_AC_CABLES.find((c) => c.id === "150-Al")!;

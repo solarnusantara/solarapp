@@ -191,12 +191,16 @@ describe("A33 A37 garis pandu dan kisi", () => {
 
 describe("A39 huruf di kanvas", () => {
   it("huruf biasa membuka kotak perintah, huruf alat tetap memilih alat, dua huruf cepat jadi perintah", () => {
-    expect(typedLetter({ key: "l" }, true, 10_000)).toBe("l");
-    expect(typedLetter({ key: "r" }, true, 20_000)).toBeNull();
-    expect(typedLetter({ key: "o" }, false, 20_200)).toBe("ro");
-    expect(typedLetter({ key: "m" }, true, 30_000)).toBeNull();
-    expect(typedLetter({ key: "c" }, true, 31_000)).toBe("c");
-    expect(typedLetter({ key: "c" }, false, 40_000)).toBeNull();
+    expect(typedLetter({ key: "l" }, true, false, 10_000)).toBe("l");
+    expect(typedLetter({ key: "r" }, true, false, 20_000)).toBeNull();
+    expect(typedLetter({ key: "o" }, false, false, 20_200)).toBe("ro");
+    expect(typedLetter({ key: "m" }, true, false, 30_000)).toBeNull();
+    expect(typedLetter({ key: "c" }, true, false, 31_000)).toBe("c");
+    expect(typedLetter({ key: "c" }, false, false, 40_000)).toBeNull();
+    // While drawing, the letters printed on the buttons are what they do.
+    for (const key of ["m", "h", "f", "r"]) expect(typedLetter({ key }, true, true, 50_000)).toBe(key);
+    expect(typedLetter({ key: "v" }, true, true, 60_000)).toBeNull();
+    expect(typedLetter({ key: "m" }, false, true, 70_000)).toBeNull();
   });
 });
 

@@ -135,7 +135,7 @@ function drawStrings(p: Pen, plan: Plan, s: StringPlan) {
   const mid = (i: number) => { const m = plan.modules[i]; return { x: m.x + m.w / 2, y: m.y + m.h / 2 }; };
   const per = s.per;
   if (plan.only !== undefined) s = { strings: s.strings.filter((x) => x.at.every((i) => plan.modules[i].block === plan.only)), spare: s.spare.filter((i) => plan.modules[i].block === plan.only) };
-  for (const x of s.strings) p.mLine("STRING", x.at.map(mid));
+  for (const x of s.strings) { const from = p.ents.length; p.mLine("STRING", x.at.map(mid)); p.mark(from, `str:${x.key}`); }
   // A short stroke across the string between two optimisers.
   if (per) for (const x of s.strings) for (let k = per; k < x.at.length; k += per) {
     const a = p.at(mid(x.at[k - 1])), b = p.at(mid(x.at[k])), len = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = { x: (-(b.y - a.y) / len) * 1.2, y: ((b.x - a.x) / len) * 1.2 }, c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };

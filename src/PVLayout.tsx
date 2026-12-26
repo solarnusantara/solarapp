@@ -11,7 +11,7 @@ import { CommandBox } from "./v2/CommandBox";
 import { useDraw } from "./v2/draw/useDraw";
 import { DrawLayer } from "./v2/draw/DrawLayer";
 import { DrawPanel } from "./v2/draw/DrawPanel";
-import { typedLetter } from "./v2/draw/typing";
+import { cadLetters, typedLetter } from "./v2/draw/typing";
 import { patchDrawing, readDrawing, DRAW_KEYS, type Drawing, type Ref as DrawRef } from "./v2/draw/model";
 import { drawn } from "./v2/draw/emit";
 import type { Change as DrawChange } from "./v2/draw/ops";
@@ -22,6 +22,8 @@ import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
 import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
+import { setPick, usePick } from "./v2/pick";
+import { useDual } from "./v2/Dual";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
 import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
@@ -938,14 +940,15 @@ export default function PVLayout({
   /** How far the selected modules are being dragged, in mm. */
   const [moving, setMoving] = useState<Pt | null>(null);
   const justMoved = useRef(false);
-  const pickModule = useCallback((id: number, add: boolean) => setSelectedIds((prev) => {
+  const picked = usePick(), dual = useDual().on;
+  const pickModule = useCallback((id: number, add: boolean) => { if (!add && !justMoved.current) setPick({ kind: "module", id }); setSelectedIds((prev) => {
     // The click that ends a drag is not a choice.
     if (justMoved.current) return prev;
     if (!add) return new Set([id]);
     const next = new Set(prev);
     if (!next.delete(id)) next.add(id);
     return next;
-  }), []);
+  }); }, []);
   /** Segments picked together with Shift. They count as long as the segment in the inspector is one of them. */
   const [pickedSegments, setPickedSegments] = useState<ReadonlySet<string>>(new Set());
   const group = useMemo(() => { const g = segments.filter((s) => pickedSegments.has(s.id)).map((s) => s.id); return new Set(g.length > 1 && g.includes(activeSegmentId) ? g : []); }, [segments, pickedSegments, activeSegmentId]);
@@ -1690,7 +1693,7 @@ export default function PVLayout({
       return true;
     }
     if (e.code === "Space" && e.shiftKey) { setLayers((prev) => ({ ...prev, pvModules: !prev.pvModules })); return true; }
-    const command = typedLetter(e, toolMode === "select");
+    const command = typedLetter(e, toolMode === "select", activeStep === 7 || cadLetters());
     if (command) { setToolMode("select"); setMenu(null); setTyping(command); return true; }
     const tool = ({ p: "polygon", r: "rectangle", k: "keepout", w: "walkway", m: "measure" } as Record<string, Tool>)[k];
     if (tool) { pickTool(tool); return true; }
@@ -1781,6 +1784,11 @@ export default function PVLayout({
   };
 
   // --- Keepouts / Walkways ---
+  const pickedPath = useMemo(() => {
+    if (!dual || !picked || picked.kind === "module" || picked.kind === "all") return dual && picked?.kind === "all" ? allPanels.map(outline).join("") : "";
+    const want = new Set(picked.ids);
+    return allPanels.filter((p) => want.has(p.id)).map(outline).join("");
+  }, [dual, picked, allPanels]);
   const shownLines = useMemo(() => roofLinesOf({ roofLines } as any), [roofLines]);
   const keepoutViews = useMemo(() => toKeepoutViews(walkways, obstacles), [walkways, obstacles]);
 
@@ -2173,7 +2181,7 @@ export default function PVLayout({
       }
       if (v2 && keysV2(e)) { e.preventDefault(); return; }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === "Escape") { setSelectedIds(new Set()); setPickedSegments(new Set()); setSelectedKeepout(null); return; }
+        if (e.key === "Escape") { setPick(null); setSelectedIds(new Set()); setPickedSegments(new Set()); setSelectedKeepout(null); return; }
         if (e.key === "v" || e.key === "V") { setToolMode("select"); return; }
         if (e.key === "h" || e.key === "H") { setToolMode("pan"); return; }
         if (e.key === "f" || e.key === "F") { setZoom(1); setPan({ x: 0, y: 0 }); return; }
@@ -2939,6 +2947,9 @@ export default function PVLayout({
                   </g>
                 ))}
 
+                {/* What the second panel points at. Not the selection: Delete must never reach it. */}
+                {pickedPath && <path d={pickedPath} transform={`translate(${originX} ${originY}) scale(${scale})`} fill="#b8f36b" fillOpacity={0.35} stroke="#b8f36b" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" className="layout-picked" />}
+
                 {/* 7. Keepout hit layer — above modules so small walkways/obstacles stay selectable */}
                 {toolMode === "select" && keepoutViews
                   .filter(v => v.visible && ((v.kind === "walkway" && layers.walkway) || (v.kind === "obstacle" && layers.keepouts)))
@@ -3044,6 +3055,7 @@ export default function PVLayout({
                           transform={`translate(${cx}, ${cy}) scale(${pin})`}
                           onPointerDown={(e) => {
                             e.stopPropagation();
+                            setPick({ kind: "inverter", index: idx, ids: allPanels.filter((p) => (electricalSolution.panelClusterMap.get(p.id) ?? 0) === idx).map((p) => p.id) });
                             setDraggingElecPin({ kind: "inverter", index: idx });
                             elecPinDragStartRef.current = {
                               mouseX: e.clientX,

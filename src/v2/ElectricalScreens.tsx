@@ -26,6 +26,7 @@ import MoreInverters from "./MoreInverters";
 import LightningPanel from "./LightningPanel";
 import { lightning } from "./lightning";
 import InverterSpacing from "./InverterSpacing";
+import { inverterOf, inverterPick, setPick, usePick } from "./pick";
 
 interface Props { data: StudioData; go: (m: ModuleId) => void }
 
@@ -67,9 +68,10 @@ function EngineReport({ id, render }: { id: string | null; render: (designId: st
 
 function useInverter(data: StudioData) {
   const rows = useMemo(() => inverterRows(data.design), [data.design]);
-  const [at, setAt] = useState(0);
-  const i = Math.min(at, Math.max(0, rows.length - 1));
-  return { rows, at: i, pick: setAt, row: rows[i] as InverterRow | undefined };
+  const [at, setAt] = useState(0), chosen = inverterOf(usePick());
+  // What was pointed at in the other panel, or on the screen before this one, is shown here too.
+  const i = Math.min(chosen ?? at, Math.max(0, rows.length - 1));
+  return { rows, at: i, pick: (n: number) => { setAt(n); setPick(inverterPick(data.design, n)); }, row: rows[i] as InverterRow | undefined };
 }
 
 const COLORS = ["#5eb1ff", "#7fc8a0", "#ff8a65", "#c9a7ff", "#f2b544", "#58d6c4"];

@@ -37,6 +37,7 @@ import { moduleFor, stepOf, type ModuleId } from "./v2/steps";
 import { Empty } from "./v2/ui";
 import { ClashBanner } from "./collab/Peers";
 import { Footer as V2Footer, Header as V2Header, Tabs as V2Tabs } from "./v2/Shell";
+import { Dual } from "./v2/Dual";
 import { useStudioData } from "./v2/useStudioData";
 import { loadAccount, useAccount } from "./v2/account";
 import { v2Screen } from "./v2/screens";
@@ -760,7 +761,7 @@ export default function App() {
           </div>
         </header>}
 
-        <div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
+        <Dual active={active} data={studio} project={v2 ? activeProject?.id ?? null : null}><div className={`page-content ${v2 && !v2Body && active !== "layout" && active !== "layout3d" ? "is-legacy" : ""}`}>
           {missing ? (
             <Empty title="Proyek tidak ditemukan" body="Proyek di alamat ini sudah dihapus, alamatnya salah, atau akun Anda tidak punya akses."
               action={<button type="button" className="s2-btn is-primary" onClick={() => openModule("dashboard")}>Lihat semua proyek</button>} />
@@ -1091,7 +1092,7 @@ export default function App() {
               onBack={() => openModule("dashboard")}
             />
           ))}
-        </div>
+        </div></Dual>
 
         {v2 && activeProject && stepOf(active) && <V2Footer data={studio} go={openModule} />}
         {!v2 && <footer className="app-footer">

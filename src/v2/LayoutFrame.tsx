@@ -3,6 +3,7 @@ import { RowPitch } from "./LayoutHelp";
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
+import { Rail, type RailGroup } from "./Rail";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
@@ -277,23 +278,16 @@ export function LayoutFrame(p: LayoutFrameProps) {
   ));
   const [over, setOver] = useState(false);
   const drawing = p.pane === "segment" || p.pane === "keepout";
-  const rail: Array<{ label: string; key?: string; icon: ReactNode; on: boolean; go: () => void } | null> = [
-    { label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } },
-    { label: "Geser", key: "H", icon: <Hand size={18} />, on: p.tool === "pan", go: () => p.onTool("pan") },
-    { label: "Gambar", icon: <PencilRuler size={18} />, on: p.pane === "draw", go: () => { p.onTool("select"); p.onPane("draw"); } },
-    null,
-    { label: "Gambar acuan", icon: <FileImage size={18} />, on: p.pane === "image" || p.tool === "scale", go: () => { p.onTool("select"); p.onPane("image"); } },
-    { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap },
-    null,
-    { label: "Area", key: "P", icon: <Pentagon size={18} />, on: p.tool === "polygon", go: () => p.onTool("polygon") },
-    { label: "Kotak", key: "R", icon: <Square size={18} />, on: p.tool === "rectangle", go: () => p.onTool("rectangle") },
-    { label: "Penghalang", key: "K", icon: <Ban size={18} />, on: p.tool === "keepout", go: () => p.onTool("keepout") },
-    { label: "Jalur jalan", key: "W", icon: <Footprints size={18} />, on: p.tool === "walkway", go: () => p.onTool("walkway") },
-    { label: "Perlengkapan", icon: <ShieldCheck size={18} />, on: p.pane === "kit", go: () => { p.onTool("select"); p.onPane("kit"); } },
-    { label: "Ukur", key: "M", icon: <Ruler size={18} />, on: p.tool === "measure", go: () => p.onTool("measure") },
-    null,
-    { label: "Kabel", icon: <Cable size={18} />, on: p.pane === "wiring", go: () => { p.onTool("select"); p.onPane("wiring"); } },
-    { label: "Lanjutan", icon: <SlidersHorizontal size={18} />, on: p.pane === "advanced", go: () => { p.onTool("select"); p.onPane("advanced"); } },
+  const pane = (label: string, icon: ReactNode, to: Pane, on = p.pane === to) => ({ label, icon, on, go: () => { p.onTool("select"); p.onPane(to); } });
+  const tool = (label: string, key: string, icon: ReactNode, t: Tool) => ({ label, key, icon, on: p.tool === t, go: () => p.onTool(t) });
+  const rail: RailGroup[] = [
+    { name: "Pilih", tools: [{ label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } }, tool("Geser", "H", <Hand size={18} />, "pan")] },
+    { name: "Area", tools: [tool("Area", "P", <Pentagon size={18} />, "polygon"), tool("Kotak", "R", <Square size={18} />, "rectangle")] },
+    { name: "Penghalang", tools: [tool("Penghalang", "K", <Ban size={18} />, "keepout"), tool("Jalur jalan", "W", <Footprints size={18} />, "walkway")] },
+    { name: "Gambar", tools: [pane("Gambar", <PencilRuler size={18} />, "draw")] },
+    { name: "Ukur", tools: [tool("Ukur", "M", <Ruler size={18} />, "measure")] },
+    { name: "Perlengkapan", tools: [pane("Perlengkapan", <ShieldCheck size={18} />, "kit"), pane("Kabel", <Cable size={18} />, "wiring"), pane("Lanjutan", <SlidersHorizontal size={18} />, "advanced")] },
+    { name: "Latar", tools: [pane("Gambar acuan", <FileImage size={18} />, "image", p.pane === "image" || p.tool === "scale"), { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap }] },
   ];
   const walkways = p.keepouts.filter((k) => k.kind === "walkway"), obstacles = p.keepouts.filter((k) => k.kind === "obstacle");
   const keepoutRow = (k: KeepoutLike) => (
@@ -304,9 +298,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
   const toast = p.notice.replace(/^[^\p{L}\d]+/u, "");
   return (
     <section className="s2-cad" aria-label="Atap dan modul">
-      <nav className="s2-rail" aria-label="Alat gambar">
-        {rail.map((t, i) => t ? <button type="button" key={t.label} title={t.key ? `${t.label} (${t.key})` : undefined} aria-pressed={t.on} onClick={t.go}>{t.icon}<span>{t.label}</span></button> : <hr key={i} />)}
-      </nav>
+      <Rail groups={rail} />
       <aside className="s2-objects" aria-label="Objek">
         <header><h2>Objek</h2><button type="button" className="s2-icon" onClick={p.onAdd} aria-label="Gambar segmen"><Plus size={16} /></button></header>
         <Group title="Segmen" note={`${num(p.segments.reduce((n, s) => n + (s.visible ? s.panels.length : 0), 0))} modul`}>

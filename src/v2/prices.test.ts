@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mergeBoq, toStored, type BoqItem } from "./boq";
 import { deriveDesign } from "./design";
 import { designLines } from "./boq";
-import { plant } from "./cad/big.test";
+import { plant } from "./cad/plantFixture";
 import { breaker, suggest, wantedPrices, type Quote } from "./prices";
 
 const now = new Date("2026-12-23"), q = (price: number, date: string | null = null, product = "x"): Quote => ({ id: "a", product, vendor: "V", price, date });

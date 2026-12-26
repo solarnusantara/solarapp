@@ -8,7 +8,7 @@ import { num } from "../format";
 import { loadNotes } from "../mountingParts";
 import { toDxf } from "./dxfOut";
 import { drawingSet } from "./set";
-import { plant } from "./big.test";
+import { plant } from "./plantFixture";
 
 const seg = (more: Partial<FieldSegment> = {}): FieldSegment => {
   const s = { id: "s", name: "S", color: "#fff", polygon: [{ x: 2000, y: 2000 }, { x: 26000, y: 2000 }, { x: 26000, y: 13000 }, { x: 2000, y: 13000 }], orientation: "portrait", tilt: 12, azimuth: 180, gap: 20, setback: 400, moduleWatts: 580, moduleWidth: 2278, moduleHeight: 1134, panels: [], visible: true, slopeNorth: 0, ...more } as FieldSegment;

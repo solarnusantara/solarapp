@@ -46,6 +46,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
   const shown = rows.slice(page * PER_SHEET, (page + 1) * PER_SHEET), pages = Math.ceil(rows.length / PER_SHEET), step = (X1 - X0) / Math.max(3, shown.length), three = shown[0].threePhase, m = s.moduleSpec;
   const inc = prot[rows[0].index], opt = s.optimiser, dcPeak = `${num(dcPeakV(s), 0)} V`, icu = breaking(site, rows[0].vac), known = (v: unknown) => (v ? "SIMBOL" as const : "BELUM_ADA" as const), where = (v?: string) => (!v ? "" : v.startsWith(BUILT_IN) ? ", di inverter" : ", terpisah");
   shown.forEach((r, i) => {
+    const from = p.ents.length;
     const x = X0 + step * (i + 0.5) - 14, tx = x + 9, w = step - 24, pr = prot[r.index], mine = strings.strings.filter((q) => q.inverter === r.index), n = tag(r), fused = pr.dc[0].picked?.startsWith("gPV") ? pr.dc[0].picked : null;
     const say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(tx, y + k * 3, q, { h: 1.8, w, b: !k }));
     SYMBOL.array(p, x, 24);
@@ -71,6 +72,7 @@ export function drawSld(p: Pen, { rows, prot, solution: s, strings, page, of, si
     SYMBOL.breaker(p, x, 136);
     say(134.5, `QA${n} MCCB ${num(pr.mccbA)} A`, icu);
     p.line("KABEL_AC", [x, 141], [x, BUS]);
+    p.mark(from, `inv:${r.index}`);
   });
   // The panel: everything inside the chain line is one enclosure.
   p.box("BATAS_PANEL", X0, 125, X1 - X0, 58);
