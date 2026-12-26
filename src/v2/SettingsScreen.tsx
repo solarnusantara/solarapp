@@ -4,6 +4,7 @@ import { call, loadAccount, shrinkImage, useAccount, type Account } from "./acco
 import { download } from "./download";
 import { ActivityTab, CompanyTab, TeamTab } from "./TeamSettings";
 import TrashTab from "./TrashTab";
+import WebhookTab from "./WebhookTab";
 import { Avatar, Row, Screen, Section, Title } from "./ui";
 
 export type Note = { text: string; bad?: boolean } | null;
@@ -80,7 +81,7 @@ function DataTab({ a }: { a: Account }) {
   );
 }
 
-type Tab = "profile" | "company" | "team" | "activity" | "trash" | "data";
+type Tab = "profile" | "company" | "team" | "activity" | "trash" | "webhook" | "data";
 export default function SettingsScreen({ user, refresh }: { user: SonusUser; refresh: () => void }) {
   const a = useAccount(), [tab, setTab] = useState<Tab>("profile");
   if (!a) return (
@@ -88,14 +89,14 @@ export default function SettingsScreen({ user, refresh }: { user: SonusUser; ref
       <p className="s2-note">Data akun belum terbaca. <button type="button" className="s2-link" onClick={() => void loadAccount()}>Coba lagi</button></p></Section></div></Screen>
   );
   const ext = a.user.external;
-  const tabs = ([["profile", "Profil", true], ["company", "Perusahaan", ext], ["team", "Tim", ext && !!a.org], ["activity", "Aktivitas", a.canManage], ["trash", "Sampah", a.canWrite], ["data", "Data dan akun", ext]] as Array<[Tab, string, boolean]>).filter((t) => t[2]);
+  const tabs = ([["profile", "Profil", true], ["company", "Perusahaan", ext], ["team", "Tim", ext && !!a.org], ["activity", "Aktivitas", a.canManage], ["trash", "Sampah", a.canWrite], ["webhook", "Webhook", ext && !!a.fullEngine && (a.canManage || !a.org)], ["data", "Data dan akun", ext]] as Array<[Tab, string, boolean]>).filter((t) => t[2]);
   const now = tabs.some((t) => t[0] === tab) ? tab : "profile";
   return (
     <Screen label="Pengaturan">
       <Title>Pengaturan</Title>
       <nav className="s2-set-nav" aria-label="Bagian pengaturan">{tabs.map(([id, label]) => <button type="button" key={id} className={now === id ? "is-on" : undefined} aria-current={now === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</button>)}</nav>
       {now === "profile" ? <Profile key={a.user.email} a={a} /> : now === "company" ? <CompanyTab key={a.org?.id} a={a} refresh={refresh} /> : now === "team" ? <TeamTab a={a} refresh={refresh} />
-        : now === "activity" ? <ActivityTab /> : now === "trash" ? <TrashTab refresh={refresh} /> : <DataTab a={a} />}
+        : now === "activity" ? <ActivityTab /> : now === "trash" ? <TrashTab refresh={refresh} /> : now === "webhook" ? <WebhookTab /> : <DataTab a={a} />}
     </Screen>
   );
 }
