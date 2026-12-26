@@ -1,4 +1,6 @@
 // Where an underlay lies on the canvas, what is under the pointer on it, and what it becomes when taken over.
+import { alignment } from "../draw/edit";
+import { apply } from "../draw/geom";
 import type { Overlay } from "../../pv/overlayModel";
 import { nearestOn, type Curve } from "../draw/geom";
 import { newId, type Layer, type Obj, type Pt } from "../draw/model";
@@ -11,6 +13,14 @@ export type Place = [number, number, number, number, number, number];
 export function placeOf(o: Overlay, g: { w: number; h: number }): Place {
   const r = ((o.rot ?? 0) * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r), sx = o.w / g.w, sy = o.h / g.h, cx = o.x + o.w / 2, cy = o.y + o.h / 2;
   return [cos * sx, sin * sx, -sin * sy, cos * sy, cx - (cos * o.w - sin * o.h) / 2, cy - (sin * o.w + cos * o.h) / 2];
+}
+/** An underlay moved and turned so that `p` on it comes to `q`; with `fit` also sized so both pairs meet. */
+export function alignOverlay(o: Overlay, p: [Pt, Pt], q: [Pt, Pt], fit: boolean): Overlay | { why: string } {
+  const a = alignment(p, q);
+  if ("why" in a) return a;
+  const k = fit ? a.k : 1, at = apply(a.move, { x: o.x + o.w / 2, y: o.y + o.h / 2 });
+  const cx = q[0].x + (at.x - q[0].x) * k, cy = q[0].y + (at.y - q[0].y) * k, w = o.w * k, h = o.h * k, rot = ((o.rot ?? 0) + a.deg) % 360;
+  return { ...o, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h: Math.round(h), rot: Math.abs(rot) > 1e-6 ? Math.round(rot * 1e4) / 1e4 : undefined };
 }
 export const toCanvas = (m: Place, x: number, y: number): Pt => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
 export function toGrid(m: Place, p: Pt): Pt {

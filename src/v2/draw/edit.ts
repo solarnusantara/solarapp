@@ -30,17 +30,22 @@ export function scaleRefs(w: World, refs: Ref[], base: Pt, k: number): Result {
   return { objects, select: refs, note: `${Object.keys(objects).length.toLocaleString("id-ID")} objek diskalakan ${k.toLocaleString("id-ID", { maximumFractionDigits: 4 })} kali.` };
 }
 
+/** The move and turn that lays `p` onto `q`, the turn in degrees clockwise, and how much larger `q`'s pair is. */
+export function alignment(p: [Pt, Pt], q: [Pt, Pt]): { move: Move; deg: number; k: number } | { why: string } {
+  if (dist(p[0], p[1]) < 1 || dist(q[0], q[1]) < 1) return { why: "Dua titik satu pasangan tidak boleh sama." };
+  const deg = angleOf(q[0], q[1]) - angleOf(p[0], p[1]), t = turn(p[0], deg);
+  return { move: { ...t, e: t.e + q[0].x - p[0].x, f: t.f + q[0].y - p[0].y }, deg, k: dist(q[0], q[1]) / dist(p[0], p[1]) };
+}
+
 /** Moves and turns `p` onto `q`; with `fit`, also sizes so both pairs meet. */
 export function alignRefs(w: World, refs: Ref[], p: [Pt, Pt], q: [Pt, Pt], fit: boolean, generate: Generate): Result {
-  if (dist(p[0], p[1]) < 1 || dist(q[0], q[1]) < 1) return { why: "Dua titik satu pasangan tidak boleh sama." };
+  const a = alignment(p, q);
+  if ("why" in a) return a;
   if (fit && refs.some((r) => r.k !== "o")) return { why: "Atap, penghalang, dan jalur jalan punya ukuran nyata. Samakan tanpa mengubah ukuran, atau pilih objek gambar saja." };
-  const t = turn(p[0], angleOf(q[0], q[1]) - angleOf(p[0], p[1])), d = { x: q[0].x - p[0].x, y: q[0].y - p[0].y };
-  const move: Move = { ...t, e: t.e + d.x, f: t.f + d.y };
-  const done = transform(w, refs, move, false, generate);
+  const done = transform(w, refs, a.move, false, generate);
   if ("why" in done || !fit) return done;
-  const k = dist(q[0], q[1]) / dist(p[0], p[1]);
   const after = { ...w, drawObjects: { ...w.drawObjects, ...done.objects } as World["drawObjects"] };
-  const sized = scaleRefs(after, refs, q[0], k);
+  const sized = scaleRefs(after, refs, q[0], a.k);
   return "why" in sized ? sized : { ...done, objects: { ...done.objects, ...sized.objects } };
 }
 

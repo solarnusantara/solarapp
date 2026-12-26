@@ -1,6 +1,6 @@
 // A draft (photo, scan, screenshot or PDF page) made ready to draw on.
 import { dwgToDxf } from "./dwg";
-import { parseDxf } from "./dxf";
+import { parseDxf, stemOf } from "./dxf";
 import { dxfFrom } from "./dxfText";
 import { fromDxf, fromPdf, originMm, type Geom } from "./underlay/geom";
 
@@ -17,6 +17,8 @@ export interface DraftPicture {
   /** Its lines and texts, when the file has them as lines and not as a picture. */
   geom?: Geom;
   org?: [number, number, number];
+  /** Files it refers to that are still to be given. */
+  absent?: string[];
 }
 
 /** Longer than an A0 sheet. A drawing below it is the sheet itself, and its own size says nothing about the roof. */
@@ -46,8 +48,8 @@ export function lineCorners(paths: Array<{ pts: Array<[number, number]> }>, at: 
 }
 
 /** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
-function paintDxf(text: string): { geom: Geom; org?: [number, number, number]; c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
-  const d = parseDxf(text), c = document.createElement("canvas"), g = c.getContext("2d")!;
+function paintDxf(text: string, refs?: Map<string, string>): { absent?: string[]; geom: Geom; org?: [number, number, number]; c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
+  const d = parseDxf(text, refs), c = document.createElement("canvas"), g = c.getContext("2d")!;
   const pad = Math.max(d.box.w, d.box.h) * 0.01, w = d.box.w + 2 * pad, h = d.box.h + 2 * pad, k = LONG_SIDE_PX / Math.max(w, h);
   c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
@@ -66,8 +68,8 @@ function paintDxf(text: string): { geom: Geom; org?: [number, number, number]; c
   }
   const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
   return {
-    c, pages: 1, geom: fromDxf(d), org: size.mm ? originMm(d) : undefined, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
-    note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek tidak ditampilkan: ${left}.`, d.absent.length && `Gambar ini merujuk berkas lain yang tidak ikut: ${d.absent.slice(0, 5).join(", ")}${d.absent.length > 5 ? ` dan ${d.absent.length - 5} lagi` : ""}. Di CAD, gabungkan dulu (bind), lalu unggah lagi.`].filter(Boolean).join(" ") || undefined,
+    c, pages: 1, absent: d.absent.length ? d.absent : undefined, geom: fromDxf(d), org: size.mm ? originMm(d) : undefined, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
+    note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek tidak ditampilkan: ${left}.`, d.absent.length && `Merujuk berkas lain yang belum ikut: ${d.absent.slice(0, 5).join(", ")}${d.absent.length > 5 ? ` dan ${d.absent.length - 5} lagi` : ""}. Tekan "Pilih berkasnya" di daftar gambar acuan.`].filter(Boolean).join(" ") || undefined,
   };
 }
 
@@ -117,13 +119,16 @@ export function isLineDrawing(rgba: Uint8ClampedArray): boolean {
 /** Lets the screen show what comes next before a long stretch of work holds it. */
 const breathe = () => new Promise<void>((ok) => setTimeout(ok, 30));
 
-export async function readDraft(file: File, page = 1, stage: (text: string) => void = () => undefined): Promise<DraftPicture> {
+/** `refs` are the files a drawing refers to, matched to its references by name. */
+export async function readDraft(file: File, page = 1, stage: (text: string) => void = () => undefined, refs: File[] = []): Promise<DraftPicture> {
   if (/\.dwg$/i.test(file.name)) stage("Mengubah DWG di server");
   const text = /\.(dwg|dxf)$/i.test(file.name) ? await drawingText(file) : null;
   stage(text === null ? "Membaca berkas" : "Membaca garis");
   await breathe();
   let r: Awaited<ReturnType<typeof paint>>;
-  const dxf = text === null ? null : paintDxf(text);
+  const given = new Map<string, string>();
+  for (const f of refs) given.set(stemOf(f.name), await drawingText(f));
+  const dxf = text === null ? null : paintDxf(text, given);
   try { r = dxf ?? await paint(file, page); } catch (e) {
     throw new Error((e as Error)?.name === "PasswordException" ? "PDF ini memakai kata sandi. Simpan ulang tanpa kata sandi." : `${file.name} tidak bisa dibuka. Pakai PDF, JPG, atau PNG.`);
   }
@@ -139,7 +144,7 @@ export async function readDraft(file: File, page = 1, stage: (text: string) => v
   }
   for (const q of [0.9, 0.75, 0.55]) {
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", q));
-    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, corners: dxf?.corners, note: dxf?.note, geom: r.geom, org: dxf?.org };
+    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, corners: dxf?.corners, note: dxf?.note, geom: r.geom, org: dxf?.org, absent: dxf?.absent };
   }
   throw new Error("Gambarnya terlalu besar. Perkecil atau potong dulu.");
 }

@@ -17,7 +17,8 @@ const STYLE = "TEKNIK";
 
 const pointsOf = (e: Ent): Pt[] => (e.k === "image" ? [{ x: e.x, y: e.y }, { x: e.x + e.w, y: e.y + e.h }] : e.k === "line" ? e.pts : e.k === "area" ? e.rings.flat() : e.k === "circle" ? [{ x: e.x - e.r, y: e.y - e.r }, { x: e.x + e.r, y: e.y + e.r }] : [e]);
 /** Name of the layer in the file: a person's own one, without the signs CAD does not allow. */
-const own = (e: Ent): string => (e.as ? e.as.name.replace(/[<>/\\":;?*|=,']/g, "_").trim() || e.l : e.l);
+export const cadName = (name: string): string => name.replace(/[<>/\\":;?*|=,']/g, "_").trim();
+const own = (e: Ent): string => (e.as ? cadName(e.as.name) || e.l : e.l);
 interface Space { block: string; paper: boolean; at: (p: Pt) => [number, number]; k: number }
 
 /** `lineScale` is how much longer the dashes of a line are than on paper. */
