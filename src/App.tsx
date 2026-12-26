@@ -114,6 +114,7 @@ const moduleIcons: Record<ModuleId, any> = {
   stringtest: FileText,
   asbuilt: FileText,
   drone: FileText,
+  site: ClipboardList,
   tools: Calculator,
 };
 
@@ -438,7 +439,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
-    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string", asbuilt: "As-built", drone: "Drone",
+    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string", asbuilt: "As-built", drone: "Drone", site: "Data lapangan",
   };
 
     function openModule(id: ModuleId) {

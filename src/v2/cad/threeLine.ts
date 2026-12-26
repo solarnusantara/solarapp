@@ -3,6 +3,7 @@
 import { peSizeMm2, type InverterRow, type Protection } from "../electrical";
 import type { ElectricalSolution } from "../../electricalEngine";
 import { num } from "../format";
+import type { SiteData } from "../siteData";
 import type { Layer, Pen } from "./pen";
 import { SYMBOL, tag } from "./sld";
 
@@ -16,7 +17,7 @@ const pole = (p: Pen, x: number, y: number, l: Layer) => { p.line(l, [x, y - 5],
 const link = (p: Pen, a: number, b: number, y: number) => { for (const d of [-0.4, 0.4]) p.line("SIMBOL", [a - 1.1, y + d], [b - 1.1, y + d]); };
 const joint = (p: Pen, x: number, y: number) => p.circle("SIMBOL", x, y, 0.7, "solid");
 
-export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo }: { rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; /** Name of the AC panel. */ panel: string; /** The panel feeds a transformer of its own instead of the service panel. */ trafo: string | null }) {
+export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo, site }: { rows: InverterRow[]; prot: Protection[]; solution: ElectricalSolution; /** Name of the AC panel. */ panel: string; site: SiteData; /** The panel feeds a transformer of its own instead of the service panel. */ trafo: string | null }) {
   const three = rows[0].threePhase, names = conductors(three), phases = names.length - 1, shown = rows.slice(0, PER_THREE_LINE), step = (X1 - X0) / PER_THREE_LINE, inc = prot[rows[0].index];
   const busY = (k: number) => BUS + k * GAP, peY = BUS + names.length * GAP + 4;
   shown.forEach((r, i) => {
@@ -54,8 +55,8 @@ export function drawThreeLine(p: Pen, { rows, prot, solution: s, panel, trafo }:
   link(p, at(0), at(phases - 1), q0);
   joint(p, peX, peY); p.line("PE", [peX, peY], [peX, out]);
   p.text(peX + 6, q0 - 1, `QA0 incomer ${num(inc.incomerA)} A, ${phases} kutub`, { b: true }); p.text(peX + 6, q0 + 2.4, `ΣIb ${num(rows.reduce((a, r) => a + r.ibA, 0), 1)} A, N tidak diputus`);
-  p.box("BELUM_ADA", x - 5, out, peX - x + 10, 12); p.text((x + peX) / 2, out + 5.4, trafo ?? "LVMDP eksisting", { h: 2.2, a: "m", b: true }); p.text((x + peX) / 2, out + 9, trafo ? "ukuran usulan" : "data dari survey", { a: "m" });
-  p.text(peX + 8, out + 5, trafo ? "Titik netral trafo dan pembumiannya menunggu desain trafo" : "Meter, trafo arus dan trafo PLN menunggu data survey");
+  p.box(!trafo && site.lvmdpMainA ? "SIMBOL" : "BELUM_ADA", x - 5, out, peX - x + 10, 12); p.text((x + peX) / 2, out + 5.4, trafo ?? "LVMDP eksisting", { h: 2.2, a: "m", b: true }); p.text((x + peX) / 2, out + 9, trafo ? "ukuran usulan" : site.lvmdpMainA ? `utama ${num(site.lvmdpMainA)} A` : "data dari survey", { a: "m" });
+  p.text(peX + 8, out + 5, trafo ? "Titik netral trafo dan pembumiannya menunggu desain trafo" : site.meter ? `Meter: ${site.meter}` : "Meter, trafo arus dan trafo PLN menunggu data survey"); if (site.earthing) p.text(peX + 8, out + 8.4, `Sistem pembumian ${site.earthing}`);
 
   // One surge protector per live conductor, all to PE.
   const sx = X0 + step + 60;

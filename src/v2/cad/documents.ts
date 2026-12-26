@@ -1,31 +1,37 @@
 // The written sheets: design basis, documents the utility asks for, calculations, and the form for tests on site.
 import type { ElectricalSolution } from "../../electricalEngine";
 import type { StudioDesign } from "../design";
-import { layingText, peSizeMm2, type InverterRow, type Protection } from "../electrical";
+import { filled, shortCircuit, type Gap, type SiteData, type SiteKey } from "../siteData";
+import { layingText, peSizeMm2, serviceText, type InverterRow, type Protection, type ServiceCable } from "../electrical";
 import { num } from "../format";
 import type { SheetTable } from "../sheets";
 import type { StringPlan } from "./strings";
 
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
 /** Permen ESDM 2/2024 annex II, B.6: from which class on a document is asked for. Classes: <10, 10-100, 100-500, 500-3000, >3000 kWp. */
-const ASKED: Array<{ from: number; what: string; here: (a: { energy: boolean }) => [string, string] }> = [
-  { from: 1, what: "Pembumian, proteksi arus lebih, surja, tegangan lebih dan kurang", here: () => ["Sebagian", "EL-001, EL-003, EL-004. Setelan tegangan dari datasheet inverter"] },
-  { from: 0, what: "Datasheet proteksi inverter dan anti-islanding", here: () => ["Belum", "Lampirkan datasheet dan sertifikat inverter"] },
-  { from: 2, what: "Proteksi frekuensi lebih dan kurang", here: () => ["Belum", "Setelan dari datasheet inverter dan syarat PLN"] },
-  { from: 1, what: "Proyeksi produksi kWh", here: ({ energy }) => (energy ? ["Ada", "Laporan, bagian Energi"] : ["Belum", "Jalankan simulasi energi"]) },
-  { from: 2, what: "Proyeksi beban harian", here: () => ["Belum", "Profil beban pelanggan, dari meter atau PLN"] },
-  { from: 2, what: "Analisis hubung singkat", here: () => ["Belum", "Butuh arus hubung singkat PLN dan data trafo"] },
-  { from: 2, what: "Kajian aliran daya (loadflow)", here: () => ["Belum", "Butuh data jaringan PLN"] },
-  { from: 2, what: "Dampak harmonisa", here: () => ["Belum", "Butuh spektrum arus inverter dan data jaringan"] },
-  { from: 3, what: "Kajian stabilitas", here: () => ["Belum", "Butuh model jaringan PLN"] },
-  { from: 4, what: "Basis data prakiraan cuaca", here: () => ["Belum", "Layanan prakiraan cuaca"] },
+interface Known { energy: boolean; load: boolean; site: SiteData }
+type State = [string, string, Omit<Gap, "text">?];
+/** A document somebody else writes: done once its name or number is on record. */
+const filed = (key: SiteKey, needs: string) => ({ site }: Known): State => (filled(site, key) ? ["Ada", String(site[key])] : ["Belum", needs, { key }]);
+const volts = (v: number) => num(v, v % 1 ? 1 : 0);
+const ASKED: Array<{ from: number; what: string; here: (a: Known) => State }> = [
+  { from: 1, what: "Pembumian, proteksi arus lebih, surja, tegangan lebih dan kurang", here: ({ site: s }) => (s.uvV && s.ovV && s.earthing ? ["Ada", `EL-001, EL-003, EL-004. Sistem ${s.earthing}, putus di bawah ${volts(s.uvV)} V dan di atas ${volts(s.ovV)} V`] : ["Sebagian", "EL-001, EL-003, EL-004. Setelan tegangan dari datasheet inverter", { key: !s.uvV ? "uvV" : !s.ovV ? "ovV" : "earthing" }]) },
+  { from: 0, what: "Datasheet proteksi inverter dan anti-islanding", here: filed("docInverter", "Lampirkan datasheet dan sertifikat inverter") },
+  { from: 2, what: "Proteksi frekuensi lebih dan kurang", here: ({ site: s }) => (s.ufHz && s.ofHz ? ["Ada", `Putus di bawah ${num(s.ufHz, 2)} Hz dan di atas ${num(s.ofHz, 2)} Hz`] : ["Belum", "Setelan dari datasheet inverter dan syarat PLN", { key: s.ufHz ? "ofHz" : "ufHz" }]) },
+  { from: 1, what: "Proyeksi produksi kWh", here: ({ energy }) => (energy ? ["Ada", "Laporan, bagian Energi"] : ["Belum", "Jalankan simulasi energi", { to: "energy" }]) },
+  { from: 2, what: "Proyeksi beban harian", here: ({ load }) => (load ? ["Ada", "Data meter pelanggan, di Laporan bagian Energi"] : ["Belum", "Profil beban pelanggan, dari meter atau PLN", { to: "energy" }]) },
+  { from: 2, what: "Analisis hubung singkat", here: filed("docShort", "Butuh arus hubung singkat PLN dan data trafo") },
+  { from: 2, what: "Kajian aliran daya (loadflow)", here: filed("docFlow", "Butuh data jaringan PLN") },
+  { from: 2, what: "Dampak harmonisa", here: filed("docHarmonics", "Butuh spektrum arus inverter dan data jaringan") },
+  { from: 3, what: "Kajian stabilitas", here: filed("docStability", "Butuh model jaringan PLN") },
+  { from: 4, what: "Basis data prakiraan cuaca", here: filed("docForecast", "Layanan prakiraan cuaca") },
 ];
 const neg = (v: number, k: number) => (v < 0 ? `(−${num(-v, k)})` : num(v, k));
 export const capacityClass = (kwp: number): number => (kwp < 10 ? 0 : kwp <= 100 ? 1 : kwp <= 500 ? 2 : kwp <= 3000 ? 3 : 4);
 const CLASS = ["di bawah 10", "10 sampai 100", "100 sampai 500", "500 sampai 3.000", "di atas 3.000"];
-export function utilityDocuments(kwp: number, energy: boolean): T {
-  const k = capacityClass(kwp);
-  return { title: `Dokumen permohonan ke PLN, kelas ${CLASS[k]} kWp`, widths: [0.4, 0.12, 0.48], head: ["Dokumen", "Keadaan", "Letak, atau yang dibutuhkan"], rows: ASKED.filter((x) => k >= x.from).map((x) => [x.what, ...x.here({ energy })]) };
+export function utilityDocuments(kwp: number, known: Known): T & { gaps: Gap[] } {
+  const k = capacityClass(kwp), asked = ASKED.filter((x) => k >= x.from).map((x) => ({ what: x.what, state: x.here(known) }));
+  return { gaps: asked.flatMap(({ what, state: [is, , at] }) => (is === "Ada" ? [] : [{ text: what, ...at }])), title: `Dokumen permohonan ke PLN, kelas ${CLASS[k]} kWp`, widths: [0.4, 0.12, 0.48], head: ["Dokumen", "Keadaan", "Letak, atau yang dibutuhkan"], rows: asked.map(({ what, state: [is, where] }) => [what, is, where]) };
 }
 
 export const STANDARDS: T = {
@@ -48,11 +54,11 @@ export function designBasis(d: StudioDesign, s: ElectricalSolution): T {
 }
 
 /** Every electrical result with its rule and the numbers that went in, so a reviewer can redo it by hand. */
-export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: Protection[]): T {
+export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: Protection[], site: SiteData, service: ServiceCable | null): T {
   const m = s.moduleSpec, n = s.chosenModulesPerString, inv = s.inverter, v = (x: number | null, k: number, u: string) => (x === null ? "belum ada" : `${num(x, k)} ${u}`);
   const worst = <K extends "ibA" | "dcDropPct" | "acDropPct">(k: K) => rows.reduce((a, r) => ((r[k] ?? -1) > (a[k] ?? -1) ? r : a), rows[0]);
   const ib = worst("ibA"), dc = worst("dcDropPct"), ac = worst("acDropPct"), p = prot[ib.index], ok = (b: boolean | null) => (b === null ? "Data kurang" : b ? "Lolos" : "Tidak lolos"), input = inv.maxDcCurrentA / Math.max(1, inv.totalDcInputs), pe = peSizeMm2(s.acCable.sizeMm2), dcV = s.stringVmpNomV, k = ac.threePhase ? "√3" : "2";
-  const fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
+  const short = shortCircuit(site, ib.vac), fuse = p.dc[0], sums = s.acPanels.map((_, i) => rows.filter((r) => r.panel === i).reduce((a, r) => a + r.ibA, 0)), full = sums.indexOf(Math.max(...sums)), total = sums[full], pf = prot[rows.find((r) => r.panel === full)?.index ?? 0];
   return { title: "Hitungan listrik, keadaan terberat", widths: [0.17, 0.23, 0.29, 0.1, 0.13, 0.08], head: ["Hal", "Rumus", "Angka masuk", "Hasil", "Batas", "Hasil cek"], rows: [
     ["Voc string, dingin", "n × Voc × (1 + βVoc × (Tmin − 25))", `${n} × ${num(m.voc, 2)} V × (1 + ${neg(m.tempCoeffVoc, 3)} % × ${neg(s.tMinC - 25, 0)})`, v(s.stringVocColdV, 1, "V"), `≤ ${num(inv.maxDcVoltageV)} V`, ok(s.stringVocColdV <= inv.maxDcVoltageV)],
     ["Vmp string, panas", "n × Vmp × (1 + γPmax × (Tsel − 25))", `${n} × ${num(m.vmp, 2)} V × (1 + ${neg(m.tempCoeffPmax, 3)} % × ${neg(s.tMaxCellC - 25, 0)})`, v(s.stringVmpHotV, 1, "V"), `≥ ${num(inv.mpptVoltageRangeV[0])} V`, ok(s.stringVmpHotV >= inv.mpptVoltageRangeV[0])],
@@ -67,7 +73,9 @@ export function calculations(s: ElectricalSolution, rows: InverterRow[], prot: P
     ["Konduktor PE", "S ≤ 16: S; sampai 35: 16; di atasnya S / 2", `S ${num(s.acCable.sizeMm2)} mm²`, v(pe, pe % 1 ? 1 : 0, "mm²"), "IEC 60364-5-54", "Lolos"],
     [sums.length > 1 ? `Incomer ACDB-${full + 1}, terberat` : "Incomer ACDB", "In ≥ 1,25 × ΣIb", `1,25 × ${num(total, 1)} A = ${num(1.25 * total, 1)} A`, v(pf.incomerA, 0, "A"), "deret IEC 60947", ok(pf.incomerA !== null)],
     ["SPD AC", "Uc ≥ 1,1 × U0", `U0 ${num(ib.threePhase ? ib.vac / Math.sqrt(3) : ib.vac, 0)} V`, v(prot[0].spdUc, 0, "V"), "", ok(prot[0].spdUc !== null)],
-    ["Kapasitas putus", "Icu ≥ arus hubung singkat", "Belum ada data PLN atau trafo", "belum ada", "", "Data kurang"]] };
+    ...(service ? [["Kabel ACDB ke LVMDP", "Σ KHA ≥ In incomer; drop ≤ 2 %", `L ${num(service.lengthM, 1)} m, ${serviceText(service)}`, `${num(service.izA)} A, ${num(service.dropPct, 2)} %`, `≥ ${v(prot[0].incomerA, 0, "A")}`, "Lolos"]] : []),
+    short ? ["Arus hubung singkat", short.from === "PLN" ? "Data PLN" : "1,05 × S / (√3 × U × uk)", short.from === "PLN" ? "Di titik sambung" : `S ${num(site.trafoKva)} kVA, U ${num(ib.vac)} V, uk ${num(site.trafoUkPct, 2)} %`, `${num(short.ka, 1)} kA`, "Icu pemutus tidak boleh di bawahnya", "Syarat beli"]
+      : ["Kapasitas putus", "Icu ≥ arus hubung singkat", "Belum ada data PLN atau trafo", "belum ada", "", "Data kurang"]] };
 }
 
 /** What each string should show, and room to write what it does show. */

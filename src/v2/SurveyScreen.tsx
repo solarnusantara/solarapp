@@ -21,7 +21,7 @@ const LABEL: Record<(typeof SURVEY_FIELDS)[number], string> = {
   supplyKva: "Daya sambung PLN (kVA)", supply: "Sistem", lvmdp: "Lokasi LVMDP", route: "Jalur kabel AC",
 };
 
-function TextField({ label, value, onCommit, area, type = "text", hideLabel }: { label: string; value: string; onCommit: (v: string) => void; area?: boolean; type?: string; hideLabel?: boolean }) {
+export function TextField({ label, value, onCommit, area, type = "text", hideLabel }: { label: string; value: string; onCommit: (v: string) => void; area?: boolean; type?: string; hideLabel?: boolean }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const p = { value: text, "aria-label": label, onChange: (e: { target: { value: string } }) => setText(e.target.value), onBlur: () => { if (text.trim() !== value) onCommit(text.trim()); } };

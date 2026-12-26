@@ -83,7 +83,7 @@ describe("the set", () => {
   it("draws every sheet without a single place chosen", () => {
     expect(set.blocked).toEqual([]);
     expect(set.sheets.map((s) => s.no)).toEqual(["GN-001", "GN-002", "PV-001", "PV-002", "PV-003", "EL-001", "EL-002", "EL-003", "EL-004", "EL-005", "TS-001", "TS-002", "ST-001"]);
-    expect(set.sheets.find((s) => s.no === "EL-001")!.missing.join()).toContain("Konfirmasi posisi");
+    expect(set.sheets.find((s) => s.no === "EL-001")!.missing.map((m) => m.text).join()).toContain("Konfirmasi posisi");
   });
   it("keeps every line on the paper and every number real", () => {
     for (const s of set.sheets) for (const e of s.ents) {
@@ -108,8 +108,8 @@ describe("the set", () => {
 });
 
 describe("documents for the utility", () => {
-  it.each([[9.9, 1], [10, 3], [100, 3], [100.1, 8], [500.1, 9], [3001, 10]])("asks at %d kWp for %i documents", (kwp, n) => expect(utilityDocuments(kwp, true).rows).toHaveLength(n));
-  it("does not call a study done that nobody made", () => { expect(utilityDocuments(5000, true).rows.filter((r) => r[1] === "Ada")).toHaveLength(1); expect(utilityDocuments(5000, false).rows.some((r) => r[1] === "Ada")).toBe(false); expect(capacityClass(3000)).toBe(3); });
+  it.each([[9.9, 1], [10, 3], [100, 3], [100.1, 8], [500.1, 9], [3001, 10]])("asks at %d kWp for %i documents", (kwp, n) => expect(utilityDocuments(kwp, { energy: false, load: false, site: {} }).rows).toHaveLength(n));
+  it("does not call a study done that nobody made", () => { expect(utilityDocuments(5000, { energy: true, load: false, site: {} }).rows.filter((r) => r[1] === "Ada")).toHaveLength(1); expect(utilityDocuments(5000, { energy: false, load: false, site: {} }).rows.some((r) => r[1] === "Ada")).toBe(false); expect(capacityClass(3000)).toBe(3); });
   it("gives every string its own line to test, with the voltage of its own length", () => {
     const layout = two(), d = deriveDesign(layout, null), s = d.solution!, plan = stringPlan(planOf(d, layout)!.modules, inverterRows(d), s.chosenModulesPerString), t = stringTests(s, plan);
     expect(t.rows).toHaveLength(plan.strings.length);
