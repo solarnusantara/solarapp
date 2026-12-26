@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { normalizeOverlay, type Overlay } from "../../pv/overlayModel";
+import { parseDxf } from "../dxf";
+import { decodeGeom, encodeGeom, fromDxf, fromPdf, GRID, originMm } from "./geom";
+import { pickAt, pickBox, placeOf, snapUnder, takeOver, toCanvas, toGrid, underOf } from "./find";
+
+const file = (entities: string) => `0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|0|SECTION|2|ENTITIES|${entities}0|ENDSEC|0|EOF`.split("|").join("\n");
+// A 100 x 50 m frame with a cross in it, a circle, an arc and a note.
+const dxf = parseDxf(file("0|LWPOLYLINE|8|DINDING|90|4|70|1|10|0|20|0|10|100|20|0|10|100|20|50|10|0|20|50|0|LINE|8|AS|10|50|20|0|11|50|21|50|0|LINE|8|AS|10|0|20|25|11|100|21|25|0|CIRCLE|8|KOLOM|10|20|20|10|40|2|0|ARC|8|KOLOM|10|80|20|10|40|4|50|0|51|90|0|TEXT|8|TEKS|10|10|20|40|40|2|1|RUANG|"));
+const g = fromDxf(dxf);
+const w = Math.round((g.w / GRID) * 102_000), o: Overlay = { id: "draft-1", name: "a", mime: "image/jpeg", dataUrl: "data:image/jpeg;base64,AA==", x: 1000, y: 2000, w: 102_000, h: 52_000, opacity: 1, visible: true };
+const u = { o, g };
+/** Canvas millimetres of a CAD point in metres: a 1 m margin, y down. */
+const at = (x: number, y: number) => ({ x: 1000 + 1000 + x * 1000, y: 2000 + 1000 + (50 - y) * 1000 });
+const near = (p: { x: number; y: number }, q: { x: number; y: number }) => expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeLessThan(1);
+
+describe("the line work of an underlay", () => {
+  it("lies exactly on its picture, also when moved, turned and scaled", () => {
+    expect(w).toBe(102_000);
+    near(toCanvas(placeOf(o, g), g.paths[0].p[0], g.paths[0].p[1]), at(0, 0));
+    const turned = placeOf({ ...o, rot: 90 }, g), mid = { x: 52_000, y: 28_000 };
+    near(toCanvas(turned, g.w / 2, g.h / 2), mid);
+    near(toCanvas(turned, 0, 0), { x: mid.x + 26_000, y: mid.y - 51_000 });
+    near(toGrid(turned, toCanvas(turned, 123, 456)), { x: 123, y: 456 });
+    expect(originMm(dxf)).toEqual([-1000, 51_000, 102_000]);
+  });
+  it("is stored and read back unchanged, and kept with the project", async () => {
+    const back = await decodeGeom(await encodeGeom(g));
+    expect(back.layers).toEqual(g.layers);
+    expect(back.paths.map((p) => [p.l, [...p.p], p.round])).toEqual(g.paths.map((p) => [p.l, [...p.p], p.round]));
+    expect(back.texts).toEqual(g.texts);
+    const kept = { ...o, vec: ["weather-u-0123456789-0"], off: ["AS"], locked: true, org: [1, 2, 3], tint: 2 };
+    expect(normalizeOverlay(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+    expect(normalizeOverlay({ ...kept, vec: ["../x"] })?.vec).toBeUndefined();
+  });
+  it("opens an old draft as it was", () => {
+    const old = { ...o, corners: [[0, 0]] as Array<[number, number]> };
+    expect(normalizeOverlay(old)).toEqual(old);
+  });
+  it("can be snapped to at ends, crossings, middles, centres and along", () => {
+    const under = underOf([u]), snap = (x: number, y: number) => snapUnder(under, { x: at(x, y).x + 60, y: at(x, y).y + 60 }, 300)!;
+    expect(snap(100, 50).kind).toBe("end"); near(snap(100, 50).at, at(100, 50));
+    expect(snap(50, 25).kind).toBe("int"); near(snap(50, 25).at, at(50, 25));
+    expect(snap(20, 10).kind).toBe("centre"); near(snap(20, 10).at, at(20, 10));
+    expect(snap(75, 50).kind).toBe("near");
+    expect(snap(75, 25)).toMatchObject({ kind: "near" });
+    expect(snap(84, 10).kind).toBe("end");
+    expect(snapUnder(underOf([{ o: { ...o, off: ["DINDING"] }, g }]), at(100, 50), 300)).toBeNull();
+    expect(snapUnder(underOf([{ o: { ...o, visible: false }, g }]), at(100, 50), 300)).toBeNull();
+  });
+  it("picks lines and texts by click and by box", () => {
+    expect(pickAt(u, at(75, 25), 200)).toBe("p2");
+    expect(pickAt(u, at(12, 41), 200)).toBe("t0");
+    expect(pickAt(u, at(70, 40), 200)).toBeNull();
+    expect(pickBox(u, at(10, 20), at(30, 0))).toEqual(["p3"]); // to the right: only what is wholly inside
+    expect(pickBox(u, at(60, 30), at(40, 20)).sort()).toEqual(["p1", "p2"]); // to the left: all it touches
+  });
+  it("turns them into drawing objects on layers of the same name", () => {
+    const got = takeOver(u, ["p0", "p3", "p4", "t0"], [{ id: "k", name: "dinding", color: 7, line: "solid", visible: true, locked: false }]);
+    const objs = Object.values(got.objects);
+    expect(objs.map((x) => x.t)).toEqual(["line", "circle", "arc", "text"]);
+    expect(objs[0]).toMatchObject({ layer: "k", closed: true, pts: [at(0, 0), at(100, 0), at(100, 50), at(0, 50)] });
+    expect(objs[1]).toMatchObject({ c: at(20, 10), r: 2000 });
+    // Counter-clockwise in CAD from 0 to 90: on screen from the top back to the right.
+    expect(objs[2]).toMatchObject({ t: "arc", r: 4000 });
+    expect((objs[2] as any).a0).toBeCloseTo(270, 1);
+    expect((objs[2] as any).sweep).toBeCloseTo(90, 1);
+    expect(objs[3]).toMatchObject({ text: "RUANG" });
+    expect(Object.values(got.layers).map((l) => l.name)).toEqual(["KOLOM", "TEKS"]);
+  });
+});
+
+describe("the lines of a PDF page", () => {
+  const ops = { save: 1, restore: 2, transform: 3, constructPath: 4, stroke: 5, endPath: 6, moveTo: 10, lineTo: 11, rectangle: 12, curveTo: 13, curveTo2: 14, curveTo3: 15, closePath: 16, fill: 7, eoFill: 8, closeStroke: 9, fillStroke: 17, eoFillStroke: 18, closeFillStroke: 19, closeEOFillStroke: 20, paintFormXObjectBegin: 21, paintFormXObjectEnd: 22 };
+  const view = { transform: [1, 0, 0, -1, 0, 100], width: 200, height: 100 };
+  it("keeps what is painted, through its transforms, and drops clipping outlines", () => {
+    const pg = fromPdf({ ops, view, fnArray: [1, 3, 4, 5, 2, 4, 6], argsArray: [null, [2, 0, 0, 2, 10, 10], [[10, 11], [0, 0, 5, 0]], null, null, [[12], [0, 0, 200, 100]], null], text: [{ str: "A1", transform: [10, 0, 0, 10, 20, 20] }] });
+    const k = GRID / 200;
+    expect(pg.drawn).toBe(false);
+    expect(pg.paths.map((p) => [...p.p])).toEqual([[10 * k, 90 * k, 20 * k, 90 * k]]);
+    expect(pg.texts[0]).toMatchObject({ t: "A1", x: 20 * k, y: 80 * k, h: 7 * k, rot: 0 });
+  });
+  it("has nothing for a scanned page", () => expect(fromPdf({ ops, view, fnArray: [1, 3, 85, 2], argsArray: [null, [200, 0, 0, 100, 0, 0], ["img"], null] }).paths).toEqual([]));
+});

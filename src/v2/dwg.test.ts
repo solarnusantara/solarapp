@@ -20,7 +20,7 @@ describe("DWG lewat server", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); })); await expect(dxfToDwg("0")).rejects.toThrow("Server tidak menjawab");
   });
   it("menolak berkas yang terlalu besar sebelum mengirim", async () => { says(200, ""); await expect(dwgToDxf({ size: 21 * 1024 * 1024 } as Blob)).rejects.toThrow("20 MB"); expect(fetch).not.toHaveBeenCalled(); });
-  it("bisa dipilih di kedua tombol buka draft", () => { for (const f of ["../PVLayout.tsx", "./LayoutFrame.tsx"]) expect(readFileSync(new URL(f, import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"); });
+  it("bisa dipilih di tombol pilih berkas", () => expect(readFileSync(new URL("./underlay/UnderlayPanel.tsx", import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"));
 });
 
 it("gambar seukuran kertas tidak dianggap berskala", () => {

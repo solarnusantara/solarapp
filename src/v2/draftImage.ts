@@ -2,6 +2,7 @@
 import { dwgToDxf } from "./dwg";
 import { parseDxf } from "./dxf";
 import { dxfFrom } from "./dxfText";
+import { fromDxf, fromPdf, originMm, type Geom } from "./underlay/geom";
 
 const LONG_SIDE_PX = 3200, MAX_BYTES = 3.8 * 1024 * 1024;
 
@@ -13,6 +14,9 @@ export interface DraftPicture {
   corners?: Array<[number, number]>;
   /** What the user should know about the file. */
   note?: string;
+  /** Its lines and texts, when the file has them as lines and not as a picture. */
+  geom?: Geom;
+  org?: [number, number, number];
 }
 
 /** Longer than an A0 sheet. A drawing below it is the sheet itself, and its own size says nothing about the roof. */
@@ -42,7 +46,7 @@ export function lineCorners(paths: Array<{ pts: Array<[number, number]> }>, at: 
 }
 
 /** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
-function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
+function paintDxf(text: string): { geom: Geom; org?: [number, number, number]; c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; corners: Array<[number, number]>; note?: string } {
   const d = parseDxf(text), c = document.createElement("canvas"), g = c.getContext("2d")!;
   const pad = Math.max(d.box.w, d.box.h) * 0.01, w = d.box.w + 2 * pad, h = d.box.h + 2 * pad, k = LONG_SIDE_PX / Math.max(w, h);
   c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
@@ -62,12 +66,12 @@ function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w
   }
   const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
   return {
-    c, pages: 1, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
+    c, pages: 1, geom: fromDxf(d), org: size.mm ? originMm(d) : undefined, mm: size.mm, corners: lineCorners(d.paths, (x, y) => [(x - d.box.x + pad) / w, (d.box.y + d.box.h + pad - y) / h]),
     note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek tidak ditampilkan: ${left}.`, d.absent.length && `Gambar ini merujuk berkas lain yang tidak ikut: ${d.absent.slice(0, 5).join(", ")}${d.absent.length > 5 ? ` dan ${d.absent.length - 5} lagi` : ""}. Di CAD, gabungkan dulu (bind), lalu unggah lagi.`].filter(Boolean).join(" ") || undefined,
   };
 }
 
-async function paint(file: File, page: number): Promise<{ c: HTMLCanvasElement; pages: number }> {
+async function paint(file: File, page: number): Promise<{ c: HTMLCanvasElement; pages: number; geom?: Geom }> {
   const c = document.createElement("canvas"), g = c.getContext("2d")!;
   const size = (w: number, h: number) => { c.width = Math.round(w); c.height = Math.round(h); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); };
   if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
@@ -80,7 +84,11 @@ async function paint(file: File, page: number): Promise<{ c: HTMLCanvasElement; 
       const viewport = p.getViewport({ scale: LONG_SIDE_PX / Math.max(base.width, base.height) });
       size(viewport.width, viewport.height);
       await p.render({ canvasContext: g, viewport }).promise;
-      return { c, pages: doc.numPages };
+      // A scanned page has neither; then there is nothing to snap to and nothing to say.
+      const geom = await Promise.all([p.getOperatorList(), p.getTextContent()]).then(([list, words]) => fromPdf({
+        ops: pdf.OPS, fnArray: list.fnArray, argsArray: list.argsArray, view: base, text: words.items.flatMap((i) => ("str" in i ? [i] : [])),
+      })).catch(() => undefined);
+      return { c, pages: doc.numPages, geom: geom && (geom.paths.length || geom.texts.length) ? geom : undefined };
     } finally { void task.destroy(); }
   }
   const img = await createImageBitmap(file), k = Math.min(1, LONG_SIDE_PX / Math.max(img.width, img.height));
@@ -98,8 +106,14 @@ export function isLineDrawing(rgba: Uint8ClampedArray): boolean {
   return n > 0 && paper / n > 0.6;
 }
 
-export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
+/** Lets the screen show what comes next before a long stretch of work holds it. */
+const breathe = () => new Promise<void>((ok) => setTimeout(ok, 30));
+
+export async function readDraft(file: File, page = 1, stage: (text: string) => void = () => undefined): Promise<DraftPicture> {
+  if (/\.dwg$/i.test(file.name)) stage("Mengubah DWG di server");
   const text = /\.dwg$/i.test(file.name) ? await dwgToDxf(file) : /\.dxf$/i.test(file.name) ? dxfFrom(await file.arrayBuffer()) : null;
+  stage(text === null ? "Membaca berkas" : "Membaca garis");
+  await breathe();
   let r: Awaited<ReturnType<typeof paint>>;
   const dxf = text === null ? null : paintDxf(text);
   try { r = dxf ?? await paint(file, page); } catch (e) {
@@ -117,7 +131,7 @@ export async function readDraft(file: File, page = 1): Promise<DraftPicture> {
   }
   for (const q of [0.9, 0.75, 0.55]) {
     const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", q));
-    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, corners: dxf?.corners, note: dxf?.note };
+    if (blob && blob.size <= MAX_BYTES) return { blob, w: c.width, h: c.height, pages, page: Math.min(Math.max(1, page), pages), mm: dxf?.mm, corners: dxf?.corners, note: dxf?.note, geom: r.geom, org: dxf?.org };
   }
   throw new Error("Gambarnya terlalu besar. Perkecil atau potong dulu.");
 }

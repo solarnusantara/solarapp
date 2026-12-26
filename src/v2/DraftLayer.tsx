@@ -6,6 +6,8 @@ import { along, areaM2, badArea, moveBy, rectOf, snap, tidy, tiltOf, typedSize, 
 import { polar, polarFrom } from "./commands";
 import { num } from "./format";
 import { LINE_KINDS, type LineKind } from "./roofKit";
+import type { SnapKind, Under } from "./draw/snap";
+import { snapUnder } from "./underlay/find";
 
 export type DraftTool = "polygon" | "rectangle" | "keepout" | "walkway" | "measure" | "scale" | "place" | "skylight" | LineKind;
 export const isDraftTool = (t: string): t is DraftTool => ["polygon", "rectangle", "keepout", "walkway", "measure", "scale", "place", "skylight", ...Object.keys(LINE_KINDS)].includes(t);
@@ -13,12 +15,13 @@ const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway:
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mids, draftTargets, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
+export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mids, draftTargets, under, scaleUnder, kinds, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
   tool: DraftTool; px: number; X: (mm: number) => number; Y: (mm: number) => number;
   locate: (clientX: number, clientY: number) => Pt | null; mmPerPx: () => number;
   /** The element the canvas fills; size boxes and prompts are placed in it. */
   host: HTMLElement | null;
   targets: Pt[]; mids: Pt[]; /** The corners of the CAD draft alone: what a known distance is measured between. */ draftTargets: Pt[]; panHeld: () => boolean;
+  /** Lines of the underlays to land on; for a known distance, those of the one being scaled. */ under?: Under; scaleUnder?: Under; kinds?: ReadonlySet<SnapKind>;
   /** Outline that hangs on the pointer while pasting. */
   ghost: Pt[] | null; canTurn: boolean;
   onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway" | "skylight", p: Pt[]) => void; onLine: (kind: LineKind, p: Pt[]) => void;
@@ -38,9 +41,15 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
     const raw = locate(e.clientX, e.clientY);
     if (!raw) return null;
     const off = e.ctrlKey || e.metaKey || tool === "place", tol = 9 * mmPerPx();
+    const ortho = e.shiftKey && pts.length > 0;
     // A box has no direction to follow; its corner only lines up with other corners.
-    if (boxy) return snap(raw, { points: [], targets, mids, tol, off });
-    return snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? draftTargets : targets, mids: tool === "scale" ? [] : mids, tol, ortho: e.shiftKey && pts.length > 0, off });
+    const own = boxy ? snap(raw, { points: [], targets, mids, tol, off }) : snap(raw, { points: done ? [] : pts, targets: tool === "scale" ? draftTargets : targets, mids: tool === "scale" ? [] : mids, tol, ortho, off });
+    const lines = tool === "scale" ? scaleUnder : under;
+    // The corners of the roof go first, then the underlay, then merely lining up.
+    if (off || ortho || !lines || own.kind === "corner" || own.kind === "close") return own;
+    const hit = snapUnder(lines, raw, tol, done ? undefined : pts[pts.length - 1], kinds);
+    if (!hit || (own.kind === "mid" && hit.kind !== "end" && hit.kind !== "int")) return own;
+    return { at: { x: Math.round(hit.at.x), y: Math.round(hit.at.y) }, kind: hit.kind === "mid" ? "mid" : hit.kind === "near" ? "near" : "corner", with: [] };
   };
   const finish = (list: Pt[]) => {
     const p = tidy(list), why = badArea(p);
@@ -135,6 +144,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
       {pts.map((p, i) => <rect key={i} transform={`translate(${X(p.x)} ${Y(p.y)}) scale(${px})`} x={-3.5} y={-3.5} width={7} height={7} fill="#0c100f" stroke={color} strokeWidth={1.25} />)}
       {at && (now!.s.kind === "corner" || now!.s.kind === "close") && <circle cx={X(at.x)} cy={Y(at.y)} r={8 * px} fill="none" stroke="#7ee787" strokeWidth={2} />}
       {at && now!.s.kind === "mid" && <path transform={`translate(${X(at.x)} ${Y(at.y)}) scale(${px})`} d="M0-9L8 6H-8Z" fill="none" stroke="#7ee787" strokeWidth={2} />}
+      {at && now!.s.kind === "near" && <path transform={`translate(${X(at.x)} ${Y(at.y)}) scale(${px})`} d="M-7-7H7L-7 7H7Z" fill="none" stroke="#7ee787" strokeWidth={2} />}
       <rect x={-20000} y={-20000} width={42000} height={42000} fill="transparent" style={{ cursor: tool === "place" ? "copy" : "crosshair" }}
         onPointerDown={(e) => {
           if (e.button === 1 || panHeld()) return; // The canvas pans.

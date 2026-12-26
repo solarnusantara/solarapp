@@ -6,7 +6,7 @@ import { shift } from "./geom";
 import { ringOf, stateOf } from "./items";
 import { refKey, type Pattern, type Ref, type World } from "./model";
 import { erase, transform, type Change, type Generate } from "./ops";
-import { Index, SNAPS, type SnapKind } from "./snap";
+import { Index, SNAPS, type SnapKind, type Under } from "./snap";
 import { back, measureText, start, step, type Cmd, type Ctx, type Ev, type Out, type State } from "./tools";
 
 export interface DrawArgs {
@@ -22,6 +22,8 @@ export interface DrawArgs {
   notify: (text: string) => void;
   /** Puts the layout screen back on its select tool and drops what it had selected. */
   quiet: () => void;
+  /** Lines of the underlays, to snap to. */
+  under?: Under;
 }
 
 export const NAMES: Record<Cmd, string> = { line: "Garis", pline: "Garis sambung", rect: "Persegi", circle: "Lingkaran", arc: "Busur", text: "Teks", leader: "Penunjuk", dim: "Ukuran", hatch: "Arsir", insert: "Sisipkan simbol", move: "Geser", copy: "Salin", rotate: "Putar", mirror: "Cermin", array: "Deret", offset: "Offset", trim: "Potong", extend: "Panjangkan", fillet: "Fillet", join: "Sambung", explode: "Pecah", match: "Samakan", stretch: "Tarik sudut", block: "Jadikan blok", erase: "Hapus", area: "Luas dan panjang" };
@@ -46,7 +48,7 @@ export function useDraw(a: DrawArgs) {
   latest.current = a;
   const cache = useRef<{ world: World; index: Index } | null>(null);
   /** Built when the pointer first needs it, again only after the drawing or the roof changed. */
-  const index = () => { const w = latest.current.world; if (cache.current?.world !== w) cache.current = { world: w, index: new Index(w) }; return cache.current.index; };
+  const index = () => { const w = latest.current.world; if (cache.current?.world !== w) cache.current = { world: w, index: new Index(w) }; cache.current.index.under = latest.current.under; return cache.current.index; };
 
   // What was selected and is gone, hidden or locked since is selected no longer.
   const chosen = useMemo(() => sel.filter((r) => { const s = stateOf(a.world, r); return s.shown && !s.locked; }), [sel, a.world]);
