@@ -224,7 +224,8 @@ function noteSheets(c: MoreInput): MoreSheet[] {
   };
   if (steps.length) block("URUTAN PEMUTUSAN DARURAT (USULAN, TANDA MENURUT EL-001)", steps);
   for (const key of Object.keys(NOTE_KEYS) as NoteKey[]) {
-    const text = noteOf(c.layout, key).trim();
+    // With microinverters there are no string cables to mark, only the AC branches.
+    const written = noteOf(c.layout, key).trim(), text = d.micro ? written.replace("Kabel string diberi tanda", "Kabel cabang AC diberi tanda") : written;
     if (text) block(NOTE_KEYS[key].label.toUpperCase(), text.split("\n").map((l) => l.trim()).filter(Boolean));
   }
   push();

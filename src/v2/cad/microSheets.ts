@@ -39,7 +39,7 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
       p.line("KABEL_AC", [x, 118], [x, bus]);
     });
     p.box("BATAS_PANEL", 22, 106, STRIP_X - 34, 72); p.line("BUSBAR", [24, bus], [STRIP_X - 16, bus]);
-    p.text(STRIP_X - 18, bus - 2, `ACDB, ${m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa + N" : "1 fasa + N"}, ${v(m.vac, 0, "V")} per cabang`, { h: 1.8, a: "e" });
+    p.text(STRIP_X - 18, bus + 4, `ACDB, ${m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa + N" : "1 fasa + N"}, ${v(m.vac, 0, "V")} per cabang`, { h: 1.8, a: "e" });
     if (!page) {
       p.line("KABEL_AC", [40, bus], [40, 158]); SYMBOL.breaker(p, 40, 163); p.text(46, 164, `QA0 incomer ${v(m.incomerA, 0, "A")}`, { b: true });
       p.line("KABEL_AC", [40, 168], [40, 196]); p.text(46, 182, `WA0 ${mainText(m)}`, { h: 1.8 }); p.box("BELUM_ADA", 27, 196, 26, 14); p.text(40, 204, "LVMDP", { a: "m", b: true });
