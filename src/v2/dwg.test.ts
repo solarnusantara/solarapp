@@ -1,3 +1,4 @@
+import { trueSize } from "./draftImage";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dwgToDxf, dxfToDwg } from "./dwg";
@@ -18,4 +19,10 @@ describe("DWG lewat server", () => {
   });
   it("menolak berkas yang terlalu besar sebelum mengirim", async () => { says(200, ""); await expect(dwgToDxf({ size: 21 * 1024 * 1024 } as Blob)).rejects.toThrow("20 MB"); expect(fetch).not.toHaveBeenCalled(); });
   it("bisa dipilih di kedua tombol buka draft", () => { for (const f of ["../PVLayout.tsx", "./LayoutFrame.tsx"]) expect(readFileSync(new URL(f, import.meta.url), "utf8")).toContain(".pdf,.dxf,.dwg"); });
+});
+
+it("gambar seukuran kertas tidak dianggap berskala", () => {
+  expect(trueSize(420, 297, 1)).toEqual({ paper: true });
+  expect(trueSize(60, 30, 1000)).toEqual({ mm: { w: 60000, h: 30000 }, paper: false });
+  expect(trueSize(420, 297, null)).toEqual({ paper: false });
 });

@@ -12,6 +12,14 @@ export interface DraftPicture {
   note?: string;
 }
 
+/** Longer than an A0 sheet. A drawing below it is the sheet itself, and its own size says nothing about the roof. */
+const PAPER_MM = 1500;
+export const trueSize = (w: number, h: number, mmPerUnit: number | null): { mm?: { w: number; h: number }; paper: boolean } => {
+  if (!mmPerUnit) return { paper: false };
+  const mm = { w: w * mmPerUnit, h: h * mmPerUnit }, paper = Math.max(mm.w, mm.h) < PAPER_MM;
+  return paper ? { paper } : { mm, paper };
+};
+
 /** DXF line work as black lines on white paper, with a small margin so no line falls on the edge. */
 function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w: number; h: number }; note?: string } {
   const d = parseDxf(text), c = document.createElement("canvas"), g = c.getContext("2d")!;
@@ -23,10 +31,10 @@ function paintDxf(text: string): { c: HTMLCanvasElement; pages: number; mm?: { w
   // y points up in CAD and down on the canvas.
   for (const p of d.paths) p.pts.forEach(([x, y], i) => { const px = (x - d.box.x + pad) * k, py = (d.box.y + d.box.h + pad - y) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); });
   g.stroke();
-  const left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
+  const size = trueSize(w, h, d.mmPerUnit), left = Object.entries(d.skipped).map(([t, n]) => `${n} ${t}`).join(", ");
   return {
-    c, pages: 1, mm: d.mmPerUnit ? { w: w * d.mmPerUnit, h: h * d.mmPerUnit } : undefined,
-    note: left ? `Sebagian objek DXF tidak ditampilkan: ${left}.` : undefined,
+    c, pages: 1, mm: size.mm,
+    note: [size.paper && "Gambar ini seukuran kertas, jadi skalanya belum diketahui. Klik dua titik yang jaraknya diketahui.", left && `Sebagian objek DXF tidak ditampilkan: ${left}.`].filter(Boolean).join(" ") || undefined,
   };
 }
 
