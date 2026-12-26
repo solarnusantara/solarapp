@@ -11,7 +11,7 @@ import { snapUnder } from "./underlay/find";
 
 export type DraftTool = "polygon" | "rectangle" | "keepout" | "walkway" | "measure" | "scale" | "place" | "skylight" | LineKind;
 export const isDraftTool = (t: string): t is DraftTool => ["polygon", "rectangle", "keepout", "walkway", "measure", "scale", "place", "skylight", ...Object.keys(LINE_KINDS)].includes(t);
-const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway: "#f0a35e", measure: "#9cc3f5", scale: "#9cc3f5", skylight: "#8fc7d8", safety: LINE_KINDS.safety.color, pipe: LINE_KINDS.pipe.color, tray: LINE_KINDS.tray.color };
+const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway: "#f0a35e", measure: "#9cc3f5", scale: "#9cc3f5", skylight: "#8fc7d8", safety: LINE_KINDS.safety.color, pipe: LINE_KINDS.pipe.color, tray: LINE_KINDS.tray.color, fence: LINE_KINDS.fence.color };
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 

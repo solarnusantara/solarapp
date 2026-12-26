@@ -10,6 +10,7 @@ import { mountingInputs } from "./mounting";
 import { partsTables } from "./mountingRows";
 import { mountingParts } from "./mountingParts";
 import { ASSUMED, kitLines, supportFor } from "./roofKit";
+import { extraLines } from "./roof/boq";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
@@ -72,7 +73,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     if (!g) add("sync-mt-support", "Mounting", hold.name, hold.spec, "pcs", t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports, t.supports === null ? `Asumsi tiap ${num(ASSUMED.supportM, 1)} m, isi di Struktur` : `Tiap ${num(m.supportSpacingM, 2)} m`);
     for (const l of mountingParts(d, layout, t, g ? g.posts : t.supports ?? takeoffOf(d.ground, d.roofPanels, { ...m, supportSpacingM: ASSUMED.supportM }).supports)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   }
-  for (const l of kitLines(d, layout)) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
+  for (const l of [...kitLines(d, layout), ...extraLines(d, layout)]) add(l.id, l.category, l.description, l.specification, l.unit, l.quantity, l.from);
   const rods = d.pins?.filter((q) => q.kind === "electrode").length ?? 0;
   add("sync-earth", "Grounding", "Elektroda bumi", "Panjang dan diameter di EL-003", "set", rods || null, rods ? "Titik elektroda di denah" : "Tandai letak elektroda di Gambar");
   if (rods) {

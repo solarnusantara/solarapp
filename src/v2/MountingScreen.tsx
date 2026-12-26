@@ -5,6 +5,7 @@ import { NumberField } from "./LayoutFrame";
 import { PAPER_CSS } from "./DrawingsScreen";
 import { fitScale } from "./drawings";
 import { FOUNDATIONS, groundParts, groundTables, groundTakeoff, noShadeGapM, postPoints, runsOf, sectionOf, takeoffOf } from "./ground";
+import StructureExtras from "./roof/StructureExtras";
 import { mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
@@ -109,6 +110,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
           </select>
         </label>
       </Section>
+      <StructureExtras data={data} />
       <p className="s2-note">{ground ? "Letak tiang sepanjang kemiringan hanya skema. Profil rangka dan ukuran fondasi belum dihitung." : "Hisap angin belum dikurangi beban mati. Balok dan lendutan butuh data rangka atap dari survey."}</p>
     </>
   );

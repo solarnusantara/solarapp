@@ -1,5 +1,5 @@
 // The plan sheets: what is drawn on the roof, with the lines each sheet needs and nothing it does not.
-import { KIT_LAYER, fitScale, obstacleShape, type Block, type Plan } from "../drawings";
+import { KIT_LAYER, fitScale, hatched, obstacleShape, type Block, type Plan } from "../drawings";
 import { num } from "../format";
 import { around } from "../../pv/turned";
 import { emit, extentOf } from "../draw/emit";
@@ -15,7 +15,7 @@ interface Area { x: number; y: number; w: number; h: number }
 const TINTS = ["#ffffff", "#dcdcdc", "#efefef", "#cfcfcf", "#e6e6e6", "#c4c4c4"];
 
 /** Which placed things belong on which plan. */
-const PINNED: Partial<Record<PlanKind, string[]>> = { cable: ["lvmdp", "meter", "trafo", "isolator"], earth: ["electrode", "airTerminal", "downLead"] };
+const PINNED: Partial<Record<PlanKind, string[]>> = { layout: ["ladder"], cable: ["lvmdp", "meter", "trafo", "isolator", "ladder"], earth: ["electrode", "airTerminal", "downLead"] };
 const pinsFor = (plan: Plan, kind: PlanKind) => (plan.only === undefined ? (plan.pins ?? []).filter((q) => PINNED[kind]?.includes(q.kind)) : []);
 function extent(plan: Plan, kind: PlanKind) {
   const free = kind === "layout" && plan.draw ? extentOf(plan.draw) : null, more = [...(kind === "layout" && plan.site ? plan.site : []), ...pinsFor(plan, kind)].map((q) => ({ x: q.x, y: q.y, w: 0, h: 0 }));
@@ -31,6 +31,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   const units = kind === "string" || kind === "cable" || kind === "earth";
   if (kind === "layout" && plan.site) p.mLine("BATAS_AREA", plan.site, true);
   for (const m of plan.modules) if (plan.only === undefined || m.block === plan.only) p.mBox("PV_MODUL", m, kind === "string" ? TINTS[m.inverter % TINTS.length] : "#fff");
+  for (const m of plan.only === undefined ? plan.off ?? [] : []) hatched(p, m);
   // After the modules: an outline under them would seem to stop where two areas meet.
   for (const b of plan.blocks) if (b.outline.length > 2) p.mLine("SEGMEN", b.outline, true);
   for (const k of plan.keepouts) {
@@ -56,7 +57,7 @@ export function drawPlan(p: Pen, plan: Plan, kind: PlanKind, o: { north: number;
   if (kind === "cable" || kind === "earth") for (const c of plan.cables) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", c.points);
   const route = kind === "cable" ? plan.mainRoute : kind === "earth" ? plan.earthRoute : null;
   if (route && plan.only === undefined) p.mLine(kind === "cable" ? "KABEL_AC" : "PE", route);
-  if (units) equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
+  if (units || kind === "layout") equipment(p, [...plan.inverters, ...plan.panels, ...pinsFor(plan, kind).map((q) => ({ x: q.x, y: q.y, label: q.tag }))], taken, crowded ? 1.8 : 2.5);
   if (!crowded && (kind === "cable" || kind === "earth")) for (const c of plan.cables) {
     // The number stands at the longest leg, where equipment does not cover it.
     const pts = c.points.map(p.at), long = pts.slice(1).reduce((best, q, i) => (Math.hypot(q.x - pts[i].x, q.y - pts[i].y) > Math.hypot(pts[best + 1].x - pts[best].x, pts[best + 1].y - pts[best].y) ? i : best), 0), a = pts[long], b = pts[long + 1], t = `${kind === "cable" ? "WA" : "PE"}${c.label.replace("INV-", "")}`;

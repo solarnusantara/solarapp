@@ -6,6 +6,9 @@ import { KIT_LAYER, fitScale, planOf, type Plan } from "../drawings";
 import { LINE_KINDS } from "../roofKit";
 import { layingText, inverterRows, peSizeMm2, protection, serviceCable } from "../electrical";
 import { num } from "../format";
+import { variantsOf } from "../roof/variants";
+import { findings } from "../roof/rules";
+import { spanNote } from "../roof/span";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
 import { reportMeta } from "../report";
@@ -77,6 +80,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       { id: "spare", label: "Semua modul masuk string", status: strings.spare.length ? "warn" : "pass", detail: strings.spare.length ? `${strings.spare.length} modul belum tersambung ke string` : `${num(d.modules)} modul` },
       { id: "parallel", label: "String paralel sama panjang", status: odd.length ? "warn" : "pass", detail: odd.length ? `String ${names(odd)} lebih pendek dari pasangannya di MPPT yang sama` : "Per MPPT" },
       { id: "mixed", label: "Satu string, satu arah", status: mixed.length ? "warn" : "pass", detail: mixed.length ? `String ${names(mixed)} memakai modul dari dua arah` : "Tidak ada string yang melintasi bidang" }] : [])];
+  checks.push(...findings(layout, plan.supports).map((f) => ({ id: `rule-${f.code}`, label: "Jalur dan jarak tepi", status: "warn", detail: f.text })));
   const feeder = checks.filter((v) => (v.id === "ac-cable" || v.id === "vdrop") && v.status !== "pass").map((v) => `${v.label}: ${v.detail}`.replace(/\.?$/, "."));
 
   type Draft = Omit<CadSheet, "ents" | "view" | "body" | "sig"> & { type: string; pen: Pen; extra?: (p: Pen, all: Draft[]) => void; group?: Group; own?: boolean; renamed?: boolean; scaleText?: string };
@@ -127,10 +131,12 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     id: "layout", no: "PV-001", title: "Tata letak modul", kind: "layout",
     table: { title: "Blok modul", widths: [0.07, 0.09, 0.12, 0.12, 0.13, 0.23, 0.11, 0.13], head: ["Blok", "Modul", "kWp", "Kemiringan", "Azimut", "Ukuran modul (mm)", "Celah (mm)", "Tepi bebas (mm)"], notes: [],
       rows: [...plan.blocks.map((b) => [b.name, num(b.modules), num(b.kwp, 2), b.tilt === null ? "belum diisi" : `${num(b.tilt, 1)}°`, b.azimuth === null ? "belum diisi" : `${num(b.azimuth, 0)}°`, `${Math.round(b.moduleW)} × ${Math.round(b.moduleH)}`, num(b.gap, 0), b.setbackRange ? `${num(b.setbackRange[0])} sampai ${num(b.setbackRange[1])}` : num(b.setback, 0)]), ["Total", num(d.modules), num(d.dcKwp, 2), "", "", "", "", ""]] },
-    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
+    signs: [...(plan.site ? [{ l: "BATAS_AREA", t: "Batas area" } as Sign] : []), ...base, ...(plan.off?.length ? [{ l: "MODUL_MATI", as: "cross", t: "Modul dimatikan, tidak dihitung" } as Sign] : []), ...around2, ...kitSigns(plan.kit), ...(slope ? [{ l: "PV_BLOK", t: "Huruf blok, panah ke arah turun lereng" } as Sign] : [])],
     notes: [
       ...(plan.kit.some((l) => l.proposed) ? ["Jalur tali pengaman, pipa dan tray adalah usulan otomatis, belum dicek dengan atap."] : []),
       d.ground ? "Meja digambar sebesar ukuran datasheet. Lebar meja di tanah dan jarak bebasnya ada di tabel potongan." : flat ? "Blok lama digambar sebesar ukuran datasheet, belum dipendekkan oleh kemiringan." : "Denah adalah proyeksi datar. Modul di bidang miring tampak lebih pendek dari ukuran datasheetnya.",
+      ...(plan.off?.length ? [`${num(plan.off.length)} modul diarsir dimatikan: tidak masuk jumlah, string, maupun daftar material.`] : []),
+      ...findings(layout, plan.supports).map((f) => `PERIKSA: ${f.text}`),
       ...(d.coords ? [`Titik proyek ${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)} (WGS 84).`] : []),
       `Modul ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}.`,
       ...(plan.away ? [`${plan.away} penghalang atau jalur jalan lebih dari 5 m di luar array tidak digambar.`] : []),
@@ -176,6 +182,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
       ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
       ...takeoffOf(d.ground, d.roofPanels, inputs).issues.map((x) => x.text),
+      ...[spanNote(layout)].filter((x): x is string => !!x),
       ...(!d.ground && kinds.includes(true) ? ["Rel searah lereng memotong gording atap, jadi dudukan bisa jatuh di tiap gording."] : []),
       ...(!d.ground && kinds.includes(false) ? ["Rel melintang lereng sejajar gording atap. Beban satu rel jatuh ke satu gording, jadi letak gording harus dicek dulu."] : []),
       ...(d.ground ? (d.site.frame ? [`Profil rangka: ${d.site.frame}.`] : []) : gap.purlin.length ? [] : [`Gording atap ${d.site.purlinDir!.toLowerCase()}, tiap ${num(d.site.purlinPitchMm)} mm, yang pertama ${num(d.site.purlinFirstMm)} mm dari tepi.`]),
@@ -340,7 +347,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const top = rowOf.get("cover")!, all = [{ no: top.no, title: top.title, scale: null as number | null }, ...drafts], half = 134;
   const x2 = 24 + half + 8;
   let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
-    ["Proyek", project?.name ?? "belum diisi"], ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
+    ["Proyek", project?.name ?? "belum diisi"], ...variantsOf(layout as any).filter((v) => v.active).map((v) => ["Varian layout", v.name]), ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
     ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : "belum ada"],
     ["String", strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : "belum ada"]] });
   y = table(cover, x2, y + 4, 240, { title: "Pemeriksaan otomatis", widths: [0.3, 0.13, 0.57], head: ["Hal", "Hasil", "Keterangan"], rows: checks.map((v) => [v.label, verdict[v.status] ?? v.status, v.detail]) });

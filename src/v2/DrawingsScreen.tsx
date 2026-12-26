@@ -37,6 +37,7 @@ import { groundingInputs, type GroundingInputs } from "./sheets";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Screen, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
+import { otherChosen, switchVariant } from "./roof/variants";
 import { GapList } from "./SiteDataScreen";
 import { Attachments, EquipmentOrigin, ListDownload, Notes, Places, SignEditor } from "./HandoverPanel";
 
@@ -90,6 +91,13 @@ export function CableSize({ data }: { data: StudioData }) {
 const VIEWS = { sheets: "Lembar", revisions: "Revisi", comments: "Komentar", rfi: "Pertanyaan" } as const;
 /** More than this of what is missing would push the rest of the panel out of sight. */
 const FEW = 4;
+
+/** The sheets follow the variant on screen; say so when another one was picked for the drawings. */
+function ChosenVariant({ data }: { data: StudioData }) {
+  const other = otherChosen(data.layout as any);
+  if (!other) return null;
+  return <p className="s2-note is-warn" role="alert">Lembar ini dari {other.active.name}, padahal yang dipilih untuk gambar adalah {other.chosen.name}. <button type="button" className="s2-link" onClick={() => void data.session?.patch((doc) => switchVariant(doc, other.chosen.id))}>Tampilkan {other.chosen.name}</button></p>;
+}
 
 export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const { layout, project, session } = data, set = useDrawings(data);
@@ -219,6 +227,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       <Screen label="Gambar" side={side}>
         {kop ? <><Title sub="Dipakai di semua lembar proyek ini.">Kop gambar</Title><style>{PAPER_CSS}</style><KopForm data={data} /></> : <>
           <Title end={!own && !row?.off && edits.canWrite ? <button type="button" className="s2-btn" aria-pressed={writing} onClick={() => { setWriting(!writing); setItem(null); setDrawing(false); setComment(null); }}><PencilLine size={14} aria-hidden="true" />{writing ? "Selesai menulis" : "Tulis di lembar"}</button> : undefined} sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
+          <ChosenVariant data={data} />
           <style>{PAPER_CSS}</style>
           <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} colour={colour} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}
             {!editing && <RedlineLayer items={redlines.all.filter((r) => r.sheet === sheet.id)} draft={mark} drawing={drawing && !mark} active={comment} onArea={setMark} onPick={setComment} pen={redlines.pen} />}</div>

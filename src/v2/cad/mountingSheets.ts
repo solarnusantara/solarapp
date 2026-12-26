@@ -1,4 +1,6 @@
 // The mounting drawings beyond the rail plan: setting out, wind zones, roof and frame sections, then the details.
+import { buildingOf, parapetMm } from "../roof/building";
+import { extraSheets } from "../roof/sheets";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { levelled, spin, around } from "../../pv/turned";
 import type { StudioDesign } from "../design";
@@ -171,18 +173,21 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   }
   const edge = frame.plan.length ? frame.plan.map((q) => dot(toReal(frame, q))) : null;
   const eave = edge ? Math.min(...edge) : rows[0][0] - 500, ridge = edge ? Math.max(...edge) : rows[rows.length - 1][1] + 500, L = ridge - eave;
-  const survey = surveyOf(layout), height = survey.heightM ? survey.heightM * 1000 : inputs.heightM ? inputs.heightM * 1000 : null, hh = height ?? 4000;
-  const stand = d.site.standOffMm ?? 100, thick = d.module?.depthMm ?? 35, par = d.site.parapetMm ?? 0;
+  const survey = surveyOf(layout), bld = buildingOf(layout), eaveHeight = bld.eaveM ?? inputs.heightM, height = eaveHeight ? Math.round(eaveHeight * 1000) : null, hh = height ?? 4000;
+  const stand = d.site.standOffMm ?? 100, thick = d.module?.depthMm ?? 35;
+  // Parapets entered per edge win over the single height of the site data: the ones across the slope, at each end.
+  const own = (layout?.segments as any[] | undefined)?.find((s) => s.id === frame.segment), ends = own?.parapets ? parapetEnds(own, frame.up) : null;
+  const par = ends ? Math.max(ends.eave, ends.ridge) : d.site.parapetMm ?? 0, parAt = (s: number) => (ends ? (s === ridge ? ends.ridge : ends.eave) : par);
   const pt = (s: number, off = 0): [number, number] => [(s - eave) * Math.cos(t) - off * Math.sin(t), hh + (s - eave) * Math.sin(t) + off * Math.cos(t)];
   const top = hh + L * Math.sin(t) + Math.max(par, stand + thick + (lean ? (rows[0][1] - rows[0][0]) * Math.sin((lean * Math.PI) / 180) : 0)) + 300, W = L * Math.cos(t);
   const p = new Pen();
   const det = new Detail(p, { x: 21, y: 11, w: 279, h: 229 }, `Potongan atap blok ${b.name}, searah lereng`, { x: -600, y: -200, w: W + 1200, h: top + 200 },
-    ["Muka tanah", "Dinding bangunan", survey.roofType === "Dak beton" ? "Pelat dak beton" : `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(d.site.parapetMm)}`] : [])], { dimsBelow: 3 });
+    ["Muka tanah", "Dinding bangunan", survey.roofType === "Dak beton" ? "Pelat dak beton" : `Atap${survey.covering ? `, ${survey.covering}` : ""}`, `Modul surya, ${num(rows.length)} baris`, ...(par ? [`Parapet ${mmText(par)}`] : [])], { dimsBelow: 3 });
   det.line("TANAH", [-600, 0], [W + 600, 0]);
   for (const s of [0, W]) det.rect("RANGKA", s - (s ? 150 : 0), 0, 150, s ? hh + L * Math.sin(t) - 150 : hh - 150);
   det.poly("SEGMEN", [pt(eave), pt(ridge), pt(ridge, -150), pt(eave, -150)], "#fff");
   if (framed || survey.roofType === "Dak beton") det.hatch("concrete", 0, hh - 150, W, 150);
-  if (par) for (const s of [eave, ridge]) { const [x, y] = pt(s); det.rect("RANGKA", x - (s === ridge ? 150 : 0), y, 150, par, "#fff"); }
+  if (par) for (const s of [eave, ridge]) { const [x, y] = pt(s); if (parAt(s)) det.rect("RANGKA", x - (s === ridge ? 150 : 0), y, 150, parAt(s), "#fff"); }
   for (const [a, c] of rows) {
     const l = (lean * Math.PI) / 180, len = c - a, base = pt(a, stand), end: [number, number] = lean ? [base[0] + len * Math.cos(l), base[1] + len * Math.sin(l)] : pt(c, stand);
     const n: [number, number] = [-Math.sin(t + l) * thick, Math.cos(t + l) * thick];
@@ -192,6 +197,7 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   det.item(-450, 0); det.item(75, hh * 0.45); det.item(...pt(eave + L * 0.85, -75)); det.item(...pt(rows[rows.length - 1][0] + (rows[rows.length - 1][1] - rows[rows.length - 1][0]) / 2, stand + thick));
   if (par) det.item(pt(ridge)[0] - 75, pt(ridge)[1] + par);
   det.dimY(0, hh, -600, `tinggi atap ${mmText(height)}`);
+  if (bld.gutterM) { det.line("RANGKA", [-200, bld.gutterM * 1000], [0, bld.gutterM * 1000]); det.note(-150, bld.gutterM * 1000 - 180, `Talang ${mmText(Math.round(bld.gutterM * 1000))}`, "e"); }
   if (tilt > 0.5) det.dimY(0, hh + L * Math.sin(t), -600, `puncak ${mmText(height === null ? null : Math.round(hh + L * Math.sin(t)))}`, 1);
   const x = (s: number) => pt(s)[0];
   det.dimX(0, x(rows[0][0]), 0, num(rows[0][0] - eave)); det.dimX(x(rows[0][0]), x(rows[rows.length - 1][1]), 0, `baris modul ${num(rows[rows.length - 1][1] - rows[0][0])}`); det.dimX(x(rows[rows.length - 1][1]), W, 0, num(ridge - rows[rows.length - 1][1]));
@@ -199,9 +205,22 @@ function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: Mounti
   det.dimX(0, W, 0, `${tilt > 0.5 ? "mendatar " : "atap "}${num(W)}`, 2);
   det.note(W / 2, top - 150, tilt > 0.5 ? `Kemiringan atap ${num(tilt, 1)}°, panjang lereng ${num(L)}` : lean ? `Atap datar, modul miring ${num(lean, 1)}°` : "Atap datar", "m");
   det.end();
-  const missing: Gap[] = [...(height === null ? [{ text: "Tinggi atap, dari survey", to: "survey" as const }] : []), ...needs(d.site, "Jarak modul dari atap dan tinggi parapet", ["standOffMm", "parapetMm"], "frameSource")];
-  strip(p, [edge ? "Panjang atap diambil dari garis atap di layout." : "Garis atap belum digambar, ujung atap di potongan ini perkiraan 500 mm dari modul.", "Parapet 0 berarti tidak ada parapet. Isi 0 kalau memang tidak ada.", source("Sumber data potongan", d.site.frameSource)], missing);
+  const missing: Gap[] = [...(height === null ? [{ text: "Tinggi atap, dari survey", to: "survey" as const }] : []), ...needs(d.site, ends ? "Jarak modul dari atap" : "Jarak modul dari atap dan tinggi parapet", ends ? ["standOffMm"] : ["standOffMm", "parapetMm"], "frameSource")];
+  strip(p, [...(bld.ridgeM ? [`Tinggi nok diisi ${mmText(Math.round(bld.ridgeM * 1000))}; dari kemiringan dan panjang lereng blok ini ${mmText(height === null ? null : Math.round(hh + L * Math.sin(t)))}.`] : []), edge ? "Panjang atap diambil dari garis atap di layout." : "Garis atap belum digambar, ujung atap di potongan ini perkiraan 500 mm dari modul.", "Parapet 0 berarti tidak ada parapet. Isi 0 kalau memang tidak ada.", source("Sumber data potongan", d.site.frameSource)], missing);
   return sheet("roof-section", "PV-006", "Potongan atap dengan baris modul", p, missing);
+}
+
+/** The parapet across the low and the high end of the slope, from the edges that run across it. */
+export function parapetEnds(seg: { polygon: Pt[]; parapets?: Array<number | null> }, up: Pt): { eave: number; ridge: number } {
+  const dot = (q: Pt) => q.x * up.x + q.y * up.y, along = seg.polygon.map(dot), mid = (Math.min(...along) + Math.max(...along)) / 2;
+  const out = { eave: 0, ridge: 0 };
+  seg.polygon.forEach((a, i) => {
+    const b = seg.polygon[(i + 1) % seg.polygon.length], run = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!run || Math.abs(dot(b) - dot(a)) / run > 0.7) return;
+    const end = (dot(a) + dot(b)) / 2 < mid ? "eave" : "ridge";
+    out[end] = Math.max(out[end], parapetMm(seg, i));
+  });
+  return out;
 }
 
 /** Flat roof with tilted rows: the frame seen from the side, with its heights, row pitch and free gap. */
@@ -239,6 +258,6 @@ export function mountingSheets(d: StudioDesign, layout: SavedLayout | null, plan
   const setouts = Array.from({ length: n }, (_, i) => settingOut(d, inputs, plan, i)).filter((x): x is Draft => !!x);
   if (plan.blocks.length > n && setouts.length) setouts[setouts.length - 1].pen.text(24, 175, `Patokan hanya untuk ${n} blok pertama; ${plan.blocks.length - n} blok lain dibaca dari PV-003.`, { h: 2 });
   const thick = d.module?.depthMm ?? null, ctx = { d, layout, plan, site: d.site, thick, frame: thick ?? 35 };
-  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx)];
+  const out = [...setouts, tiltFrame(d, layout), attachSheet(ctx), roofSection(d, layout, inputs, plan), zoneSheet(d, layout, inputs, plan), inverterSheet(ctx), ...supportSheets(ctx), ...extraSheets(d, layout, plan)];
   return out.filter((x): x is Draft => !!x);
 }

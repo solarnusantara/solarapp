@@ -24,6 +24,15 @@ import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, t
 import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
+import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
+import { canShade, moduleLoss } from "./v2/roof/shade";
+import Heights from "./v2/roof/Heights";
+import RoofExtras from "./v2/roof/RoofExtras";
+import { useRoofChecks } from "./v2/roof/useRoofChecks";
+import { laddersOf, putLadder } from "./v2/roof/ladder";
+import RoofMarks from "./v2/roof/RoofMarks";
+import VariantTabs from "./v2/roof/VariantTabs";
+import { addVariant, doVariant, removeVariant, switchVariant, undoVariant } from "./v2/roof/variants";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import ObstacleShape from "./v2/ObstacleShape";
 import { WalkwayHelp } from "./v2/LayoutHelp";
@@ -43,7 +52,7 @@ import { layoutDxf } from "./v2/drawings";
 import { parseDxf } from "./v2/dxf";
 import { applyChanges, compare, type Change } from "./v2/underlay/dxfBack";
 import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPanel";
-import { moduleShade, shadeSources } from "./v2/shading";
+import { shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
 import { apart, around, asLine, covers, faces, lineOf, outline, overlap, placed, spin } from "./pv/turned";
@@ -148,6 +157,10 @@ export interface FieldSegment {
   /** Set when the modules are drawn as they look from above on a slope: how far the canvas is turned from north up. */
   slopeNorth?: number;
   panels: Panel[];
+  /** Switched off: drawn hatched, never counted (v2/roof/omit.ts). */
+  omitted?: OffModule[];
+  /** Parapet on each edge, mm (v2/roof/building.ts). */
+  parapets?: Array<number | null>;
   visible: boolean;
 }
 
@@ -395,6 +408,7 @@ export function generatePanelsForSegment(
     return false;
   };
 
+  const off = offOf({ ...seg, panels: [] });
   const extra = seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, perTable = Math.max(1, Math.round(seg.tableRows || 1));
   const path = seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0, perGroup = Math.max(1, Math.round(seg.groupCols || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
@@ -404,7 +418,7 @@ export function generatePanelsForSegment(
       const flat: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
       const candidate = placed(flat, rot);
-      if (!collidesWithObsOrWalk(candidate)) result.push(candidate);
+      if (!collidesWithObsOrWalk(candidate) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
     }
   }
   return result;
@@ -667,7 +681,8 @@ export default function PVLayout({
         for (const k of Object.keys(now)) ownElectrical.current.add(k);
         if ("inverterId" in now || o.p.length === 1) inverterChosen.current = !!now.inverterId;
       }
-      setElectricalConfig((prev) => part("electricalConfig", prev));
+      // A variant without its own setting must not keep a half-empty one.
+      setElectricalConfig((prev) => { const now = part("electricalConfig", prev); return { ...ELECTRICAL_DEFAULTS, ...now, inverterPins: now.inverterPins ?? [], mdpPin: now.mdpPin ?? null }; });
     }
     if (has("engine_inputs")) {
       engineInputsRef.current = part("engine_inputs", engineInputsRef.current);
@@ -989,7 +1004,7 @@ export default function PVLayout({
     setNotice(`${LINE_KINDS[kind].label} ditambahkan.`);
   };
   const proposeKit = () => {
-    if (new Set(shownLines.map((l) => l.kind)).size === Object.keys(LINE_KINDS).length) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
+    if (new Set(shownLines.filter((l) => l.kind !== "fence").map((l) => l.kind)).size === 3) { setNotice("Tray, pipa dan tali pengaman sudah ada. Hapus dulu yang ingin diusulkan ulang."); return; }
     const t = Date.now(), as = (list: FieldSegment[]) => ({ settings, segments: list, site, roofLines: linesRef.current }) as any;
     // First the room for the lines, then the modules, as on a real roof.
     const needs = serviceNeeds(as(segments)), next = needs.size ? refit(segments.map((s) => (needs.has(s.id) ? { ...s, service: needs.get(s.id) } : s))) : segments;
@@ -1019,7 +1034,8 @@ export default function PVLayout({
     if (!loaded) return;
     setHistory([{ segments, obstacles, walkways, roofLines, drawing: storedDrawing, overlays }]);
     setHistoryIndex(0);
-  }, [loaded]);
+    // Another variant is another drawing: its steps start here, and Ctrl+Z at the start goes back to the one before.
+  }, [loaded, (sharedDoc as any)?.variantId]);
 
   /** What the next step of the history gets; a slider being dragged changes the list without one. */
   const overlaysRef = useRef(overlays), seenOverlays = useRef(overlays);
@@ -1170,7 +1186,7 @@ export default function PVLayout({
 
   const handleUndo = () => {
     const targetIndex = undoIndex(history, historyIndex);
-    if (targetIndex === null) return;
+    if (targetIndex === null) { undoVariant(session); return; }
     restoreHistoryEntry(history[targetIndex]);
     setHistoryIndex(targetIndex);
   };
@@ -1328,19 +1344,29 @@ export default function PVLayout({
     setNotice(`Baris sejajar sisi atap, menghadap ${segment.azimuth.toLocaleString("id-ID")}°. ${segment.panels.length.toLocaleString("id-ID")} modul, ${more === 0 ? "sama banyak" : `${Math.abs(more).toLocaleString("id-ID")} ${more > 0 ? "lebih banyak" : "lebih sedikit"}`}.`);
   };
   const shade = useMemo(() => {
-    if (!v2 || !activeSegment?.panels.length || !obstacles.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
-    const { missing, obstacles: high } = shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted");
-    return { missing, lost: missing.length ? [] : moduleShade(activeSegment.panels, high, site.coordinates.lat, north) };
-  }, [v2, activeSegment?.panels, obstacles, settings, site?.coordinates?.lat, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+    if (!v2 || !activeSegment?.panels.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
+    const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any;
+    const { missing, obstacles: high } = shadeSources(here, ground);
+    if (!missing.length && !canShade(here, ground, high)) return undefined;
+    return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
+  }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const [shadeLimit, setShadeLimit] = useState(5);
+  const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
     if (!activeSegment || !shade || !site?.coordinates) return;
     const k = { obstacles, walkways }, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generatePanelsForSegment) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generatePanelsForSegment) : null;
     const from = whole ?? activeSegment.panels;
-    const lost = whole ? moduleShade(whole, shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted").obstacles, site.coordinates.lat, north) : shade.lost;
-    const panels = from.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)), gone = activeSegment.panels.length - panels.length;
-    store(renumber(segments.map((s) => (s.id === activeSegment.id ? { ...s, panels } : s))));
-    setNotice(gone ? `${gone.toLocaleString("id-ID")} modul dihapus karena bayangan.` : "Modul yang terbayang dipindah ke tempat yang lebih terang.");
+    // The shaded ones stay on the drawing, switched off; under a power limit a sunnier place can take over.
+    const dark = new Set(activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > percent).map((p) => p.id));
+    let [cut] = omitModules([activeSegment], dark);
+    if (whole) {
+      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generatePanelsForSegment), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
+      const lost = moduleLoss(here, ground, more, shadeSources(here, ground).obstacles, site.coordinates.lat, north);
+      cut = { ...cut, panels: more.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)) };
+    }
+    store(renumber(segments.map((s) => (s.id === activeSegment.id ? cut : s))));
+    setNotice(`${dark.size.toLocaleString("id-ID")} modul dimatikan karena bayangan.`);
   };
   const pickSegment = (id: string, add: boolean) => {
     const next = new Set(group.size ? group : activeSegment ? [activeSegment.id] : []);
@@ -1355,6 +1381,12 @@ export default function PVLayout({
     if (!left.length) { store([{ ...segments[0], id: "seg-a", name: "Segment A", panels: [], polygon: starterPolygon(settings.areaWidth, settings.areaHeight) }]); setActiveSegmentId("seg-a"); }
     else { store(refit(left)); setActiveSegmentId(left[0].id); }
     setNotice(`${ids.length} segmen dihapus. Ctrl+Z mengembalikannya.`);
+  };
+  /** Keeps them on the drawing but out of every count. */
+  const omitPicked = (ids: ReadonlySet<number> = selectedIds) => {
+    if (!ids.size) return;
+    store(omitModules(segments, ids)); setSelectedIds(new Set());
+    setNotice(`${ids.size.toLocaleString("id-ID")} modul dimatikan. Tetap tergambar, tidak dihitung.`);
   };
   /** The segments a command works on. */
   const chosen = (): FieldSegment[] => (starter ? [] : group.size ? segments.filter((s) => group.has(s.id)) : activeSegment ? [activeSegment] : []);
@@ -1392,6 +1424,10 @@ export default function PVLayout({
         { label: "Ambil garis gambar acuan ke gambar", names: ["ambil", "pdfimport"], run: () => startUnder(draft.id, "take") },
         { label: "Pindahkan gambar acuan", names: ["pindahacuan"], run: () => { if (draft.locked) return "Gambar acuan ini terkunci."; startUnder(draft.id, "move"); } }] : []),
       ...(Object.keys(LINE_KINDS) as Array<keyof typeof LINE_KINDS>).map((k) => tool(LINE_KINDS[k].label, k, k)),
+      ...(session ? [{ label: "Varian layout baru (new variant)", names: ["varian", "variant"], run: () => { const from = (session.doc as any)?.variantId ?? "v0", id = Date.now(); void doVariant(session, (d) => addVariant(d, id), (d) => removeVariant(switchVariant(d, from), `v${id}`)); setNotice("Varian baru dibuat. Ganti di tab kiri atas."); } }] : []),
+      { label: "Periksa jalur, pemberat, tangga (walkway rule, ballast, ladder)", names: ["aturan", "pemberat", "ballast", "tangga", "ladder"], run: () => { pickTool("select"); setActiveStep(6); } },
+      { label: "Matikan modul terpilih (omit)", names: ["matikan", "omit"], run: () => { if (!selectedIds.size) return "Pilih modulnya dulu di gambar."; omitPicked(); } },
+      { label: "Nyalakan semua modul (restore)", names: ["nyalakan", "restore"], run: () => { if (!offModules(segments).length) return "Tidak ada modul yang dimatikan."; store(restoreModules(segments)); } },
       { label: "Pilih semua modul", names: ["all", "semua"], run: () => { pickTool("select"); setSelectedIds(new Set(allPanels.map((p) => p.id))); } },
       { label: "Pas ke layar", names: ["z", "ze", "zoom"], run: () => { setZoom(1); setPan({ x: 0, y: 0 }); } },
       { label: "Urungkan", names: ["u", "undo"], run: () => handleUndo() }, { label: "Ulangi", names: ["redo"], run: () => handleRedo() },
@@ -1649,6 +1685,13 @@ export default function PVLayout({
     const seg = segments.find((s) => s.id === t.segment), items: Array<[string, () => void, string?] | null> = [];
     if (t.keepout) items.push(["Salin", copyPicked, "Ctrl+D"], ["Hapus", () => deleteKeepout(t.keepout as KeepoutRef), "Del"]);
     if (seg) {
+      const dead = offOf(seg).find((o) => covers(o, t.at));
+      if (dead) items.push(["Nyalakan modul ini", () => store(restoreModules(segments, new Set([dead.id])))]);
+      if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) {
+        const i = seg.id === activeSegment?.id && shade ? seg.panels.findIndex((p) => p.id === t.module) : -1, lost = i >= 0 ? shade!.lost[i] : undefined;
+        items.push([`Matikan modul ini${lost === undefined ? "" : `, teduh ${(lost * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })} %`}`, () => omitPicked(new Set([t.module!]))]);
+      }
+      if (selectedIds.size > 1) items.push([`Matikan ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, () => omitPicked()]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
       if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, { obstacles, walkways }), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
       if (selectedIds.size > 1) items.push([`Hapus ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, deleteSelected, "Del"]);
@@ -1657,6 +1700,7 @@ export default function PVLayout({
       if (settings.system !== "Ground-mounted") items.push(["Sejajarkan modul ke sisi atap", () => alignBest(seg)]);
       if (items.length) items.push(null);
       items.push(["Salin segmen", copyPicked, "Ctrl+D"], [seg.panels.length ? "Isi ulang modul" : "Isi dengan modul", () => handleGenerateSegmentPanels(seg.id)]);
+      if (session) items.push(["Taruh tangga di sini", () => void session.patch((d) => putLadder(d, t.at, `ladder-${Date.now()}`))]);
       if (seg.panels.length) items.push(["Kosongkan modul", () => handleClearSegmentPanels(seg.id)]);
       items.push(null, ["Hapus segmen", () => handleDeleteSegment(seg.id)]);
     }
@@ -2007,7 +2051,7 @@ export default function PVLayout({
   const handleClearSegmentPanels = (segId: string) => {
     const target = segments.find(s => s.id === segId);
     if (!target) return;
-    const next = segments.map(s => s.id === segId ? { ...s, panels: [] } : s);
+    const next = segments.map(s => s.id === segId ? { ...s, panels: [], omitted: [] } : s);
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
@@ -2215,7 +2259,7 @@ export default function PVLayout({
   const handleExportDxf = () => {
     const shown = segments.filter((seg) => seg.visible);
     const dxf = layoutDxf({
-      modules: allPanels, areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
+      modules: allPanels, off: offModules(segments), areas: starter ? [] : shown.map((seg) => ({ name: seg.name, pts: seg.polygon, modules: seg.panels.length })),
       site: site?.polygonCorners ?? null, obstacles, walkways, lines: roofLinesOf({ roofLines } as any), draw: drawWorld,
     });
     const blob = new Blob([dxf], { type: "application/dxf" });
@@ -2805,6 +2849,8 @@ export default function PVLayout({
                   </g>
                 ))}
 
+                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={roof.flagged} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
+
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
 
                 {/* 6b. Segment names and corner handles, above the modules so they stay readable */}
@@ -3188,19 +3234,21 @@ export default function PVLayout({
           pane={pane}
           layers={layers as unknown as Record<string, boolean>}
           zoom={zoom}
-          canUndo={historyIndex > 0}
+          canUndo={historyIndex > 0 || !!(sharedDoc as any)?.variants}
           canRedo={historyIndex < history.length - 1}
           hasImage={!!backgroundImage}
           notice={notice}
           canvas={canvas}
           picked={selectedIds.size}
           onDeletePicked={deleteSelected}
+          onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
           side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+            <><RoofExtras session={session} layout={{ ...sharedDoc, segments, obstacles, walkways, roofLines, settings }} ground={settings.system === "Ground-mounted"} supports={roof.supports} />
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
               onAccept={() => changeLines(Object.fromEntries(Object.entries(linesRef.current).map(([id, { proposed: _p, ...l }]) => [id, l])))}
-              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} />
+              onRemove={(id) => { const { [id]: _gone, ...left } = linesRef.current; changeLines(left); }} onKit={saveKit} /></>
           ) : activeSegment && (
             <><WalkwayHelp segments={segments} walkways={walkways} onAdd={(list) => { const next = [...walkways, ...list]; setWalkways(next); settleKeepouts(obstacles, next); setNotice(`${list.length} jalur jalan dipasang.`); }} />
             <SegmentInspector
@@ -3217,6 +3265,11 @@ export default function PVLayout({
               north={north}
               shade={shade}
               onShadeTrim={trimShade}
+              limit={shadeLimit}
+              onLimit={setShadeLimit}
+              omitted={offOf(activeSegment).length}
+              extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
+              onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}
               onFillAll={() => fillSegments(segments)}
               onCopy={copyToAll}
               onFitMap={site ? fitSegmentToMap : undefined}
@@ -3245,7 +3298,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<><input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+          overlay={<>{v2 && <VariantTabs session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
             <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onDxfBack={() => { setActiveStep(1); setTimeout(() => dxfInput.current?.click()); }}

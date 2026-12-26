@@ -112,7 +112,7 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
 /** A module that is not in the catalogue: only its power and size are known. */
 export const MANUAL_MODULE = "manual";
 
-export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, extra, limit, onLimit, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike;
   /** Nothing is drawn yet: these are the settings the first segment gets. */
   starter: boolean;
@@ -127,10 +127,14 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
   shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
+  /** Modules of this segment that are switched off. */
+  omitted: number; onRestore: () => void; extra?: ReactNode;
+  /** Share of the direct sun a module may lose in a year, %. */
+  limit: number; onLimit: (v: number) => void;
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
-  const [limit, setLimit] = useState(5), over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
+  const over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
   const picked = AUTHENTIC_PV_MODULES.find((x) => x.id === seg.moduleId && x.widthMm !== undefined && x.heightMm !== undefined);
   const n = seg.panels.length;
   const chosen = !!picked;
@@ -181,6 +185,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
           {!ground && <NumberField label="Jalur servis" unit="m" digits={2} min={0.1} max={10} value={seg.service ? seg.service.mm / 1000 : NaN} onCommit={(v) => onPatch({ service: { mm: Math.round(v * 1000), dir: serviceDir(seg as any, north) } })} onClear={() => onPatch({ service: undefined })} />}
         </div>
         {!starter && <EdgeSetbacks seg={seg} onChange={(edgeSetbacks) => onPatch({ edgeSetbacks })} />}
+        {extra}
         <p className="s2-note">Azimut 0° utara, 90° timur, 180° selatan.{!ground && " Jalur servis: sisi atas atap yang dibiarkan tanpa modul."}</p>
         <div className="s2-form-2">
           <NumberField label="Putar baris" unit="°" digits={2} min={-90} max={90} value={seg.rotation ?? 0} onCommit={(v) => onPatch({ rotation: asLine(v) || undefined })} />
@@ -207,12 +212,13 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
         {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
       </Section>
-      {!starter && n > 0 && shade && <Section title="Bayangan penghalang">
+      {!starter && n > 0 && shade && <Section title="Bayangan per modul">
         {shade.missing.length ? <p className="s2-note">Isi dulu tinggi: {shade.missing.slice(0, 3).join(", ")}{shade.missing.length > 3 && ` dan ${shade.missing.length - 3} lainnya`}.</p> : <>
-          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={setLimit} />
+          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
+          <Row label="Paling teduh" value={`${num(Math.max(0, ...Array.from(shade.lost)) * 100, 1)} %`} />
           <Row label="Modul di atas batas" value={num(over)} />
-          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Hapus {num(over)} modul</button>
-          <p className="s2-note">Dihitung untuk langit cerah, dari penghalang yang digambar saja.</p></>}
+          <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button>
+          <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Baris miring belum masuk hitungan energi.</p></>}
       </Section>}
       {!starter && <><Section title="Area segmen">
         <div className="s2-form-2">
@@ -226,6 +232,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
       </Section>
       <Section title="Segmen ini">
         <Row label="Modul" value={num(n)} />
+        {omitted > 0 && <><Row label="Dimatikan, tidak dihitung" value={num(omitted)} /><button type="button" className="s2-link" onClick={onRestore}>Nyalakan lagi</button></>}
         <Row label="Kapasitas DC" value={`${num((n * seg.moduleWatts) / 1000, 1)} kWp`} />
         <Row label="Luas modul" value={`${num((n * seg.moduleWidth * seg.moduleHeight) / 1e6, 1)} m²`} />
       </Section></>}
@@ -247,7 +254,7 @@ export interface LayoutFrameProps {
   zoom: number; canUndo: boolean; canRedo: boolean; hasImage: boolean; notice: string;
   canvas: ReactNode; side: ReactNode;
   /** Modules picked on the canvas. */
-  picked: number; onDeletePicked: () => void; onUnpick: () => void;
+  picked: number; onDeletePicked: () => void; onUnpick: () => void; onOmitPicked: () => void;
   onTool: (t: Tool) => void; onPane: (p: Pane) => void;
   /** Segments picked together; a change in the inspector goes to all of them. */
   group: ReadonlySet<string>; onUngroup: () => void; onRemoveGroup: () => void; onCommand: () => void;
@@ -326,6 +333,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
         {p.picked > 0 && (
           <div className="s2-picked" role="status">
             <b>{num(p.picked)} modul dipilih</b>
+            <button type="button" className="s2-btn" onClick={p.onOmitPicked} title="Tetap tergambar, tidak dihitung">Matikan</button>
             <button type="button" className="s2-btn" onClick={p.onDeletePicked}><Trash2 size={14} aria-hidden="true" />Hapus</button>
             <button type="button" className="s2-btn" onClick={p.onUnpick}>Batal</button>
           </div>
