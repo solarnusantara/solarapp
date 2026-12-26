@@ -23,6 +23,9 @@ import { localName, shortName } from "./v2/format";
 import { readUi } from "./v2/flag";
 import { KeepoutInspector, LAYERS, LayoutFrame, NumberField, SegmentInspector, type Pane, type Tool } from "./v2/LayoutFrame";
 import { Section } from "./v2/ui";
+import WiringPane from "./v2/WiringPane";
+import { reveal } from "./v2/reveal";
+import type { ModuleId } from "./v2/steps";
 import { setPick, usePick } from "./v2/pick";
 import { useDual } from "./v2/Dual";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
@@ -100,7 +103,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
-  PanelRightOpen
+  PanelRightOpen, TriangleAlert,
 } from "lucide-react";
 import GoogleMapsModal from "./GoogleMapsModal";
 import * as api from "./api";
@@ -218,6 +221,48 @@ export type Site = {
 };
 
 const STORAGE_KEY = "solar-apps-pv-layout-v1";
+/** A stored electrical choice, completed with the defaults. */
+function electricalOf(doc: any): ElectricalDesignConfig {
+  const raw = doc?.electricalConfig;
+  if (raw && typeof raw === "object") {
+    return {
+      ...raw,
+      inverterId: raw.inverterId || "huawei-sun2000-10ktl-m1",
+      inverterCount: raw.inverterCount || 1,
+      secondaryInverterId: raw.secondaryInverterId ?? null,
+      secondaryInverterCount: raw.secondaryInverterCount ?? 0,
+      stringCableId: raw.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
+      acCableId: raw.acCableId || "",
+      manualModulesPerString: raw.manualModulesPerString ?? null,
+      manualStrings: raw.manualStrings ?? null,
+      tMinC: raw.tMinC ?? ELECTRICAL_DEFAULTS.tMinC,
+      tMaxCellC: raw.tMaxCellC ?? ELECTRICAL_DEFAULTS.tMaxCellC,
+      inverterPins: Array.isArray(raw.inverterPins) ? raw.inverterPins : [],
+      mdpPin: raw.mdpPin ?? null,
+      cableAirC: raw.cableAirC ?? null,
+      acLaying: raw.acLaying ?? null,
+    };
+  }
+  const initPanels = Array.isArray(doc?.segments)
+    ? doc.segments.flatMap((s: any) => s.panels || []).length
+    : Array.isArray(doc?.panels)
+      ? doc.panels.length
+      : 0;
+  const initKwp = (initPanels * 580) / 1000 || 10;
+  const rec = recommendInverter(initKwp);
+  return {
+    inverterId: rec.inverter.id,
+    inverterCount: rec.count,
+    secondaryInverterId: null,
+    secondaryInverterCount: 0,
+    ...ELECTRICAL_DEFAULTS,
+    acCableId: "",
+    manualModulesPerString: null,
+    inverterPins: [],
+    mdpPin: null,
+  };
+}
+
 const defaults = {
   system: "Rooftop" as SystemType,
   areaWidth: 65000,
@@ -495,7 +540,7 @@ export default function PVLayout({
   projectName = null,
   projectType = null,
   place = null,
-  onNavigateToReport,
+  onNavigateToReport, go,
 }: {
   lang: Lang;
   userId: string;
@@ -505,6 +550,7 @@ export default function PVLayout({
   /** Where the project is, for a layout that has no point of its own yet. */
   place?: { lat: number; lng: number } | null;
   onNavigateToReport?: () => void;
+  go?: (m: ModuleId) => void;
 }) {
   const saved = useMemo(() => loadSaved(userId, projectId), [userId, projectId]);
   useCatalogVersion();
@@ -551,18 +597,10 @@ export default function PVLayout({
   // Helper to apply loaded layout from server or local store
   const applyLayoutData = (data: any) => {
     if (!data || typeof data !== "object") return;
-    if (data.engine_inputs && typeof data.engine_inputs === "object") {
-      engineInputsRef.current = { ...EMPTY_ENGINE_INPUTS, ...data.engine_inputs };
-      setEngineInputsState(engineInputsRef.current);
-    }
-
-    if (data.settings) {
-      setSettings((prev: any) => ({
-        ...prev,
-        ...data.settings,
-        system: projectType ?? data.settings.system ?? prev.system
-      }));
-    }
+    // The stored layout replaces what this browser remembered. Merging would bring back values somebody removed, and save them again.
+    engineInputsRef.current = { ...EMPTY_ENGINE_INPUTS, ...(data.engine_inputs ?? {}) };
+    setEngineInputsState(engineInputsRef.current);
+    setSettings({ ...defaults, ...(data.settings ?? {}), system: projectType ?? data.settings?.system ?? defaults.system });
 
     if (Array.isArray(data.segments) && data.segments.length > 0) {
       setSegments(data.segments);
@@ -594,23 +632,19 @@ export default function PVLayout({
       setActiveSegmentId("seg-a");
     }
 
-    if (Array.isArray(data.walkways)) setWalkways(data.walkways);
-    if (Array.isArray(data.obstacles)) setObstacles(data.obstacles);
+    setWalkways(Array.isArray(data.walkways) ? data.walkways : []);
+    setObstacles(Array.isArray(data.obstacles) ? data.obstacles : []);
     if (data.site) {
       const normalized = normalizeSite(data.site);
       if (normalized) setSite(normalized);
     }
-    if (typeof data.backgroundImage === "string") setBackgroundImage(data.backgroundImage);
+    setBackgroundImage(typeof data.backgroundImage === "string" ? data.backgroundImage : "");
     if (typeof data.backgroundOpacity === "number") setBackgroundOpacity(data.backgroundOpacity);
-    if (Array.isArray(data.overlays)) {
-      setOverlays(data.overlays.map(normalizeOverlay).filter((o: Overlay | null): o is Overlay => !!o));
-    }
+    setOverlays((Array.isArray(data.overlays) ? data.overlays : []).map(normalizeOverlay).filter((o: Overlay | null): o is Overlay => !!o));
     if (data.layers) setLayers(prev => ({ ...prev, ...data.layers }));
     inverterChosen.current = !!data.electricalConfig?.inverterId;
     ownElectrical.current = new Set(Object.keys(data.electricalConfig ?? {}));
-    if (data.electricalConfig && typeof data.electricalConfig === "object") {
-      setElectricalConfig(prev => ({ ...prev, ...data.electricalConfig }));
-    }
+    setElectricalConfig(electricalOf(data));
   };
 
   // Remote Cloud Sync on Mount & Project Switch
@@ -848,47 +882,7 @@ export default function PVLayout({
   const [leftPanelOpen, setLeftPanelOpen] = useState<boolean>(true);
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
   const [electricalViewMode, setElectricalViewMode] = useState<"map" | "sld">("map");
-  const [electricalConfig, setElectricalConfig] = useState<ElectricalDesignConfig>(() => {
-    if (saved?.electricalConfig && typeof saved.electricalConfig === "object") {
-      return {
-        inverterId: saved.electricalConfig.inverterId || "huawei-sun2000-10ktl-m1",
-        inverterCount: saved.electricalConfig.inverterCount || 1,
-        secondaryInverterId: saved.electricalConfig.secondaryInverterId ?? null,
-        secondaryInverterCount: saved.electricalConfig.secondaryInverterCount ?? 0,
-        ...(saved.electricalConfig.stringJoins ? { stringJoins: saved.electricalConfig.stringJoins } : {}),
-        ...(saved.electricalConfig.joinOutM ? { joinOutM: saved.electricalConfig.joinOutM } : {}),
-        ...(saved.electricalConfig.otherInverters ? { otherInverters: saved.electricalConfig.otherInverters } : {}),
-        stringCableId: saved.electricalConfig.stringCableId || ELECTRICAL_DEFAULTS.stringCableId,
-        acCableId: saved.electricalConfig.acCableId || "",
-        manualModulesPerString: saved.electricalConfig.manualModulesPerString ?? null,
-        manualStrings: saved.electricalConfig.manualStrings ?? null,
-        tMinC: saved.electricalConfig.tMinC ?? ELECTRICAL_DEFAULTS.tMinC,
-        tMaxCellC: saved.electricalConfig.tMaxCellC ?? ELECTRICAL_DEFAULTS.tMaxCellC,
-        inverterPins: Array.isArray(saved.electricalConfig.inverterPins) ? saved.electricalConfig.inverterPins : [],
-        mdpPin: saved.electricalConfig.mdpPin ?? null,
-        cableAirC: saved.electricalConfig.cableAirC ?? null,
-        acLaying: saved.electricalConfig.acLaying ?? null,
-      };
-    }
-    const initPanels = Array.isArray(saved?.segments)
-      ? saved.segments.flatMap((s: any) => s.panels || []).length
-      : Array.isArray(saved?.panels)
-        ? saved.panels.length
-        : 0;
-    const initKwp = (initPanels * 580) / 1000 || 10;
-    const rec = recommendInverter(initKwp);
-    return {
-      inverterId: rec.inverter.id,
-      inverterCount: rec.count,
-      secondaryInverterId: null,
-      secondaryInverterCount: 0,
-      ...ELECTRICAL_DEFAULTS,
-      acCableId: "",
-      manualModulesPerString: null,
-      inverterPins: [],
-      mdpPin: null,
-    };
-  });
+  const [electricalConfig, setElectricalConfig] = useState<ElectricalDesignConfig>(() => electricalOf(saved));
   const suggestedConfig = useRef(electricalConfig);
   /** Whether a person picked the inverter. Comparing with the last suggestion is not enough: a save from an older render would then store the suggestion before it as a choice. */
   const inverterChosen = useRef(!!saved?.electricalConfig?.inverterId);
@@ -2909,7 +2903,7 @@ export default function PVLayout({
                   </g>
                 ))}
 
-                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={roof.flagged} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
+                {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
 
@@ -3258,7 +3252,7 @@ export default function PVLayout({
   );
 
   if (v2) {
-    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 5 ? "advanced" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
+    const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
     const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
     const patchSegment = (patch: Partial<FieldSegment>) => {
       if (!activeSegment) return;
@@ -3312,7 +3306,8 @@ export default function PVLayout({
           onDeletePicked={deleteSelected}
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <>{wiringPane}{enginePane}</> : pane === "advanced" ? advancedPane : pane === "kit" ? (
+          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
+            onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /> : pane === "kit" ? (
             <>
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}
@@ -3367,7 +3362,7 @@ export default function PVLayout({
           onDraft={(file) => void addDraft(file)}
           onCopy={copyPicked}
           canCopy={!!selectedKeepout || !starter}
-          overlay={<>{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
+          overlay={<>{roof.broken.length > 0 && activeStep !== 6 && toolMode === "select" && selectedIds.size === 0 && <button type="button" className="s2-rule-chip" title={roof.broken.join(" ")} onClick={() => { setActiveStep(6); void reveal({ at: "Periksa jalur dan tepi" }); }}><TriangleAlert size={14} aria-hidden="true" />{roof.broken.length > 1 ? `${roof.broken.length} aturan atap dilanggar` : roof.broken[0]}<b>Lihat</b></button>}{v2 && <VariantTabs onStep={variantStep} onUndo={handleUndo} session={session} doc={sharedDoc} project={projectId ? ({ id: projectId, name: projectName ?? "Proyek", type: settings.system, ...place } as any) : null} />}<input ref={dxfInput} type="file" accept=".dxf,.dwg" hidden aria-label="DXF yang sudah diedit" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readBack(f); }} />
             <input ref={reloadInput} type="file" accept="image/*,application/pdf,.pdf,.dxf,.dwg" hidden aria-label="Muat ulang gambar acuan" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void addDraft(f, draftFile.current.get(reloading.current)?.page, reloading.current); }} />{menu && <CanvasMenu at={menu} onClose={() => setMenu(null)} items={menuItems(menu)} />}{typing && <CommandBox initial={typeof typing === "string" ? typing : ""} commands={draw.commands(commands())} onClose={() => setTyping(false)} />}</>}
           onDxf={handleExportDxf}
           onDwg={() => void handleExportDwg()}

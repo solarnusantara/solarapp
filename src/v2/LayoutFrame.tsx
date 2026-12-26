@@ -3,7 +3,7 @@ import { DwgVersion } from "./DwgVersion";
 import { RowPitch } from "./LayoutHelp";
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
 import { Rail, type RailGroup } from "./Rail";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
@@ -25,7 +25,7 @@ export interface SegmentLike {
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight"; shape?: "circle" | "polygon"; pts?: Array<{ u: number; v: number }>; clearMm?: number }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
 /** Which panel is open on the right. */
-export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit" | "draw";
+export type Pane = "segment" | "keepout" | "image" | "wiring" | "kit" | "draw";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
 /** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
@@ -287,7 +287,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
     { name: "Penghalang", tools: [tool("Penghalang", "K", <Ban size={18} />, "keepout"), tool("Jalur jalan", "W", <Footprints size={18} />, "walkway")] },
     { name: "Gambar", tools: [pane("Gambar", <PencilRuler size={18} />, "draw")] },
     { name: "Ukur", tools: [tool("Ukur", "M", <Ruler size={18} />, "measure")] },
-    { name: "Perlengkapan", tools: [pane("Perlengkapan", <ShieldCheck size={18} />, "kit"), pane("Kabel", <Cable size={18} />, "wiring"), pane("Lanjutan", <SlidersHorizontal size={18} />, "advanced")] },
+    { name: "Perlengkapan", tools: [pane("Perlengkapan", <ShieldCheck size={18} />, "kit"), pane("Kabel", <Cable size={18} />, "wiring")] },
     { name: "Latar", tools: [pane("Gambar acuan", <FileImage size={18} />, "image", p.pane === "image" || p.tool === "scale"), { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap }] },
   ];
   const walkways = p.keepouts.filter((k) => k.kind === "walkway"), obstacles = p.keepouts.filter((k) => k.kind === "obstacle");
@@ -346,7 +346,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
           <div><Menu label="Ekspor" button={<><Copy size={14} aria-hidden="true" />Ekspor</>}><button type="button" onClick={p.onDxf}>Gambar CAD (DXF)</button><button type="button" onClick={p.onDwg}>Gambar CAD (DWG)</button><DwgVersion /><button type="button" onClick={p.onDxfBack}>Masukkan DXF yang sudah diedit</button><button type="button" onClick={p.onCsv}>Daftar modul (CSV)</button></Menu></div>
         </div>
       </div>
-      <aside className={`s2-side ${p.pane === "wiring" || p.pane === "advanced" ? "is-wide s2-legacy" : ""}`} aria-label="Pengaturan objek">
+      <aside className="s2-side" aria-label="Pengaturan objek">
         <div className="s2-swap" key={p.pane}>{p.side}</div>
       </aside>
     </section>

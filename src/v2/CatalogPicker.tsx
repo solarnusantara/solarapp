@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
-import { fileKind, missing, powerText, rank, searchComponents } from "../catalogSearch";
+import { Search, Star } from "lucide-react";
+import { fileKind, findComponent, missing, powerText, rank, searchComponents } from "../catalogSearch";
 import type { HelioKind } from "../helioCatalog";
 import { useCatalogVersion } from "../pvDatabase";
+import { readShelf, shelved, toggleStar, used } from "./favourites";
 
 const SHOWN = 60;
 
@@ -26,11 +27,20 @@ export default function CatalogPicker({ kind, value, label, onPick, children }: 
       () => { if (!ac.signal.aborted) setRemote({ hits: new Set(), more: false, state: "error" }); }), 180);
     return () => { clearTimeout(t); ac.abort(); };
   }, [open, q, kind]);
-  const all = useMemo(() => (open ? rank(kind, q, remote.hits) : []), [open, kind, q, remote.hits, version]);
+  const [shelf, setShelf] = useState(() => readShelf(kind));
+  const all = useMemo(() => { const r = open ? rank(kind, q, remote.hits) : []; return q.trim() ? r : shelved(r, shelf); }, [open, kind, q, remote.hits, version, shelf]);
+  // Marked ones out of the big catalogue are fetched when the list opens, or they would be missing after a reload.
+  useEffect(() => {
+    if (!open) return;
+    const s = readShelf(kind), ac = new AbortController();
+    setShelf(s);
+    for (const x of [...s.star, ...s.recent]) if (!findComponent(kind, x.id)) searchComponents(kind, x.model, ac.signal).catch(() => { /* the list says when the catalogue cannot be reached */ });
+    return () => ac.abort();
+  }, [open, kind]);
   const rows = all.slice(0, SHOWN), on = Math.min(at, rows.length - 1);
   useEffect(() => { root.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" }); }, [on]);
   const close = () => { setOpen(false); setQ(""); setAt(0); };
-  const pick = (i: number) => { const c = rows[i]; if (c && !missing(kind, c)) { onPick(c.id); close(); } };
+  const pick = (i: number) => { const c = rows[i]; if (c && !missing(kind, c)) { used(kind, c); onPick(c.id); close(); } };
   return (
     <div ref={root} className="s2-picker" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
       <label className="s2-search"><Search size={14} aria-hidden="true" />
@@ -46,11 +56,11 @@ export default function CatalogPicker({ kind, value, label, onPick, children }: 
       {open && <>
         <div className="s2-list" role="listbox" id={list} aria-label={label}>
           {rows.map((c, i) => {
-            const gap = missing(kind, c);
+            const gap = missing(kind, c), star = shelf.star.some((x) => x.id === c.id), recent = !star && !q.trim() && shelf.recent.some((x) => x.id === c.id);
             return (
-              <button type="button" role="option" tabIndex={-1} key={c.id} id={`${list}-${i}`} aria-selected={i === on} aria-disabled={!!gap} className={i === on ? "is-on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(i)}>
-                <span><b>{c.model}</b><i>{powerText(c)}</i></span><small>{c.manufacturer}, {fileKind(c)}{gap ? `. ${gap}` : ""}</small>
-              </button>
+              <div key={c.id} className="s2-pick-row"><button type="button" role="option" tabIndex={-1} id={`${list}-${i}`} aria-selected={i === on} aria-disabled={!!gap} className={i === on ? "is-on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(i)}>
+                <span><b>{c.model}</b><i>{powerText(c)}</i></span><small>{c.manufacturer}, {fileKind(c)}{gap ? `. ${gap}` : ""}{recent ? ". Baru dipakai" : ""}</small>
+              </button><button type="button" tabIndex={-1} className="s2-icon" aria-pressed={star} aria-label={star ? `Lepas ${c.model} dari favorit` : `Jadikan ${c.model} favorit`} title={star ? "Lepas dari favorit" : "Jadikan favorit"} onMouseDown={(e) => e.preventDefault()} onClick={() => setShelf(toggleStar(kind, c))}><Star size={14} aria-hidden="true" /></button></div>
             );
           })}
         </div>
