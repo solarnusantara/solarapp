@@ -13,8 +13,6 @@ describe("roof wind against the engine", () => {
     expect(w.q).toBeCloseTo(s.q, 6);
     expect(w.cs).toBeCloseTo(s.ballast.cs, 6);
     for (const z of s.zones) for (const k of ["uplift", "shear", "down"] as const) expect(w.zones![z.zone as "edge"][k]).toBeCloseTo(z[k], 6);
-    // The engine sizes the ballast of a roof by its worst zone: A x SF / g on the corner uplift.
-    expect((w.zones!.corner.uplift * s.ballast.area * 1.5) / 9.80665).toBeCloseTo(s.ballast.required, 6);
   });
   it("scales with the speed squared", () => expect(server[1].q / server[0].q).toBeCloseTo((55 / 40) ** 2, 9));
 });

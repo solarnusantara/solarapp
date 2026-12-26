@@ -4,7 +4,7 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { mountingInputs, type Zone } from "../mounting";
-import { zoneInputs } from "../roofZones.data";
+import { zoneInputs, type ZoneInputs } from "../roofZones.data";
 
 /** Lowest height of the table, and alpha and gradient height per exposure (ASCE 7-16 table 26.10-1). */
 const MIN_Z_M = 4.6, KD = 0.85;
@@ -23,13 +23,19 @@ export interface Wind {
   cs: number | null;
 }
 
+/** A coefficient table that cannot be right is not used: all zones lift, and a corner no less than an edge, an edge no less than the middle. */
+export function coefGaps(z: ZoneInputs): string[] {
+  const up = ZONE_IDS.map((n) => z.coef[n]?.uplift), all = ZONE_IDS.every((n) => [z.coef[n]?.uplift, z.coef[n]?.down, z.coef[n]?.shear].every((c) => typeof c === "number"));
+  if (!all || !z.edgeM || !z.coefSource.trim()) return ["coef"];
+  return [...(up.some((c) => !(c! > 0)) || up[2]! < up[1]! || up[1]! < up[0]! ? ["coefOrder"] : []), ...(z.edgeM < 0.9 ? ["edgeSmall"] : [])];
+}
+
 export function roofWind(layout: SavedLayout | null, d: StudioDesign, speed?: number): Wind {
   const m = mountingInputs(layout), z = zoneInputs(layout), v = speed ?? m.windMs;
   const terrain = m.exposure ? EXPOSURE[m.exposure] : null;
-  const q = !d.ground && v && z.windSource.trim() && m.heightM && terrain && m.heightM <= terrain.zg
-    ? 0.613 * KD * v * v * 2.01 * (Math.max(MIN_Z_M, m.heightM) / terrain.zg) ** (2 / terrain.alpha) : null;
-  const given = z.edgeM && z.coefSource.trim() && ZONE_IDS.every((n) => [z.coef[n]?.uplift, z.coef[n]?.down, z.coef[n]?.shear].every((c) => typeof c === "number"));
-  const zones = q !== null && given ? Object.fromEntries(ZONE_IDS.map((n) => [n, { uplift: q * z.coef[n]!.uplift!, down: q * z.coef[n]!.down!, shear: q * z.coef[n]!.shear! }])) as Record<Zone, Pressure> : null;
+  const q = !d.ground && v && z.windSource.trim() && m.heightM && terrain && m.heightM <= terrain.zg && z.kzt !== null && z.kzt >= 1
+    ? 0.613 * z.kzt * KD * v * v * 2.01 * (Math.max(MIN_Z_M, m.heightM) / terrain.zg) ** (2 / terrain.alpha) : null;
+  const zones = q !== null && !coefGaps(z).length ? Object.fromEntries(ZONE_IDS.map((n) => [n, { uplift: q * z.coef[n]!.uplift!, down: q * z.coef[n]!.down!, shear: q * z.coef[n]!.shear! }])) as Record<Zone, Pressure> : null;
   const sourced = z.clampSource.trim() && z.clampUpliftN !== null && z.clampShearN !== null;
   let cs: number | null = null;
   if (z.seismicSource.trim() && z.sds !== null && z.rp && z.ip !== null && m.heightM) cs = Math.min(1.6 * z.sds * z.ip, Math.max(0.3 * z.sds * z.ip, (0.4 * z.sds * 3 * z.ip) / z.rp));

@@ -8,6 +8,8 @@ import { moduleKg } from "./sheets";
 import { DEFAULT_MEMBER, roofLoads, type MemberInputs } from "./structure";
 import { surveyOf } from "./survey";
 import RoofZones from "./RoofZones";
+import { zoneInputs } from "./roofZones.data";
+import { strength } from "./roof/strength";
 import { deadLoad, loadWarnings, worstPart } from "./roof/deadLoad";
 import type { ModuleId } from "./steps";
 import { Card, Empty, Screen, Section, Table, Title } from "./ui";
@@ -28,7 +30,11 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
     </Screen>
   );
   const areaM2 = d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
-  const { kg, oneType } = moduleKg(layout, d), wind = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
+  const { kg, oneType } = moduleKg(layout, d), zi = zoneInputs(layout), flat = velocityPressure(mounting), capacity = surveyOf(layout).capacityKnM2;
+  // The pressure the zone checks use: with the topographic factor once it is confirmed.
+  const wind = flat && { ...flat, q: flat.q * (d.ground ? 1 : zi.kzt ?? 1) };
+  // Purlins of a roof are worked by the one strength check, so this screen, the map and the sheets agree.
+  const found = useMemo(() => strength(d, layout), [d, layout]), purlin = found.purlin;
   const load = deadLoad(d, layout), warnings = loadWarnings(load), worst = worstPart(load);
   // Weights of every part, and the heaviest roof: the same numbers the zone table and ST-001 print.
   const complete = load.parts.every((p) => p.totalKg !== null), known = load.parts.reduce((n, p) => n + p.knownKg, 0), heaviest = complete ? worst?.knM2 ?? null : null;
@@ -53,10 +59,11 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
     { item: "Tekanan kecepatan angin", value: v(wind?.q ?? null, 3), unit: "kN/m²", from: wind ? "SNI 1727:2020" : "Isi data angin di Struktur dan mounting" },
     { item: `Tarikan angin per ${on}`, value: v(r.upliftKn === null ? null : Math.max(0, r.upliftKn), 3), unit: "kN", from: r.upliftKn === null ? `Perlu data angin, koefisien angin, berat ${rail} dan jumlah ${on}` : `0,9 D + 1,0 W, rata-rata semua ${on}` },
   ];
+  const stress = d.ground ? r.stressMpa : purlin?.stress ?? null, sag = d.ground ? r.deflectionMm : purlin?.sag ?? null, sagLimit = d.ground ? r.deflectionLimitMm : purlin?.sagLimit ?? null;
   const checks: Check[] = [
-    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: capacity ? "Beban belum lengkap" : "Isi kapasitas atap di Survey" }]),
-    { item: "Tegangan lentur gording", value: r.stressMpa === null ? null : `${num(r.stressMpa, 1)} MPa`, limit: member.limitMpa ? `${num(member.limitMpa)} MPa` : null, share: shareOf(r.stressMpa, member.limitMpa), need: "Isi data gording" },
-    { item: "Lendutan gording", value: r.deflectionMm === null ? null : `${num(r.deflectionMm, 1)} mm`, limit: r.deflectionLimitMm === null ? null : `${num(r.deflectionLimitMm, 1)} mm`, share: shareOf(r.deflectionMm, r.deflectionLimitMm), need: "Isi data gording" },
+    ...(d.ground ? [] : [{ item: "Beban mati terhadap kapasitas atap", value: heaviest !== null ? v(heaviest, 3) : worst?.over ? `sekurangnya ${num(worst.knownKnM2, 3)}` : null, limit: capacity && zi.capacitySource.trim() ? `${num(capacity, 2)} kN/m²` : null, share: shareOf(heaviest ?? (worst?.over ? worst.knownKnM2 : null), capacity), need: !capacity ? "Isi kapasitas atap di Survey" : !zi.capacitySource.trim() ? "Isi sumber kapasitas atap" : "Beban belum lengkap" }]),
+    { item: "Tegangan lentur gording", value: stress === null ? null : `${num(stress, 1)} MPa`, limit: member.limitMpa ? `${num(member.limitMpa)} MPa` : null, share: shareOf(stress, member.limitMpa), need: "Isi data gording dan data angin" },
+    { item: "Lendutan gording", value: sag === null ? null : `${num(sag, 1)} mm`, limit: sagLimit === null ? null : `${num(sagLimit, 1)} mm`, share: shareOf(sag, sagLimit), need: "Isi data gording dan data angin" },
   ];
   const side = (
     <>

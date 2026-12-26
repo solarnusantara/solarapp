@@ -5,7 +5,7 @@ import { strength } from "./strength";
 import { deriveDesign } from "../design";
 
 describe("cari perbaikan", () => {
-  const base = roof(), tight = roof({ roofZones: { ...base.settings.roofZones, clampUpliftN: 2200 } });
+  const base = roof(), tight = roof({ roofZones: { ...base.settings.roofZones, clampUpliftN: 1300 } });
   const found = searchFixes(tight, null);
 
   it("offers changes judged by the same check, and applying one passes what it says", () => {

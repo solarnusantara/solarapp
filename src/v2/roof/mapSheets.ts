@@ -15,7 +15,7 @@ import { zoneInputs } from "../roofZones.data";
 import { NOT_APPROVAL, PRESETS, fireExtra, fireReport, type FireFinding } from "./fire";
 import { strengthClass } from "./mapClass";
 import { rulesOf } from "./rules";
-import { ZONE_NAME, percent, strength, type CheckKind } from "./strength";
+import { COMBO, ZONE_NAME, percent, strength, type CheckKind } from "./strength";
 import { signOff } from "./zoneCheck";
 
 interface PlanSheet { id: string; no: string; title: string; kind: PlanKind; table?: SheetTable | null; signs: Sign[]; notes: string[]; missing: Gap[] }
@@ -38,11 +38,13 @@ function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
   const cell = (r: (typeof s.rows)[number], k: CheckKind) => (r.worst[k] ? percent(r.worst[k]!.ratio) : "-");
   planSheet({
     id: "strength", no: "ST-003", title: "Peta kekuatan atap", kind: "load", signs: base,
-    table: { title: "Pemakaian kapasitas terberat per zona", widths: [0.07, 0.11, 0.09, 0.13, 0.13, 0.12, 0.12, 0.23], head: ["Blok", "Zona", "Modul", "Hisap klem", "Geser klem", "Pemberat", "Beban mati", "Hasil"], notes: [],
-      rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : "di bawah kapasitas"]) },
+    table: { title: "Pemakaian kapasitas terberat per zona", widths: [0.06, 0.09, 0.07, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.18], head: ["Blok", "Zona", "Modul", "Hisap klem", "Geser klem", "Pemberat", "Beban mati", "Angin tekan", "Gording", "Hasil"], notes: [],
+      rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), cell(r, "down"), cell(r, "purlin"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : "di bawah kapasitas"]) },
     notes: [
       "Angka pada modul: pemakaian cek terberatnya (kebutuhan dibagi kapasitas). Di atas 100% diarsir silang. Tanda ? berarti data kurang, bukan lolos.",
       `Kecepatan angin rancangan ${s.design === null ? "belum diisi" : `${num(s.design, 1)} m/s`}. Tekanan menurut SNI 1727:2020, koefisien dari: ${z.coefSource.trim() || "belum dicatat"}.`,
+      z.clampBasis ? `Kapasitas klem ${z.clampBasis === "izin" ? "izin" : "tereduksi"}, dibandingkan dengan kombinasi ${COMBO[z.clampBasis].name}.` : "Jenis kapasitas klem belum dinyatakan.",
+      ...s.notes,
       signed?.valid ? `Disetujui ahli struktur ${signed.signed.name} (${signed.signed.reg}), ${signed.signed.date}.` : "Belum disetujui ahli struktur.",
     ],
     missing: s.gaps.map((g) => ({ text: g.text, to: g.to })),

@@ -11,7 +11,7 @@ describe("peta per cek", () => {
     expect(onlyCheck(s, null)).toBe(s);
   });
   it("is grey, not green, where the check has no number", () => {
-    const view = onlyCheck(s, "purlin");
+    const bare = roof({ member: {} }), view = onlyCheck(strength(deriveDesign(bare, null), bare), "purlin");
     expect([view.missing, view.over]).toEqual([s.modules.length, 0]);
   });
 });

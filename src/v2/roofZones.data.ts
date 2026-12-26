@@ -21,8 +21,14 @@ export interface ZoneInputs {
   ballastKg: number | null; friction: number | null; safety: number | null; ballastSource: string; blocks: Record<string, number | null>;
   sds: number | null; rp: number | null; ip: number | null; seismicSource: string;
   engineer: string; engineerNo: string;
+  /** Topographic factor, confirmed by a person; 1,0 on flat ground. */
+  kzt: number | null;
+  /** What the clamp capacities are: an allowable load, or a strength already reduced by its factor. */
+  clampBasis: "" | "izin" | "reduksi";
+  /** What the roof capacity figure was given for: added dead load alone, or with wind pushing down. */
+  capacityScope: "" | "mati" | "angin";
 }
-const EMPTY: ZoneInputs = { edgeM: null, edgeSpacingM: null, cornerSpacingM: null, spacingSource: "", coef: {}, coefSource: "", windSource: "", capacitySource: "", clampUpliftN: null, clampShearN: null, clampSource: "", ballastKg: null, friction: null, safety: null, ballastSource: "", blocks: {}, sds: null, rp: null, ip: null, seismicSource: "", engineer: "", engineerNo: "" };
+const EMPTY: ZoneInputs = { edgeM: null, edgeSpacingM: null, cornerSpacingM: null, spacingSource: "", coef: {}, coefSource: "", windSource: "", capacitySource: "", clampUpliftN: null, clampShearN: null, clampSource: "", ballastKg: null, friction: null, safety: null, ballastSource: "", blocks: {}, sds: null, rp: null, ip: null, seismicSource: "", engineer: "", engineerNo: "", kzt: null, clampBasis: "", capacityScope: "" };
 export const zoneInputs = (l: SavedLayout | null): ZoneInputs => ({ ...EMPTY, ...((l?.settings as any)?.roofZones ?? {}) });
 
 /** Kilograms-force per square metre in a kN/m². */
@@ -56,7 +62,7 @@ export function zonesRequest(layout: SavedLayout | null, d: StudioDesign) {
   });
   const sds = sourced(z.sds, z.seismicSource), rp = sourced(z.rp, z.seismicSource), ip = sourced(z.ip, z.seismicSource);
   const structural = {
-    schema_version: 1, basic_wind_speed: sourced(m.windMs, z.windSource), kz: null, kzt: null, kd: null, ke: null,
+    schema_version: 1, basic_wind_speed: sourced(m.windMs, z.windSource), kz: null, kzt: sourced(z.kzt, z.windSource), kd: null, ke: null,
     seismic: sds && rp && ip && m.heightM ? { sds, rp, ip, z_m: m.heightM, h_m: m.heightM } : null,
     engineer: z.engineer.trim() && z.engineerNo.trim() ? { name: z.engineer.trim(), reg_number: z.engineerNo.trim() } : null, segments,
   };

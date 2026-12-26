@@ -58,7 +58,7 @@ describe("one dead load", () => {
 });
 
 describe("wind check on the sheets", () => {
-  const blocks = { ...roof, blocks: { a: 10 }, edgeM: 1, coef: { interior: { uplift: 1, down: 1, shear: 0.2 }, edge: { uplift: 2, down: 1, shear: 0.2 }, corner: { uplift: 3, down: 1, shear: 0.2 } }, coefSource: "uji", windSource: "uji", friction: 0.6, safety: 1.5, ballastSource: "uji" };
+  const blocks = { ...roof, kzt: 1, blocks: { a: 10 }, edgeM: 1, coef: { interior: { uplift: 1, down: 1, shear: 0.2 }, edge: { uplift: 2, down: 1, shear: 0.2 }, corner: { uplift: 3, down: 1, shear: 0.2 } }, coefSource: "uji", windSource: "uji", friction: 0.6, safety: 1.5, ballastSource: "uji" };
   const l = doc({ roofZones: blocks, mounting: { railKgPerM: 1, supportSpacingM: 1.2, windMs: 40, heightM: 8, exposure: "C" } });
   it("is worked out from the design as it is printed, with nothing to run first", () => {
     expect(zoneLines(deriveDesign(l, null), l).join(" ")).toContain("pemberat kurang berat");

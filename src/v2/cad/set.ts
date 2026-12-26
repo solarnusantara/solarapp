@@ -18,7 +18,7 @@ import { siteGaps, type Gap } from "../siteData";
 import { cableTable, groundingTable, loadTable, tableTable, type SheetTable } from "../sheets";
 import { banner } from "../roof/banner";
 import { deadLoad, loadWarnings } from "../roof/deadLoad";
-import { zoneLines } from "../roof/zoneCheck";
+import { purlinLine, zoneLines } from "../roof/zoneCheck";
 import { mapSheets } from "../roof/mapSheets";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
@@ -295,7 +295,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
     drafts.push({ id: "system-test", no: "TS-002", title: "Formulir uji sistem", type: "Formulir uji", scale: null, missing: [], pen: q });
   }
   const load = loadTable(d, layout), alarms = [...loadWarnings(deadLoad(d, layout)), ...zoneLines(d, layout)];
-  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: load.notes.filter((n) => !n.startsWith("PERINGATAN")), missing: gap.approval, strip: (p, y) => banner(p, y, alarms) });
+  planSheet({ id: "load", no: "ST-001", title: "Beban mati di atap", kind: "load", table: load, signs: base, notes: [...load.notes.filter((n) => !n.startsWith("PERINGATAN")), ...[purlinLine(d, layout)].filter((x): x is string => !!x)], missing: gap.approval, strip: (p, y) => banner(p, y, alarms) });
   mapSheets({ d, layout, plan, planSheet, drafts, base });
 
   const list = cableList(d, rows);

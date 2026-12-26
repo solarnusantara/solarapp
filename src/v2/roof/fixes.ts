@@ -15,7 +15,7 @@ import { ZONE_NAME, strength, type CheckKind, type Strength } from "./strength";
 
 export interface Fix {
   id: string; label: string; modules: number; kwp: number; removed: number;
-  over: number; missing: number; worst: Strength["worst"];
+  over: number; missing: number; worst: Strength["worst"]; /** What the engineer must look at before taking this one. */ note?: string;
   forth: (doc: any) => any; back: (doc: any) => any;
 }
 export interface FixSearch { options: Fix[]; /** Why nothing passes, or why there is nothing to search. */ why: string | null }
@@ -35,6 +35,8 @@ const undone = (doc: any, was: any, c: Change) => ({
   settings: { ...doc.settings, ...Object.fromEntries(Object.entries(c.settings ?? {}).map(([k, v]) => [k, { ...doc.settings?.[k], ...Object.fromEntries(Object.keys(v!).map((n) => [n, was.settings?.[k]?.[n] ?? null])) }])) },
 });
 
+const EXPOSED = "Mematikan modul membuka tepi array baru: modul tepi yang terbuka kena faktor tepi lebih besar (ASCE 7-16 29.4.4). Pastikan koefisien yang diisi mencakupnya.";
+
 const clampRatio = (s: Strength) => Math.max(s.worst.uplift?.ratio ?? 0, s.worst.shear?.ratio ?? 0);
 const clampOver = (s: Strength) => clampRatio(s) > 1;
 const ballastOver = (s: Strength) => (s.worst.ballast?.ratio ?? 0) > 1;
@@ -50,7 +52,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   let note = "";
   const offer = (id: string, label: string, c: Change) => {
     const { design, result } = run(c);
-    options.push({ id, label, modules: design.modules, kwp: (design.modules * design.moduleWatts) / 1000, removed: d.modules - design.modules, over: result.over, missing: result.missing, worst: result.worst,
+    options.push({ id, label, modules: design.modules, kwp: (design.modules * design.moduleWatts) / 1000, removed: d.modules - design.modules, over: result.over, missing: result.missing, worst: result.worst, ...(c.omit?.size && { note: EXPOSED }),
       forth: (doc) => applied(doc, c), back: (doc) => undone(doc, layout, c) });
   };
   const m = mountingInputs(layout), z = zoneInputs(layout);
@@ -59,7 +61,8 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
   if (clampOver(now) && m.supportSpacingM && z.clampUpliftN && z.clampShearN) {
     const cap = { uplift: z.clampUpliftN, shear: z.clampShearN };
     let at: Record<Zone, number> = { interior: m.supportSpacingM, edge: z.edgeSpacingM ?? m.supportSpacingM, corner: z.cornerSpacingM ?? m.supportSpacingM }, result = now;
-    const change = (): Change => ({ settings: { mounting: { supportSpacingM: at.interior }, roofZones: { edgeSpacingM: at.edge, cornerSpacingM: at.corner } } });
+    // The spacings are no longer the span table's, so its credit goes with them.
+    const change = (): Change => ({ settings: { mounting: { supportSpacingM: at.interior }, roofZones: { edgeSpacingM: at.edge, cornerSpacingM: at.corner, ...(z.spacingSource && { spacingSource: "" }) } } });
     for (let n = 0; n < 8 && clampOver(result); n++) {
       const next = { ...at };
       for (const zone of ["interior", "edge", "corner"] as const) {
@@ -103,7 +106,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
     let result = now;
     for (let n = 0; n < 4 && result.over; n++) {
       const before = omit.size;
-      for (const x of result.modules) if (x.state === "over" && x.items.some((i) => i.ratio > 1 && i.check !== "dead" && i.check !== "purlin")) omit.add(x.id);
+      for (const x of result.modules) if (x.state === "over" && x.items.some((i) => i.ratio > 1 && (i.check === "uplift" || i.check === "shear" || i.check === "ballast"))) omit.add(x.id);
       if (omit.size === before || omit.size >= d.modules) break;
       result = run({ omit }).result;
     }
@@ -127,6 +130,7 @@ export function searchFixes(layout: SavedLayout | null, project: Project | null)
     const load = dead && dead.ratio > 1 ? deadLoad(d, layout) : null, cap = load?.capacityKnM2 ?? 0;
     why = dead && load ? `Klem atau jarak dudukan apa pun tidak bisa mengatasi ini: beban mati ${num(dead.demand, 3)} kN/m² melebihi kapasitas atap ${num(dead.limit, 3)} kN/m² sebesar ${num(dead.demand - dead.limit, 3)} kN/m². ${load.parts.filter((p) => p.knownKnM2 > cap).map((p) => `${p.label}: atap hanya sanggup ${num((cap * 1000 * p.areaM2) / 9.80665, 0)} kg tambahan di ${num(p.areaM2, 0)} m² luas modul, sekarang ${num(p.knownKg, 0)} kg.`).join(" ")}`
       : (now.worst.purlin?.ratio ?? 0) > 1 ? `Tidak ada yang lolos: gording lewat batas (${now.worst.purlin!.formula}).`
+      : (now.worst.down?.ratio ?? 0) > 1 ? `Tidak ada yang lolos: atap tidak sanggup beban mati ditambah angin tekan (${now.worst.down!.formula}).`
       : "Tidak ada perubahan di atas yang membuat semuanya lolos. Minta ahli struktur memilih klem atau rangka lain.";
     if (!load) why += note;
   }

@@ -1,8 +1,10 @@
 // What a sheet prints about wind, clamps and ballast: worked out from the design when the sheet is made.
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
+import { num } from "../format";
 import { zoneInputs } from "../roofZones.data";
 import { strength, strengthFails } from "./strength";
+import { structuralView } from "./view";
 
 /** FNV-1a; only tells whether the inputs changed. */
 export function fingerprint(text: string): string {
@@ -13,15 +15,25 @@ export function fingerprint(text: string): string {
 
 /** The engineer's sign-off of these very inputs. */
 export interface SignOff { key: string; name: string; reg: string; date: string }
+/** Raised when the arithmetic changes: a signature given for other sums does not carry over. */
+const METHOD = 2;
 export function signKey(d: StudioDesign, layout: SavedLayout | null): string {
-  const set = (layout?.settings ?? {}) as any, { signed: _, ...roofZones } = set.roofZones ?? {};
-  const panels = (layout?.segments ?? []).filter((s) => s.visible !== false).map((s: any) => [s.polygon, s.tilt, s.panels?.map((p: any) => [p.x, p.y, p.w, p.h])]);
-  return fingerprint(JSON.stringify([panels, roofZones, set.mounting, set.purlins, set.ballast, set.member, set.survey?.capacityKnM2, set.survey?.heightM, d.moduleWatts, d.module?.weightKg, d.coords]));
+  return fingerprint(JSON.stringify([METHOD, structuralView(layout), d.ground, d.moduleWatts, d.moduleWidthMm, d.moduleHeightMm, d.module?.weightKg, d.coords]));
 }
 /** Lapses by itself: it counts only while the inputs are the ones it was given for. */
 export function signOff(d: StudioDesign, layout: SavedLayout | null): { signed: SignOff; valid: boolean } | null {
   const signed = (layout?.settings as any)?.roofZones?.signed as SignOff | undefined;
   return signed?.key ? { signed, valid: signed.key === signKey(d, layout) } : null;
+}
+
+/** The purlin line of the dead load sheet; null where there are no purlins to speak of. */
+export function purlinLine(d: StudioDesign, layout: SavedLayout | null): string | null {
+  const s = strength(d, layout);
+  if (!s.modules.some((m) => m.checks.purlin !== "na")) return null;
+  const p = s.purlin;
+  return p && !s.modules.some((m) => m.checks.purlin !== "na" && m.checks.purlin.need.length)
+    ? `Gording terberat: tegangan ${num(p.stress, 1)} MPa dari ${num(p.limit)} MPa, lendutan ${num(p.sag, 1)} mm dari ${num(p.sagLimit, 1)} mm, beban ${num(p.line, 2)} kN/m${p.stress > p.limit || p.sag > p.sagLimit ? ". LEWAT BATAS" : ""}.`
+    : "Gording belum diperiksa: data gording atau beban angin belum lengkap.";
 }
 
 /** The lines a sheet prints. Empty while nothing was ever set up for it, or all passed; unknown is said, never passed. */

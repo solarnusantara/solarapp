@@ -13,13 +13,17 @@ import { surveyOf } from "../survey";
 import type { ModuleId } from "../steps";
 import { onRoof } from "../../pv/slope";
 import { ballastOf, ballastPlan } from "./ballast";
+import { roofKind } from "../mountingSite";
 import { roofBlocks } from "./blocks";
 import { deadLoad } from "./deadLoad";
-import { roofWind } from "./wind";
+import { structuralView } from "./view";
+import { coefGaps, roofWind } from "./wind";
 
-export type CheckKind = "uplift" | "shear" | "ballast" | "dead" | "purlin";
-export const CHECK_LABEL: Record<CheckKind, string> = { uplift: "Hisap angin per klem", shear: "Geser per klem", ballast: "Pemberat", dead: "Beban mati atap", purlin: "Gording (beban mati)" };
+export type CheckKind = "uplift" | "shear" | "ballast" | "dead" | "down" | "purlin";
+export const CHECK_LABEL: Record<CheckKind, string> = { uplift: "Hisap angin per klem", shear: "Geser per klem", ballast: "Pemberat", dead: "Beban mati atap", down: "Beban mati + angin tekan", purlin: "Gording" };
 export const ZONE_NAME: Record<Zone, string> = { interior: "tengah", edge: "tepi", corner: "sudut" };
+/** The load combinations a clamp capacity can be given against: factor on wind, on the dead load that holds, on the dead load that pushes downhill. */
+export const COMBO = { izin: { wind: 0.6, hold: 0.6, slide: 1, name: "0,6D + 0,6W" }, reduksi: { wind: 1, hold: 0.9, slide: 1.2, name: "0,9D + 1,0W" } };
 
 /** A value nobody gave, and the field that takes it. */
 export interface Gap { key: string; text: string; to: ModuleId; at?: string; press?: string[] }
@@ -38,34 +42,54 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   friction: { text: "Koefisien gesek, faktor aman dan sumber data ballast", to: "structure", press: ["Isi data"], at: "Koefisien gesek" },
   blockKg: { text: "Berat per blok pemberat", to: "structure", press: ["Isi data"], at: "Berat per blok" },
   blocks: { text: "Jumlah blok pemberat", to: "layout", press: ["Perlengkapan"], at: "Pemberat (atap datar)" },
+  kzt: { text: "Faktor topografi Kzt (1,0 untuk tanah datar, pastikan dulu)", to: "structure", press: ["Isi data"], at: "Faktor topografi" },
+  coefOrder: { text: "Koefisien hisap harus lebih dari nol, dengan sudut >= tepi >= tengah", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
+  edgeSmall: { text: "Lebar zona tepi paling kecil 0,9 m (ASCE 7-16)", to: "structure", press: ["Isi data"], at: "Lebar zona tepi" },
+  clampBasis: { text: "Jenis kapasitas klem: izin atau kekuatan tereduksi", to: "structure", press: ["Isi data"], at: "Jenis kapasitas klem" },
+  capScope: { text: "Kapasitas atap itu untuk beban mati saja atau termasuk angin", to: "structure", press: ["Isi data"], at: "Isi kapasitas atap" },
+  windDown: { text: "Kapasitas atap termasuk angin tekan (angka sekarang untuk beban mati saja)", to: "structure", press: ["Isi data"], at: "Isi kapasitas atap" },
+  capSource: { text: "Sumber kapasitas atap", to: "structure", press: ["Isi data"], at: "Sumber kapasitas atap" },
+  seismic: { text: "Data gempa (SDS, Rp, Ip dan sumbernya)", to: "structure", press: ["Isi data"], at: "SDS" },
+  purlin: { text: "Data gording (jarak, bentang, W, I, batas lentur)", to: "structure", at: "Jarak antar gording" },
 };
 
 /** A support under a rail: where it is on the plan and how much roof it holds down. */
 export interface Foot { seg: string; x: number; y: number; zone: Zone; area: number; uplift: number | null; shear: number | null; blocks: number | null; need: number | null }
 export interface Item { check: CheckKind; ratio: number; demand: number; limit: number; unit: string; formula: string; zone?: Zone }
+/** One check of one module: not for this kind of roof, or a number and what is still unknown about it. */
+export type Check = "na" | { item: Item | null; need: string[] };
+/** Every kind of check, each one answered. A new kind does not compile until every module has an answer for it. */
+export type Checks = Record<CheckKind, Check>;
 /**
- * The one verdict a module can have. "ok" carries a ratio and nothing missing by construction, so a place that
- * prints a pass cannot be handed an unknown.
+ * The one verdict a module can have, made only from a complete list of checks. "ok" has a number for every check
+ * that applies and nothing unknown, so a place that prints a pass cannot be handed an unknown.
  */
 export type Verdict =
   | { state: "ok"; ratio: number; missing: [] }
   | { state: "over"; ratio: number; missing: string[] }
   | { state: "missing"; ratio: number | null; missing: [string, ...string[]] };
-export function verdict(ratios: number[], missing: string[]): Verdict {
-  const ratio = ratios.length ? Math.max(...ratios) : null;
-  if (ratio !== null && ratio > 1) return { state: "over", ratio, missing };
-  if (ratio === null || missing.length) return { state: "missing", ratio, missing: (missing.length ? missing : ["spacing"]) as [string, ...string[]] };
+export function verdict(checks: Checks): Verdict {
+  const ratios: number[] = [], missing = new Set<string>();
+  for (const [kind, c] of Object.entries(checks)) {
+    if (c === "na") continue;
+    for (const n of c.need) missing.add(n);
+    if (c.item) ratios.push(c.item.ratio); else if (!c.need.length) missing.add(kind);
+  }
+  const ratio = ratios.length ? Math.max(...ratios) : null, open = [...missing];
+  if (ratio !== null && ratio > 1) return { state: "over", ratio, missing: open };
+  if (ratio === null || open.length) return { state: "missing", ratio, missing: (open.length ? open : ["spacing"]) as [string, ...string[]] };
   return { state: "ok", ratio, missing: [] };
 }
+const NONE: Checks = { uplift: "na", shear: "na", ballast: "na", dead: "na", down: "na", purlin: "na" };
 /** The map of one check alone. A module without a number for it is grey, never a pass. */
 export function onlyCheck(s: Strength, check: CheckKind | null): Strength {
   if (!check) return s;
-  const modules = s.modules.map((m) => { const it = m.items.find((x) => x.check === check); return { ...m, ...verdict(it ? [it.ratio] : [], it ? [] : [check]) } as ModuleStrength; });
+  const modules = s.modules.map((m) => { const c = m.checks[check]; return { ...m, ...verdict({ ...NONE, [check]: c === "na" ? { item: null, need: [] } : c }) } as ModuleStrength; });
   return { ...s, modules, over: modules.filter((m) => m.state === "over").length, missing: modules.filter((m) => m.state === "missing").length };
 }
-/** The checks a map can be narrowed to: ballast and purlin only where the design has them. */
-export const checksOf = (s: Strength): CheckKind[] => (Object.keys(CHECK_LABEL) as CheckKind[]).filter((k) => (k !== "ballast" && k !== "purlin") || s.modules.some((m) => m.items.some((x) => x.check === k)));
-export type ModuleStrength = Verdict & { id: number; seg: string; zone: Zone; items: Item[] };
+/** The checks a map can be narrowed to: only those that apply to this design. */
+export const checksOf = (s: Strength): CheckKind[] => (Object.keys(CHECK_LABEL) as CheckKind[]).filter((k) => s.modules.some((m) => m.checks[k] !== "na"));
+export type ModuleStrength = Verdict & { id: number; seg: string; zone: Zone; checks: Checks; items: Item[] };
 export interface ZoneRow { seg: string; label: string; zone: Zone; modules: number; over: number; missing: number; worst: Partial<Record<CheckKind, Item>> }
 export interface Strength {
   modules: ModuleStrength[]; feet: Foot[]; rows: ZoneRow[]; gaps: Gap[];
@@ -74,7 +98,12 @@ export interface Strength {
   /** Wind speed at which each support first goes past its clamp capacity, lowest first. */
   critical: number[];
   worst: Partial<Record<CheckKind, Item>>; over: number; missing: number;
+  /** The hardest worked purlin; null while its data are incomplete or the roof has none. */
+  purlin: PurlinResult | null;
+  /** What the numbers assume, to be said wherever they are shown. */
+  notes: string[];
 }
+export interface PurlinResult { line: number; stress: number; limit: number; sag: number; sagLimit: number }
 
 const n0 = (v: number) => num(v), n1 = (v: number) => num(v, 1), n2 = (v: number) => num(v, 2);
 const item = (check: CheckKind, demand: number, limit: number, unit: string, formula: string, zone?: Zone): Item =>
@@ -84,49 +113,56 @@ const RANK: Record<Zone, number> = { interior: 0, edge: 1, corner: 2 };
 
 /** `speed` tries another wind speed: pressures follow its square, the dead load stays. */
 export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: number): Strength {
-  const m = mountingInputs(layout), z = zoneInputs(layout), load = deadLoad(d, layout), kg = moduleKg(layout, d).kg;
-  const design = m.windMs ?? null, at = speed ?? design, wind = roofWind(layout, d, at ?? undefined);
-  const segs = d.ground ? [] : (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length);
-  const gaps = new Set<string>();
-  if (!d.coords) gaps.add("place");
-  if (!m.windMs) gaps.add("wind"); else if (!z.windSource.trim()) gaps.add("windSource");
-  if (!m.heightM) gaps.add("height");
-  if (!m.exposure) gaps.add("exposure");
-  if (!z.edgeM || !z.coefSource.trim() || (["interior", "edge", "corner"] as const).some((n) => [z.coef[n]?.uplift, z.coef[n]?.down, z.coef[n]?.shear].some((v) => typeof v !== "number"))) gaps.add("coef");
-  if (z.clampUpliftN === null || z.clampShearN === null || !z.clampSource.trim()) gaps.add("clamp");
-  if (!m.supportSpacingM) gaps.add("spacing");
-  if (m.railKgPerM === null) gaps.add("rail");
-  if (kg === null) gaps.add("module");
-  if (load.capacityKnM2 === null) gaps.add("capacity");
-
-  const plan = ballastOf(layout)?.per, fromPlan = !!plan && Object.keys(plan).length > 0, blocks = load.ballasted ? roofBlocks(layout, d) : null;
+  // Only the structural view of the document is read, the same object the sign-off key is made from.
+  const view = structuralView(layout);
+  const m = mountingInputs(view), z = zoneInputs(view), load = deadLoad(d, view), kg = moduleKg(view, d).kg;
+  const design = m.windMs ?? null, at = speed ?? design, wind = roofWind(view, d, at ?? undefined);
+  const segs = d.ground ? [] : (view?.segments ?? []).filter((s) => s.panels?.length);
+  const member: MemberInputs = { ...DEFAULT_MEMBER, ...((view?.settings as any)?.member ?? {}) };
+  const spanM = member.purlinSpanM, purlinsApply = roofKind(surveyOf(view).roofType) !== "concrete";
+  const purlinGiven = !!(member.purlinSpacingM && spanM && member.wCm3 && member.iCm4 && member.limitMpa && member.eMpa && member.deflection);
+  const combo = z.clampBasis ? COMBO[z.clampBasis] : null;
+  const plan = ballastOf(view)?.per, fromPlan = !!plan && Object.keys(plan).length > 0, blocks = load.ballasted ? roofBlocks(view, d) : null;
   const friction = z.ballastSource.trim() ? z.friction : null, safety = z.ballastSource.trim() ? z.safety : null;
-  if (load.ballasted) {
-    if (friction === null || safety === null) gaps.add("friction");
-    if (!z.ballastKg) gaps.add("blockKg");
-  }
+  const capacity = z.capacitySource.trim() ? load.capacityKnM2 : null;
 
-  // The gording check of Beban struktur, the same call; it is left out, not missing, while its data are not entered.
-  const purlin = purlinItem(d, layout);
-  const byId = new Map<number, ModuleStrength>(), feet: Foot[] = [], critical: number[] = [], rows = new Map<string, ZoneRow>();
+  // What the whole project has not been told; each check takes the ones it rests on.
+  const no = {
+    wind: [
+      ...(!m.windMs ? ["wind"] : !z.windSource.trim() ? ["windSource"] : []), ...(!m.heightM ? ["height"] : []), ...(!m.exposure ? ["exposure"] : []),
+      ...(z.kzt === null || !(z.kzt >= 1) ? ["kzt"] : []), ...coefGaps(z),
+    ],
+    clamp: [...(z.clampUpliftN === null || z.clampShearN === null || !z.clampSource.trim() ? ["clamp"] : []), ...(combo ? [] : ["clampBasis"])],
+    weight: [...(!m.supportSpacingM ? ["spacing"] : []), ...(m.railKgPerM === null ? ["rail"] : []), ...(kg === null ? ["module"] : [])],
+    blocks: [...(z.ballastKg ? [] : ["blockKg"])],
+    capacity: load.capacityKnM2 === null ? ["capacity"] : capacity === null ? ["capSource"] : [],
+  };
+
+  const byId = new Map<number, ModuleStrength>(), feet: Foot[] = [], critical: number[] = [], rows = new Map<string, ZoneRow>(), gaps = new Set<string>(d.coords ? [] : ["place"]);
+  let purlin: PurlinResult | null = null, purlinRatio = -1;
   for (const s of segs) {
     const part = load.parts.find((p) => p.id === s.id);
     const panels = onRoof(s.panels, s), runs = railRuns(panels), { rails } = railLayout(runs, m);
-    const dead = part && load.capacityKnM2 !== null && (part.knM2 !== null || part.over)
-      ? item("dead", part.knownKnM2, load.capacityKnM2, "kN/m²", `${n2(part.knownKg)} kg × ${n2(G)} / ${n1(part.areaM2)} m² = ${num(part.knownKnM2, 3)} kN/m²${part.knM2 === null ? " (belum semua berat)" : ""}`) : null;
-    const mine = new Map<number, { up?: Item; sh?: Item; bal?: Item; short: Set<string> }>();
+    // A pitched roof: part of the weight pushes down the slope, and less of it presses on the roof.
+    const theta = (s as any).slopeNorth != null ? (Math.max(0, Number(s.tilt) || 0) * Math.PI) / 180 : 0, cos = Math.cos(theta), sin = Math.sin(theta);
+    // Weight of the array itself per m² of module, without ballast, N/m². A part never given counts as nothing, and is said.
+    const arrayPa = part && part.areaM2 ? ((part.knownKg - (part.ballast?.kg ?? 0)) * G) / part.areaM2 : 0;
+    const blocksShort = part?.ballast && part.ballast.kg === null ? [part.ballast.blocks === null ? "blocks" : "blockKg"] : [];
+    const deadShort = [...no.weight.filter((x) => x !== "spacing"), ...blocksShort];
+    const average = part ? item("dead", part.knownKnM2, capacity ?? 0, "kN/m²", `${n2(part.knownKg)} kg × ${n2(G)} / ${n1(part.areaM2)} m² = ${num(part.knownKnM2, 3)} kN/m²${part.knM2 === null ? " (belum semua berat)" : ""}`) : null;
+    const mine = new Map<number, Record<CheckKind, { item: Item | null; need: Set<string> }>>();
     const zoneOfModule = new Map<number, Zone>();
     for (const p of panels) {
       const roof = m.roofs?.get(p.id);
       zoneOfModule.set(p.id, roof ? zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 }) : "interior");
       // A turned block was levelled to lay its rails; its centre is the same point either way.
-      mine.set(p.id, { short: new Set() });
+      mine.set(p.id, Object.fromEntries(Object.keys(CHECK_LABEL).map((k) => [k, { item: null, need: new Set<string>() }])) as never);
     }
-    const local: Array<{ foot: Foot; holds: number[] }> = [];
+    const local: Array<{ foot: Foot; holds: number[]; /** Width of roof along the rail this support carries, and across it, mm. */ along: number; across: number; crosses: boolean | null }> = [];
     for (const r of rails) {
       const run = runs[r.run], x = run.along === "x";
       const spots = r.supports ?? [];
-      if (!spots.length) { for (const p of run.panels as unknown as Array<{ id: number }>) mine.get(p.id)?.short.add("spacing"); continue; }
+      const purlins = r.roof?.purlins;
       spots.forEach((v, i) => {
         const from = i ? (spots[i - 1] + v) / 2 : r.s0, to = i < spots.length - 1 ? (v + spots[i + 1]) / 2 : r.s1;
         const holds = (run.panels as unknown as Array<{ id: number; x: number; y: number; w: number; h: number }>).filter((p) => (x ? p.x < to && p.x + p.w > from : p.y < to && p.y + p.h > from)).map((p) => p.id);
@@ -134,102 +170,141 @@ export function strength(d: StudioDesign, layout: SavedLayout | null, speed?: nu
         // Conservative: a support takes the worst zone of itself and of the modules it holds.
         for (const id of holds) if (RANK[zoneOfModule.get(id)!] > RANK[zone]) zone = zoneOfModule.get(id)!;
         const q = toPlan(r.roof, pointOn(r, v), r.rot ?? 0), area = ((to - from) * (run.depth / 2)) / 1e6;
-        local.push({ foot: { seg: s.id, x: q.x, y: q.y, zone, area, uplift: null, shear: null, blocks: null, need: null }, holds });
+        local.push({ foot: { seg: s.id, x: q.x, y: q.y, zone, area, uplift: null, shear: null, blocks: null, need: null }, holds, along: to - from, across: run.depth / 2, crosses: purlins ? purlins.axis === run.along : null });
       });
     }
-    const bases = load.ballasted && fromPlan ? ballastPlan(layout, local.map((l) => l.foot))?.bases : undefined;
+    const bases = load.ballasted && fromPlan ? ballastPlan(view, local.map((l) => l.foot))?.bases : undefined;
     // Without a number per base the blocks of the roof share its whole area, as the engine does.
     const count = blocks?.perSeg[s.id] ?? null, area = panels.reduce((n, p) => n + p.w * p.h, 0) / 1e6;
-    if (load.ballasted && (fromPlan ? bases?.some((b) => b.blocks === null) : count === null)) gaps.add("blocks");
-    const need = (pu: number, ps: number, a: number): number | null => {
+    // Mass that keeps a base of `a` m² from lifting and from sliding: SF × A × (U + S/µ) / g, more on a slope.
+    const mass = (pu: number, ps: number, a: number): number | null => {
       if (friction === null || safety === null) return null;
-      const cs = wind.cs ?? 0;
-      return friction <= cs ? Infinity : Math.max((pu * a * safety) / G, (ps * a * safety) / (G * (friction - cs)));
+      const mu = friction - (wind.cs ?? 0), hold = mu * cos - safety * sin;
+      return mu > 0 && hold > 0 ? (safety * a * (pu * mu + ps)) / (G * hold) : Infinity;
     };
-    local.forEach(({ foot, holds }, i) => {
+    const ballastItem = (pu: number, ps: number, a: number, has: number, zone?: Zone): Item | null => {
+      const total = mass(pu, ps, a);
+      if (total === null) return null;
+      const own = (arrayPa * a) / G, need = Math.max(0, total - own);
+      return item("ballast", need, has, "kg", `SF ${n2(safety!)} × ${n2(a)} m² × (${n0(pu)} + ${n0(ps)}/µ) Pa / g${theta ? " (dengan kemiringan atap)" : ""} = ${n1(total)} kg, dikurangi berat array ${n1(own)} kg: pemberat perlu ${n1(need)} kg, ada ${n1(has)} kg${zone ? ` (zona ${ZONE_NAME[zone]})` : ""}`, zone);
+    };
+    local.forEach(({ foot, holds, along, across, crosses }, i) => {
       const p = wind.zones?.[foot.zone], { uplift: capUp, shear: capSh } = wind.cap;
-      let up: Item | undefined, sh: Item | undefined, bal: Item | undefined;
-      const short: string[] = [];
-      if (p) {
-        const pu = p.uplift, ps = p.shear;
-        foot.uplift = pu * foot.area; foot.shear = ps * foot.area;
-        const tail = `(zona ${ZONE_NAME[foot.zone]}${at !== design ? `, ${n1(at!)} m/s` : ""})`;
-        if (capUp !== null) up = item("uplift", foot.uplift, capUp, "N", `${n0(pu)} Pa × ${n2(foot.area)} m² = ${n0(foot.uplift)} N ${tail}`, foot.zone); else short.push("clamp");
-        if (capSh !== null) sh = item("shear", foot.shear, capSh, "N", `${n0(ps)} Pa × ${n2(foot.area)} m² = ${n0(foot.shear)} N ${tail}`, foot.zone); else short.push("clamp");
-        // Speed at which this support reaches its clamp: pressure grows with the square of the speed.
-        const ratio = Math.max(up?.ratio ?? 0, sh?.ratio ?? 0);
-        if (ratio > 0 && at) critical.push(at / Math.sqrt(ratio));
-      } else short.push("coef");
+      const found: Partial<Record<CheckKind, Item>> = {};
+      const tail = `(zona ${ZONE_NAME[foot.zone]}${at !== design ? `, ${n1(at!)} m/s` : ""})`;
+      const b = fromPlan ? bases?.[i]?.blocks ?? null : null;
+      // Weight on this support's own share of roof, ballast blocks of a plan per base included.
+      const own = arrayPa * foot.area, held = load.ballasted && b !== null && z.ballastKg ? b * z.ballastKg * G : 0;
+      const localPa = load.ballasted && !fromPlan ? (part ? part.knownKnM2 * 1000 : 0) : arrayPa + held / foot.area;
+      if (p && combo) {
+        const lift = p.uplift * foot.area, side = p.shear * foot.area;
+        foot.uplift = Math.max(0, combo.wind * lift - combo.hold * own * cos);
+        foot.shear = combo.wind * side + combo.slide * own * sin;
+        if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.area)} m² − ${num(combo.hold, 1)} × berat array ${n0(own * cos)} N = ${n0(foot.uplift)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
+        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", `${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + ${num(combo.slide, 1)} × gaya lereng ${n0(own * sin)} N` : ""} = ${n0(foot.shear)} N ${tail}`, foot.zone);
+        // Speed at which this support reaches its clamp: pressure grows with the square of the speed, weight stays.
+        if (at && capUp !== null && capSh !== null) {
+          const factor = Math.min((capUp + combo.hold * own * cos) / (combo.wind * lift), Math.max(0, capSh - combo.slide * own * sin) / (combo.wind * side));
+          if (Number.isFinite(factor)) critical.push(at * Math.sqrt(factor));
+        }
+      }
       if (load.ballasted) {
         if (fromPlan) {
-          const b = bases?.[i]?.blocks ?? null, req = p ? need(p.uplift, p.shear, foot.area) : null;
-          foot.blocks = b; foot.need = req;
-          if (b !== null && z.ballastKg && req !== null) bal = item("ballast", req, b * z.ballastKg, "kg", `perlu ${n1(req)} kg per alas, ada ${n0(b)} blok × ${n1(z.ballastKg)} kg (zona ${ZONE_NAME[foot.zone]})`, foot.zone);
-          else short.push(b === null ? "blocks" : !z.ballastKg ? "blockKg" : "friction");
-        } else if (count !== 0) {
-          const pz = wind.zones ? Object.values(wind.zones) : [];
+          foot.blocks = b;
+          if (p && z.ballastKg && b !== null) {
+            const it = ballastItem(p.uplift, p.shear, foot.area, b * z.ballastKg, foot.zone);
+            if (it) { found.ballast = it; foot.need = it.demand; }
+          }
+        } else if (count && wind.zones && z.ballastKg) {
           // As the engine: the worst zone of the roof on an even share of its area per block.
-          const req = pz.length && count ? need(Math.max(...pz.map((x) => x.uplift)), Math.max(...pz.map((x) => x.shear)), area / count) : null;
-          if (req !== null && z.ballastKg) bal = item("ballast", req, z.ballastKg, "kg", `perlu ${n1(req)} kg per blok (tekanan terberat × ${n2(area / count!)} m² per blok), ada ${n1(z.ballastKg)} kg`);
-          else short.push(count === null ? "blocks" : !z.ballastKg ? "blockKg" : "friction");
+          const pz = Object.values(wind.zones), it = ballastItem(Math.max(...pz.map((x) => x.uplift)), Math.max(...pz.map((x) => x.shear)), area / count, z.ballastKg);
+          if (it) found.ballast = it;
         }
+      }
+      // The average over the roof, and the share of this one support: ballast is rarely even.
+      if (average && capacity !== null) {
+        const here = (localPa * cos) / 1000;
+        found.dead = fromPlan && load.ballasted && here > average.demand ? item("dead", here, capacity, "kN/m²", `di bawah satu dudukan: (berat array${b ? ` + ${b} blok × ${n1(z.ballastKg ?? 0)} kg` : ""}) / ${n2(foot.area)} m² = ${num(here, 3)} kN/m²`, foot.zone) : average;
+      }
+      const downPa = p ? localPa * cos + 0.6 * p.down : null;
+      if (downPa !== null && capacity !== null && z.capacityScope) {
+        const down = item("down", downPa / 1000, capacity, "kN/m²", `beban mati ${num((localPa * cos) / 1000, 3)} + 0,6 × angin tekan ${num(p!.down / 1000, 3)} = ${num(downPa / 1000, 3)} kN/m²`, foot.zone);
+        // A figure for dead load alone still proves a pass when everything together stays under it.
+        if (z.capacityScope === "angin" || down.ratio <= 1) found.down = down;
+      }
+      let line: PurlinResult | null = null;
+      if (purlinsApply && purlinGiven && downPa !== null) {
+        // Width of roof whose load one purlin takes: never less than the purlin spacing, more where the supports skip purlins.
+        const loaded = crosses === null ? Math.max(along, across) : crosses ? along : across;
+        const w = (downPa / 1000) * Math.max(member.purlinSpacingM!, loaded / 1000);
+        const stress = ((w * spanM! * spanM!) / 8) * 1000 / member.wCm3!, sag = (5 * w * (spanM! * 1000) ** 4) / (384 * member.eMpa * member.iCm4! * 1e4), sagLimit = (spanM! * 1000) / member.deflection;
+        line = { line: w, stress, limit: member.limitMpa!, sag, sagLimit };
+        const bend = item("purlin", stress, member.limitMpa!, "MPa", `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa (beban ${num(w, 2)} kN/m)`, foot.zone);
+        const sags = item("purlin", sag, sagLimit, "mm", `lendutan ${n1(sag)} mm dari batas ${n1(sagLimit)} mm (beban ${num(w, 2)} kN/m)`, foot.zone);
+        found.purlin = worse(bend, sags);
+        if (found.purlin.ratio > purlinRatio) { purlinRatio = found.purlin.ratio; purlin = line; }
       }
       feet.push(foot);
       for (const id of holds) {
         const t = mine.get(id);
-        if (!t) continue;
-        if (up) t.up = worse(t.up, up);
-        if (sh) t.sh = worse(t.sh, sh);
-        if (bal) t.bal = worse(t.bal, bal);
-        for (const w of short) t.short.add(w);
+        if (t) for (const it of Object.values(found)) t[it!.check].item = worse(t[it!.check].item ?? undefined, it!);
       }
     });
     for (const p of panels) {
       const t = mine.get(p.id)!, zone = zoneOfModule.get(p.id)!;
-      if (!t.up && !t.sh && !t.short.size) t.short.add("spacing");
-      if (!dead) t.short.add(load.capacityKnM2 === null ? "capacity" : part?.ballast && part.ballast.kg === null ? "blocks" : kg === null ? "module" : "rail");
-      const items = [t.up, t.sh, t.bal, dead, purlin].filter((x): x is Item => !!x);
-      // A required input that is absent never gives a pass.
-      const v = verdict(items.map((x) => x.ratio), [...new Set([...t.short, ...[...gaps].filter((g) => g !== "place")])]);
-      byId.set(p.id, { ...v, id: p.id, seg: s.id, zone, items: items.sort((a, b) => b.ratio - a.ratio) });
+      const rest = (kind: CheckKind, ...why: string[]) => why.forEach((w) => t[kind].need.add(w));
+      rest("uplift", ...no.wind, ...no.clamp, ...no.weight);
+      rest("shear", ...no.wind, ...no.clamp, ...no.weight);
+      rest("ballast", ...no.wind, ...no.weight, ...no.blocks, ...(friction === null || safety === null ? ["friction"] : []), ...(wind.cs === null ? ["seismic"] : []), ...((fromPlan ? bases?.some((b) => b.blocks === null) : count === null) ? ["blocks"] : []));
+      rest("dead", ...no.capacity, ...deadShort);
+      rest("down", ...no.wind, ...no.capacity, ...deadShort, ...(z.capacityScope === "" ? ["capScope"] : z.capacityScope === "mati" && !t.down.item ? ["windDown"] : []));
+      rest("purlin", ...no.wind, ...deadShort, ...(purlinGiven ? [] : ["purlin"]));
+      // A module no rail or support reaches has no number for anything that hangs on one.
+      if (!t.uplift.item && !t.uplift.need.size) rest("uplift", "spacing");
+      const applies: Record<CheckKind, boolean> = { uplift: true, shear: true, ballast: load.ballasted && !(count === 0 && !fromPlan), dead: true, down: true, purlin: purlinsApply };
+      const checks = Object.fromEntries((Object.keys(CHECK_LABEL) as CheckKind[]).map((k) => [k, applies[k] ? { item: t[k].item, need: [...t[k].need] } : "na"])) as Checks;
+      const v = verdict(checks), items = Object.values(checks).flatMap((c) => (c !== "na" && c.item ? [c.item] : []));
+      v.missing.forEach((g) => gaps.add(g));
+      byId.set(p.id, { ...v, id: p.id, seg: s.id, zone, checks, items: items.sort((a, b) => b.ratio - a.ratio) });
       const key = `${s.id} ${zone}`;
       const row = rows.get(key) ?? rows.set(key, { seg: s.id, label: part?.label ?? s.name, zone, modules: 0, over: 0, missing: 0, worst: {} }).get(key)!;
       row.modules++; if (v.state === "over") row.over++; if (v.state === "missing") row.missing++;
       for (const it of items) row.worst[it.check] = worse(row.worst[it.check], it);
     }
   }
+  const notes = segs.length ? [
+    `Koefisien angin yang diisi harus sudah mencakup bentuk atap, tinggi ${m.heightM ? `${n1(m.heightM)} m` : "bangunan"}${(m.heightM ?? 0) > 18 ? " (di atas 18 m: kurva tinggi ASCE 7-16 berbeda)" : ""}, ada atau tidaknya parapet, dan modul tepi yang terbuka (ASCE 7-16 29.4.3 dan 29.4.4).`,
+    ...(wind.cs === null ? ["Data gempa belum diisi: beban gempa tidak diperiksa."] : []),
+  ] : [];
   const modules = [...byId.values()], worst: Strength["worst"] = {};
   for (const r of rows.values()) for (const it of Object.values(r.worst)) worst[it!.check] = worse(worst[it!.check], it!);
   return {
     modules, feet, rows: [...rows.values()].sort((a, b) => a.label.localeCompare(b.label) || RANK[a.zone] - RANK[b.zone]),
-    gaps: [...gaps].map((key) => ({ key, ...GAP[key] })), design, speed: at, critical: critical.sort((a, b) => a - b), worst,
+    gaps: [...gaps].map((key) => ({ key, ...GAP[key] })), design, speed: at, critical: critical.sort((a, b) => a - b), worst, purlin, notes,
     over: modules.filter((x) => x.state === "over").length, missing: modules.filter((x) => x.state === "missing").length,
   };
 }
 
-function purlinItem(d: StudioDesign, layout: SavedLayout | null): Item | null {
-  const m = mountingInputs(layout), member: MemberInputs = { ...DEFAULT_MEMBER, ...((layout?.settings as any)?.member ?? {}) };
-  if (d.ground || !d.modules || member.purlinSpacingM === null || member.purlinSpanM === null) return null;
-  const load = deadLoad(d, layout), complete = load.parts.every((p) => p.totalKg !== null);
-  const r = roofLoads({ modules: d.modules, moduleKg: moduleKg(layout, d).kg, areaM2: d.roofPanels.reduce((n, p) => n + p.w * p.h, 0) / 1e6, takeoff: takeoffOf(d.ground, d.roofPanels, m), mounting: m, q: velocityPressure(m)?.q ?? null, member, purlinDead: complete && load.parts.length ? Math.max(...load.parts.map((p) => p.knM2!)) : null });
-  const bend = r.stressMpa !== null && member.limitMpa ? item("purlin", r.stressMpa, member.limitMpa, "MPa", `tegangan lentur ${n1(r.stressMpa)} MPa dari batas ${n0(member.limitMpa)} MPa`) : null;
-  const sag = r.deflectionMm !== null && r.deflectionLimitMm ? item("purlin", r.deflectionMm, r.deflectionLimitMm, "mm", `lendutan ${n1(r.deflectionMm)} mm dari batas ${n1(r.deflectionLimitMm)} mm`) : null;
-  return bend && sag ? worse(bend, sag) : bend ?? sag;
-}
-
-export const percent = (ratio: number) => (Number.isFinite(ratio) ? `${num(ratio * 100)}%` : "> 999%");
+export const percent = (ratio: number) => {
+  if (!Number.isFinite(ratio)) return "> 999%";
+  // Just past the limit must not round down to it.
+  return ratio > 1 && Math.round(ratio * 100) <= 100 ? `${num(Math.ceil(ratio * 1000 - 1e-6) / 10, 1)}%` : `${num(ratio * 100)}%`;
+};
 
 /** The lines a sheet prints about what is over, one per roof and check, worst zone named. */
 export function strengthFails(s: Strength): string[] {
   const out: string[] = [], by = new Map<string, { label: string; worst: Item; modules: number }>();
   for (const r of s.rows) for (const it of Object.values(r.worst)) {
-    if (!it || it.ratio <= 1 || it.check === "dead" || it.check === "purlin") continue;
+    if (!it || it.ratio <= 1 || (it.check === "dead" && !it.zone)) continue;
     const key = `${r.seg} ${it.check}`, had = by.get(key);
     by.set(key, { label: r.label, worst: had ? worse(had.worst, it) : it, modules: (had?.modules ?? 0) + r.modules });
   }
   for (const { label, worst: w } of by.values()) {
     const at = `Blok ${label}`;
     out.push(w.check === "ballast" ? `${at}: pemberat kurang berat, perlu ${n1(w.demand)} kg, ada ${n1(w.limit)} kg${w.zone ? ` (zona ${ZONE_NAME[w.zone]})` : ""}.`
+      : w.check === "down" ? `${at}: beban mati ditambah angin tekan ${num(w.demand, 3)} kN/m² melebihi kapasitas atap ${num(w.limit, 3)} kN/m².`
+      : w.check === "purlin" ? `${at}: gording lewat batas, ${w.formula}.`
+      : w.check === "dead" ? `${at}: beban mati di bawah satu dudukan ${num(w.demand, 3)} kN/m² melebihi kapasitas atap ${num(w.limit, 3)} kN/m².`
       : `${at}: ${w.check === "uplift" ? "hisap angin" : "gaya geser"} per klem ${n0(w.demand)} N melebihi kapasitas ${n0(w.limit)} N (zona ${ZONE_NAME[w.zone!]}).`);
   }
   return out;

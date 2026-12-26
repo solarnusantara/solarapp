@@ -8,7 +8,7 @@ const set = (l: any) => drawingSet({ design: deriveDesign(l, null), layout: l, p
 const words = (l: any, no: string) => set(l).find((s) => s.no === no)!.ents.map((e) => (e.k === "text" ? e.t : "")).join("\n");
 
 describe("map sheets", () => {
-  const base = roof(), l = roof({ rules: { edgeM: 1, pathM: 1.2, maxArrayM: 40, source: "uji" }, roofZones: { ...base.settings.roofZones, clampUpliftN: 1500 } });
+  const base = roof(), l = roof({ rules: { edgeM: 1, pathM: 1.2, maxArrayM: 40, source: "uji" }, roofZones: { ...base.settings.roofZones, clampUpliftN: 1000 } });
   it("print the same numbers as the map and Beban struktur", () => {
     const s = strength(deriveDesign(l, null), l), text = words(l, "ST-003");
     for (const r of s.rows) if (r.worst.uplift) expect(text).toContain(percent(r.worst.uplift.ratio));
