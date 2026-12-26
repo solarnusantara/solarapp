@@ -3,6 +3,7 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import type { StudioDesign } from "./design";
 import { surveyOf } from "./survey";
+import { parapetShade, parapetsOf } from "./roof/shade";
 import { spin } from "../pv/turned";
 
 interface Rect { x: number; y: number; w: number; h: number }
@@ -39,15 +40,18 @@ function hits(px: number, py: number, dx: number, dy: number, o: Rect): boolean 
   return true;
 }
 
+/** Other things that shade, such as parapets and the row in front: whether a point is dark with the sun at that bearing on the drawing and that height. */
+export type Blocker = (bearing: number, tanElevation: number) => ((x: number, y: number) => boolean) | null;
+
 /** Four points spread over a module. */
 function samplesOf(p: Module): Array<[number, number]> {
   return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([i, j]) => { const d = spin({ x: (i * p.w) / 4, y: (j * p.h) / 4 }, p.rot ?? 0); return [p.x + p.w / 2 + d.x, p.y + p.h / 2 + d.y]; });
 }
 
 /** Part of a year's direct sun on a flat surface that obstacles keep from each module, 0 to 1, under a clear sky. */
-export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number): Float64Array {
+export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number, also?: Blocker): Float64Array {
   const lost = new Float64Array(panels.length), high = obstacles.filter((o) => o.heightM > 0);
-  if (!high.length) return lost;
+  if (!high.length && !also) return lost;
   // Four points per module, modules in order of height on the drawing, so a shadow looks only at the rows it reaches.
   const n = panels.length, order = panels.map((_, i) => i).sort((a, b) => panels[a].y + panels[a].h / 2 - panels[b].y - panels[b].h / 2);
   const X = new Float64Array(4 * n), Y = new Float64Array(4 * n), mid = new Float64Array(n), shaded = new Uint8Array(n);
@@ -71,12 +75,14 @@ export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number
         for (let k = 0, j = 4 * i; k < 4; k++, j++) if (X[j] >= x0 && X[j] <= x1 && Y[j] >= y0 && Y[j] <= y1 && hits(X[j], Y[j], dx, dy, o)) shaded[i] |= 1 << k;
       }
     }
+    const more = also?.(a, tan);
+    if (more) for (let j = 0; j < 4 * n; j++) if (!(shaded[j >> 2] & (1 << (j & 3))) && more(X[j], Y[j])) shaded[j >> 2] |= 1 << (j & 3);
     for (let i = 0; i < n; i++) if (shaded[i]) { lost[order[i]] += light * (BITS[shaded[i]] / 4); shaded[i] = 0; }
   }
   return lost.map((v) => v / all);
 }
 
-export function planeShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number): PlaneShade {
+export function planeShade(panels: Module[], obstacles: Obstacle[], lat: number, northDeg: number, also?: Blocker): PlaneShade {
   // A share of many modules does not need every module.
   const step = Math.max(1, panels.length / SAMPLE), points: Array<[number, number]> = [];
   for (let i = 0; i < panels.length; i += step) {
@@ -88,7 +94,8 @@ export function planeShade(panels: Module[], obstacles: Obstacle[], lat: number,
     const a = (azimuth + northDeg) * RAD;
     const rays = high.map((o) => { const len = (o.heightM * 1000) / tanElevation; return { o, dx: len * Math.sin(a), dy: -len * Math.cos(a) }; });
     let n = 0;
-    for (const [x, y] of points) if (rays.some((r) => hits(x, y, r.dx, r.dy, r.o))) n++;
+    const more = also?.(a, tanElevation);
+    for (const [x, y] of points) if (rays.some((r) => hits(x, y, r.dx, r.dy, r.o)) || more?.(x, y)) n++;
     return points.length ? n / points.length : 0;
   };
   const round = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -118,14 +125,15 @@ let last: { key: string; value: Shading } | null = null;
 
 export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading {
   const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [];
-  if (!drawn.length || !d.coords || !d.planes.length) return { state: "none" };
+  const walls = parapetsOf(layout);
+  if ((!drawn.length && !walls.length) || !d.coords || !d.planes.length) return { state: "none" };
   const { missing, obstacles } = shadeSources(layout, d.ground);
   if (missing.length) return { state: "need", missing };
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
   // Every save makes a new document; the answer only changes with what goes into it.
   let sig = 0;
   for (const p of d.planes) for (const m of p.panels) sig = (sig * 31 + m.x * 7 + m.y * 13 + m.w + m.h + (m.rot ?? 0)) % 2147483647;
-  const key = JSON.stringify([obstacles, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
-  if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north)) } };
+  const key = JSON.stringify([obstacles, walls, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
+  if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north, parapetShade(walls))) } };
   return last.value;
 }

@@ -112,7 +112,7 @@ export function KeepoutInspector({ item, onChange, onRemove }: { item: KeepoutLi
 /** A module that is not in the catalogue: only its power and size are known. */
 export const MANUAL_MODULE = "manual";
 
-export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
+export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, lat, ground, north, shade, onShadeTrim, omitted, onRestore, limit, onLimit, onPatch, onFillAll, onCopy, onFitMap, onChange, onModule, onSize, onFill, onClear, onRemove, onToggle }: {
   seg: SegmentLike;
   /** Nothing is drawn yet: these are the settings the first segment gets. */
   starter: boolean;
@@ -129,10 +129,12 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
   /** Modules of this segment that are switched off. */
   omitted: number; onRestore: () => void;
+  /** Share of the direct sun a module may lose in a year, %. */
+  limit: number; onLimit: (v: number) => void;
   onFillAll: () => void; onCopy: (what: "module" | "rows") => void; onFitMap?: () => void;
   onFill: () => void; onClear: () => void; onRemove: () => void; onToggle: () => void;
 }) {
-  const [limit, setLimit] = useState(5), over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
+  const over = shade ? Array.from(shade.lost).filter((v) => v * 100 > limit).length : 0;
   const picked = AUTHENTIC_PV_MODULES.find((x) => x.id === seg.moduleId && x.widthMm !== undefined && x.heightMm !== undefined);
   const n = seg.panels.length;
   const chosen = !!picked;
@@ -209,12 +211,13 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         {others > 0 && <button type="button" className="s2-link" onClick={() => onCopy("rows")}>Pakai susunan ini di semua segmen</button>}
         {n > 0 && <button type="button" className="s2-link" onClick={onClear}>Kosongkan modul</button>}
       </Section>
-      {!starter && n > 0 && shade && <Section title="Bayangan penghalang">
+      {!starter && n > 0 && shade && <Section title="Bayangan per modul">
         {shade.missing.length ? <p className="s2-note">Isi dulu tinggi: {shade.missing.slice(0, 3).join(", ")}{shade.missing.length > 3 && ` dan ${shade.missing.length - 3} lainnya`}.</p> : <>
-          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={setLimit} />
+          <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
+          <Row label="Paling teduh" value={`${num(Math.max(0, ...Array.from(shade.lost)) * 100, 1)} %`} />
           <Row label="Modul di atas batas" value={num(over)} />
           <button type="button" className="s2-btn is-wide" disabled={!over} onClick={() => onShadeTrim(limit)}>Matikan {num(over)} modul</button>
-          <p className="s2-note">Dihitung untuk langit cerah, dari penghalang yang digambar saja.</p></>}
+          <p className="s2-note">Modul di atas batas diwarnai jingga di denah. Dihitung untuk langit cerah, dari penghalang, parapet dan baris di depannya. Baris miring belum masuk hitungan energi.</p></>}
       </Section>}
       {!starter && <><Section title="Area segmen">
         <div className="s2-form-2">

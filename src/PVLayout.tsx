@@ -24,6 +24,7 @@ import { Section } from "./v2/ui";
 import { DraftLayer, isDraftTool } from "./v2/DraftLayer";
 import RoofKitPanel from "./v2/RoofKitPanel";
 import { offModules, offOf, omitModules, restoreModules, type OffModule } from "./v2/roof/omit";
+import { canShade, moduleLoss } from "./v2/roof/shade";
 import RoofMarks from "./v2/roof/RoofMarks";
 import VariantTabs from "./v2/roof/VariantTabs";
 import { undoVariant } from "./v2/roof/variants";
@@ -38,7 +39,7 @@ import { badArea, calibrate, draftCorners, fill, follow, isStarter, isUntouched,
 import { readDraft } from "./v2/draftImage";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
-import { moduleShade, shadeSources } from "./v2/shading";
+import { shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
 import { apart, around, asLine, covers, faces, lineOf, outline, overlap, placed, spin } from "./pv/turned";
@@ -1304,20 +1305,26 @@ export default function PVLayout({
     setNotice(`Baris sejajar sisi atap, menghadap ${segment.azimuth.toLocaleString("id-ID")}°. ${segment.panels.length.toLocaleString("id-ID")} modul, ${more === 0 ? "sama banyak" : `${Math.abs(more).toLocaleString("id-ID")} ${more > 0 ? "lebih banyak" : "lebih sedikit"}`}.`);
   };
   const shade = useMemo(() => {
-    if (!v2 || !activeSegment?.panels.length || !obstacles.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
-    const { missing, obstacles: high } = shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted");
-    return { missing, lost: missing.length ? [] : moduleShade(activeSegment.panels, high, site.coordinates.lat, north) };
-  }, [v2, activeSegment?.panels, obstacles, settings, site?.coordinates?.lat, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+    if (!v2 || !activeSegment?.panels.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
+    const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any;
+    const { missing, obstacles: high } = shadeSources(here, ground);
+    if (!missing.length && !canShade(here, ground, high)) return undefined;
+    return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
+  }, [v2, segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const [shadeLimit, setShadeLimit] = useState(5);
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
     if (!activeSegment || !shade || !site?.coordinates) return;
     const k = { obstacles, walkways }, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generatePanelsForSegment) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generatePanelsForSegment) : null;
     const from = whole ?? activeSegment.panels;
-    const lost = whole ? moduleShade(whole, shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted").obstacles, site.coordinates.lat, north) : shade.lost;
     // The shaded ones stay on the drawing, switched off; under a power limit a sunnier place can take over.
     const dark = new Set(activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > percent).map((p) => p.id));
     let [cut] = omitModules([activeSegment], dark);
-    if (whole) cut = { ...cut, panels: fill(cut, segments, k, generatePanelsForSegment).filter((_, i, all) => moduleShade(all, shadeSources({ obstacles, settings } as any, settings.system === "Ground-mounted").obstacles, site.coordinates!.lat, north)[i] * 100 <= percent).slice(0, roomFor(activeSegment)) };
+    if (whole) {
+      const ground = settings.system === "Ground-mounted", more = fill(cut, segments, k, generatePanelsForSegment), here = { segments: segments.map((s) => (s.id === cut.id ? { ...cut, panels: more } : s)), obstacles, settings, site } as any;
+      const lost = moduleLoss(here, ground, more, shadeSources(here, ground).obstacles, site.coordinates.lat, north);
+      cut = { ...cut, panels: more.filter((_, i) => lost[i] * 100 <= percent).slice(0, roomFor(activeSegment)) };
+    }
     store(renumber(segments.map((s) => (s.id === activeSegment.id ? cut : s))));
     setNotice(`${dark.size.toLocaleString("id-ID")} modul dimatikan karena bayangan.`);
   };
@@ -1570,7 +1577,10 @@ export default function PVLayout({
     if (seg) {
       const dead = offOf(seg).find((o) => covers(o, t.at));
       if (dead) items.push(["Nyalakan modul ini", () => store(restoreModules(segments, new Set([dead.id])))]);
-      if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Matikan modul ini", () => omitPicked(new Set([t.module!]))]);
+      if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) {
+        const i = seg.id === activeSegment?.id && shade ? seg.panels.findIndex((p) => p.id === t.module) : -1, lost = i >= 0 ? shade!.lost[i] : undefined;
+        items.push([`Matikan modul ini${lost === undefined ? "" : `, teduh ${(lost * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })} %`}`, () => omitPicked(new Set([t.module!]))]);
+      }
       if (selectedIds.size > 1) items.push([`Matikan ${selectedIds.size.toLocaleString("id-ID")} modul terpilih`, () => omitPicked()]);
       if (t.module !== undefined && !(selectedIds.size > 1 && selectedIds.has(t.module))) items.push(["Hapus modul ini", () => store(segments.map((s) => (s.id === seg.id ? { ...s, panels: s.panels.filter((p) => p.id !== t.module) } : s)))]);
       if (t.module === undefined && isPointInPolygon(t.at.x, t.at.y, seg.polygon)) items.push(["Tambah modul di sini", () => applyEdit(addModule(segments, seg.id, t.at, { obstacles, walkways }), "Modul ditambahkan. Seret atau tekan panah untuk menggeser.")]);
@@ -2716,7 +2726,7 @@ export default function PVLayout({
                   </g>
                 ))}
 
-                {layers.pvModules && <RoofMarks off={offModules(segments)} scale={scale} originX={originX} originY={originY} />}
+                {layers.pvModules && <RoofMarks off={offModules(segments)} shaded={shade && activeSegment ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
 
                 {moving && <path pointerEvents="none" transform={`translate(${originX + moving.x * scale} ${originY + moving.y * scale}) scale(${scale})`} d={segments.flatMap((s) => s.panels).filter((p) => selectedIds.has(p.id)).map(outline).join("")} fill="#b8f36b33" stroke="#b8f36b" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />}
 
@@ -3129,6 +3139,8 @@ export default function PVLayout({
               north={north}
               shade={shade}
               onShadeTrim={trimShade}
+              limit={shadeLimit}
+              onLimit={setShadeLimit}
               omitted={offOf(activeSegment).length}
               onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}
               onFillAll={() => fillSegments(segments)}
