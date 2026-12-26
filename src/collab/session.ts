@@ -3,7 +3,7 @@
 // takes over and nothing drawn is lost.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAYOUT_SAVED_EVENT, fetchProjectLayout, postWholeLayout } from "../api";
-import { bare, settle, withWas, type Clash } from "./clash";
+import { bare, overwritten, settle, withWas, type Clash, type Written } from "./clash";
 import { dropCopy, keepCopy, readCopy } from "./copies";
 import { applyOps, diff, read, same, type Doc, type Op } from "./ops";
 import { Track } from "./motion";
@@ -46,6 +46,8 @@ export class LayoutSession {
   private late = false;
   /** Objects somebody else changed while our edits waited. Theirs is shown until the person decides. */
   clash: Clash | null = null;
+  /** What we typed lately, by path, to notice when somebody else's value lands on it. */
+  private written = new Map<string, Written>();
   private queue: Promise<unknown> = Promise.resolve();
   private syncQueued = false;
   private opened: Promise<Doc | null> | null = null;
@@ -149,6 +151,7 @@ export class LayoutSession {
     if (next.savedAt) ops.push({ p: ["savedAt"], v: next.savedAt });
     const kept = withWas(this.doc, ops);
     this.doc = applyOps(this.doc, ops);
+    for (const { p } of ops) if (p[0] !== "savedAt") this.written.set(p.join("/"), { p, v: read(this.doc, p), at: Date.now() });
     this.setPending([...this.pending, ...kept]);
     this.publish();
     return { ops, done: this.flush() };
@@ -166,7 +169,9 @@ export class LayoutSession {
   private addClash(c: Clash | null) {
     if (!c) return;
     const names = new Set([...(this.clash?.names ?? []), ...c.names]);
-    this.clash = { names: [...names], mine: [...(this.clash?.mine ?? []), ...c.mine] };
+    // One question may hold both kinds; the wording for the gap in the connection then covers it.
+    const live = c.live && (this.clash ? this.clash.live : true);
+    this.clash = { names: [...names], mine: [...(this.clash?.mine ?? []), ...c.mine], ...(live && { live }) };
     this.tell();
   }
   /** Ends the question about edits that waited too long: put ours back, or leave what the other person made. */
@@ -275,6 +280,7 @@ export class LayoutSession {
       : (body.ops ?? []).map(({ p }): Op => { const v = read(after, p); return v === undefined ? { p, d: true } : { p, v }; })
           .filter((o) => !same(read(before, o.p), o.v));
     if (!ops.length) return;
+    this.addClash(overwritten(before, after, ops, this.written, Date.now()));
     this.doc = after;
     this.publish();
     this.listeners.forEach((f) => f(ops));

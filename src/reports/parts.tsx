@@ -44,14 +44,3 @@ export function SourceNotice({ data }: { data: ReportData }) {
 export function EmptyNote({ children }: { children: ReactNode }) {
   return <div className="sim-note">{children}</div>;
 }
-
-import { useState } from "react";
-
-/** <img> with a fallback: another URL, or (when none) a text node. Re-arms when `src` changes. */
-export function LogoImg({ src, fallbackSrc, fallbackText, className = "eng-logo", alt }: { src: string; fallbackSrc?: string; fallbackText?: string; className?: string; alt: string }) {
-  const [stage, setStage] = useState<{ src: string; level: 0 | 1 | 2 }>({ src, level: 0 });
-  const level = stage.src === src ? stage.level : 0;
-  if (level === 2) return fallbackText ? <span style={{ fontSize: 11, fontWeight: 700 }}>{fallbackText}</span> : null;
-  const cur = level === 0 ? src : (fallbackSrc as string);
-  return <img className={className} src={cur} alt={alt} onError={() => setStage({ src, level: level === 0 && fallbackSrc ? 1 : 2 })} />;
-}

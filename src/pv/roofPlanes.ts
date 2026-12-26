@@ -20,6 +20,8 @@ const JOIN_MM = 2000;
 export type Lie = "slope" | "level" | "unknown";
 /** The one list of roof types, offered by Survey and by every message that asks for it. */
 export const ROOF_TYPES = ["Metal, bentang lebar", "Metal, standing seam", "Dak beton", "Genteng", "Tanah", "Carport"];
+/** The stored value stays "Carport"; only what people read changes. */
+export const roofTypeLabel = (t: string) => (t === "Carport" ? "Kanopi parkir (carport)" : t);
 const PITCHED = ROOF_TYPES.filter((t) => t !== "Dak beton" && t !== "Tanah");
 /**
  * The one answer to how steep the roof under a segment is, degrees. 0: level. null: nothing says, so it must be asked

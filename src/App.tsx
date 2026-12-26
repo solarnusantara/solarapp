@@ -459,7 +459,7 @@ export default function App() {
                 <select value={projectType} onChange={e => setProjectType(e.target.value as Project["type"])}>
                   <option value="Rooftop">Rooftop / Atap</option>
                   <option value="Ground-mounted">Ground-mounted / Lahan</option>
-                  <option value="Carport">Carport</option>
+                  <option value="Carport">Kanopi parkir (carport)</option>
                 </select>
               </label>
               <label className="form-label">

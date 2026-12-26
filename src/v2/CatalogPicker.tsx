@@ -44,7 +44,7 @@ export default function CatalogPicker({ kind, value, label, onPick, children }: 
   return (
     <div ref={root} className="s2-picker" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
       <label className="s2-search"><Search size={14} aria-hidden="true" />
-        <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && on >= 0 ? `${list}-${on}` : undefined}
+        <input role="combobox" title={value || undefined} aria-label={label} aria-expanded={open} aria-controls={list} aria-autocomplete="list" aria-activedescendant={open && on >= 0 ? `${list}-${on}` : undefined}
           value={open ? q : value} placeholder={open && value ? value : "Ketik merek, model, atau daya"} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
           onChange={(e) => { setOpen(true); setQ(e.target.value); setAt(0); }}
           onKeyDown={(e) => {

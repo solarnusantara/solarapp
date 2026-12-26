@@ -2,7 +2,7 @@
 // follows the familiar PV simulation report layout; the producer is the simulation engine. Every number
 // comes from the engine result / hourly table / sun-position / report-meta; missing -> "—".
 import { createContext, useContext, type ReactNode } from "react";
-import { reportAssetUrl } from "../engine/client";
+import { kopOf } from "../v2/cad/kop";
 import { monthlyBalance, monthlyBalanceFromEngineering, dailyInOut, powerHistogram, horizonAverage, horizonDiffuseFactor, pvsystAzimuth, sunPathSegments, splitAtAzimuthWrap, behindPlaneSegments, sunBandQuads, col, type MonthlyBalance } from "./aggregate";
 import { IsoShadingChart, NormalCurve, Scatter, StackedBars, StepHistogram, SunPathChart, Waterfall, BarChart, type SunCurve, type SunHourLine, type WaterfallItem } from "./charts";
 import { DASH, MONTHS_SHORT, MONTHS_LONG, commaDecimals, dateLong, dec, filled, firstOf, dateTime, isNum, monthlyUniform, n, noUrl, pct, text, withUnit } from "./format";
@@ -16,7 +16,7 @@ import { UNCERTAINTY_ROWS } from "../engine/conditionModel";
 import { sigmaEnergy, Z } from "./probability";
 import { conditionSet, engineering, horizonPoints, inverterRatings, iamTable, lossGroups, lossTree, orientations, out, prod, sourceLabel, stringingReports, uncertaintyRows, weatherVariability } from "./model";
 import { modelLabel, mountingPhrase, thermalRows, usersNeedsLabel, wiringLossLabel } from "./labels";
-import { LogoImg, Sheet, SourceNotice, useMaker, type ReportProps } from "./parts";
+import { Sheet, SourceNotice, useMaker, type ReportProps } from "./parts";
 import { SUN_DATES } from "./useReportData";
 
 const Row = ({ k, v }: { k: string; v: ReactNode }) => (<div className="sim-row"><span>{k}</span><span>{v}</span></div>);
@@ -498,10 +498,9 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
   const ap = m?.approvals;
   const Sign = ({ slot }: { slot?: NonNullable<typeof ap>["prepared"] }) =>
     slot?.signed && slot.signature_url ? <img className="eng-sign" src={slot.signature_url} alt="tanda tangan" /> : null;
-  const ownerLogo = projectId ? reportAssetUrl(projectId, "owner_logo") : "";
-  const epcLogo = projectId ? reportAssetUrl(projectId, "epc_logo") : "";
-  const epc = epcLogo ? <LogoImg src={epcLogo} fallbackSrc={maker.logo} fallbackText={maker.name} alt="logo EPC" />
-    : maker.logo ? <img className="eng-logo" src={maker.logo} alt={maker.name} /> : <b>{maker.name}</b>;
+  // The company logo saved with the drawing title block. There is no screen for any other logo, so none is asked for.
+  const logo = kopOf(lay).logo?.data ?? maker.logo;
+  const epc = logo ? <img className="eng-logo" src={logo} alt="logo perusahaan" /> : <b>{maker.name}</b>;
   const ground = /ground|tracker/.test(String(rackKey));
 
   return (
@@ -515,7 +514,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
             <tbody>
               <tr><td style={{ width: "26%" }}>PEMILIK</td><td rowSpan={2} style={{ fontSize: 15, lineHeight: 1.9 }}>{m?.client || m?.owner_name || name}<br />{ground ? "PLTS DI ATAS TANAH" : "PLTS ATAP"} ON-GRID <b>({variant})</b></td><td style={{ width: "26%" }}>EPC</td></tr>
               <tr>
-                <td style={{ height: "30mm" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={m?.owner_name} /> : null}</td>
+                <td style={{ height: "30mm" }}><b>{m?.owner_name}</b></td>
                 <td>{epc}</td>
               </tr>
             </tbody>
@@ -546,7 +545,7 @@ export default function EngineeringCalc({ data, projectId, project }: ReportProp
           <table className="eng-box is-thin">
             <tbody>
               <tr>
-                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{ownerLogo ? <LogoImg src={ownerLogo} alt="logo owner" fallbackText={m?.owner_name} /> : null}</td>
+                <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}><b>{m?.owner_name}</b></td>
                 <td style={{ width: "20%" }}>Nama proyek</td><td>{name}</td>
                 <td rowSpan={5} style={{ width: "26%", textAlign: "center" }}>{epc}</td>
               </tr>

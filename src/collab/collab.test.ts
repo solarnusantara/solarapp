@@ -127,6 +127,25 @@ describe("shared session", () => {
     a.close();
   });
 
+  it("says so when somebody else replaces what was just typed, and can put it back", async () => {
+    const server = fakeServer({ ...base(), settings: { survey: { notes: "", surveyor: "" } } });
+    const a = new LayoutSession("p"), b = new LayoutSession("p");
+    await a.open(); await b.open();
+    await edit(a, (d) => { d.settings.survey.notes = "dari A"; });
+    await tick();
+    await edit(b, (d) => { d.settings.survey.surveyor = "B"; });
+    await tick();
+    expect(a.clash).toBeNull(); // a different field is nobody's loss
+    await edit(b, (d) => { d.settings.survey.notes = "dari B"; });
+    await tick();
+    expect(a.clash).toMatchObject({ live: true, names: ["survey, Catatan"] });
+    expect(b.clash).toBeNull();
+    a.resolveClash(true);
+    await tick();
+    expect(server.doc.settings.survey).toEqual({ notes: "dari A", surveyor: "B" });
+    a.close(); b.close();
+  });
+
   it("does not send back what it received, even when saving with an older view", async () => {
     const server = fakeServer(base());
     const a = new LayoutSession("p"), b = new LayoutSession("p");

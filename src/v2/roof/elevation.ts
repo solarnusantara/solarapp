@@ -5,7 +5,7 @@ import { leanOf, roofSlope } from "../../pv/roofPlanes";
 import { corners } from "../../pv/turned";
 import { sheet, source, strip, type Draft } from "../cad/details";
 import { Detail, mmText } from "../cad/detailKit";
-import { Pen } from "../cad/pen";
+import { Pen, textW } from "../cad/pen";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
 import type { Gap } from "../siteData";
@@ -87,7 +87,9 @@ export function elevationSheet(d: StudioDesign, layout: SavedLayout | null): Dra
     if (hasParapet) { const s = solids.find((x) => x.parapets.some(Boolean))!, i = s.parapets.findIndex(Boolean); det.item(u(s.poly[i]) - lo + 200, s.height(s.poly[i]) + s.parapets[i] / 2); }
     if (ladders.length) det.item(u(ladders[0]) - lo, H * 0.7);
     det.dimX(0, W, 0, num(Math.round(W)));
-    det.dimY(0, H, 0, `tinggi lisplang ${mmText(Math.round(H))}`);
+    // The longest wording that fits along its own dimension line, so a low wall does not get a label running past it.
+    const eaveWords = ["tinggi lisplang ", "lisplang ", ""].map((w) => w + mmText(Math.round(H))), span = Math.abs(det.Y(H) - det.Y(0));
+    det.dimY(0, H, 0, eaveWords.find((t) => textW(t, 1.8) <= span) ?? eaveWords[2]);
     if (peak - H > 100) det.dimY(0, peak, 0, `puncak ${mmText(Math.round(peak))}`, 1);
     det.end();
   });

@@ -46,7 +46,7 @@ export const LOSS_SLICES: ReadonlyArray<{ key: string; name: string; color: stri
 ];
 
 // ---------------- racking, demand, cell temperature ----------------
-const RACKING_ID: Record<string, string> = { fixed_tilt: "Rak miring (fixed tilt)", flush_mount: "Menempel atap (flush mount)", east_west: "Timur-barat (east-west)", carport: "Carport", ground_mount: "Di atas tanah (ground mount)", tracker: "Tracker" };
+const RACKING_ID: Record<string, string> = { fixed_tilt: "Rak miring (fixed tilt)", flush_mount: "Menempel atap (flush mount)", east_west: "Timur-barat (east-west)", carport: "Kanopi parkir (carport)", ground_mount: "Di atas tanah (ground mount)", tracker: "Tracker" };
 const RACKING_KEYS: Record<string, string> = { fixedtilt: "fixed_tilt", flushmount: "flush_mount", eastwest: "east_west", carport: "carport", groundmount: "ground_mount", tracker: "tracker" };
 
 /** helio spells the racking differently per endpoint (`flush_mount` in the input, `flushmount` in production.design): one key. */
@@ -64,7 +64,7 @@ export function rackingLabel(v: unknown): string | null {
 export function mountingPhrase(v: unknown): string | null {
   const k = normalizeRacking(v);
   if (!k) return null;
-  return ({ fixed_tilt: "Meja modul di atas bangunan", flush_mount: "Modul menempel di atap", east_west: "Meja timur-barat di atas bangunan", carport: "Struktur carport", ground_mount: "Meja modul di atas tanah", tracker: "Tracker di atas tanah" } as Record<string, string>)[k] ?? rackingLabel(v);
+  return ({ fixed_tilt: "Meja modul di atas bangunan", flush_mount: "Modul menempel di atap", east_west: "Meja timur-barat di atas bangunan", carport: "Struktur kanopi parkir (carport)", ground_mount: "Meja modul di atas tanah", tracker: "Tracker di atas tanah" } as Record<string, string>)[k] ?? rackingLabel(v);
 }
 
 /** Demand: unlimited grid load when the site may export physically or no consumption limit exists, else the load profile in words. */
