@@ -23,6 +23,8 @@ export class Index {
   private tables: Array<{ ref: Ref; o: Extract<Obj, { t: "table" }> }> = [];
 
   under?: Under;
+  /** World millimetres of one millimetre of paper, at the scale of the plan sheet. */
+  anno = 100;
 
   constructor(readonly world: World) {
     for (const ref of allRefs(world)) {
@@ -102,11 +104,11 @@ export class Index {
   pick(p: Pt, px: number, o: { locked?: boolean; only?: (r: Ref) => boolean } = {}): Ref | null {
     const ok = (r: Ref) => (o.locked || !stateOf(this.world, r).locked) && (!o.only || o.only(r));
     for (let i = this.texts.length - 1; i >= 0; i--) {
-      const t = this.texts[i], h = t.h * 4.8 * px, lines = t.text.split("\n");
+      const t = this.texts[i], h = Math.max(t.h * this.anno, 4 * px), lines = t.text.split("\n");
       if (ok(t.ref) && p.x >= t.at.x - 4 * px && p.x <= t.at.x + Math.max(...lines.map((l) => l.length), 1) * h * 0.6 && p.y >= t.at.y - h && p.y <= t.at.y + (lines.length - 1) * h * 1.3 + 4 * px) return t.ref;
     }
     for (let i = this.tables.length - 1; i >= 0; i--) {
-      const t = this.tables[i], [a, , b] = gridCorners(tableGrid(t.o, this.world, 4.8 * px));
+      const t = this.tables[i], [a, , b] = gridCorners(tableGrid(t.o, this.world, this.anno));
       if (ok(t.ref) && p.x >= a.x && p.x <= b.x && p.y >= a.y && p.y <= b.y) return t.ref;
     }
     // Drawn objects lie on top of the roof, so among equals they win.
@@ -133,8 +135,8 @@ export class Index {
     return allRefs(this.world).filter((r) => {
       if (stateOf(this.world, r).locked) return false;
       const o = r.k === "o" ? this.world.drawObjects[r.id] : null;
-      if (o?.t === "text") { const h = textHeight(o, this.world) * 4.8 * px, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
-      if (o?.t === "table") { const all = gridCorners(tableGrid(o, this.world, 4.8 * px)); return crossing ? all.some(has) : all.every(has); }
+      if (o?.t === "text") { const h = textHeight(o, this.world) * this.anno, end = { x: o.at.x + o.text.length * h * 0.6, y: o.at.y - h }; return crossing ? has(o.at) || has(end) : has(o.at) && has(end); }
+      if (o?.t === "table") { const all = gridCorners(tableGrid(o, this.world, this.anno)); return crossing ? all.some(has) : all.every(has); }
       const curves = curvesOf(this.world, r);
       return curves.length > 0 && (crossing ? curves.some(touches) : curves.every(whole));
     });

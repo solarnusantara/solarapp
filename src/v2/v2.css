@@ -547,14 +547,9 @@ img.s2-avatar{display:block;object-fit:cover}
 .s2-draw-grid .s2-btn{gap:6px;height:auto;min-height:36px;padding:4px 8px;white-space:normal;text-align:left;line-height:1.25}
 .s2-draw-grid .s2-btn[aria-pressed=true]{border-color:var(--green);background:var(--accent-soft);color:var(--green)}
 .s2-draw-grid kbd,.s2-prompt kbd{color:var(--muted);font:11px inherit}
-.s2-draw-layers{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
-.s2-draw-layers li{display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,1fr) auto auto;align-items:center;gap:4px}
-.s2-draw-layers .s2-input{grid-column:2/4;width:100%;min-width:0}
-.s2-draw-layers .s2-select{width:100%;min-width:0}
-.s2-draw-layers .s2-select:first-of-type{grid-column:2}
-.s2-draw-layers .s2-select+.s2-select{grid-column:3/-1}
-.s2-draw-dot{justify-self:center}
-.s2-draw-dot{width:10px;height:10px;border:1px solid var(--border-strong);border-radius:50%}
+.s2-draw-layers{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}.s2-draw-layers li{display:grid;gap:4px}
+.s2-draw-layer{display:flex;align-items:center;gap:2px;min-width:0}.s2-draw-layer input[type=radio]{flex:none;margin:0;accent-color:var(--text-2)}.sv2 .s2-draw-layer .s2-input{flex:1 1 0;width:0;min-width:0}.s2-draw-layer .s2-icon{flex:none}
+.s2-draw-layers .s2-select{width:100%;min-width:0}.s2-draw-dot{flex:none;width:10px;height:10px;border:1px solid var(--border-strong);border-radius:50%}
 .s2-draw-checks{display:grid;grid-template-columns:1fr 1fr;gap:4px;color:var(--text-2);font-size:12px}
 .s2-draw-checks label{display:flex;align-items:center;gap:6px}
 textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
@@ -705,3 +700,11 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .sv2 .s2-boq td.r{white-space:nowrap}
 .s2-rule-chip{position:absolute;right:12px;top:12px;z-index:6;display:flex;align-items:center;gap:8px;max-width:min(420px,60%);min-height:36px;padding:6px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px;text-align:left;cursor:pointer}
 .s2-rule-chip svg{flex:none;color:var(--warn)}.s2-rule-chip b{flex:none;font-weight:600;text-decoration:underline;text-underline-offset:3px}.s2-rule-chip:hover{background:var(--panel-hover)}
+.s2-draw-fold>div{display:flex;flex-direction:column;gap:10px;padding:8px 0 4px}
+.s2-draw-sel{position:sticky;bottom:-16px;z-index:2;max-height:max(180px,min(38vh,calc(100vh - 580px)));overflow-y:auto;overflow-x:hidden;margin:0 -16px -16px;padding:12px 16px 16px;background:var(--panel);border-top:1px solid var(--border-strong)}
+.s2-draw-editing{display:grid;gap:6px;padding:8px;border:1px solid var(--green);border-radius:8px;font-size:13px}.s2-draw-editing p{margin:0}
+.s2-draw-file{justify-content:center;cursor:pointer}.s2-draw-file input{position:absolute;opacity:0;width:1px;height:1px}.s2-draw-file:focus-within{outline:2px solid var(--green)}
+.sv2 .s2-prompt{left:12px;right:12px;width:fit-content;margin-inline:auto;transform:none;white-space:normal;text-align:center}
+/* Three tools to a row, so both the drawing and the changing ones stay in view above what is picked. */
+.sv2 .s2-draw-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}.sv2 .s2-draw-grid .s2-btn{position:relative;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:9px 1px 3px;text-align:center;font-size:11px;line-height:1.1}.sv2 .s2-draw-grid span{flex:none}.sv2 .s2-draw-grid kbd{position:absolute;top:1px;right:3px;font-size:9px}
+.sv2 .s2-draw-symbol{grid-column:span 2;display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;color:var(--muted);font-size:10px;line-height:1.1}.sv2 .s2-draw-symbol .s2-select{width:100%;min-width:0;height:30px;font-size:12px}

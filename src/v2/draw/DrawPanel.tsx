@@ -1,8 +1,10 @@
 // The side panel of the drawing tools: what is selected, the commands, the layers, the styles and the snaps.
-import { useState } from "react";
-import { Eye, EyeOff, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Eye, EyeOff, Lock, LockOpen, Plus, Trash2 } from "lucide-react";
 import { NumberField } from "../LayoutFrame";
 import { Section } from "../ui";
+import { download } from "../download";
+import { editing, packBlocks, readBlocks } from "./blocks";
 import { CadIcon } from "./icons";
 import { SYMBOLS } from "./symbols";
 import { COLORS, cssOf, layersOf, LINE_TYPES, newId, TICKS, type Layer, type LineType, type Pattern, type Style, type Tick, type Unit } from "./model";
@@ -22,39 +24,69 @@ const PATTERNS: Array<[Pattern, string]> = [["miring", "Garis miring"], ["silang
 
 export function DrawPanel({ draw }: { draw: Draw }) {
   const { world, sel, state } = draw, layers = layersOf(world);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(false), [openLayer, setOpenLayer] = useState(""), [filed, setFiled] = useState("");
+  const inEdit = editing(world);
   const setLayer = (l: Layer, patch: Partial<Layer>) => draw.apply({ layers: { [l.id]: { ...l, ...patch } } });
   const used = new Set(Object.values(world.drawObjects).map((o) => o.layer));
-  const buttons = (list: Array<[Cmd, string]>) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><CadIcon cmd={c} /><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}</div>;
+  const buttons = (list: Array<[Cmd, string]>, beside?: ReactNode) => <div className="s2-draw-grid">{list.map(([c, key]) => <button type="button" key={c} className="s2-btn" aria-pressed={state?.cmd === c} title={`${NAMES[c]}, ketik ${key}`} onClick={() => draw.run(c)}><CadIcon cmd={c} /><span>{NAMES[c]}</span><kbd>{key}</kbd></button>)}{beside}</div>;
   const more = (list: Array<[Cmd, string]>, label: string) => <details className="s2-draw-more" open={list.some(([c]) => c === state?.cmd) || undefined}><summary>{label}</summary>{buttons(list)}</details>;
   return (
     <>
-      {sel.length > 0 && <Selection draw={draw} />}
-      <Section title="Gambar">{buttons(DRAW)}{more(DRAW_MORE, "Lainnya: tabel, daftar simbol, penutup")}</Section>
+      {inEdit && <div className="s2-draw-editing" role="status">
+        <p>Mengubah isi simbol <b>{world.drawBlocks[inEdit.block]?.name}</b>. Semua salinannya ikut.</p>
+        <div className="s2-draw-pair"><button type="button" className="s2-btn is-primary" onClick={() => draw.symbolEdit(true)}>Simpan isi</button><button type="button" className="s2-btn" onClick={() => draw.symbolEdit(false)}>Batal ubah</button></div>
+      </div>}
+      <Section title="Gambar">{buttons(DRAW, <label className="s2-draw-symbol">Simbol untuk disisipkan<select className="s2-select" value={draw.symbol} onChange={(e) => draw.setSymbol(e.target.value)}>
+          {SYMBOLS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {Object.values(world.drawBlocks).map((b) => <option key={b.id} value={b.id}>Blok: {b.name}</option>)}
+        </select></label>)}
+        {more(DRAW_MORE, "Lainnya: tabel, daftar simbol, penutup")}
+      </Section>
       <Section title="Ubah">{buttons(EDIT)}{more(MORE, "Lainnya: luruskan, deret, fillet, putus, dan lain-lain")}<p className="s2-note">Ketik huruf perintah di gambar, atau Ctrl+K. Enter, Spasi, atau klik kanan menyelesaikan. Esc membatalkan.</p></Section>
-      <Section title="Pilih banyak">
+      <Fold title="Pilih banyak" open={PICK.some(([c]) => c === state?.cmd)}>
         {buttons(PICK)}
         <details className="s2-draw-more" onToggle={(e) => setPicking(e.currentTarget.open)}><summary>Pilih menurut jenis atau lapisan</summary>
           {picking && <div className="s2-draw-chips">{groups(world).map((g) => <button type="button" key={g.key} className="s2-btn" onClick={() => draw.setSel(g.refs)}>{g.label} ({g.refs.length.toLocaleString("id-ID")})</button>)}
             {groups(world).length === 0 && <p className="s2-note">Belum ada objek.</p>}</div>}
         </details>
-      </Section>
-      <Section title="Lapisan">
+      </Fold>
+      <Fold title="Simbol sendiri">
+        <p className="s2-note">{Object.keys(world.drawBlocks).length ? "Simbol ini tersimpan di proyek. Untuk memakainya di proyek lain, unduh berkasnya lalu masukkan di sana." : "Buat dari gambar lewat Ubah, Lainnya, Jadikan blok. Atau masukkan berkas simbol dari proyek lain."}</p>
+        <div className="s2-draw-pair">
+          <button type="button" className="s2-btn" disabled={!Object.keys(world.drawBlocks).length} onClick={() => download("Simbol sonus.json", packBlocks(world.drawBlocks), "application/json")}>Unduh berkas</button>
+          <label className="s2-btn s2-draw-file">Masukkan berkas<input type="file" accept=".json,application/json" onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            const got = readBlocks(await file.text(), world.drawBlocks);
+            if ("why" in got) return setFiled(got.why);
+            draw.apply({ blocks: got.blocks });
+            setFiled(`${got.added} simbol ditambahkan, ${got.replaced} diganti.`);
+          }} /></label>
+        </div>
+        {filed && <p className="s2-note" role="status">{filed}</p>}
+      </Fold>
+      <Fold title="Lapisan">
         <ul className="s2-draw-layers">{layers.map((l) => <li key={l.id}>
-          <input type="radio" name="s2-layer" checked={draw.layer === l.id} onChange={() => draw.setCurrent(l.id)} aria-label={`Gambar di lapisan ${l.name}`} />
-          <input key={l.name} className="s2-input" defaultValue={l.name} aria-label="Nama lapisan" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.name) setLayer(l, { name: v }); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-          <button type="button" className="s2-icon" onClick={() => setLayer(l, { visible: !l.visible })} aria-label={l.visible ? `Sembunyikan ${l.name}` : `Tampilkan ${l.name}`}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
-          <button type="button" className="s2-icon" onClick={() => setLayer(l, { locked: !l.locked })} aria-label={l.locked ? `Buka kunci ${l.name}` : `Kunci ${l.name}`}>{l.locked ? <Lock size={15} /> : <LockOpen size={15} />}</button>
-          <span className="s2-draw-dot" style={{ background: cssOf(l.color) }} />
-          <select className="s2-select" value={l.color} aria-label={`Warna ${l.name}`} onChange={(e) => setLayer(l, { color: Number(e.target.value) })}>{COLORS.map(([aci, name]) => <option key={aci} value={aci}>{name}</option>)}</select>
-          <select className="s2-select" value={l.line} aria-label={`Jenis garis ${l.name}`} onChange={(e) => setLayer(l, { line: e.target.value as LineType })}>{LINE_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-          <select className="s2-select" value={l.weight ?? ""} aria-label={`Tebal garis ${l.name}`} onChange={(e) => setLayer(l, { weight: Number(e.target.value) || undefined })}><WeightOptions first="Tebal biasa" /></select>
-          {l.id !== "0" && !used.has(l.id) && <button type="button" className="s2-icon" onClick={() => draw.apply({ layers: { [l.id]: null } })} aria-label={`Hapus lapisan ${l.name}`}><Trash2 size={15} /></button>}
+          <div className="s2-draw-layer">
+            <input type="radio" name="s2-layer" checked={draw.layer === l.id} onChange={() => draw.setCurrent(l.id)} aria-label={`Gambar di lapisan ${l.name}`} />
+            <span className="s2-draw-dot" style={{ background: cssOf(l.color) }} />
+            <input key={l.name} className="s2-input" defaultValue={l.name} aria-label="Nama lapisan" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== l.name) setLayer(l, { name: v }); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+            <button type="button" className="s2-icon" onClick={() => setLayer(l, { visible: !l.visible })} aria-label={l.visible ? `Sembunyikan ${l.name}` : `Tampilkan ${l.name}`}>{l.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+            <button type="button" className="s2-icon" onClick={() => setLayer(l, { locked: !l.locked })} aria-label={l.locked ? `Buka kunci ${l.name}` : `Kunci ${l.name}`}>{l.locked ? <Lock size={15} /> : <LockOpen size={15} />}</button>
+            <button type="button" className="s2-icon" aria-expanded={openLayer === l.id} aria-label={`Warna dan garis ${l.name}`} onClick={() => setOpenLayer(openLayer === l.id ? "" : l.id)}><ChevronDown size={15} /></button>
+          </div>
+          {openLayer === l.id && <div className="s2-draw-pair">
+            <select className="s2-select" value={l.color} aria-label={`Warna ${l.name}`} onChange={(e) => setLayer(l, { color: Number(e.target.value) })}>{COLORS.map(([aci, name]) => <option key={aci} value={aci}>{name}</option>)}</select>
+            <select className="s2-select" value={l.line} aria-label={`Jenis garis ${l.name}`} onChange={(e) => setLayer(l, { line: e.target.value as LineType })}>{LINE_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+            <select className="s2-select" value={l.weight ?? ""} aria-label={`Tebal garis ${l.name}`} onChange={(e) => setLayer(l, { weight: Number(e.target.value) || undefined })}><WeightOptions first="Tebal biasa" /></select>
+            {l.id !== "0" && !used.has(l.id) && <button type="button" className="s2-btn" onClick={() => draw.apply({ layers: { [l.id]: null } })} aria-label={`Hapus lapisan ${l.name}`}><Trash2 size={14} aria-hidden="true" />Hapus</button>}
+          </div>}
         </li>)}</ul>
         <button type="button" className="s2-link" onClick={() => { const id = newId("lay"); draw.apply({ layers: { [id]: { id, name: `Lapisan ${layers.length + 1}`, color: 7, line: "solid", visible: true, locked: false } } }); draw.setCurrent(id); }}><Plus size={13} aria-hidden="true" /> Lapisan baru</button>
-        <p className="s2-note">Titik bulat menandai lapisan tempat gambar baru. Di kertas semua garis hitam, jenis garisnya tetap.</p>
-      </Section>
-      <Section title="Menempel ke titik">
+        <p className="s2-note">Bulatan yang terpilih adalah lapisan tempat gambar baru. Di kertas garis hitam, kecuali Pilihan cetak dibuat berwarna.</p>
+      </Fold>
+      <Fold title="Menempel ke titik">
         <label className="s2-field is-check"><input type="checkbox" checked={draw.snapOn} onChange={() => draw.setSnapOn(!draw.snapOn)} />Menempel otomatis (F3)</label>
         <div className="s2-draw-checks">{SNAPS.map(([k, t]) => <label key={k}><input type="checkbox" disabled={!draw.snapOn} checked={draw.snaps.has(k)} onChange={() => { const next = new Set(draw.snaps); if (!next.delete(k)) next.add(k); draw.setSnaps(next); }} />{t}</label>)}</div>
         <label className="s2-field is-check"><input type="checkbox" checked={draw.tracking} onChange={() => draw.setTracking(!draw.tracking)} />Garis pandu dari titik yang dilewati</label>
@@ -63,22 +95,23 @@ export function DrawPanel({ draw }: { draw: Draw }) {
         <label className="s2-field is-check"><input type="checkbox" checked={draw.grid.snap} onChange={() => draw.setGrid({ ...draw.grid, snap: !draw.grid.snap })} />Menempel ke kisi (F9)</label>
         <NumberField label="Jarak kisi" unit="mm" min={10} max={100000} value={draw.grid.step} onCommit={(step) => draw.setGrid({ ...draw.grid, step })} />
         <p className="s2-note">Sekali saja: ketik ujung, tengah, pusat, int, per, atau nea saat diminta titik, atau Shift dan klik kanan.</p>
-      </Section>
-      <Section title="Pengaturan gambar baru">
+      </Fold>
+      <Fold title="Pengaturan gambar baru">
         <NumberField label="Tinggi huruf di kertas" unit="mm" digits={1} min={1} max={20} value={draw.textH} onCommit={draw.setTextH} />
         <label className="s2-field">Pola arsir<select className="s2-select" value={draw.pattern} onChange={(e) => draw.setPattern(e.target.value as Pattern)}>{PATTERNS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
         <NumberField label="Jarak garis arsir" unit="m" digits={2} min={0.02} max={20} value={draw.spacing / 1000} onCommit={(v) => draw.setSpacing(Math.round(v * 1000))} />
-        <label className="s2-field">Simbol untuk disisipkan<select className="s2-select" value={draw.symbol} onChange={(e) => draw.setSymbol(e.target.value)}>
-          {SYMBOLS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          {Object.values(world.drawBlocks).map((b) => <option key={b.id} value={b.id}>Blok: {b.name}</option>)}
-        </select></label>
-      </Section>
-      <Section title="Gaya teks dan ukuran">
+      </Fold>
+      <Fold title="Gaya teks dan ukuran">
         <Styles draw={draw} />
-      </Section>
+      </Fold>
+      {/* Last and stuck to the bottom: what is picked shows at once and never pushes the tools away. */}
+      {sel.length > 0 && <div className="s2-draw-sel"><Selection draw={draw} /></div>}
     </>
   );
 }
+
+/** A part of the panel that is used now and then: closed until asked for. */
+const Fold = ({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) => <details className="s2-group s2-draw-fold" open={open || undefined}><summary>{title}</summary><div>{children}</div></details>;
 
 /** Named heights and number formats. Changing one changes every note or dimension that uses it. */
 function Styles({ draw }: { draw: Draw }) {

@@ -53,7 +53,7 @@ export function toDxf(ents: Ent[], view: View, lineScale = view.scale, sheet: Pa
   for (const e of ents) if (e.as && !layerType.has(own(e))) layerType.set(own(e), e.l);
   const head = (kind: string, e: Ent, s: Space): Code[] => {
     const base = e.as && layerType.get(own(e)), other = base && TYPES[base] !== TYPES[e.l];
-    return [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(other ? [6, TYPES[e.l] ?? "Continuous"] : []), ...(e.k !== "image" && e.w && !e.wide ? [370, width(e.w)] : []), ...(TYPES[e.l] && s.paper && lineScale !== 1 ? [48, r(1 / lineScale)] : TYPES[e.l] && e.v !== undefined && !s.paper && s.k !== lineScale ? [48, r(s.k / lineScale)] : [])];
+    return [0, kind, 5, id(), 330, s.block, 100, "AcDbEntity", ...(s.paper ? [67, 1] : []), 8, say(own(e)), ...(e.aci ? [62, e.aci] : []), ...(other ? [6, TYPES[e.l] ?? "Continuous"] : []), ...(e.k !== "image" && e.w && !e.wide ? [370, width(e.w)] : []), ...(TYPES[e.l] && s.paper && lineScale !== 1 ? [48, r(1 / lineScale)] : TYPES[e.l] && e.v !== undefined && !s.paper && s.k !== lineScale ? [48, r(s.k / lineScale)] : [])];
   };
   const poly = (e: Ent, pts: Pt[], close: boolean, s: Space, bulge?: number[]): Code[] => [...head("LWPOLYLINE", e, s), 100, "AcDbPolyline", 90, pts.length, 70, close ? 1 : 0, ...(e.wide ? [43, r(e.w! * s.k)] : []), ...pts.flatMap((p, i) => { const [x, y] = s.at(p); return [10, x, 20, y, ...(bulge?.[i] ? [42, Number(bulge[i].toFixed(8))] : [])]; })];
   /** A mask over its box, its outline counted from the middle of it, as CAD keeps a picture. */

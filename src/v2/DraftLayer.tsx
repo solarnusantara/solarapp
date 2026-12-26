@@ -173,7 +173,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
       {host && createPortal(
         <div className="s2-draft" onPointerDown={(e) => e.stopPropagation()} onPointerMove={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
           {now && last && !done && tool !== "place" && (
-            <div className="s2-dyn" style={{ left: now.x + 18, top: now.y + 18 }}>
+            <div className="s2-dyn" style={{ left: now.x + 18, top: host && now.y > host.clientHeight - 150 ? now.y - 44 : now.y + 18, zIndex: 3 }}>
               {typed ? <b className="is-typed">{typed.replace(".", ",")}<i /></b> : boxy ? <b>{num(Math.abs(at!.x - last.x) / 1000, 2)} × {num(Math.abs(at!.y - last.y) / 1000, 2)}</b> : <b>{num(len(last, at!) / 1000, 2)}</b>}
               <span>m</span>
               {!boxy && !typed && <span>{num((((Math.atan2(last.y - at!.y, at!.x - last.x) * 180) / Math.PI) + 360) % 360, 0)}°</span>}
@@ -187,7 +187,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
               {bad && <p className="is-error">{bad}</p>}
               <div><button type="submit" className="s2-btn is-primary">Pakai skala ini</button><button type="button" className="s2-btn" onClick={() => { setPts([]); setBad(null); }}>Ulang</button></div>
             </form>
-          ) : prompt && <p className={`s2-prompt ${bad ? "is-error" : ""}`} role="status">{prompt}</p>}
+          ) : prompt && <p className={`s2-prompt ${bad ? "is-error" : ""}`} style={host && host.clientWidth < 600 ? { bottom: 108 } : undefined} role="status">{prompt}</p>}
         </div>, host)}
     </g>
   );

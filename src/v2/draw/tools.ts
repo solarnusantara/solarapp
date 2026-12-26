@@ -532,7 +532,7 @@ export function step(s: State, ev: Ev, c: Ctx): Out {
         const a = objectOf(c.world, s.from), b = objectOf(c.world, ev.ref);
         if (!a || !b) return { state: s };
         const same = a.t === b.t ? (a.t === "hatch" ? { pattern: a.pattern, spacing: a.spacing } : a.t === "text" || a.t === "leader" ? { h: a.h, style: a.style } : a.t === "dim" ? { style: a.style, h: a.h, dp: a.dp, unit: a.unit, tick: a.tick } : {}) : {};
-        return { state: s, change: put({ ...b, ...same, layer: a.layer, line: a.line, weight: a.weight } as Obj) };
+        return { state: s, change: put({ ...b, ...same, layer: a.layer, line: a.line, weight: a.weight, color: a.color } as Obj) };
       }
       default: return { state: s };
     }

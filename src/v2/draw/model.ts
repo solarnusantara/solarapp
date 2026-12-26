@@ -15,7 +15,8 @@ export type Pattern = "miring" | "silang" | "penuh";
 export type Tick = "miring" | "panah" | "titik";
 export type Unit = "mm" | "m";
 /** Line type and width of one object; without them it takes those of its layer. `z` above 0 lies on top, below 0 underneath. */
-interface Base { id: string; layer: string; line?: LineType; weight?: number; z?: number }
+/** `color` is an AutoCAD colour number of its own; without it the layer's. `part` marks a piece of the symbol being edited. */
+interface Base { id: string; layer: string; line?: LineType; weight?: number; color?: number; z?: number; part?: Extract<Obj, { t: "insert" }> }
 export type Obj = Base & (
   /** `bulge` per side, as DXF keeps it: tan of a quarter of the arc, positive counter-clockwise. `width` in mm of roof. */
   | { t: "line"; pts: Pt[]; closed?: boolean; bulge?: number[]; width?: number }
@@ -47,7 +48,7 @@ export interface Drawing { drawObjects: Record<string, Obj>; drawLayers: Record<
 export const DRAW_KEYS = ["drawObjects", "drawLayers", "drawBlocks", "drawStyles"] as const;
 
 /** AutoCAD colour numbers, shown with colours that read on a dark and a light canvas. */
-export const COLORS: Array<[aci: number, name: string, css: string]> = [[7, "Hitam", "var(--text)"], [1, "Merah", "#e5534b"], [2, "Kuning", "#c9a100"], [3, "Hijau", "#3fa34d"], [4, "Sian", "#1f9fb0"], [5, "Biru", "#4a7fe0"], [6, "Magenta", "#c05ac0"], [8, "Abu-abu", "#8b948f"], [30, "Jingga", "#e07b2c"]];
+export const COLORS: Array<[aci: number, name: string, css: string]> = [[7, "Hitam/putih", "var(--text)"], [1, "Merah", "#e5534b"], [2, "Kuning", "#c9a100"], [3, "Hijau", "#3fa34d"], [4, "Sian", "#1f9fb0"], [5, "Biru", "#4a7fe0"], [6, "Magenta", "#c05ac0"], [8, "Abu-abu", "#8b948f"], [30, "Jingga", "#e07b2c"]];
 export const cssOf = (aci: number) => (COLORS.find((c) => c[0] === aci) ?? COLORS[0])[2];
 export const LINE_TYPES: Array<[LineType, string]> = [["solid", "Utuh"], ["dashed", "Putus-putus"], ["dashdot", "Garis titik"], ["dotted", "Titik-titik"]];
 
@@ -76,7 +77,8 @@ const SHAPES: Record<ObjType, (o: any) => boolean> = {
   wipe: (o) => pts(o.pts, 3),
 };
 const style = (s: any) => typeof s.name === "string" && num(s.h) && s.h > 0 && (s.kind === "text" || (s.kind === "dim" && num(s.dp) && s.dp >= 0 && s.dp <= 3 && (s.unit === "mm" || s.unit === "m") && TICKS.some((t) => t[0] === s.tick)));
-export const validObj = (o: any): o is Obj => !!o && typeof o.id === "string" && typeof o.layer === "string" && Object.prototype.hasOwnProperty.call(SHAPES, o.t) && SHAPES[o.t as ObjType](o);
+export const validObj = (o: any): o is Obj => !!o && typeof o.id === "string" && typeof o.layer === "string" && Object.prototype.hasOwnProperty.call(SHAPES, o.t) && SHAPES[o.t as ObjType](o)
+  && (o.color === undefined || num(o.color)) && (o.part === undefined || (o.part?.t === "insert" && typeof o.part.id === "string" && typeof o.part.layer === "string" && SHAPES.insert(o.part)));
 const record = <T,>(raw: unknown, ok: (v: any) => boolean): Record<string, T> => Object.fromEntries(Object.entries(raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}).filter(([id, v]: [string, any]) => v && v.id === id && ok(v))) as Record<string, T>;
 
 /** The drawing inside a layout document; anything malformed is left out, a project without one gets an empty one. */

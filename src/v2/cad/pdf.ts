@@ -26,7 +26,7 @@ export function drawEnts(d: jsPDF, ents: Ent[], colour = false) {
   for (const e of ents) {
     if (e.k === "text") {
       const size = e.h / 0.7;
-      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(paintOf(e.l, colour));
+      d.setFont(FONT, e.b ? "bold" : "normal"); d.setFontSize(size * PT); d.setTextColor(paintOf(e.l, colour, e.aci ?? e.as?.aci));
       const w = d.getTextWidth(e.t), back = e.a === "m" ? w / 2 : e.a === "e" ? w : 0, a = ((e.rot ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), at = (u: number, v: number): Pt => ({ x: e.x + u * c - v * s, y: e.y + u * s + v * c });
       if (e.clear) { const wide = Math.max(w, textW(e.t, e.h) * 0.92), left = (e.a === "m" ? -wide / 2 : e.a === "e" ? -wide : 0) - 0.4; pen(0, undefined, "#ffffff"); trace([at(left, -e.h - 0.5), at(left + wide + 0.8, -e.h - 0.5), at(left + wide + 0.8, 0.5), at(left, 0.5)], true); d.fill(); }
       const p = at(-back, 0);
@@ -40,7 +40,7 @@ export function drawEnts(d: jsPDF, ents: Ent[], colour = false) {
     else {
       const l = LAYERS[e.l], fill = e.fill === "solid" ? INK : e.fill ?? null;
       pen(e.w ?? l.pen, "dash" in l ? l.dash : undefined, fill);
-      d.setDrawColor(e.l === "PV_MODUL" && !colour ? "#555555" : paintOf(e.l, colour));
+      d.setDrawColor(e.l === "PV_MODUL" && !colour ? "#555555" : paintOf(e.l, colour, e.aci ?? e.as?.aci));
       if (e.k === "circle") d.circle(e.x, e.y, e.r, fill ? "FD" : "S");
       else if (e.pts.length > 1) { trace(e.pts, !!e.close); if (fill) d.fillStroke(); else d.stroke(); }
     }

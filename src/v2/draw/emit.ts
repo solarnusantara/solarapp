@@ -110,7 +110,7 @@ export function emit(p: Pen, w: World, list: Obj[] = drawn(w), paper = 1) {
       const look = dimLook(o, w);
       for (const e of p.ents.slice(from)) if (e.k === "line") e.part = true; else if (e.k === "text") e.dim = { a: p.at(g.lines[0][0]), b: p.at(g.lines[2][0]), at: p.at(g.lines[1][0]), turn: g.rot, mm: g.value, ...(look.unit === "m" || look.dp ? { dp: look.dp ?? 0, per: look.unit === "m" ? 0.001 : 1 } : {}), ...(o.textAt && { moved: true as const }) };
     }
-    for (let i = from; i < p.ents.length; i++) p.ents[i] = { ...p.ents[i], as: { name: layer.name, aci: layer.color } };
+    for (let i = from; i < p.ents.length; i++) p.ents[i] = { ...p.ents[i], as: { name: layer.name, aci: layer.color }, ...(o.color && { aci: o.color }) };
   }
 }
 

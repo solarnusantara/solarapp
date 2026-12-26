@@ -1,11 +1,12 @@
 // What can be changed about what is selected, the way the properties panel of common design tools does it.
 import { useState } from "react";
-import { BringToFront, Plus, SendToBack, Trash2, X } from "lucide-react";
+import { BringToFront, Pencil, Plus, SendToBack, Trash2, X } from "lucide-react";
 import { NumberField } from "../LayoutFrame";
 import { Section } from "../ui";
 import { curved } from "./arcs";
 import { dimLook, tableRows, textHeight } from "./looks";
-import { layersOf, LINE_TYPES, TICKS, WEIGHTS, type Obj, type Style } from "./model";
+import { editing } from "./blocks";
+import { COLORS, layersOf, LINE_TYPES, TICKS, WEIGHTS, type Obj, type Style } from "./model";
 import { groups, similar } from "./select";
 import type { Draw } from "./useDraw";
 
@@ -39,6 +40,9 @@ export function Selection({ draw }: { draw: Draw }) {
             {layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
         </label>
+        <label className="s2-field">Warna<select className="s2-select" value={one(objs.map((x) => String(x.color ?? ""))) ?? "?"} onChange={(e) => change({ color: Number(e.target.value) || undefined })}>
+          <option value="?" disabled>Beberapa</option><option value="">Ikut lapisan</option>{COLORS.map(([aci, name]) => <option key={aci} value={aci}>{name}</option>)}
+        </select></label>
         <div className="s2-draw-pair">
           <label className="s2-field">Jenis garis<select className="s2-select" value={one(objs.map((x) => x.line ?? "")) ?? "?"} onChange={(e) => change({ line: e.target.value || undefined })}>
             <option value="?" disabled>Beberapa</option><option value="">Ikut lapisan</option>{LINE_TYPES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -85,6 +89,7 @@ export function Selection({ draw }: { draw: Draw }) {
         <NumberField label="Jarak garis" unit="m" digits={2} min={0.02} max={20} value={o.spacing / 1000} onCommit={(v) => change({ spacing: Math.round(v * 1000) })} />
       </>}
       {o?.t === "table" && <TableCells draw={draw} table={o} />}
+      {o?.t === "insert" && world.drawBlocks[o.block] && !editing(world) && <button type="button" className="s2-btn is-wide" onClick={() => draw.symbolEdit(null)}><Pencil size={14} aria-hidden="true" />Ubah isi simbol</button>}
       {inserts && <Tags draw={draw} inserts={inserts} />}
       <button type="button" className="s2-btn is-wide" onClick={draw.eraseSel}><Trash2 size={14} aria-hidden="true" />Hapus</button>
     </Section>
