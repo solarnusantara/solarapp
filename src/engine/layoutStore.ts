@@ -1,7 +1,6 @@
 // Loads the saved PV layout payload (the object PVLayout.saveDraft writes) for a project:
 // server first (existing `fetchProjectLayout`), localStorage as fallback. Never throws.
 import * as api from "../api";
-import { getProjectDefaultLayout } from "../defaultProjectsData";
 import type { FieldSegment, Obstacle, Panel, Site, Walkway } from "../PVLayout";
 import type { Overlay } from "../pv/overlayModel";
 import type { EngineInputs } from "./types/local";
@@ -49,7 +48,7 @@ export async function loadLayout(projectId: string | null | undefined): Promise<
     const remote = await api.fetchProjectLayout(projectId);
     if (usable(remote)) return remote;
   } catch { /* fall through */ }
-  return readLocalLayout(projectId) ?? ((getProjectDefaultLayout(projectId) as SavedLayout | null) ?? null);
+  return readLocalLayout(projectId);
 }
 
 /** Engine inputs stored beside the layout; empty object when absent. */

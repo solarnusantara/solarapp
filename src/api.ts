@@ -1,4 +1,3 @@
-import { REAL_PROJECTS } from "./defaultProjectsData";
 import { upsertHelioCatalog } from "./pvDatabase";
 import {
   saveHelioDatasheet, uploadHelioCharacterization,
@@ -219,10 +218,7 @@ export async function fetchProjects(): Promise<Project[]> {
     }
   } catch {}
 
-  if (getCurrentUser().accountType === "external") {
-    return [];
-  }
-  return REAL_PROJECTS;
+  return [];
 }
 
 export async function saveLocalProjects(projects: Project[]) {

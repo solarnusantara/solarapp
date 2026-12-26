@@ -2,13 +2,11 @@ import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
 import { roofPlanes } from "./pv/roofPlanes";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
-import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
 import { dxfFrom } from "./v2/dxfText";
 import { siteCoords } from "./v2/design";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
-import { readUi } from "./v2/flag";
 import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
 import RoofTypeAsk from "./v2/RoofTypeAsk";
 import { NO_SLOPE } from "./v2/shading";
@@ -22,22 +20,6 @@ import { addMountingParts, addParapets } from "./v2/roof/building3d";
 import { buildingOf, setHeight } from "./v2/roof/building";
 import { SHADE_TIMES, jpegOf, storePictures } from "./v2/pictures";
 import { createRendererSafe, releaseRenderer, WebGLUnavailable } from "./webglSafe";
-import {
-  RotateCcw,
-  RefreshCw,
-  Sun,
-  Mountain,
-  Play,
-  Pause,
-  Clock,
-  RotateCw,
-  Maximize2,
-  ZoomIn,
-  ZoomOut,
-  Save,
-  Check,
-  Cloud
-} from "lucide-react";
 
 type Panel = { id: number; x: number; y: number; w: number; h: number; rot?: number };
 type Obstacle = { id: number; x: number; y: number; w: number; h: number; label?: string; heightM?: number; type?: "skylight" };
@@ -87,22 +69,10 @@ function solarPosition(date: Date, lat: number, lng: number) {
   return { azimuth, elevation };
 }
 
-function formatHour(h: number) {
-  const hr = Math.floor(h);
-  const min = Math.round((h % 1) * 60);
-  return `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-}
 
-function getAzimuthName(deg: number, id: boolean) {
-  if (deg >= 337.5 || deg < 22.5) return id ? "Utara (N)" : "North (N)";
-  if (deg < 67.5) return id ? "Timur Laut (NE)" : "North-East (NE)";
-  if (deg < 112.5) return id ? "Timur (E)" : "East (E)";
-  if (deg < 157.5) return id ? "Tenggara (SE)" : "South-East (SE)";
-  if (deg < 202.5) return id ? "Selatan (S)" : "South (S)";
-  if (deg < 247.5) return id ? "Barat Daya (SW)" : "South-West (SW)";
-  if (deg < 292.5) return id ? "Barat (W)" : "West (W)";
-  return id ? "Barat Laut (NW)" : "North-West (NW)";
-}
+
+/** Fall of the ground surface when there is no measured terrain. */
+const SURFACE_SLOPE_PCT = 5;
 
 export default function PVLayout3D({
   lang = "en",
@@ -131,13 +101,12 @@ export default function PVLayout3D({
   const buildingDimRef = useRef<{ w: number; h: number; y: number }>({ w: 65, h: 35, y: 5 });
 
   const [surfaceMode, setSurfaceMode] = useState<"auto" | "flat" | "terrain" | "roof-flat" | "roof-single" | "roof-gable" | "roof-multi-2" | "roof-multi-3" | "roof-multi-4" | "roof-hip" | "roof-segments">("auto");
-  const [surfaceSlope, setSurfaceSlope] = useState(5);
   const [panelCount, setPanelCount] = useState(0);
   const [capacity, setCapacity] = useState(0);
   const [notice, setNotice] = useState(0);
 
   // Orientation & Sizing Controls
-  // "NS" = Ridges run North-South along Z; bays divide along X (90° rotated, ideal for Mas Silueta)
+  // "NS" = Ridges run North-South along Z; bays divide along X (90° rotated)
   // "WE" = Ridges run West-East along X; bays divide along Z (standard 0°)
   const [ridgeAxis, setRidgeAxis] = useState<"NS" | "WE">("NS");
   const [roofFitMode, setRoofFitMode] = useState<"fit-panels" | "full-site" | "custom">("fit-panels");
@@ -151,15 +120,10 @@ export default function PVLayout3D({
   const [activeBuildingDim, setActiveBuildingDim] = useState<{ w: number; h: number }>({ w: 65, h: 35 });
 
   // 3-Option CAD / 3D Creation Mode
-  const [cad3dMode, setCad3dMode] = useState<"manual" | "dxf" | "mcp">("manual");
   const [dxfImportMsg, setDxfImportMsg] = useState<string>("");
-  const [mcpJsonInput, setMcpJsonInput] = useState<string>("");
-  const [mcpStatusMsg, setMcpStatusMsg] = useState<string>("");
 
   // Persistence & Save State
-  const [isSaving, setIsSaving] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
-  const [isSaved, setIsSaved] = useState(false);
 
   // Time & Sun simulation state
   const [simDate, setSimDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -209,7 +173,6 @@ export default function PVLayout3D({
       const own = JSON.parse(localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey) || "null");
       r3d ??= own?.roof3dConfig ?? JSON.parse(localStorage.getItem(roofConfigKey) || "null") ?? own?.settings?.roof3d ?? null;
     } catch { /* unreadable local copy */ }
-    if (!r3d && projectId?.includes("mas-silueta")) r3d = { surfaceMode: "roof-multi-3", ridgeAxis: "NS", roofFitMode: "fit-panels" };
     const next = {
       surfaceMode: r3d?.surfaceMode || surfaceMode, ridgeAxis: r3d?.ridgeAxis || ridgeAxis, roofFitMode: r3d?.roofFitMode || roofFitMode,
       customRoofW: Number(r3d?.customRoofW) || customRoofW, customRoofH: Number(r3d?.customRoofH) || customRoofH,
@@ -226,8 +189,7 @@ export default function PVLayout3D({
   useEffect(() => { if (eaveM) setWallHeight(eaveM); }, [eaveM, sharedRoof]);
 
   // Save handler: writes to localStorage and syncs with cloud server
-  const handleSaveConfig = async (manualClick = false) => {
-    if (isSaving) return;
+  const handleSaveConfig = async () => {
     const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const roof3d = {
       surfaceMode,
@@ -259,19 +221,15 @@ export default function PVLayout3D({
 
     // 3. Remote Cloud Sync via API
     if (projectId) {
-      if (manualClick) setIsSaving(true);
       try {
         // Only the roof setting: the copy above can be older than what others have drawn since.
         await session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, roof3d } }));
       } catch (err) {
         console.warn("Failed to sync 3D config remotely:", err);
       }
-      if (manualClick) setIsSaving(false);
     }
 
     setLastSavedTime(nowStr);
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3500);
   };
 
   // Debounced auto-save so user never loses their 3D configuration
@@ -279,7 +237,7 @@ export default function PVLayout3D({
     if (storedKey.current === null || storedKey.current === roofKey) return;
     const timer = setTimeout(() => {
       storedKey.current = roofKey;
-      handleSaveConfig(false);
+      handleSaveConfig();
     }, 1200);
     return () => clearTimeout(timer);
   }, [roofKey]);
@@ -306,9 +264,6 @@ export default function PVLayout3D({
     controlsRef.current.update();
   };
 
-  const handleFlipOrientation = () => {
-    setRidgeAxis(prev => (prev === "NS" ? "WE" : "NS"));
-  };
 
   const currentDateObj = useMemo(() => {
     const d = new Date(`${simDate}T00:00:00`);
@@ -336,11 +291,7 @@ export default function PVLayout3D({
     try {
       saved = JSON.parse(localStorage.getItem(scopedStorageKey) || localStorage.getItem(userScopedStorageKey) || "{}");
     } catch { /* ignore */ }
-    let site = saved.site;
-    if (!site?.coordinates) {
-      const defaultData = getProjectDefaultLayout(projectId);
-      if (defaultData?.site) site = defaultData.site;
-    }
+    const site = saved.site;
     const point = siteCoords({ site } as any, place as any);
     if (!point) {
       setDemStatus(id ? "Koordinat lokasi belum tersimpan. Terapkan lokasi dari Google Maps di PV Layout 2D terlebih dahulu." : "Project coordinates are missing. Apply a Google Maps location in PV Layout 2D first.");
@@ -402,10 +353,6 @@ export default function PVLayout3D({
       saved = {};
     }
     if (shared?.segments || shared?.panels) saved = { ...shared, dem: saved.dem };
-    if (!saved?.panels || !saved.panels.length) {
-      const defaultData = getProjectDefaultLayout(projectId);
-      if (defaultData) saved = defaultData as any;
-    }
     const settings: Record<string, any> = saved.settings ?? {};
     const savedAny = saved as any;
 
@@ -493,7 +440,7 @@ export default function PVLayout3D({
         mode = "terrain";
       } else if (roofPlanes(saved as any, false).length) {
         mode = "roof-segments"; // The drawing says how every plane slopes: build exactly those.
-      } else if (projectId?.includes("mas-silueta") || visibleSegments.length >= 6) {
+      } else if (visibleSegments.length >= 6) {
         mode = "roof-multi-3"; // Automatic multi-bay warehouse detection
       } else if (visibleSegments.length >= 2) {
         mode = "roof-segments"; // Multi-wing / courtyard building matching exact 2D segments
@@ -521,11 +468,8 @@ export default function PVLayout3D({
 
     const span = Math.max(buildingW, buildingH);
     const viewDist = span * 1.05 + 15;
-    // The new interface draws the model in the colours of its 2D canvas.
-    const plain = readUi() === "v2";
-    const paint = plain
-      ? { back: 0x101713, wall: 0x3f4943, roof: 0x59645d, gable: 0x3f4943, ground: 0x18211c, terrain: 0x3c4a41, grid: 0x26302a, panel: 0x2a4f8a, metal: 0.1, edge: 0x7c8d82, obstacle: 0x8a4a4a }
-      : { back: 0x080f1a, wall: 0x475569, roof: 0x8ba2b8, gable: 0x64748b, ground: 0x1e3a28, terrain: 0x47734d, grid: 0x1e293b, panel: 0x1679bd, metal: 0.32, edge: 0xb8f36b, obstacle: 0xef4444 };
+    // The model is drawn in the colours of the 2D canvas.
+    const paint = { back: 0x101713, wall: 0x3f4943, roof: 0x59645d, gable: 0x3f4943, ground: 0x18211c, terrain: 0x3c4a41, grid: 0x26302a, panel: 0x2a4f8a, metal: 0.1, edge: 0x7c8d82, obstacle: 0x8a4a4a };
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(paint.back);
     scene.fog = new THREE.Fog(paint.back, viewDist * 1.8, viewDist * 5.5);
@@ -561,8 +505,8 @@ export default function PVLayout3D({
       // Hemisphere ambient light
       const isDay = sun.elevation > 0;
       const hemiLight = new THREE.HemisphereLight(
-        isDay ? (plain ? 0xf4f6f2 : 0xdceaff) : 0x1e293b,
-        plain ? 0x2a332d : 0x1a2638,
+        isDay ? 0xf4f6f2 : 0x1e293b,
+        0x2a332d,
         isDay ? Math.max(0.85, Math.min(1.65, (sun.elevation / 90) * 1.8)) : 0.35
       );
       sunGroup.add(hemiLight);
@@ -601,35 +545,15 @@ export default function PVLayout3D({
 
       // --- 1. VISIBLE 3D SUN ORB & GLOW AURA IN SKY ---
       if (sun.elevation > -8) {
-        const sunRadius = plain ? Math.max(0.8, span * 0.016) : Math.max(2.2, span * 0.045);
+        const sunRadius = Math.max(0.8, span * 0.016);
         const sunGeom = new THREE.SphereGeometry(sunRadius, 32, 32);
         const sunMat = new THREE.MeshBasicMaterial({
-          color: plain ? 0xf2d59a : sun.elevation > 15 ? 0xffea78 : 0xff6622, fog: !plain,
+          color: 0xf2d59a, fog: false,
         });
         const sunMesh = new THREE.Mesh(sunGeom, sunMat);
         sunMesh.position.copy(sunDir.clone().multiplyScalar(lightDist * 0.95));
         sunGroup.add(sunMesh);
 
-        // The old look adds a glow around the sun.
-        const canvas = document.createElement("canvas");
-        canvas.width = 128;
-        canvas.height = 128;
-        const ctx = plain ? null : canvas.getContext("2d");
-        if (ctx) {
-          const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-          grad.addColorStop(0, "rgba(255, 245, 180, 1)");
-          grad.addColorStop(0.25, isDay ? "rgba(255, 205, 80, 0.75)" : "rgba(255, 120, 40, 0.75)");
-          grad.addColorStop(0.65, isDay ? "rgba(255, 140, 40, 0.25)" : "rgba(255, 60, 20, 0.25)");
-          grad.addColorStop(1, "rgba(255, 100, 0, 0)");
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, 128, 128);
-          const sunTex = new THREE.CanvasTexture(canvas);
-          const spriteMat = new THREE.SpriteMaterial({ map: sunTex, transparent: true, blending: THREE.AdditiveBlending });
-          const sunSprite = new THREE.Sprite(spriteMat);
-          sunSprite.scale.set(sunRadius * 4.6, sunRadius * 4.6, 1);
-          sunSprite.position.copy(sunMesh.position);
-          sunGroup.add(sunSprite);
-        }
       }
 
       // --- 2. SOLAR PATH TRAJECTORY ARC (06:00 to 18:00) ---
@@ -652,7 +576,7 @@ export default function PVLayout3D({
       if (arcPoints.length >= 2) {
         const arcGeom = new THREE.BufferGeometry().setFromPoints(arcPoints);
         const arcMat = new THREE.LineDashedMaterial({
-          color: plain ? 0x8e9b92 : 0xf59e0b,
+          color: 0x8e9b92,
           dashSize: Math.max(1, span * 0.04),
           gapSize: Math.max(0.5, span * 0.02),
           transparent: true,
@@ -673,7 +597,7 @@ export default function PVLayout3D({
     const demRange = Math.max(0.01, (dem?.max ?? 0) - demMin);
 
     const terrainHeight = (x: number, z: number) => {
-      if (!dem) return x * (Math.max(0, Math.min(30, surfaceSlope)) / 100);
+      if (!dem) return x * (Math.max(0, Math.min(30, SURFACE_SLOPE_PCT)) / 100);
       const u = Math.max(0, Math.min(1, (x + halfW) / buildingW)) * (dem.cols - 1);
       const v = Math.max(0, Math.min(1, (z + halfH) / buildingH)) * (dem.rows - 1);
       const c0 = Math.floor(u), r0 = Math.floor(v);
@@ -743,7 +667,7 @@ export default function PVLayout3D({
     // Building Box Walls & Gable Ends
     if (mode === "roof-segments" && wingBoxes.length > 0) {
       const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: plain ? paint.roof : 0x94a8bc, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
+      const roofMat = new THREE.MeshStandardMaterial({ color: paint.roof, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
       const gableMat = new THREE.MeshStandardMaterial({ color: paint.gable, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
 
       // Green courtyard pad fitted strictly inside the building wing perimeter
@@ -861,7 +785,7 @@ export default function PVLayout3D({
     // Ground reference grid
     const gridSize = Math.max(span * 1.6, 60);
     const gridCell = span > 60 ? 5 : 1;
-    const grid = new THREE.GridHelper(gridSize, Math.max(10, Math.round(gridSize / gridCell)), plain ? paint.grid : 0x334155, paint.grid);
+    const grid = new THREE.GridHelper(gridSize, Math.max(10, Math.round(gridSize / gridCell)), paint.grid, paint.grid);
     grid.position.y = mode.startsWith("roof-") ? 0 : Math.min(0, surfaceMin) - 0.05;
     scene.add(grid);
 
@@ -879,25 +803,11 @@ export default function PVLayout3D({
       c.height = 44;
       const cx = c.getContext("2d");
       if (cx) {
-        if (plain) {
-          cx.fillStyle = "#aeb9b1";
-          cx.font = "500 30px 'DM Sans', system-ui, sans-serif";
-          cx.textAlign = "center";
-          cx.textBaseline = "middle";
-          cx.fillText(d.label[0], 90, 23);
-        } else {
-        cx.fillStyle = "#0c1524ee";
-        cx.roundRect(0, 0, 180, 44, 8);
-        cx.fill();
-        cx.strokeStyle = "#2e425e";
-        cx.lineWidth = 2;
-        cx.stroke();
-        cx.fillStyle = d.color;
-        cx.font = "bold 15px system-ui, sans-serif";
+        cx.fillStyle = "#aeb9b1";
+        cx.font = "500 30px 'DM Sans', system-ui, sans-serif";
         cx.textAlign = "center";
         cx.textBaseline = "middle";
-        cx.fillText(d.label, 90, 22);
-        }
+        cx.fillText(d.label[0], 90, 23);
         const tex = new THREE.CanvasTexture(c);
         const spMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
         const sp = new THREE.Sprite(spMat);
@@ -987,7 +897,7 @@ export default function PVLayout3D({
       euler.set(0, 0, 0);
       const inRoof = mode === "roof-segments" || mode === "terrain" || mode === "roof-single" || (mode !== "roof-flat" && (mode === "roof-gable" || isMultiBay));
       if (mode === "terrain") {
-        euler.z = Math.atan(surfaceSlope / 100);
+        euler.z = Math.atan(SURFACE_SLOPE_PCT / 100);
       } else if (mode === "roof-flat") {
         euler.x = -tilt * (Math.PI / 180);
       } else if (mode === "roof-single") {
@@ -1135,7 +1045,7 @@ export default function PVLayout3D({
       } else {
         const mesh = new THREE.Mesh(
           new THREE.BoxGeometry(w, height, h),
-          new THREE.MeshStandardMaterial(o.type === "skylight" ? { color: 0x9fd8e8, roughness: 0.25, metalness: 0.1 } : { color: paint.obstacle, transparent: !plain, opacity: plain ? 1 : 0.85, roughness: 0.7 })
+          new THREE.MeshStandardMaterial(o.type === "skylight" ? { color: 0x9fd8e8, roughness: 0.25, metalness: 0.1 } : { color: paint.obstacle, roughness: 0.7 })
         );
         mesh.position.set(x, surfaceY(x, z) + height / 2, z);
         mesh.castShadow = true;
@@ -1160,8 +1070,7 @@ export default function PVLayout3D({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    // The old page scrolls, so the wheel stays with it there; the new screen is all canvas.
-    controls.enableZoom = readUi() === "v2";
+    controls.enableZoom = true;
     controls.target.set(0, mode.startsWith("roof-") ? baseRoofY : 0, 0);
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minDistance = 2;
@@ -1236,7 +1145,6 @@ export default function PVLayout3D({
     notice,
     place,
     surfaceMode,
-    surfaceSlope,
     scopedStorageKey,
     id,
     projectId,
@@ -1252,14 +1160,6 @@ export default function PVLayout3D({
   useEffect(() => { drawSunRef.current?.(currentDateObj); }, [currentDateObj]);
 
   // Shadow evaluation
-  const shadowStatus = useMemo(() => {
-    const el = sunInfo.elevation;
-    if (el <= 0) return { label: id ? "Matahari Terbenam (Malam)" : "Sunset (Night)", color: "#94a3b8" };
-    if (el < 20) return { label: id ? "Bayangan Sangat Panjang (Risiko Shading Kritis)" : "Very Long Shadows (High Shading Risk)", color: "#ef4444" };
-    if (el < 40) return { label: id ? "Bayangan Panjang (Waspada Jarak Baris)" : "Long Shadows (Watch Row Spacing)", color: "#f59e0b" };
-    if (el < 65) return { label: id ? "Bayangan Sedang (Produksi Optimal)" : "Moderate Shadows (Optimal PV)", color: "#84cc16" };
-    return { label: id ? "Bayangan Minimal (Peak Solar Irradiance)" : "Minimal Shadows (Peak Solar)", color: "#10b981" };
-  }, [sunInfo.elevation, id]);
 
   const readDxf = async (file: File) => {
     try {
@@ -1277,874 +1177,63 @@ export default function PVLayout3D({
     }
   };
 
-  const curves = useMemo(() => readUi() !== "v2" || !siteAt ? [] : ([["21 Jun", 5, "#f2b544"], ["21 Mar", 2, "#9aa6a0"], ["21 Des", 11, "#5eb1ff"]] as const).map(([label, month, color]) => ({
+  const curves = useMemo(() => !siteAt ? [] : ([["21 Jun", 5, "#f2b544"], ["21 Mar", 2, "#9aa6a0"], ["21 Des", 11, "#5eb1ff"]] as const).map(([label, month, color]) => ({
     label, color,
     points: Array.from({ length: 53 }, (_, i) => solarPosition(new Date(Number(simDate.slice(0, 4)), month, 21, 5, i * 15), siteAt.lat, siteAt.lng)).filter((p) => p.elevation >= 0) as SunPos[],
   })), [simDate.slice(0, 4), siteAt]);
 
-  if (readUi() === "v2") {
-    const look = (v: View) => {
-      const cam = cameraRef.current, ctl = controlsRef.current;
-      if (!cam || !ctl) return;
-      if (v === "iso") return handleResetCamera();
-      const { w, h, y } = buildingDimRef.current, d = Math.max(w, h, 30) * 1.25;
-      const north = ((Number(shared?.site?.rotationDeg) || 0) + (v === "north" ? 0 : 180)) * Math.PI / 180;
-      ctl.target.set(0, y, 0);
-      // A hair off the axis: looking exactly straight down has no defined up direction.
-      if (v === "top") cam.position.set(0, y + d, 0.01); else cam.position.set(Math.sin(north) * d, y + d * 0.45, -Math.cos(north) * d);
-      ctl.update();
-    };
-    const offset = -currentDateObj.getTimezoneOffset() / 60;
-    const zone = ({ 7: "WIB", 8: "WITA", 9: "WIT" } as Record<number, string>)[offset] ?? "waktu komputer";
-    const keepPictures = async (kind: "view" | "shade") => {
-      const shoot = shootRef.current;
-      if (!shoot || !projectId || !session) return;
-      setIsPlaying(false);
-      setKeep({ busy: true, note: "Menyimpan gambar" });
-      const at = (d: Date) => `${d.toLocaleDateString("id-ID", { day: "numeric", month: "long" })}, pukul ${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")} ${zone}`;
-      try {
-        const dates = kind === "view" ? [currentDateObj] : SHADE_TIMES.map(([day, hour]) => { const d = new Date(`${simDate.slice(0, 4)}-${day}T00:00:00`); d.setHours(hour); return d; });
-        const shots: Array<{ blob: Blob; caption: string }> = [];
-        for (const d of dates) shots.push({ blob: await shoot(d), caption: at(d) });
-        drawSunRef.current?.(currentDateObj);
-        await storePictures(projectId, session, kind, shots, panelCount);
-        setKeep({ busy: false, note: "Tersimpan. Gambarnya ada di Laporan." });
-      } catch (e) {
-        drawSunRef.current?.(currentDateObj);
-        setKeep({ busy: false, note: (e as Error).message });
-      }
-    };
-    return (
-      <View3DFrame
-        canvas={<div ref={hostRef} className="s2-3d-host" />}
-        notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
-        modules={panelCount} kwp={capacity} obstacles={obstacleCount}
-        sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
-        zone={zone} onKeep={projectId && !glFailed && !map3d.on ? (k) => void keepPictures(k) : undefined} keep={keep} mapKey={map3d.section}
-        surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
-        surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
-        size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg || segmentPitch }} pitchFollows={!roofPitchDeg} onPitchFollow={() => setRoofPitchDeg(0)}
-        saved={lastSavedTime} dem={surfaceMode === "terrain" ? { busy: demLoading, note: demStatus } : null}
-        onDate={setSimDate} onHour={setSimHour} onPlay={() => setIsPlaying((v) => !v)} onView={look}
-        onZoom={(f) => (f < 1 ? handleZoomIn() : handleZoomOut())}
-        onSurface={(v) => setSurfaceMode(v as typeof surfaceMode)} onRidge={setRidgeAxis}
-        onFit={(f) => { setRoofFitMode(f); setCustomRoofW(0); setCustomRoofH(0); }}
-        onSize={({ w, h, wall, pitch }) => {
-          if (w || h) { setCustomRoofW(w ?? activeBuildingDim.w); setCustomRoofH(h ?? activeBuildingDim.h); setRoofFitMode("custom"); }
-          if (wall) { setWallHeight(wall); if (eaveM) void session?.patch((doc: any) => setHeight(doc, wall)); }
-          if (pitch) setRoofPitchDeg(pitch);
-        }}
-        onDxf={(f) => void readDxf(f)} dxfNote={dxfImportMsg} onDem={() => void fetchDem()}
-      />
-    );
-  }
-
+  const look = (v: View) => {
+    const cam = cameraRef.current, ctl = controlsRef.current;
+    if (!cam || !ctl) return;
+    if (v === "iso") return handleResetCamera();
+    const { w, h, y } = buildingDimRef.current, d = Math.max(w, h, 30) * 1.25;
+    const north = ((Number(shared?.site?.rotationDeg) || 0) + (v === "north" ? 0 : 180)) * Math.PI / 180;
+    ctl.target.set(0, y, 0);
+    // A hair off the axis: looking exactly straight down has no defined up direction.
+    if (v === "top") cam.position.set(0, y + d, 0.01); else cam.position.set(Math.sin(north) * d, y + d * 0.45, -Math.cos(north) * d);
+    ctl.update();
+  };
+  const offset = -currentDateObj.getTimezoneOffset() / 60;
+  const zone = ({ 7: "WIB", 8: "WITA", 9: "WIT" } as Record<number, string>)[offset] ?? "waktu komputer";
+  const keepPictures = async (kind: "view" | "shade") => {
+    const shoot = shootRef.current;
+    if (!shoot || !projectId || !session) return;
+    setIsPlaying(false);
+    setKeep({ busy: true, note: "Menyimpan gambar" });
+    const at = (d: Date) => `${d.toLocaleDateString("id-ID", { day: "numeric", month: "long" })}, pukul ${String(d.getHours()).padStart(2, "0")}.${String(d.getMinutes()).padStart(2, "0")} ${zone}`;
+    try {
+      const dates = kind === "view" ? [currentDateObj] : SHADE_TIMES.map(([day, hour]) => { const d = new Date(`${simDate.slice(0, 4)}-${day}T00:00:00`); d.setHours(hour); return d; });
+      const shots: Array<{ blob: Blob; caption: string }> = [];
+      for (const d of dates) shots.push({ blob: await shoot(d), caption: at(d) });
+      drawSunRef.current?.(currentDateObj);
+      await storePictures(projectId, session, kind, shots, panelCount);
+      setKeep({ busy: false, note: "Tersimpan. Gambarnya ada di Laporan." });
+    } catch (e) {
+      drawSunRef.current?.(currentDateObj);
+      setKeep({ busy: false, note: (e as Error).message });
+    }
+  };
   return (
-    <section style={{ color: "#e5edf8", display: "grid", gap: 14 }}>
-      {/* Heading & Main Actions Bar */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ color: "#38bdf8", fontSize: 11, letterSpacing: 2, fontWeight: 700 }}>ENGINEERING VIEWER</div>
-          <h1 style={{ margin: "5px 0", fontSize: 25 }}>PV Layout 3D</h1>
-          {projectName && (
-            <div style={{ color: "#94a3b8", fontSize: 12 }}>
-              Project aktif: <strong style={{ color: "#e5edf8" }}>{projectName}</strong> · <small>{projectId ?? "Unassigned"}</small>
-            </div>
-          )}
-          <p style={{ margin: 0, color: "#94a3b8", fontSize: 13 }}>
-            Engineering visualization · 3D Sun Path, Multi-Gable Roof Alignments & Real-time Shadow Simulation
-          </p>
-        </div>
-
-        {/* Action Buttons: Save & Reload */}
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            onClick={() => handleSaveConfig(true)}
-            disabled={isSaving}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              background: isSaved ? "#065f46" : "#2563eb",
-              color: "#ffffff",
-              border: `1px solid ${isSaved ? "#10b981" : "#3b82f6"}`,
-              borderRadius: 9,
-              padding: "10px 18px",
-              cursor: "pointer",
-              fontWeight: 700,
-              fontSize: 13,
-              boxShadow: "0 2px 8px rgba(37, 99, 235, 0.4)",
-              transition: "all 0.2s ease"
-            }}
-          >
-            {isSaving ? (
-              <>
-                <Cloud size={16} className="animate-spin" />
-                <span>Menyimpan ke Cloud...</span>
-              </>
-            ) : isSaved ? (
-              <>
-                <Check size={16} />
-                <span>Tersimpan {lastSavedTime ? `(${lastSavedTime})` : ""}</span>
-              </>
-            ) : (
-              <>
-                <Save size={16} />
-                <span>Simpan Konfigurasi 3D</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNotice(v => v + 1)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              background: "#123047",
-              color: "#bae6fd",
-              border: "1px solid #25617a",
-              borderRadius: 9,
-              padding: "10px 14px",
-              cursor: "pointer"
-            }}
-          >
-            <RefreshCw size={16} />
-            {id ? "Muat Ulang" : "Reload"}
-          </button>
-        </div>
-      </div>
-
-      {/* 3-Option CAD / 3D Building Source Selector */}
-      <div style={{ background: "#0d1624", border: "1px solid #22344d", borderRadius: 10, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: "#93c5fd", letterSpacing: 0.4 }}>
-            METODE PEMODELAN BANGUNAN 3D (CAD)
-          </div>
-          <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => setCad3dMode("manual")}
-              style={{
-                padding: "6px 12px",
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: "pointer",
-                background: cad3dMode === "manual" ? "#1e3a5f" : "#111c2d",
-                border: `1px solid ${cad3dMode === "manual" ? "#38bdf8" : "#26354a"}`,
-                color: cad3dMode === "manual" ? "#e0f2fe" : "#94a3b8",
-              }}
-            >
-              1. Buat Manual di Studio (Beta)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCad3dMode("dxf")}
-              style={{
-                padding: "6px 12px",
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: "pointer",
-                background: cad3dMode === "dxf" ? "#3b1d5e" : "#111c2d",
-                border: `1px solid ${cad3dMode === "dxf" ? "#c084fc" : "#26354a"}`,
-                color: cad3dMode === "dxf" ? "#f3e8ff" : "#94a3b8",
-              }}
-            >
-              2. Import AutoCAD (.DXF)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCad3dMode("mcp")}
-              style={{
-                padding: "6px 12px",
-                borderRadius: 7,
-                fontSize: 11.5,
-                fontWeight: 700,
-                cursor: "pointer",
-                background: cad3dMode === "mcp" ? "#143d2c" : "#111c2d",
-                border: `1px solid ${cad3dMode === "mcp" ? "#34d399" : "#26354a"}`,
-                color: cad3dMode === "mcp" ? "#d1fae5" : "#94a3b8",
-              }}
-            >
-              3. AI MCP (Three.js Builder)
-            </button>
-          </div>
-        </div>
-
-        {cad3dMode === "manual" && (
-          <div style={{ background: "#231a0d", border: "1px solid #784814", borderRadius: 7, padding: "8px 12px", fontSize: 11.5, color: "#fde68a", lineHeight: 1.45 }}>
-            <strong>Disclaimer (Tahap Pengembangan / Beta):</strong> Pemodelan 3D manual di Sonus Studio ditujukan untuk pra-desain cepat (atap pelana, datar, multi-bay, courtyard) dan masih memiliki keterbatasan untuk bentuk atap tidak simetris, parapet rumit, atau banyak obstacle. Untuk presisi gambar kerja (DED), gunakan opsi <strong>Import AutoCAD (.DXF)</strong> atau <strong>AI MCP</strong>.
-          </div>
-        )}
-
-        {cad3dMode === "dxf" && (
-          <div style={{ background: "#161124", border: "1px solid #4c2d73", borderRadius: 7, padding: "10px 12px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <div style={{ fontSize: 11.5, color: "#e9d5ff", maxWidth: 640 }}>
-              <strong>Import Denah Atap AutoCAD (.DXF):</strong> Unggah file <code>.dxf</code> hasil survey/AutoCAD. Sistem akan membaca dimensi bounding box <code>P × L</code> aktual bangunan (mm/m) dan menerapkannya langsung ke model 3D.
-            </div>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#6d28d9", color: "#fff", padding: "7px 14px", borderRadius: 7, fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}>
-              Pilih File .DXF
-              <input
-                type="file"
-                accept=".dxf"
-                style={{ display: "none" }}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) void readDxf(f); e.target.value = ""; }}
-              />
-            </label>
-            {dxfImportMsg && <div style={{ width: "100%", fontSize: 11, color: "#d8b4fe", fontWeight: 600 }}>{dxfImportMsg}</div>}
-          </div>
-        )}
-
-        {cad3dMode === "mcp" && (
-          <div style={{ background: "#0c1f18", border: "1px solid #1e5b42", borderRadius: 7, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ fontSize: 11.5, color: "#a7f3d0", lineHeight: 1.45 }}>
-              <strong>AI MCP Three.js Builder:</strong> Gunakan MCP / AI agent untuk men-generate parameter bangunan 3D persis dari citra satelit, lalu tempel JSON spesifikasi 3D di bawah ini untuk langsung merender &amp; menyimpan.
-            </div>
-            <div style={{ fontSize: 10.5, color: "#6ee7b7", fontFamily: "monospace", background: "#07140f", padding: "6px 9px", borderRadius: 5, border: "1px solid #164431" }}>
-              Project: {projectId || "default"} · Gedung Aktif: {activeBuildingDim.w}m × {activeBuildingDim.h}m · Modul: {panelCount} ({capacity.toFixed(2)} kWp)
-            </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-              <textarea
-                rows={2}
-                value={mcpJsonInput}
-                onChange={(e) => setMcpJsonInput(e.target.value)}
-                placeholder='{"surfaceMode":"roof-gable","ridgeAxis":"WE","customRoofW":45,"customRoofH":29,"wallHeight":8,"roofPitchDeg":10}'
-                style={{ flex: "1 1 360px", background: "#07140f", border: "1px solid #1e5b42", borderRadius: 6, padding: "6px 8px", color: "#ecfdf5", fontSize: 11, fontFamily: "monospace" }}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    const spec = JSON.parse(mcpJsonInput);
-                    if (spec.surfaceMode) setSurfaceMode(spec.surfaceMode);
-                    if (spec.ridgeAxis === "NS" || spec.ridgeAxis === "WE") setRidgeAxis(spec.ridgeAxis);
-                    if (Number(spec.customRoofW) > 0) { setCustomRoofW(Number(spec.customRoofW)); setRoofFitMode("custom"); }
-                    if (Number(spec.customRoofH) > 0) { setCustomRoofH(Number(spec.customRoofH)); setRoofFitMode("custom"); }
-                    if (Number(spec.wallHeight) > 0) setWallHeight(Number(spec.wallHeight));
-                    if (Number.isFinite(Number(spec.roofPitchDeg))) setRoofPitchDeg(Number(spec.roofPitchDeg));
-                    setMcpStatusMsg("✅ Spesifikasi 3D dari AI MCP berhasil diterapkan ke scene Three.js. Klik 'Simpan Konfigurasi 3D' untuk menyimpan ke Cloud.");
-                  } catch {
-                    setMcpStatusMsg("⚠️ Format JSON tidak valid. Pastikan JSON sesuai contoh placeholder.");
-                  }
-                }}
-                style={{ background: "#059669", color: "#fff", border: "none", borderRadius: 7, padding: "8px 14px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}
-              >
-                Terapkan JSON 3D
-              </button>
-            </div>
-            {mcpStatusMsg && <div style={{ fontSize: 11, color: "#6ee7b7", fontWeight: 600 }}>{mcpStatusMsg}</div>}
-          </div>
-        )}
-      </div>
-
-      {/* Top Stats & Surface Settings */}
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ background: "#111c2d", border: "1px solid #26354a", borderRadius: 10, padding: "12px 16px", minWidth: 115 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11 }}>MODULES</div>
-          <strong style={{ fontSize: 22 }}>{panelCount}</strong>
-        </div>
-        <div style={{ background: "#111c2d", border: "1px solid #26354a", borderRadius: 10, padding: "12px 16px", minWidth: 125 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11 }}>DC CAPACITY</div>
-          <strong style={{ fontSize: 22 }}>{capacity.toFixed(2)} kWp</strong>
-        </div>
-        <div style={{ background: "#111c2d", border: "1px solid #26354a", borderRadius: 10, padding: "12px 16px", minWidth: 200 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 6 }}>SURFACE / ROOF TYPE</div>
-          <select
-            aria-label="3D surface mode"
-            value={surfaceMode}
-            onChange={e => setSurfaceMode(e.target.value as typeof surfaceMode)}
-            style={{ width: "100%", background: "#0b1220", color: "#e5edf8", border: "1px solid #334155", borderRadius: 7, padding: 7 }}
-          >
-            <option value="auto">Auto from system</option>
-            <option value="roof-segments">Sesuai Segmen Atap 2D (Multi-Wing / Courtyard)</option>
-            <option value="roof-multi-3">Multi-Gable (3 Bay / Pabrik 3 Atap)</option>
-            <option value="roof-multi-2">Multi-Gable (2 Bay / Pabrik 2 Atap)</option>
-            <option value="roof-multi-4">Multi-Gable (4 Bay / Pabrik 4 Atap)</option>
-            <option value="roof-gable">Gable roof (1 Atap Pelana Tunggal)</option>
-            <option value="roof-single">Single slope (Kemiringan 1 Arah)</option>
-            <option value="roof-flat">Flat roof (Atap Datar Gedung)</option>
-            <option value="terrain">DEM Terrain (Kontur Tanah GIS)</option>
-            <option value="flat">Flat plane (Tanah Datar)</option>
-          </select>
-          <div style={{ color: "#94a3b8", fontSize: 11, marginTop: 8 }}>Manual terrain slope fallback (%)</div>
-          <input
-            type="number"
-            min="0"
-            max="30"
-            value={surfaceSlope}
-            onChange={e => setSurfaceSlope(Math.max(0, Math.min(30, Number(e.target.value) || 0)))}
-            style={{ width: "100%", boxSizing: "border-box", marginTop: 4, background: "#0b1220", color: "#e5edf8", border: "1px solid #334155", borderRadius: 7, padding: 7 }}
-          />
-        </div>
-
-        {/* 90° Flip & Orientation Toggle Card */}
-        <div style={{ background: "#111c2d", border: "1px solid #26354a", borderRadius: 10, padding: "12px 16px", minWidth: 220 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 6 }}>
-            ORIENTASI BUBUNGAN ATAP (RIDGE)
-          </div>
-          <button
-            type="button"
-            onClick={handleFlipOrientation}
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              background: ridgeAxis === "NS" ? "#1e3a5f" : "#2d3748",
-              color: ridgeAxis === "NS" ? "#93c5fd" : "#e2e8f0",
-              border: `1px solid ${ridgeAxis === "NS" ? "#3b82f6" : "#4a5568"}`,
-              borderRadius: 7,
-              padding: "9px 12px",
-              cursor: "pointer",
-              fontWeight: 600,
-              fontSize: 12
-            }}
-          >
-            <RotateCw size={14} />
-            <span>
-              {ridgeAxis === "NS" ? "Utara-Selatan (N-S) · 90°" : "Barat-Timur (W-E) · 0°"}
-            </span>
-          </button>
-          <small style={{ display: "block", color: "#7a8f9f", marginTop: 6, fontSize: 10 }}>
-            {ridgeAxis === "NS"
-              ? "✓ Arah bubungan tegak (N-S). Bay membagi sumbu X."
-              : "✓ Arah bubungan datar (W-E). Bay membagi sumbu Z."}
-          </small>
-        </div>
-
-        <div style={{ background: "#111c2d", border: "1px solid #26354a", borderRadius: 10, padding: "12px 16px", minWidth: 210, flex: 1 }}>
-          <div style={{ color: "#94a3b8", fontSize: 11, marginBottom: 6 }}>
-            <Mountain size={13} style={{ display: "inline", verticalAlign: "middle" }} /> DEM TERRAIN (GIS)
-          </div>
-          <button
-            disabled={demLoading}
-            onClick={fetchDem}
-            style={{ width: "100%", background: "#173a2a", color: "#d1fae5", border: "1px solid #34734c", borderRadius: 7, padding: 8, cursor: "pointer" }}
-          >
-            {demLoading ? "Loading DEM…" : "Fetch DEM for project coordinates"}
-          </button>
-          <small style={{ display: "block", color: "#94a3b8", marginTop: 7, fontSize: 11 }}>
-            {demStatus || "Uses project coordinates saved from Google Maps."}
-          </small>
-        </div>
-      </div>
-
-      {/* Rooftop Resizing & Dimension Controls Bar */}
-      <div style={{
-        background: "#0d1624",
-        border: "1px solid #1e2e42",
-        borderRadius: 10,
-        padding: "12px 18px",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 16,
-        flexWrap: "wrap"
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#38bdf8", fontSize: 12, fontWeight: 700 }}>
-            <Maximize2 size={14} />
-            <span>UKURAN ATAP / GEDUNG 3D:</span>
-          </div>
-
-          <div style={{ display: "inline-flex", background: "#060b13", padding: 3, borderRadius: 8, border: "1px solid #23344b" }}>
-            <button
-              type="button"
-              onClick={() => {
-                setRoofFitMode("fit-panels");
-                setCustomRoofW(0);
-                setCustomRoofH(0);
-              }}
-              style={{
-                padding: "5px 11px",
-                fontSize: 11,
-                fontWeight: roofFitMode === "fit-panels" ? 700 : 400,
-                background: roofFitMode === "fit-panels" ? "#1d4ed8" : "transparent",
-                color: roofFitMode === "fit-panels" ? "#ffffff" : "#94a3b8",
-                border: "none",
-                borderRadius: 6,
-                cursor: "pointer"
-              }}
-            >
-              🎯 Pas ke Panel (+3m)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRoofFitMode("full-site");
-                setCustomRoofW(0);
-                setCustomRoofH(0);
-              }}
-              style={{
-                padding: "5px 11px",
-                fontSize: 11,
-                fontWeight: roofFitMode === "full-site" ? 700 : 400,
-                background: roofFitMode === "full-site" ? "#1d4ed8" : "transparent",
-                color: roofFitMode === "full-site" ? "#ffffff" : "#94a3b8",
-                border: "none",
-                borderRadius: 6,
-                cursor: "pointer"
-              }}
-            >
-              🗺️ Sesuai Peta GIS
-            </button>
-          </div>
-        </div>
-
-        {/* Manual Dimension Inputs */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>Panjang (m):</span>
-            <input
-              type="number"
-              min="10"
-              max="500"
-              value={customRoofW > 0 ? customRoofW : activeBuildingDim.w}
-              onChange={e => {
-                const val = Math.max(10, Math.min(500, Number(e.target.value) || 10));
-                setCustomRoofW(val);
-                setRoofFitMode("custom");
-              }}
-              style={{
-                width: 65,
-                background: "#08101a",
-                color: "#b8f36b",
-                border: "1px solid #2c4159",
-                borderRadius: 5,
-                padding: "4px 7px",
-                fontSize: 12,
-                fontWeight: 700,
-                textAlign: "center"
-              }}
-            />
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>Lebar (m):</span>
-            <input
-              type="number"
-              min="10"
-              max="500"
-              value={customRoofH > 0 ? customRoofH : activeBuildingDim.h}
-              onChange={e => {
-                const val = Math.max(10, Math.min(500, Number(e.target.value) || 10));
-                setCustomRoofH(val);
-                setRoofFitMode("custom");
-              }}
-              style={{
-                width: 65,
-                background: "#08101a",
-                color: "#b8f36b",
-                border: "1px solid #2c4159",
-                borderRadius: 5,
-                padding: "4px 7px",
-                fontSize: 12,
-                fontWeight: 700,
-                textAlign: "center"
-              }}
-            />
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>Tinggi Dinding (m):</span>
-            <input
-              type="number"
-              min="2"
-              max="30"
-              step="0.5"
-              value={wallHeight}
-              onChange={e => setWallHeight(Math.max(2, Math.min(30, Number(e.target.value) || 5)))}
-              style={{
-                width: 55,
-                background: "#08101a",
-                color: "#bae6fd",
-                border: "1px solid #2c4159",
-                borderRadius: 5,
-                padding: "4px 7px",
-                fontSize: 12,
-                textAlign: "center"
-              }}
-            />
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>Kemiringan (°):</span>
-            <input
-              type="number"
-              min="1"
-              max="45"
-              value={roofPitchDeg || segmentPitch}
-              onChange={e => setRoofPitchDeg(Math.max(1, Math.min(45, Number(e.target.value) || 10)))}
-              style={{
-                width: 50,
-                background: "#08101a",
-                color: "#f59e0b",
-                border: "1px solid #2c4159",
-                borderRadius: 5,
-                padding: "4px 7px",
-                fontSize: 12,
-                textAlign: "center"
-              }}
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleSaveConfig(true)}
-            style={{
-              padding: "5px 12px",
-              background: "#1e3a5f",
-              color: "#93c5fd",
-              border: "1px solid #3b82f6",
-              borderRadius: 6,
-              fontSize: 11,
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: 5
-            }}
-          >
-            <Save size={13} />
-            <span>Simpan Ukuran</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Interactive Sun Position & Clock Scrubber Card */}
-      <div style={{
-        background: "linear-gradient(135deg, #131f31 0%, #0d1726 100%)",
-        border: "1px solid #2f4563",
-        borderRadius: 12,
-        padding: "16px 20px",
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-        gap: 18,
-        alignItems: "center",
-      }}>
-        {/* Col 1: Date & Presets */}
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#f59e0b", fontSize: 12, fontWeight: 700, marginBottom: 8 }}>
-            <Sun size={15} />
-            <span>{id ? "TANGGAL & MUSIM SIMULASI" : "SIMULATION DATE"}</span>
-          </div>
-          <input
-            type="date"
-            value={simDate}
-            onChange={e => setSimDate(e.target.value)}
-            style={{
-              width: "100%",
-              boxSizing: "border-box",
-              background: "#09101b",
-              color: "#edf5ef",
-              border: "1px solid #33445c",
-              borderRadius: 6,
-              padding: "7px 10px",
-              fontSize: 12,
-            }}
-          />
-          <div style={{ display: "flex", gap: 5, marginTop: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => setSimDate(new Date().toISOString().slice(0, 10))}
-              style={{ fontSize: 10, background: "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 7px", cursor: "pointer" }}
-            >
-              {id ? "Hari Ini" : "Today"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimDate(`${new Date().getFullYear()}-06-21`)}
-              style={{ fontSize: 10, background: "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 7px", cursor: "pointer" }}
-            >
-              21 Jun (Solstice)
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimDate(`${new Date().getFullYear()}-09-23`)}
-              style={{ fontSize: 10, background: "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 7px", cursor: "pointer" }}
-            >
-              23 Sep (Ekuinoks)
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimDate(`${new Date().getFullYear()}-12-21`)}
-              style={{ fontSize: 10, background: "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 7px", cursor: "pointer" }}
-            >
-              21 Des (Solstice)
-            </button>
-          </div>
-        </div>
-
-        {/* Col 2: Interactive Clock Scrubber */}
-        <div>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#38bdf8", fontSize: 12, fontWeight: 700 }}>
-              <Clock size={14} />
-              <span>{id ? "JAM SIMULASI MATAHARI" : "SOLAR TIME"}</span>
-            </span>
-            <strong style={{ fontSize: 16, color: "#b8f36b", fontFamily: "monospace" }}>
-              {formatHour(simHour)} WIB
-            </strong>
-          </div>
-
-          <input
-            type="range"
-            min="6.0"
-            max="18.0"
-            step="0.25"
-            value={simHour}
-            onChange={e => setSimHour(Number(e.target.value))}
-            style={{
-              width: "100%",
-              accentColor: "#f59e0b",
-              cursor: "pointer",
-            }}
-          />
-
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#7a8f9f", marginTop: 2 }}>
-            <span>06:00 (Terbit)</span>
-            <span>12:00 (Siang)</span>
-            <span>18:00 (Terbenam)</span>
-          </div>
-
-          {/* Preset Buttons & Play Animation */}
-          <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => setIsPlaying(v => !v)}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: isPlaying ? "#ef4444" : "#10b981",
-                color: "#ffffff",
-                border: "none",
-                borderRadius: 5,
-                padding: "4px 9px",
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: "pointer"
-              }}
-            >
-              {isPlaying ? <Pause size={12} /> : <Play size={12} />}
-              <span>{isPlaying ? (id ? "Jeda" : "Pause") : (id ? "Putar Jam" : "Play Time")}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSimHour(9.0)}
-              style={{ fontSize: 10, background: simHour === 9.0 ? "#2563eb" : "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 6px", cursor: "pointer" }}
-            >
-              🌅 09:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimHour(12.0)}
-              style={{ fontSize: 10, background: simHour === 12.0 ? "#2563eb" : "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 6px", cursor: "pointer" }}
-            >
-              ☀️ 12:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimHour(15.0)}
-              style={{ fontSize: 10, background: simHour === 15.0 ? "#2563eb" : "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 6px", cursor: "pointer" }}
-            >
-              🌇 15:00
-            </button>
-            <button
-              type="button"
-              onClick={() => setSimHour(17.0)}
-              style={{ fontSize: 10, background: simHour === 17.0 ? "#2563eb" : "#1a2a40", border: "1px solid #365073", color: "#edf5ef", borderRadius: 4, padding: "3px 6px", cursor: "pointer" }}
-            >
-              🌆 17:00
-            </button>
-          </div>
-        </div>
-
-        {/* Col 3: Solar Angles & Real-Time Shadow Evaluation */}
-        <div style={{
-          background: "#09121d",
-          border: "1px solid #21354d",
-          borderRadius: 8,
-          padding: "10px 14px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>{id ? "Sudut Elevasi:" : "Solar Elevation:"}</span>
-            <strong style={{ fontSize: 13, color: sunInfo.elevation > 0 ? "#b8f36b" : "#94a3b8" }}>
-              {sunInfo.elevation.toFixed(1)}°
-            </strong>
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: 11, color: "#94a3b8" }}>{id ? "Arah Azimuth:" : "Solar Azimuth:"}</span>
-            <strong style={{ fontSize: 13, color: "#edf5ef" }}>
-              {sunInfo.azimuth.toFixed(1)}° ({getAzimuthName(sunInfo.azimuth, id)})
-            </strong>
-          </div>
-
-          <div style={{ borderTop: "1px solid #1a2a3e", paddingTop: 6, marginTop: 2 }}>
-            <div style={{ fontSize: 10, color: "#7a8f9f", marginBottom: 3 }}>
-              {id ? "Analisis Bayangan (Shadow Study):" : "Shadow Study Analysis:"}
-            </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: shadowStatus.color, display: "flex", alignItems: "center", gap: 5 }}>
-              <span>●</span>
-              <span>{shadowStatus.label}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3D WebGL Canvas with Floating Controls */}
-      <div
-        style={{
-          position: "relative",
-          height: "min(66vh,650px)",
-          minHeight: 380,
-          border: "1px solid #26354a",
-          borderRadius: 14,
-          overflow: "hidden",
-          background: "#0b1220"
-        }}
-      >
-        <div ref={hostRef} style={{ width: "100%", height: "100%" }} />
-        {glFailed && (
-          <div style={{ position: "absolute", inset: 0, zIndex: 30 }}>
-            <WebGLUnavailable lang={id ? "id" : "en"} />
-          </div>
-        )}
-
-        {/* Top-Left HUD Info Pill */}
-        <div style={{
-          position: "absolute",
-          top: 14,
-          left: 14,
-          zIndex: 10,
-          background: "rgba(11, 20, 34, 0.88)",
-          backdropFilter: "blur(6px)",
-          border: "1px solid #293d56",
-          borderRadius: 8,
-          padding: "6px 12px",
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          fontSize: 11,
-          color: "#cbd5e1"
-        }}>
-          <div>
-            <span style={{ color: "#94a3b8" }}>Gedung: </span>
-            <strong style={{ color: "#b8f36b" }}>{activeBuildingDim.w}m × {activeBuildingDim.h}m</strong>
-          </div>
-          <span style={{ color: "#475569" }}>|</span>
-          <div>
-            <span style={{ color: "#94a3b8" }}>Bubungan: </span>
-            <strong style={{ color: "#38bdf8" }}>{ridgeAxis === "NS" ? "Utara-Selatan (90°)" : "Barat-Timur (0°)"}</strong>
-          </div>
-          <span style={{ color: "#475569" }}>|</span>
-          <div>
-            <span style={{ color: "#94a3b8" }}>Pitch: </span>
-            <strong style={{ color: "#f59e0b" }}>{roofPitchDeg || segmentPitch}°</strong>
-          </div>
-          {lastSavedTime && (
-            <>
-              <span style={{ color: "#475569" }}>|</span>
-              <div style={{ color: "#10b981", display: "flex", alignItems: "center", gap: 4 }}>
-                <Check size={12} />
-                <span>Saved ({lastSavedTime})</span>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Floating Zoom & Camera Action Buttons (Bottom-Right) */}
-        <div style={{
-          position: "absolute",
-          right: 16,
-          bottom: 16,
-          display: "flex",
-          flexDirection: "column",
-          gap: 7,
-          zIndex: 10
-        }}>
-          <button
-            type="button"
-            title="Zoom In (atau Shift + Scroll ke atas)"
-            onClick={handleZoomIn}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              background: "#162338ee",
-              border: "1px solid #334968",
-              color: "#e2e8f0",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backdropFilter: "blur(4px)",
-              boxShadow: "0 4px 10px rgba(0,0,0,0.4)"
-            }}
-          >
-            <ZoomIn size={18} />
-          </button>
-          <button
-            type="button"
-            title="Zoom Out (atau Shift + Scroll ke bawah)"
-            onClick={handleZoomOut}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              background: "#162338ee",
-              border: "1px solid #334968",
-              color: "#e2e8f0",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backdropFilter: "blur(4px)",
-              boxShadow: "0 4px 10px rgba(0,0,0,0.4)"
-            }}
-          >
-            <ZoomOut size={18} />
-          </button>
-          <button
-            type="button"
-            title="Reset Sudut Pandang Kamera"
-            onClick={handleResetCamera}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              background: "#162338ee",
-              border: "1px solid #334968",
-              color: "#e2e8f0",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backdropFilter: "blur(4px)",
-              boxShadow: "0 4px 10px rgba(0,0,0,0.4)"
-            }}
-          >
-            <RotateCcw size={17} />
-          </button>
-        </div>
-      </div>
-
-      <div style={{ display: "flex", gap: 8, alignItems: "center", color: "#94a3b8", fontSize: 12 }}>
-        <RotateCcw size={14} /> Orbit kamera · Shift + Scroll untuk zoom 3D · Tombol zoom (+ / -) di kanan bawah · Klik "Simpan Konfigurasi 3D" untuk menyimpan pengaturan permanen ke server dan laporan.
-      </div>
-      <p style={{ color: "#fbbf24", fontSize: 12, margin: 0 }}>
-        Batasan engineering: DEM API memberikan grid elevasi resolusi terbatas untuk konteks visual, bukan survey konstruksi. Multi-roof/hip saat ini merupakan geometri konseptual. Shadow adalah simulasi geometris akurat secara astronomis berdasarkan koordinat lokasi dan waktu terpilih.
-      </p>
-    </section>
+    <View3DFrame
+      canvas={<div ref={hostRef} className="s2-3d-host" />}
+      notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
+      modules={panelCount} kwp={capacity} obstacles={obstacleCount}
+      sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
+      zone={zone} onKeep={projectId && !glFailed && !map3d.on ? (k) => void keepPictures(k) : undefined} keep={keep} mapKey={map3d.section}
+      surface={surfaceMode} ridge={ridgeAxis} fit={roofFitMode}
+      surfaces={[["auto", "Otomatis"], ["roof-segments", "Mengikuti segmen"], ["roof-gable", "Pelana"], ["roof-multi-2", "Pelana, 2 bentang"], ["roof-multi-3", "Pelana, 3 bentang"], ["roof-multi-4", "Pelana, 4 bentang"], ["roof-single", "Miring satu arah"], ["roof-flat", "Datar"], ["terrain", "Kontur tanah"], ["flat", "Tanah datar"]]}
+      size={{ ...activeBuildingDim, wall: wallHeight, pitch: roofPitchDeg || segmentPitch }} pitchFollows={!roofPitchDeg} onPitchFollow={() => setRoofPitchDeg(0)}
+      saved={lastSavedTime} dem={surfaceMode === "terrain" ? { busy: demLoading, note: demStatus } : null}
+      onDate={setSimDate} onHour={setSimHour} onPlay={() => setIsPlaying((v) => !v)} onView={look}
+      onZoom={(f) => (f < 1 ? handleZoomIn() : handleZoomOut())}
+      onSurface={(v) => setSurfaceMode(v as typeof surfaceMode)} onRidge={setRidgeAxis}
+      onFit={(f) => { setRoofFitMode(f); setCustomRoofW(0); setCustomRoofH(0); }}
+      onSize={({ w, h, wall, pitch }) => {
+        if (w || h) { setCustomRoofW(w ?? activeBuildingDim.w); setCustomRoofH(h ?? activeBuildingDim.h); setRoofFitMode("custom"); }
+        if (wall) { setWallHeight(wall); if (eaveM) void session?.patch((doc: any) => setHeight(doc, wall)); }
+        if (pitch) setRoofPitchDeg(pitch);
+      }}
+      onDxf={(f) => void readDxf(f)} dxfNote={dxfImportMsg} onDem={() => void fetchDem()}
+    />
   );
 }
