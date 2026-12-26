@@ -4,12 +4,13 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
 import { num } from "../format";
-import { mountingFor, mountingInputs, pointOn, railLayout, railRuns, toPlan, zoneAt, type Zone } from "../mounting";
+import { frameOf, mountingFor, mountingInputs, pointOn, railLayout, railRuns, toPlan, zoneAt, type Zone } from "../mounting";
 import { zoneInputs } from "../roofZones.data";
 import { moduleKg } from "../sheets";
 import { DEFAULT_MEMBER, G, type MemberInputs } from "../structure";
 import { surveyOf } from "../survey";
-import { purlinPitch, roofSlope } from "./facts";
+import { purlinPitch } from "./facts";
+import { roofSlope } from "../../pv/roofPlanes";
 import type { ModuleId } from "../steps";
 import { onRoof } from "../../pv/slope";
 import type { TurnedBox } from "../../pv/turned";
@@ -49,6 +50,8 @@ function reactions(at: number[], s0: number, s1: number): number[] {
 }
 /** Times its own share of rail that a support is taken to carry: never under the beam's answer or the handbook factor. */
 const continuity = (i: number, supports: number, beam: number) => Math.max(beam, supports === 3 && i === 1 ? 1.25 : supports > 3 && (i === 1 || i === supports - 2) ? 1.13 : 1);
+/** A total of blocks per roof says nothing about where they lie; this is what the check takes. */
+export const EVENLY = "Pemberat diisi sebagai jumlah per atap, jadi dianggap terbagi rata: sama banyak di tiap bagian atap. Kalau sudut dan tepi diberi lebih, isi jumlah blok per dudukan di Layout.";
 export const moduleKey = (seg: string, id: number) => `${seg} ${id}`;
 
 /** A value nobody gave, and the field that takes it. */
@@ -58,7 +61,7 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   wind: { text: "Kecepatan angin dasar", to: "mounting", at: "Kecepatan angin dasar" },
   height: { text: "Tinggi atap", to: "mounting", at: "Tinggi atap" },
   exposure: { text: "Kategori eksposur", to: "mounting", at: "Kategori eksposur" },
-  slope: { text: "Kemiringan atap (belum diketahui atapnya datar atau miring)", to: "structure", press: ["Isi data"], at: "Kemiringan atap" },
+  slope: { text: "Jenis atap (menentukan atapnya datar atau miring)", to: "survey", at: "Jenis atap" },
   purlinPitch: { text: "Jarak antar gording tersimpan dua kali dan berbeda, pilih satu", to: "structure", at: "Jarak antar gording" },
   coef: { text: "Koefisien angin per zona, lebar tepi dan sumbernya", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
   windSource: { text: "Sumber kecepatan angin", to: "structure", press: ["Isi data"], at: "Sumber kecepatan angin" },
@@ -134,7 +137,7 @@ export interface Strength {
   /** Rules of the rail layout that are broken: nothing is called passed while this is not empty. */
   rail: string[];
 }
-export interface PurlinResult { line: number; stress: number; limit: number; sag: number; sagLimit: number }
+export interface PurlinResult { line: number; stress: number; limit: number; sag: number; sagLimit: number; /** Pulled up by suction, not pressed down. */ suction: boolean }
 
 const n0 = (v: number) => num(v), n1 = (v: number) => num(v, 1), n2 = (v: number) => num(v, 2);
 // The formula is written out only when someone reads it: a large roof has thousands of items and a few are opened.
@@ -182,7 +185,7 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
   };
 
   const byId = new Map<string, ModuleStrength>(), feet: Foot[] = [], critical: number[] = [], rows = new Map<string, ZoneRow>(), gaps = new Set<string>(d.coords ? [] : ["place"]), rail: string[] = [];
-  let purlin: PurlinResult | null = null, purlinRatio = -1;
+  let purlin: PurlinResult | null = null, purlinRatio = -1, evenly = false;
   for (const s of segs) {
     const part = load.parts.find((p) => p.id === s.id);
     // Purlins and zones of this roof alone: module ids repeat from roof to roof.
@@ -201,7 +204,7 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
     const mine = new Map<number, Record<CheckKind, { item: Item | null; need: Set<string> }>>();
     const zoneOfModule = new Map<number, Zone>();
     for (const p of panels) {
-      const roof = ms.roofs?.get(p.id);
+      const roof = frameOf(ms, p);
       zoneOfModule.set(p.id, roof ? zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 }) : "interior");
       // A turned block was levelled to lay its rails; its centre is the same point either way.
       mine.set(p.id, Object.fromEntries(Object.keys(CHECK_LABEL).map((k) => [k, { item: null, need: new Set<string>() }])) as never);
@@ -248,13 +251,15 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
       const hung = arrayPa * foot.share, flat = arrayPa * foot.area, held = load.ballasted && b !== null && z.ballastKg ? b * z.ballastKg * G : 0;
       const localPa = load.ballasted && !fromPlan ? (part ? part.knownKnM2 * 1000 : 0) : arrayPa + held / foot.area;
       if (p && combo) {
-        const lift = p.uplift * foot.share, side = p.shear * foot.area, slide = combo.slide * flat * sin;
-        const blown = combo.wind * side + slide, shaken = wind.cs === null ? null : combo.quake * wind.cs * flat + slide;
+        // Wind and earthquake push from any side, so across the rail too: in the plane of the roof a support of a
+        // continuous rail takes its share just as it does of the suction.
+        const lift = p.uplift * foot.share, side = p.shear * foot.share, slide = combo.slide * hung * sin;
+        const blown = combo.wind * side + slide, shaken = wind.cs === null ? null : combo.quake * wind.cs * hung + slide;
         foot.uplift = Math.max(0, combo.wind * lift - combo.hold * hung * cos);
         foot.shear = Math.max(blown, shaken ?? 0);
         const more = foot.share > foot.area ? ` (rel menerus, ${n2(foot.share / foot.area)} × bagiannya)` : "";
         if (capUp !== null) found.uplift = item("uplift", foot.uplift, capUp, "N", () => `${num(combo.wind, 1)} × ${n0(p.uplift)} Pa × ${n2(foot.share)} m²${more} − ${num(combo.hold, 1)} × berat array ${n0(hung * cos)} N = ${n0(foot.uplift!)} N, kombinasi ${combo.name} ${tail}`, foot.zone);
-        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${shaken !== null && shaken > blown ? `gempa: ${num(combo.quake, 1)} × Cs ${n2(wind.cs!)} × berat array ${n0(flat)} N${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(shaken)} N, kombinasi ${combo.quakeName}` : `angin: ${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.area)} m²${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(blown)} N`} ${tail}`, foot.zone);
+        if (capSh !== null) found.shear = item("shear", foot.shear, capSh, "N", () => `${shaken !== null && shaken > blown ? `gempa: ${num(combo.quake, 1)} × Cs ${n2(wind.cs!)} × berat array ${n0(hung)} N${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(shaken)} N, kombinasi ${combo.quakeName}` : `angin: ${num(combo.wind, 1)} × ${n0(p.shear)} Pa × ${n2(foot.share)} m²${more}${sin ? ` + gaya lereng ${n0(slide)} N` : ""} = ${n0(blown)} N`} ${tail}`, foot.zone);
         // Speed at which this support reaches its clamp: pressure grows with the square of the speed, weight stays.
         if (at && capUp !== null && capSh !== null) {
           // Over under earthquake alone: over at every wind speed.
@@ -270,6 +275,7 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
             if (it) { found.ballast = it; foot.need = it.demand; }
           }
         } else if (count && wind.zones && z.ballastKg) {
+          evenly = true;
           // As the engine: the worst zone of the roof on an even share of its area per block.
           const pz = Object.values(wind.zones), it = ballastItem(Math.max(...pz.map((x) => x.uplift)), Math.max(...pz.map((x) => x.shear)), area / count, z.ballastKg);
           if (it) found.ballast = it;
@@ -286,17 +292,24 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
         // A figure for dead load alone still proves a pass when everything together stays under it.
         if (z.capacityScope === "angin" || down.ratio <= 1) found.down = down;
       }
-      let line: PurlinResult | null = null;
       if (purlinsApply && purlinGiven && downPa !== null) {
-        // Width of roof whose load one purlin takes: never less than the purlin spacing, more where the supports skip purlins.
-        const loaded = crosses === null ? Math.max(along, across) : crosses ? along : across;
-        const w = (downPa / 1000) * Math.max(pitchMm!, loaded) / 1000;
-        const stress = ((w * spanM! * spanM!) / 8) * 1000 / member.wCm3!, sag = (5 * w * (spanM! * 1000) ** 4) / (384 * member.eMpa * member.iCm4! * 1e4), sagLimit = (spanM! * 1000) / member.deflection;
-        line = { line: w, stress, limit: member.limitMpa!, sag, sagLimit };
-        const bend = item("purlin", stress, member.limitMpa!, "MPa", () => `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa (beban ${num(w, 2)} kN/m)`, foot.zone);
-        const sags = item("purlin", sag, sagLimit, "mm", () => `lendutan ${n1(sag)} mm dari batas ${n1(sagLimit)} mm (beban ${num(w, 2)} kN/m)`, foot.zone);
-        found.purlin = worse(bend, sags);
-        if (found.purlin.ratio > purlinRatio) { purlinRatio = found.purlin.ratio; purlin = line; }
+        // Width of roof whose load one purlin takes: never less than the purlin spacing, more where the supports skip
+        // purlins. Where the rails cross the purlins (or may), a purlin takes what the rail hands down: its share of rail.
+        const handed = along * (foot.share / foot.area);
+        const loaded = crosses === null ? Math.max(handed, across) : crosses ? handed : across;
+        const width = Math.max(pitchMm!, loaded) / 1000, span = spanM! * 1000;
+        // Both ways: pressing down, and pulling up in suction net of the weight that stays (0,6D + 0,6W).
+        const pulled = Math.max(0, 0.6 * p!.uplift - 0.6 * arrayPa * cos);
+        for (const suction of [false, true]) {
+          const w = ((suction ? pulled : downPa) / 1000) * width;
+          const stress = ((w * spanM! * spanM!) / 8) * 1000 / member.wCm3!, sag = (5 * w * span ** 4) / (384 * member.eMpa * member.iCm4! * 1e4), sagLimit = span / member.deflection;
+          const how = `(${suction ? "hisap angin bersih 0,6W − 0,6D" : "beban mati + angin tekan"}, beban ${num(w, 2)} kN/m)`;
+          const bend = item("purlin", stress, member.limitMpa!, "MPa", () => `tegangan lentur ${n1(stress)} MPa dari batas ${n0(member.limitMpa!)} MPa ${how}`, foot.zone);
+          const sags = item("purlin", sag, sagLimit, "mm", () => `lendutan ${n1(sag)} mm dari batas ${n1(sagLimit)} mm ${how}`, foot.zone);
+          found.purlin = worse(found.purlin, worse(bend, sags));
+          const ratio = Math.max(bend.ratio, sags.ratio);
+          if (ratio > purlinRatio) { purlinRatio = ratio; purlin = { line: w, stress, limit: member.limitMpa!, sag, sagLimit, suction }; }
+        }
       }
       feet.push(foot);
       for (const id of holds) {
@@ -330,6 +343,7 @@ function work(d: StudioDesign, layout: SavedLayout | null, speed?: number): Stre
   const notes = segs.length ? [
     `Koefisien angin yang diisi harus sudah mencakup bentuk atap, tinggi ${m.heightM ? `${n1(m.heightM)} m` : "bangunan"}${(m.heightM ?? 0) > 18 ? " (di atas 18 m: kurva tinggi ASCE 7-16 berbeda)" : ""}, ada atau tidaknya parapet, dan modul tepi yang terbuka (ASCE 7-16 29.4.3 dan 29.4.4).`,
     ...(wind.cs === null ? ["Data gempa belum diisi: beban gempa tidak bisa diperiksa."] : []),
+    ...(evenly ? [EVENLY] : []),
   ] : [];
   const modules = [...byId.values()], worst: Strength["worst"] = {};
   for (const r of rows.values()) for (const it of Object.values(r.worst)) worst[it!.check] = worse(worst[it!.check], it!);

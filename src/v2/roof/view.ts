@@ -2,7 +2,7 @@
 // sign-off is a fingerprint of this alone: a value the check reads cannot be left out of the key.
 import type { SavedLayout } from "../../engine/layoutStore";
 
-const SETTINGS = ["system", "mounting", "roofZones", "siteData", "ballast", "member", "survey", "building", "purlins"] as const;
+const SETTINGS = ["system", "mounting", "roofZones", "siteData", "ballast", "member", "survey", "building", "purlins", "conditions"] as const;
 
 export function structuralView(layout: SavedLayout | null): SavedLayout | null {
   if (!layout) return null;

@@ -14,7 +14,7 @@ import { surveyOf } from "../survey";
 import { onRoof } from "../../pv/slope";
 import { ballastOf } from "./ballast";
 import { roofBlocks } from "./blocks";
-import { roofSlope } from "./facts";
+import { roofSlope } from "../../pv/roofPlanes";
 
 export interface LoadPart {
   id: string; label: string; n: number; areaM2: number; railM: number; supports: number | null;

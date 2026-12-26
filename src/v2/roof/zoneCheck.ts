@@ -16,7 +16,7 @@ export function fingerprint(text: string): string {
 /** The engineer's sign-off of these very inputs. */
 export interface SignOff { key: string; name: string; reg: string; date: string }
 /** Raised when the arithmetic changes: a signature given for other sums does not carry over. */
-const METHOD = 2;
+export const METHOD = 3;
 export function signKey(d: StudioDesign, layout: SavedLayout | null): string {
   return fingerprint(JSON.stringify([METHOD, structuralView(layout), d.ground, d.moduleWatts, d.moduleWidthMm, d.moduleHeightMm, d.module?.weightKg, d.coords]));
 }
@@ -32,7 +32,7 @@ export function purlinLine(d: StudioDesign, layout: SavedLayout | null): string 
   if (!s.modules.some((m) => m.checks.purlin !== "na")) return null;
   const p = s.purlin;
   return p && !s.modules.some((m) => m.checks.purlin !== "na" && m.checks.purlin.need.length)
-    ? `Gording terberat: tegangan ${num(p.stress, 1)} MPa dari ${num(p.limit)} MPa, lendutan ${num(p.sag, 1)} mm dari ${num(p.sagLimit, 1)} mm, beban ${num(p.line, 2)} kN/m${p.stress > p.limit || p.sag > p.sagLimit ? ". LEWAT BATAS" : ""}.`
+    ? `Gording terberat: tegangan ${num(p.stress, 1)} MPa dari ${num(p.limit)} MPa, lendutan ${num(p.sag, 1)} mm dari ${num(p.sagLimit, 1)} mm, beban ${num(p.line, 2)} kN/m (${p.suction ? "hisap angin" : "tekan"})${p.stress > p.limit || p.sag > p.sagLimit ? ". LEWAT BATAS" : ""}.`
     : "Gording belum diperiksa: data gording atau beban angin belum lengkap.";
 }
 

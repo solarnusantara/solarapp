@@ -61,7 +61,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
   const { design, layout, session } = data, ground = design.ground;
   const inputs = useMemo(() => mountingInputs(layout), [layout]);
   const parts = useMemo(() => (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length)
-    .map((s) => ({ id: s.id, name: s.name, panels: s.panels as Box[], real: onRoof(s.panels as Box[], s), runs: runsOf(ground, s.panels as Box[]) })), [layout?.segments, ground]);
+    .map((s) => { const panels = s.panels.map((p) => ({ ...p, seg: s.id })) as Box[]; return { id: s.id, name: s.name, panels, real: onRoof(panels, s), runs: runsOf(ground, panels) }; }), [layout?.segments, ground]);
   const whole = useMemo(() => runsOf(ground, design.panels), [ground, design.panels]);
   const [pick, setPick] = useState<string | null>(null);
   if (!design.modules) return (

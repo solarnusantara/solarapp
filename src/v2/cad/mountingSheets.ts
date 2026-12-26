@@ -10,7 +10,7 @@ import type { StudioDesign } from "../design";
 import { fitScale, type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
+import { frameOf, mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
 import { needs } from "../mountingSite";
 import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
@@ -172,7 +172,7 @@ function holds(poly: Pt[], p: Pt): boolean {
 function roofSection(d: StudioDesign, layout: SavedLayout | null, inputs: MountingInputs, plan: Plan): Draft | null {
   if (d.ground || !plan.blocks.length) return null;
   const k = plan.blocks.reduce((a, b, i) => (b.modules > plan.blocks[a].modules ? i : a), 0), b = plan.blocks[k], panels = blockPanels(d, plan, k);
-  const frame = inputs.roofs?.get(panels[0]?.id);
+  const frame = frameOf(inputs, panels[0]);
   if (!frame) return null;
   const framed = tiltedOnFlat(layout, d).some((s) => s.id === frame.segment), tilt = framed ? 0 : b.tilt ?? 0, lean = framed ? b.tilt ?? 0 : 0, t = (tilt * Math.PI) / 180;
   const dot = (q: Pt) => q.x * frame.up.x + q.y * frame.up.y;

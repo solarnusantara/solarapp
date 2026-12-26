@@ -48,7 +48,7 @@ export interface StudioDesign {
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
   /** As drawn on the map, seen from above. */
-  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number; side?: string }>;
+  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number; side?: string; seg?: string }>;
   /** The same modules at their real size on the roof, for areas, rails and clamps. */
   roofPanels: StudioDesign["panels"];
   /** false: the inverter is the automatic recommendation, nobody picked it. */
@@ -129,13 +129,13 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const moduleWidthMm = fin(first?.moduleWidth) || fin(s.moduleWidth) || fin(s.panelWidth) || 2278;
   const moduleHeightMm = fin(first?.moduleHeight) || fin(s.moduleHeight) || fin(s.panelHeight) || 1134;
 
-  const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i] })) : []));
+  const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i], seg: x.id })) : []));
   // `panels` at the top is for old layouts without segments; beside segments it can be a variant or a moment behind.
   const raw: any[] = segPanels.length || layout?.segments?.length ? segPanels : layout?.panels ?? [];
   const clean = (list: any[]) => list.map((p, i) => ({
-    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined,
+    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined, seg: p.seg as string | undefined,
   }));
-  const panels = clean(raw), roofPanels = segs.some((x) => (x as any).slopeNorth !== undefined) ? segs.flatMap((x) => onRoof(clean(x.panels ?? []), x as any)) : panels;
+  const panels = clean(raw), roofPanels = segs.some((x) => (x as any).slopeNorth !== undefined) ? segs.flatMap((x) => onRoof(clean((x.panels ?? []).map((p) => ({ ...p, seg: x.id }))), x as any)) : panels;
 
   const segments: SegmentInfo[] = segs.map((x) => ({
     id: x.id, name: x.name, modules: x.panels?.length ?? 0,

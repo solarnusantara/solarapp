@@ -106,7 +106,7 @@ export default function LoadScreen({ data, go }: { data: StudioData; go: (m: Mod
         { head: "Yang diperiksa", cell: (x) => x.item, width: "38%" }, { head: "Hasil", right: true, cell: (x) => x.value ?? "-" }, { head: "Batas", right: true, cell: (x) => x.limit ?? "-" },
         { head: "Bagian dari batas", width: "28%", cell: (x) => (x.share === null ? <span className="s2-dim">{x.need}</span> : x.share > 100 ? <CheckMark v="error" /> : `${num(x.share, 0)} % terpakai oleh PLTS`) },
       ]} />
-        <p className="s2-note">Gording dianggap tertumpu sederhana dan hanya memikul tambahan dari PLTS. Beban atap yang sudah ada, beban hidup, angin dan gempa belum masuk. Kekuatan atap tetap harus dibuktikan ahli struktur.</p>
+        <p className="s2-note">Gording dianggap tertumpu sederhana dan hanya memikul beban dari PLTS: berat array, angin tekan dan hisap angin. Beban atap yang sudah ada, beban hidup dan gempa belum masuk. Kekuatan atap tetap harus dibuktikan ahli struktur.</p>
       </Section>}
       {!d.ground && <RoofZones data={data} go={go} />}
     </Screen>

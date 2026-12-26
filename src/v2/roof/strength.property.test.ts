@@ -85,7 +85,7 @@ function plain(v: ReturnType<typeof sample>["v"], ballasted: boolean) {
     const wind = v.basis === "izin" ? 0.6 : 1, hold = v.basis === "izin" ? 0.6 : 0.9, slide = v.basis === "izin" ? 1 : 1.2, quake = v.basis === "izin" ? 0.7 : 1;
     const got: Record<string, number> = {};
     got.uplift = Math.max(0, wind * pu * f.share - hold * arrayPa * f.share * cos) / v.up;
-    got.shear = (Math.max(wind * ps * f.area, quake * cs * arrayPa * f.area) + slide * arrayPa * f.area * sin) / v.side;
+    got.shear = (Math.max(wind * ps, quake * cs * arrayPa) + slide * arrayPa * sin) * f.share / v.side;
     let localPa = arrayPa;
     if (ballasted) {
       const has = v.per[f.here] * v.blockKg, holds = v.mu * cos - cs - v.sf * sin;
@@ -97,8 +97,8 @@ function plain(v: ReturnType<typeof sample>["v"], ballasted: boolean) {
     const downKpa = (localPa * cos + 0.6 * down) / 1000;
     got.down = downKpa / v.capacity;
     if (v.type !== "Dak beton") {
-      const w = downKpa * Math.max(1200, f.along, H / 2) / 1000;
-      got.purlin = Math.max(((w * 36) / 8) * 1000 / 33 / 160, (5 * w * 6000 ** 4) / (384 * 200000 * 248e4) / 25);
+      const width = Math.max(1200, (f.along * f.share) / f.area, H / 2) / 1000, suction = Math.max(0, 0.6 * pu - 0.6 * arrayPa * cos) / 1000;
+      got.purlin = Math.max(...[downKpa, suction].map((kpa) => Math.max(((kpa * width * 36) / 8) * 1000 / 70 / 160, (5 * kpa * width * 6000 ** 4) / (384 * 200000 * 900e4) / 25)));
     }
     for (const id of f.holds) for (const [k, r] of Object.entries(got)) out[id][k] = Math.max(out[id][k] ?? 0, r);
   }

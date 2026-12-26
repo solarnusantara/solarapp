@@ -432,6 +432,10 @@ function edgeCrosses(a: { x: number; y: number }, b: { x: number; y: number }, l
   return t0 < t1 - 1e-9;
 }
 
+/** Module ids, never the same twice: not between two roofs filled in the same moment, and above any made earlier. */
+let lastPanelId = 0;
+const newPanelId = (above = 0): number => (lastPanelId = Math.max(lastPanelId + 1, above + 1, Date.now()));
+
 export function generatePanelsForSegment(
   seg: FieldSegment,
   obstacles: Obstacle[] = [],
@@ -466,7 +470,6 @@ export function generatePanelsForSegment(
   const stepX = (modW + seg.gap) * seen.x;
   const stepY = (modH + seg.gap) * seen.y;
   const result: Panel[] = [];
-  let idCounter = Date.now() + Math.floor(Math.random() * 50000);
 
   const collidesWithObsOrWalk = (p: { x: number; y: number; w: number; h: number }) => {
     for (const obs of obstacles) if (blocks(obs, p)) return true;
@@ -490,7 +493,7 @@ export function generatePanelsForSegment(
       if (guard.lengthMm && x + planW - blockX > guard.lengthMm + eps) blockX = x = Math.max(x, lastX + guard.pathMm!);
       if (x > maxX - planW + eps) break;
       lastX = x + planW;
-      const flat: Panel = { id: ++idCounter, x, y, w: planW, h: planH, segmentId: seg.id };
+      const flat: Panel = { id: newPanelId(), x, y, w: planW, h: planH, segmentId: seg.id };
       if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
       const candidate = placed(flat, rot);
       if (!collidesWithObsOrWalk(candidate) && !tooNear(candidate, guard.clear) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
@@ -2135,13 +2138,13 @@ export default function PVLayout({
   /** Fills several segments in one step, so one undo takes it back. */
   const fillSegments = (list: FieldSegment[]) => {
     const visible = list.filter((s) => s.visible !== false);
-    // Ids are made per segment from the clock; numbering them together keeps them apart.
-    let id = Math.max(Date.now(), ...list.flatMap((s) => s.panels.map((p) => p.id)));
+    // Numbered above every module there is, whoever made it.
+    const above = list.reduce((m, s) => s.panels.reduce((n, p) => Math.max(n, p.id), m), 0);
     // One after the other, so two outlines that overlap never put two modules in the same place.
     const done: FieldSegment[] = [];
     const next = list.map((s) => {
       if (!visible.includes(s)) return s;
-      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: ++id })) };
+      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: newPanelId(above) })) };
       done.push(full);
       return full;
     });

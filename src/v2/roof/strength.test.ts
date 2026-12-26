@@ -3,7 +3,7 @@ import { deriveDesign } from "../design";
 import { deadLoad } from "./deadLoad";
 import { siteOf } from "../siteData";
 import { setPitch } from "./facts";
-import { CHECK_LABEL, percent, strength, strengthFails, verdict, type Checks } from "./strength";
+import { CHECK_LABEL, EVENLY, percent, strength, strengthFails, verdict, type Checks } from "./strength";
 import { roof } from "./strength.fixture";
 import { roofWind } from "./wind";
 import { signKey, zoneLines } from "./zoneCheck";
@@ -36,7 +36,7 @@ describe("strength", () => {
     expect(w.q).toBeCloseTo(HAND.q, 3);
     for (const [basis, fw, fd] of [["izin", 0.6, 0.6], ["reduksi", 1, 0.9]] as const) for (const f of of(roof(zones({ clampBasis: basis }))).feet) {
       expect(f.uplift! / f.share + fd * own * COS).toBeCloseTo(fw * HAND.up[f.zone], 3);
-      expect(f.shear! / f.area).toBeCloseTo(fw * HAND.shear + (basis === "izin" ? 1 : 1.2) * own * SIN, 3);
+      expect(f.shear! / f.share).toBeCloseTo(fw * HAND.shear + (basis === "izin" ? 1 : 1.2) * own * SIN, 3);
     }
   });
 
@@ -71,7 +71,9 @@ describe("strength", () => {
 
   it("works rails along the purlins with the one purlin spacing", () => {
     for (const [pitch, share] of [[2400, "125%"], [2500, "130%"], [5000, "260%"]] as const) {
-      const l = roof({ member: { ...base.member, purlinSpacingM: undefined }, siteData: { purlinDir: "Melintang lereng", purlinPitchMm: pitch, purlinFirstMm: 575 } });
+      // Next to no suction, so the pressing down is what governs.
+      const c = { uplift: 0.05, down: 0.5, shear: 0.2 };
+      const l = roof({ ...zones({ coef: { interior: c, edge: c, corner: c } }), member: { ...base.member, purlinSpacingM: undefined, wCm3: 33, iCm4: 248 }, siteData: { purlinDir: "Melintang lereng", purlinPitchMm: pitch, purlinFirstMm: 575 } });
       l.segments[0].tilt = 0;
       expect(percent(of(l).worst.purlin!.ratio)).toBe(share);
     }
@@ -91,13 +93,15 @@ describe("strength", () => {
   it("takes the slope from the roof, not from the tilt of racks on a slab", () => {
     const tile = roof({ survey: { capacityKnM2: 1, roofType: "Genteng" }, ...zones({ clampUpliftN: 4000, clampShearN: 200 }) });
     Object.assign(tile.segments[0], { tilt: 35, slopeNorth: 0 });
-    expect(percent(of(tile).worst.shear!.ratio)).toBe("141%");
+    // 141 % on a support with its plain share; the second support of a rail takes more.
+    const plainShare = () => Math.max(...of(tile).feet.map((f) => (f.shear! * f.area) / f.share / 200));
+    expect(percent(plainShare())).toBe("141%");
     // An older drawing without the foreshortening has smaller modules on the roof, and still fails.
     delete tile.segments[0].slopeNorth;
     expect(of(tile).worst.shear!.ratio).toBeGreaterThan(1);
     const slab = (slopeNorth?: number) => { const l = roof({ survey: { capacityKnM2: 1, roofType: "Dak beton" } }); Object.assign(l.segments[0], { slopeNorth }); return l; };
     const lean = of(slab(0));
-    for (const f of lean.feet) expect(f.shear! / f.area).toBeCloseTo(0.6 * HAND.shear, 3);
+    for (const f of lean.feet) expect(f.shear! / f.share).toBeCloseTo(0.6 * HAND.shear, 3);
     const unknown = roof({ survey: { capacityKnM2: 1 } });
     expect(of(unknown).gaps.map((g) => g.key)).toContain("slope");
     expect(of(unknown).modules.some((m) => m.state === "ok")).toBe(false);
@@ -116,7 +120,7 @@ describe("strength", () => {
   it("checks the clamps under earthquake with 0,7E, and never passes them without its data", () => {
     const l = roof({ survey: { capacityKnM2: 1, roofType: "Dak beton" }, ...zones({ sds: 1.2, rp: 1.5, ip: 1.5, clampShearN: 160 }) });
     const w = of(l).worst.shear!;
-    expect(w.demand).toBeCloseTo(189.7, 0);
+    expect(Math.max(...of(l).feet.map((f) => (f.shear! * f.area) / f.share))).toBeCloseTo(189.7, 0);
     expect(w.ratio).toBeGreaterThan(1);
     const none = of(roof(zones({ sds: null })));
     expect(none.modules.some((m) => m.state === "ok")).toBe(false);
@@ -161,9 +165,9 @@ describe("strength", () => {
 
   it("puts twice the load on a purlin when the supports skip every second one", () => {
     const at = (pitch: number) => of(roof({ member: { ...base.member, purlinSpacingM: pitch } })).purlin!;
-    // 1,2 m between supports: purlins at 0,6 m carry the same as purlins at 1,2 m.
-    expect(at(0.6).line).toBeCloseTo(at(1.2).line, 9);
-    expect(at(2.4).line).toBeCloseTo(2 * at(1.2).line, 9);
+    // About 1,5 m of rail hangs on the worst support: purlins closer than that carry the same, further apart more.
+    expect(at(0.6).line).toBeCloseTo(at(0.3).line, 9);
+    expect(at(4.8).line).toBeCloseTo(2 * at(2.4).line, 9);
     expect(of(roof({ member: { purlinSpacingM: 1.2, purlinSpanM: 6 } })).modules.every((m) => m.state === "missing")).toBe(true);
   });
 
@@ -188,6 +192,49 @@ describe("strength", () => {
       expect(got.gaps.map((g) => g.key)).toContain(key);
       expect(got.modules.some((m) => m.state === "ok")).toBe(false);
     }
+  });
+
+  it("works the purlins in suction, net of the weight that stays", () => {
+    // Rails along the purlins: one spacing of roof each. 40 m/s, 10 m, C, 1,5 / 2,2 / 3,0, 1,2 m apart, 6 m span.
+    const l = roof({ member: { ...base.member, purlinSpacingM: undefined, wCm3: 33, iCm4: 248 }, siteData: { purlinDir: "Melintang lereng", purlinPitchMm: 1200, purlinFirstMm: 575 } });
+    l.segments[0].tilt = 0;
+    const got = of(l), p = got.purlin!;
+    expect(p.suction).toBe(true);
+    expect(p.line).toBeCloseTo(1.71, 2);
+    expect(p.sag).toBeCloseTo(58.3, 0);
+    expect(p.sagLimit).toBe(25);
+    expect(p.stress).toBeCloseTo(233, -0.3);
+    expect(percent(got.worst.purlin!.ratio)).toBe("232%");
+    expect(got.worst.purlin!.formula).toContain("hisap angin");
+  });
+
+  it("gives a purlin the rail's share where the rails cross it", () => {
+    // The same suction everywhere, so the second support of a rail, with its larger share, decides.
+    const c = base.roofZones.coef.corner;
+    const l = roof({ ...zones({ coef: { interior: c, edge: c, corner: c } }), member: { ...base.member, purlinSpacingM: undefined }, siteData: { purlinDir: "Searah lereng", purlinPitchMm: 1200, purlinFirstMm: 500 } });
+    l.segments[0].tilt = 0;
+    // Each support hands down its share of rail (share of roof over half a module's length, 1,191 m), at least one spacing.
+    const got = of(l), net = () => 0.6 * HAND.up.corner - 0.6 * arrayPa(l);
+    const want = Math.max(...got.feet.map((f) => (net() * Math.max(1.2, f.share / 1.191)) / 1000));
+    expect(want).toBeGreaterThan((net() * 1.2) / 1000);
+    expect(got.purlin!.line).toBeCloseTo(want, 6);
+  });
+
+  it("gives the sideways force on a continuous rail the rail factor too", () => {
+    for (const [cols, newtons, shown] of [[2, 299, "111%"], [8, 285, "105%"]] as const) {
+      const l = roof({ survey: { capacityKnM2: 1, roofType: "Genteng" }, ...zones({ clampUpliftN: 9000, clampShearN: 270, sds: 0.05 }) }, cols);
+      l.segments[0].tilt = 35;
+      const w = of(l).worst.shear!;
+      expect(w.demand).toBeCloseTo(newtons, -0.3);
+      expect(percent(w.ratio)).toBe(shown);
+    }
+  });
+
+  it("says that a total of ballast is taken as spread evenly", () => {
+    const l = FULL.ballasted();
+    expect(of(l).notes).toContain(EVENLY);
+    l.settings.ballast = { per: { interior: 40, edge: 40, corner: 40 } };
+    expect(of(l).notes).not.toContain(EVENLY);
   });
 
   it("never prints just over the limit as 100%", () => {
