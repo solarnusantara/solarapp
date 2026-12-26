@@ -1,5 +1,6 @@
 import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
+import { roofPlanes } from "./pv/roofPlanes";
 import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
 import { getProjectDefaultLayout } from "./defaultProjectsData";
 import { parseDxf } from "./v2/dxf";
@@ -9,6 +10,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutSession } from "./collab/session";
 import { readUi } from "./v2/flag";
 import View3DFrame, { type SunPos, type View } from "./v2/View3DFrame";
+import RoofTypeAsk from "./v2/RoofTypeAsk";
+import { NO_SLOPE } from "./v2/shading";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as api from "./api";
@@ -479,6 +482,8 @@ export default function PVLayout3D({
     if (mode === "auto") {
       if (system === "Ground-mounted") {
         mode = "terrain";
+      } else if (roofPlanes(saved as any, false).length) {
+        mode = "roof-segments"; // The drawing says how every plane slopes: build exactly those.
       } else if (projectId?.includes("mas-silueta") || visibleSegments.length >= 6) {
         mode = "roof-multi-3"; // Automatic multi-bay warehouse detection
       } else if (visibleSegments.length >= 2) {
@@ -671,9 +676,10 @@ export default function PVLayout3D({
       return ((a * (1 - fv) + b * fv) - demMin) / demRange * Math.min(4, demRange);
     };
 
+    const planes = roofPlanes(saved as any, system === "Ground-mounted");
     // Build per-segment 3D wing descriptors when in roof-segments (Multi-Wing / Courtyard) mode
     const wingBoxes: Wing[] = mode === "roof-segments"
-      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg))
+      ? visibleSegments.map((s) => wingOf(s, roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY }, Number((site as any)?.rotationDeg) || 0, roofPitchDeg, planes.find((p) => p.id === String(s.id)), system !== "Ground-mounted" && !planes.some((p) => p.id === String(s.id))))
       : [];
     const findWingAt = (x: number, z: number, segmentId?: unknown) => wingFor(wingBoxes, segmentId, x, z);
 
@@ -965,7 +971,9 @@ export default function PVLayout3D({
       }
 
       const wing = mode === "roof-segments" ? findWingAt(x, z, (p as any).segmentId) : null;
-      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35);
+      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35) +
+        // Half the rise of a module on a frame, so its low edge stays above a level roof.
+        (wing?.lean ? (Math.sin(wing.lean) * h) / 2 : 0);
 
       euler.set(0, 0, 0);
       const inRoof = mode === "roof-segments" || mode === "terrain" || mode === "roof-single" || (mode !== "roof-flat" && (mode === "roof-gable" || isMultiBay));
@@ -1297,7 +1305,7 @@ export default function PVLayout3D({
     return (
       <View3DFrame
         canvas={<div ref={hostRef} className="s2-3d-host" />}
-        notice={glFailed && <WebGLUnavailable lang="id" />}
+        notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
         modules={panelCount} kwp={capacity} obstacles={obstacleCount}
         sun={sunInfo} date={simDate} hour={simHour} playing={isPlaying} curves={curves}
         zone={zone} onKeep={projectId && !glFailed ? (k) => void keepPictures(k) : undefined} keep={keep}

@@ -113,7 +113,7 @@ export default function View3DFrame(p: Props) {
           <Row label="Kapasitas DC" value={`${num(p.kwp, 1)} kWp`} />
           <Row label="Penghalang" value={p.obstacles ? num(p.obstacles) : "belum ada"} />
         </Section>
-        <p className="s2-note">Energi ikut berkurang oleh penghalang di Layout yang tingginya sudah diisi, dihitung dengan atap yang dianggap datar. Bentuk bangunan di sini adalah pendekatan, bukan hasil ukur.</p>
+        <p className="s2-note">Energi ikut berkurang oleh penghalang di Layout yang tingginya sudah diisi, dihitung menurut kemiringan tiap segmen, dengan lisplang dianggap sama tinggi. Bentuk bangunan di sini adalah pendekatan, bukan hasil ukur.</p>
       </aside>
     </section>
   );
