@@ -60,10 +60,17 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
     const n = Math.max(1, inv.mpptCount), inputs = Math.max(1, Math.round(inv.totalDcInputs / n));
     const own = s.manualStrings?.filter((x) => x.inverter === i);
     const wired = g.slots.reduce((a, x) => a + x.modules, 0);
+    // Behind optimisers the inverter gets their string voltage and output current, not the module sums.
+    const behind = (mppt: number, strings: number): Check => {
+      const o = s.optimiser!;
+      if (strings > inputs && !s.joins?.[`${i}/${mppt}`]) return "error";
+      if ((o.iOut && strings * o.iOut > inv.maxDcCurrentA / n) || (o.vString && (o.vString > inv.maxDcVoltageV || o.vString < inv.mpptVoltageRangeV[0] || o.vString > inv.mpptVoltageRangeV[1]))) return "error";
+      return o.iOut && o.vString ? "ok" : "need";
+    };
     const mppt: MpptRow[] = Array.from({ length: n }, (_, k) => {
       if (own && s.optimiser) {
       const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length);
-      return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest: Math.max(0, ...lengths), shortest: lengths.length ? Math.min(...lengths) : 0, impA: lengths.length * (s.optimiser.iOut ?? NaN), check: lengths.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
+      return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest: Math.max(0, ...lengths), shortest: lengths.length ? Math.min(...lengths) : 0, impA: lengths.length * (s.optimiser.iOut ?? NaN), check: behind(k + 1, lengths.length) };
     }
     if (own) {
         const lengths = own.filter((x) => x.mppt === k + 1).map((x) => x.modules.length), longest = Math.max(0, ...lengths), shortest = lengths.length ? Math.min(...lengths) : 0;
@@ -71,7 +78,7 @@ export function inverterRows(d: StudioDesign): InverterRow[] {
         return { mppt: k + 1, strings: lengths.length, modules: lengths.reduce((a, b) => a + b, 0), longest, shortest, impA: lengths.length * s.moduleSpec.imp, check: (lengths.length > inputs && !s.joins?.[`${i}/${k + 1}`]) || longest * s.vocColdPerMod > unitAt(s, i).maxDcVoltageV || (shortest > 0 && shortest * s.vmpHotPerMod < unitAt(s, i).mpptVoltageRangeV[0]) || longest !== shortest ? "error" as const : "ok" as const };
       }
       const here = g.slots.filter((x) => x.mppt === k + 1).map((x) => x.modules);
-      return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * (s.optimiser ? s.optimiser.iOut ?? NaN : s.moduleSpec.imp), check: here.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
+      return { mppt: k + 1, strings: here.length, modules: here.reduce((a, b) => a + b, 0), longest: Math.max(0, ...here), shortest: here.length ? Math.min(...here) : 0, impA: here.length * (s.optimiser ? s.optimiser.iOut ?? NaN : s.moduleSpec.imp), check: s.optimiser ? behind(k + 1, here.length) : here.length > inputs && !s.joins?.[`${i}/${k + 1}`] ? "error" as const : "ok" as const };
     }).filter((r) => r.strings > 0);
     const dcLengthM = dist[i].n ? dist[i].sum / dist[i].n : 0;
     // The drop of the string that loses the most, not of the average one.
@@ -122,11 +129,13 @@ export interface ServiceCable { runs: number; cable: IecCableOption; izA: number
 export const MAX_RUNS = 8;
 /** AC panel to the main panel: the fewest parallel cables, then the thinnest, that carry the incomer and stay within 2 %. */
 export function serviceCable(d: StudioDesign, rows: InverterRow[], incomerA: number | null): ServiceCable | null {
-  const m = d.site.lvmdpM ?? mainRouteM(d), r = rows[0];
-  if (!m || !incomerA || !r || !d.config) return null;
-  const amps = rows.reduce((a, x) => a + x.ibA, 0);
+  const r = rows[0];
+  return r ? serviceFor(d, { m: d.site.lvmdpM ?? mainRouteM(d), amps: rows.reduce((a, x) => a + x.ibA, 0), threePhase: r.threePhase, vac: r.vac, incomerA }) : null;
+}
+export function serviceFor(d: StudioDesign, { m, amps, threePhase, vac, incomerA }: { m: number | null; amps: number; threePhase: boolean; vac: number; incomerA: number | null }): ServiceCable | null {
+  if (!m || !incomerA || !d.config) return null;
   for (let runs = 1; runs <= MAX_RUNS; runs++) for (const cable of IEC_AC_CABLES) {
-    const izA = runs * cable.ampacityA * acFactors(cable, d.config, runs).total, dropPct = acDrop(m, amps / runs, r.threePhase, r.vac, cable);
+    const izA = runs * cable.ampacityA * acFactors(cable, d.config, runs).total, dropPct = acDrop(m, amps / runs, threePhase, vac, cable);
     if (izA >= incomerA && dropPct <= 2) return { runs, cable, izA, lengthM: m, dropPct };
   }
   return null;

@@ -1,3 +1,5 @@
+import { useHeldPins } from "./v2/useHeldPins";
+import { PlanEquipmentLayer, PlanEquipmentPanel } from "./v2/PlanEquipment";
 import { ModuleLayer } from "./pv/ModuleLayer";
 import { addModule, moveModules, type Edit } from "./pv/moduleEdit";
 import { modulesIn } from "./pv/pick";
@@ -2287,6 +2289,8 @@ export default function PVLayout({
     );
   }, [sidedPanels, keepouts, roofLines, activeSegment, segments, settings.areaWidth, settings.areaHeight, electricalConfig]);
 
+  useHeldPins(segments, electricalSolution, changeElectrical, setNotice);
+
   /** Largest label scale, in mm, at which no two pieces of equipment overlap. A label is about 46 by 21. */
   const pinRoom = useMemo(() => {
     const s = electricalSolution, at = [...s.inverterPins, ...(s.acPanels.length > 1 ? s.acPanels : []), s.mdpPin];
@@ -3116,6 +3120,7 @@ export default function PVLayout({
                         </g>
                       );
                     })()}
+                    {v2 && <PlanEquipmentLayer doc={sharedDoc} solution={electricalSolution} session={session} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} size={pin} mmPerPx={mmPerPx} />}
                   </g>
                 )}
                 {v2 && !starter && toolMode === "select" && activeSegment?.visible && activeStep !== 4 && layers.fieldSegments && !draggingSegmentId && (
@@ -3212,7 +3217,7 @@ export default function PVLayout({
               onChange={changeElectrical}
               onAutoRecommend={handleAutoRecommendInverter}
               onResetPins={() => {
-                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null }));
+                setElectricalConfig(prev => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null }));
                 setNotice(isId ? "Posisi inverter dan panel AC kembali otomatis." : "Inverter & MDP pins reset to auto K-Means centroids.");
               }}
             />
@@ -3308,8 +3313,8 @@ export default function PVLayout({
           onDeletePicked={deleteSelected}
           onOmitPicked={() => omitPicked()}
           onUnpick={() => setSelectedIds(new Set())}
-          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
-            onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /> : pane === "kit" ? (
+          side={pane === "draw" ? <DrawPanel draw={draw} /> : pane === "image" ? imagePane : pane === "keepout" ? keepoutPane : pane === "wiring" ? <><WiringPane solution={electricalSolution} config={electricalConfig} moved={!!electricalConfig.inverterPins?.length || !!electricalConfig.mdpPin} onChange={changeElectrical} onTray={() => pickTool("tray")} go={go ?? (() => {})}
+            onReset={() => { setElectricalConfig((prev) => ({ ...prev, inverterPins: [], mdpPin: null, heldPins: null })); setNotice("Posisi inverter dan panel AC kembali otomatis."); }} /><PlanEquipmentPanel doc={sharedDoc} solution={electricalSolution} session={session} /></> : pane === "kit" ? (
             <>
             <RoofKitPanel layout={{ ...sharedDoc, segments, obstacles }} ground={settings.system === "Ground-mounted"} canPropose={allPanels.length > 0}
               onDraw={(kind) => pickTool(kind)} onSkylight={() => pickTool("skylight")} onPropose={proposeKit}

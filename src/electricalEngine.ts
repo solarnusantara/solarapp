@@ -100,6 +100,8 @@ export interface ElectricalDesignConfig {
   tMaxCellC: number; // Hottest cell temp (°C) for Vmp_min check
   inverterPins: EquipmentPin[];
   mdpPin?: EquipmentPin | null;
+  /** Where the equipment stood before a setback changed; used while the place is still free. */
+  heldPins?: { inverters: Array<{ x: number; y: number }>; panel: { x: number; y: number } } | null;
   /** Hottest air around the AC cables, and how they lie on the tray. Absent: the design rule. */
   cableAirC?: number | null;
   acLaying?: AcLaying | null;
@@ -189,6 +191,8 @@ export interface ElectricalSolution {
   inverterPins: EquipmentPin[];
   /** Where the plant meets the site: the only AC panel, or the connection point of several. */
   mdpPin: EquipmentPin;
+  /** Equipment that could not stay where it was held. */
+  movedPins?: string[];
   acPanels: AcPanel[];
   /** false: some inverter or the AC panel stands where the program proposed it. */
   placed: boolean;
@@ -628,6 +632,13 @@ export function solveElectricalDesign(
   const ampsOf = (i: number) => { const u = unitOf(i); return u.maxAcCurrentA || (u.ratedPowerKw * 1000) / (u.acVoltage.includes("1-Ph") ? 230 * 0.98 : Math.sqrt(3) * 400 * 0.98); };
   const unitAmps = centroids.map((_, i) => ampsOf(i));
   const proposal = placeEquipment(panels, assignments, totalUnits, keepouts, totalUnits > 1 && unitAmps.reduce((a, b) => a + b, 0) > PANEL_MAX_A);
+  const movedPins: string[] = [], held = config.heldPins;
+  const stays = (at: { x: number; y: number } | undefined, label: string) => {
+    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return null;
+    const free = ![...panels, ...keepouts].some((b) => at.x + 500 > b.x && at.x - 500 < b.x + b.w && at.y + 350 > b.y && at.y - 350 < b.y + b.h);
+    if (!free) movedPins.push(label);
+    return free ? { x: at.x, y: at.y } : null;
+  };
   const inverterPins: EquipmentPin[] = centroids.map((c, idx) => {
     // Places are kept by number. With another number of inverters each one serves other modules, so the old places mean nothing.
     const existing = config.inverterPins?.length === totalUnits ? config.inverterPins[idx] : undefined;
@@ -637,7 +648,7 @@ export function solveElectricalDesign(
     return {
       id: `inv-${idx + 1}`,
       label: `INV-${idx + 1}`,
-      ...(proposal?.units[idx] ?? { x: c.x, y: c.y }),
+      ...((held?.inverters.length === totalUnits ? stays(held.inverters[idx], `INV-${idx + 1}`) : null) ?? proposal?.units[idx] ?? { x: c.x, y: c.y }),
       userDragged: false,
     };
   });
@@ -645,7 +656,7 @@ export function solveElectricalDesign(
   const mdpPin: EquipmentPin =
     config.mdpPin && Number.isFinite(config.mdpPin.x) && Number.isFinite(config.mdpPin.y)
       ? { ...config.mdpPin, id: "mdp-main", label: "MDP / PLN" }
-      : { id: "mdp-main", label: "MDP / PLN", ...(proposal?.panel ?? { x: Math.max(1500, Math.round(areaW * 0.92)), y: Math.max(1500, Math.round(areaH * 0.85)) }), userDragged: false };
+      : { id: "mdp-main", label: "MDP / PLN", ...(stays(held?.panel, "ACDB") ?? proposal?.panel ?? { x: Math.max(1500, Math.round(areaW * 0.92)), y: Math.max(1500, Math.round(areaH * 0.85)) }), userDragged: false };
   const placed = !!config.mdpPin && inverterPins.every((p) => p.userDragged);
 
   // Build per-inverter string groups
@@ -936,6 +947,7 @@ export function solveElectricalDesign(
     stringVmpHotV,
     inverterPins,
     mdpPin,
+    ...(movedPins.length ? { movedPins } : {}),
     acPanels,
     placed,
     stringGroups,

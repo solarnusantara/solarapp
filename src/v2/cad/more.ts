@@ -1,5 +1,6 @@
 // The sheets for building, checking and handing over: site plan, set-out dimensions, DC routes, cable schedule,
 // notes, signs, materials and the document list.
+import { conduitText, conduits, sourceText } from "../raceway";
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { corners, spin } from "../../pv/turned";
@@ -12,13 +13,13 @@ import { num } from "../format";
 import { PIN_KINDS } from "../pins";
 import type { Gap } from "../siteData";
 import type { SheetTable } from "../sheets";
-import { SIGN_NOTE, shutdownSteps, signList } from "./signs";
+import { SIGN_NOTE, shutdownSteps, signList, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
 import { Pen, dimension, wrapText, type View } from "./pen";
 
 export interface MoreSheet { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen }
-export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; project: Project | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[]; turn: number; energy: boolean }
+export interface MoreInput { design: StudioDesign; layout: SavedLayout | null; project: Project | null; plan: Plan; rows: InverterRow[]; list: CableList; legs: TrayLeg[]; turn: number; energy: boolean; /** Numbers of the sheets already in the set, to say what the hand-over file really holds. */ drawn?: string[] }
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
 type Pt = { x: number; y: number };
 
@@ -146,7 +147,7 @@ function routeSheets({ design: d, plan, list, legs, turn }: MoreInput): MoreShee
   const used = legs.filter((t) => t.dc + t.ac + t.pe > 0);
   if (used.length) out.push(...paged({ id: "tray", no: "EL-006-T", title: "Isi tray per ruas", type: "Tabel" }, { title: "Isi tray per ruas", widths: [0.08, 0.1, 0.07, 0.07, 0.07, 0.13, 0.13, 0.1, 0.11, 0.14], head: ["Ruas", "Panjang", "Kabel DC", "Kabel AC", "PE", "Ukuran (mm)", "Luas kabel (mm²)", "Isi", "Lebar paling kecil", "Hasil"],
     rows: used.map((t) => [t.name, `${num(t.lengthM, 1)} m`, num(t.dc), num(t.ac), num(t.pe), size(t), t.areaMm2 === null ? "diameter belum ada" : num(t.areaMm2), t.fillPct === null ? "-" : `${num(t.fillPct)} %`, t.needWidthMm === null ? "-" : `${num(t.needWidthMm)} mm`, FILL[t.check]]) },
-    (q, at) => { q.lines(FRAME.x0 + 4, at, 300, `Isi adalah jumlah luas lingkaran kabel dibanding lebar × tinggi tray. Batasnya ${d.site.trayFillPct ? `${num(d.site.trayFillPct)} %, diisi di Data lapangan` : "belum diisi"}. ${OD_SOURCES}`); }, 3));
+    (q, at) => { q.lines(FRAME.x0 + 4, at, 300, `Isi adalah jumlah luas lingkaran kabel dibanding lebar × tinggi tray. Batasnya ${d.site.trayFillPct ? `${num(d.site.trayFillPct)} %, ${d.site.trayFillSource ? sourceText(d.site.trayFillSource) : "diisi di Data lapangan"}` : "belum diisi"}. ${OD_SOURCES}${d.site.conduitFillPct || d.site.conduitIdMm ? ` ${conduits(d.site, list).map((c) => conduitText(c, d.site)).join(". ")}. Batas isi konduit ${d.site.conduitFillPct ? `${num(d.site.conduitFillPct)} %, ${sourceText(d.site.conduitFillSource)}` : "belum diisi"}.` : ""}`); }, 3));
   return out;
 }
 
@@ -159,22 +160,27 @@ function scheduleSheets({ list }: MoreInput): MoreSheet[] {
 }
 
 // Notes --------------------------------------------------------------------------------------------
-function noteSheets({ layout }: MoreInput): MoreSheet[] {
+function noteSheets(c: MoreInput): MoreSheet[] {
   const out: MoreSheet[] = [], W = 184, bottom = 236;
   let p = new Pen(), col = 0, y = FRAME.y0 + 8;
   const push = () => { const n = out.length; out.push({ id: n ? `notes-${n + 1}` : "notes", no: n ? `GN-004-${n + 1}` : "GN-004", title: "Catatan umum dan lingkup", type: "Catatan", scale: null, missing: [], pen: p }); };
   const room = (h: number) => { if (y + h <= bottom) return; if (col === 0) col = 1; else { push(); p = new Pen(); col = 0; } y = FRAME.y0 + 8; };
   const x = () => FRAME.x0 + 4 + col * (W + 10);
-  for (const key of Object.keys(NOTE_KEYS) as NoteKey[]) {
-    const text = noteOf(layout, key).trim();
-    if (!text) continue;
+  // Said in the tags of the single line diagram, so it is right for this plant and never typed by hand.
+  const d = c.design, steps = d.micro ? microShutdown(d.micro.branches.length) : d.solution && c.rows.length ? [...shutdownSteps(c.rows, d.solution.acPanels.length), ...(d.solution.optimiser ? ["Ada optimiser di bawah modul. Tegangan kabel string setelah inverter mati mengikuti manual optimiser; uji bebas tegangan."] : [])] : [];
+  const block = (title: string, items: string[]) => {
     room(14);
-    p.text(x(), y, NOTE_KEYS[key].label.toUpperCase(), { h: 3, b: true }); y += 6;
-    text.split("\n").filter((l) => l.trim()).forEach((l, i) => {
-      for (const [k, line] of wrapText(l.trim(), W - 8, 2.2).entries()) { room(4); if (!k) p.text(x(), y, `${i + 1}.`, { h: 2.2 }); p.text(x() + 6, y, line, { h: 2.2 }); y += 3.8; }
+    p.text(x(), y, title, { h: 3, b: true }); y += 6;
+    items.forEach((l, i) => {
+      for (const [k, line] of wrapText(l, W - 8, 2.2).entries()) { room(4); if (!k) p.text(x(), y, `${i + 1}.`, { h: 2.2 }); p.text(x() + 6, y, line, { h: 2.2 }); y += 3.8; }
       y += 0.8;
     });
     y += 5;
+  };
+  if (steps.length) block("URUTAN PEMUTUSAN DARURAT (USULAN, TANDA MENURUT EL-001)", steps);
+  for (const key of Object.keys(NOTE_KEYS) as NoteKey[]) {
+    const text = noteOf(c.layout, key).trim();
+    if (text) block(NOTE_KEYS[key].label.toUpperCase(), text.split("\n").map((l) => l.trim()).filter(Boolean));
   }
   push();
   return out;
@@ -184,17 +190,20 @@ function noteSheets({ layout }: MoreInput): MoreSheet[] {
 function signSheets(c: MoreInput): MoreSheet[] {
   const signs = signList(c), { plan, design: d } = c;
   if (!signs.length) return [];
-  const view = fit([...plan.modules.flatMap(cornersOf), ...plan.inverters, ...plan.panels, ...plan.pins], { x: FRAME.x0 + 10, y: FRAME.y0 + 10, w: STRIP_X - FRAME.x0 - 30, h: TITLE.y - 121 }), p = new Pen(view);
+  // Every marker stands on the thing it belongs to, so the things are drawn.
+  const things = [...plan.inverters.map((q) => ({ x: q.x, y: q.y, tag: q.label })), ...plan.panels.map((q) => ({ x: q.x, y: q.y, tag: q.label })), ...(d.micro?.panel ? [{ ...d.micro.panel, tag: "ACDB" }] : []), ...plan.pins.filter((q) => ["lvmdp", "meter", "trafo", "isolator", "access"].includes(q.kind))];
+  const view = fit([...plan.modules.flatMap(cornersOf), ...things], { x: FRAME.x0 + 10, y: FRAME.y0 + 10, w: STRIP_X - FRAME.x0 - 30, h: TITLE.y - 121 }), p = new Pen(view);
   for (const m of plan.modules) p.mLine("PV_MODUL", cornersOf(m), true);
-  for (const t of d.solution!.trays) p.mLine("TRAY_KABEL", t);
+  for (const t of d.solution?.trays ?? []) p.mLine("TRAY_KABEL", t);
   // The numbers of one place stand beside each other.
   const spots: Array<{ x: number; y: number; nos: number[] }> = [];
   signs.forEach((s, i) => { for (const q of s.at) if (q) { const x = p.X(q.x), y = p.Y(q.y), here = spots.find((o) => Math.hypot(o.x - x, o.y - y) < 4); if (!here) spots.push({ x, y, nos: [i + 1] }); else if (!here.nos.includes(i + 1)) here.nos.push(i + 1); } });
-  for (const o of spots) o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y, 2.2, "#fff"); p.text(x, o.y + 0.8, String(n), { h: 2.2, a: "m", b: true }); });
+  for (const q of things) { const x = p.X(q.x), y = p.Y(q.y); p.box("INVERTER", x - 2, y - 2, 4, 4, "#fff"); p.text(x, y + 5, q.tag, { h: 2, a: "m", b: true, clear: true }); }
+  for (const o of spots) { const up = things.some((q) => Math.hypot(p.X(q.x) - o.x, p.Y(q.y) - o.y) < 4) ? 4.6 : 0; o.nos.forEach((n, k) => { const x = o.x + k * 4.6 - ((o.nos.length - 1) * 4.6) / 2; p.circle("INVERTER", x, o.y - up, 2.2, "#fff"); p.text(x, o.y - up + 0.8, String(n), { h: 2.2, a: "m", b: true }); }); }
   panes(p, TITLE.y);
   const end = table(p, FRAME.x0 + 4, TITLE.y - 95, 272, { title: "Daftar label dan rambu", widths: [0.05, 0.57, 0.3, 0.08], head: ["No", "Tulisan", "Letak", "Jumlah"], rows: signs.map((x, i) => [String(i + 1), x.text, x.where, num(x.count)]) });
   p.lines(FRAME.x0 + 4, end + 5, 200, SIGN_NOTE);
-  let y = notes(p, 14, "Urutan pemutusan darurat (usulan)", shutdownSteps(c.rows, d.solution!.acPanels.length));
+  let y = notes(p, 14, "Urutan pemutusan darurat (usulan)", d.micro ? microShutdown(d.micro.branches.length) : shutdownSteps(c.rows, d.solution!.acPanels.length));
   const unplaced = signs.filter((x) => x.at.some((q) => !q)).map((x) => x.where);
   if (unplaced.length) notes(p, y, "Letak belum ada di denah", unplaced);
   const missing: Gap[] = (["lvmdp", "meter", "access"] as const).filter((k) => !plan.pins.some((q) => q.kind === k)).map((k) => ({ text: `Letak ${PIN_KINDS[k].label} di denah`, to: "cad" }));
@@ -220,16 +229,23 @@ export function equipmentList({ design: d, layout }: Pick<MoreInput, "design" | 
 export const equipmentCsv = (l: Equip[]): string => toCsv([["Kelompok", "Uraian", "Jumlah", "Merek", "Negara asal", "Tahun produksi"], ...l.map((e) => [e.item, e.type, e.qty, e.brand, e.origin, e.year])]);
 export interface DocRow { part: string; state: "Ada" | "Belum"; where: string; gap?: Gap }
 /** The parts of the hand-over file of IEC 62446-1, and where each is. */
-export function handover({ design: d, layout, rows }: Pick<MoreInput, "design" | "layout" | "rows">): DocRow[] {
+export function handover({ design: d, layout, rows, drawn }: Pick<MoreInput, "design" | "layout" | "rows" | "drawn">): DocRow[] {
   const files = attachmentsOf(layout), of = (k: string) => files.filter((f) => f.kind === k).map((f) => f.name), micro = !!d.micro, have = rows.length > 0 || micro;
   const row = (part: string, ok: boolean, where: string, need: string, to: Gap["to"] = "cad"): DocRow => (ok ? { part, state: "Ada", where } : { part, state: "Belum", where: need, gap: { text: `${part}: ${need}`, to } });
+  // A part is there only when its sheet is in the set: name the ones that are.
+  const sheetsFor = (part: string, nos: string[], ok: boolean, need: string, to?: Gap["to"], every = false) => {
+    const there = drawn ? nos.filter((n) => drawn.includes(n)) : nos;
+    return row(part, ok && (every ? there.length === nos.length : there[0] === nos[0]), there.join(", "), ok ? `Lembar ${nos.filter((n) => !there.includes(n)).join(", ")} belum bisa digambar` : need, to);
+  };
+  const noModule = d.moduleChosen ? null : "pilih tipe modul", noInverter = micro ? (d.micro!.model ? null : "isi tipe mikroinverter di layar String") : d.inverterChosen ? null : d.solution ? "kunci pilihan inverter di layar String" : "pilih inverter";
+  const open = [noModule, noInverter].filter(Boolean).join(", ");
   return [
-    row("Data sistem", !!d.moduleChosen && (d.inverterChosen || !!d.micro?.model), "GN-001", "Pilih tipe modul dan inverter", "components"),
-    row("Diagram rangkaian", have, "EL-001, EL-005", "Belum ada inverter", "string"),
-    row(micro ? "Tata letak cabang AC" : "Tata letak string", have, micro ? "PV-002" : "PV-002, EL-006", "Belum ada string", "string"),
+    sheetsFor("Data sistem", ["GN-001"], !open, open.charAt(0).toUpperCase() + open.slice(1), noModule ? "components" : "string"),
+    sheetsFor("Diagram rangkaian", ["EL-001", "EL-005"], have, "Belum ada inverter", "string"),
+    sheetsFor(micro ? "Tata letak cabang AC" : "Tata letak string", micro ? ["PV-002"] : ["PV-002", "EL-006"], have, "Belum ada string", "string"),
     row("Datasheet komponen", of("datasheet").length > 0, of("datasheet").join(", "), "Lampirkan datasheet modul dan inverter"),
-    row("Informasi mekanik", have, "PV-003, PV-005, ST-001", "Belum ada modul", "layout"),
-    row("Keadaan darurat", !!noteOf(layout, "emergency").trim() && have, "GN-004, SG-001", "Isi teks keadaan darurat"),
+    sheetsFor("Informasi mekanik", ["PV-003", "PV-005", "ST-001"], d.modules > 0, "Belum ada modul", "layout"),
+    sheetsFor("Keadaan darurat", ["GN-004", "SG-001"], !!noteOf(layout, "emergency").trim() && have, have ? "Isi teks keadaan darurat" : "Belum ada inverter", "cad", true),
     row("Operasi dan perawatan", !!noteOf(layout, "om").trim(), "GN-004", "Isi teks operasi dan perawatan"),
     row("Hasil uji dan commissioning", of("test").length > 0, of("test").join(", "), "Isi TS-001 dan TS-002, lalu lampirkan hasilnya"),
   ];
@@ -248,5 +264,6 @@ function documentSheets(c: MoreInput): MoreSheet[] {
 
 export function moreSheets(c: MoreInput): MoreSheet[] {
   const s = !!c.design.solution && c.rows.length > 0;
-  return [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...signSheets(c)] : c.design.micro ? scheduleSheets(c) : []), ...materialSheets(c), ...documentSheets(c)];
+  const made = [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...signSheets(c)] : c.design.micro ? [...scheduleSheets(c), ...signSheets(c)] : []), ...materialSheets(c)];
+  return [...made, ...documentSheets({ ...c, drawn: ["GN-001", ...(c.drawn ?? []), ...made.map((q) => q.no)] })];
 }

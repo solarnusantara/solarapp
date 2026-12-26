@@ -5,7 +5,7 @@ export const OPT = "Optimiser", MICRO = "Mikroinverter";
 export interface MlpeSite {
   mlpe?: string;
   optModel?: string; optPer?: number; optInVmax?: number; optInImax?: number; optInPmax?: number; optOutImax?: number; optMin?: number; optMax?: number; optStringPmax?: number; optStringV?: number;
-  microModel?: string; microPer?: number; microInVmax?: number; microInImax?: number; microInPmax?: number; microW?: number; microA?: number; microVac?: number; microBranchMax?: number; microTrunkMm2?: number; microGrid?: string;
+  microModel?: string; microPer?: number; microInVmax?: number; microInImax?: number; microInPmax?: number; microW?: number; microA?: number; microVac?: number; microBranchMax?: number; microTrunkMm2?: number; microGrid?: string; /** Units per branch actually used, when fewer than the maker allows. */ microBranchUse?: number;
 }
 
 const opt = (c: SiteContext) => c.mlpe === OPT, mic = (c: SiteContext) => c.mlpe === MICRO;

@@ -42,7 +42,15 @@ type Props = { data: StudioData; go: (m: ModuleId) => void };
 
 /** Without a place of its own in the engine, an account from outside would share the runs of every client. */
 export default function CalcScreen(p: Props) {
-  if (useFullEngine()) return <Full {...p} />;
+  const full = useFullEngine();
+  // The calculation knows only string inverters: for microinverters it would draw one nobody has.
+  if (p.data.design.micro) return (
+    <Screen label="Perhitungan"><Title>Perhitungan</Title>
+      <Empty title="Tidak bisa dihitung untuk mikroinverter" body="Perhitungan penuh hanya mengenal inverter string. Hitungan listrik mikroinverter ada di lembar EL-004 dan di Laporan."
+        action={<button type="button" className="s2-btn is-primary" onClick={() => p.go("report")}>Buka Laporan</button>} />
+    </Screen>
+  );
+  if (full) return <Full {...p} />;
   return (
     <Screen label="Perhitungan"><Title>Perhitungan</Title>
       <Empty title="Belum dibuka untuk akun perusahaan luar" body="Laporan produksi dan perhitungan teknik lengkap baru tersedia untuk tim Sonus. Energi per jam, rugi-rugi, nilai P dan pemeriksaan string proyek ini sudah ada di Energi, Listrik dan Laporan."
@@ -97,7 +105,7 @@ function Full({ data: d, go }: Props) {
       <div className="s2-calc-bar no-print">
         <Title sub="Dari simulasi per jam setahun penuh dengan modul, inverter, dan string proyek ini.">Perhitungan</Title>
         <div className="s2-toggle" role="group" aria-label="Tampilan">{VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => open(k)}>{label}</button>)}</div>
-        {view !== "run" && data.result && <button type="button" className="s2-btn is-primary" disabled={busy} onClick={print}><Printer size={15} aria-hidden="true" />{busy ? "Memuat data" : "Simpan PDF"}</button>}
+        {view !== "run" && data.result && !note && <button type="button" className="s2-btn is-primary" disabled={busy} onClick={print}><Printer size={15} aria-hidden="true" />{busy ? "Memuat data" : "Simpan PDF"}</button>}
       </div>
       {view === "run" ? (
         !layout || !project ? <Empty title="Layout belum ada" body="Gambar modul di layout lebih dulu." />
@@ -110,6 +118,7 @@ function Full({ data: d, go }: Props) {
         : !data.result ? (data.engine.status === "empty"
           ? <Empty title="Belum dihitung" body="Laporan ini hanya memuat hasil perhitungan proyek ini. Pilih modul dan inverter, lalu jalankan." action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung</button>} />
           : <Empty title="Hasil tidak bisa dimuat" body={data.engine.message ?? "Server perhitungan tidak menjawab."} action={<button type="button" className="s2-btn" onClick={data.reload}>Coba lagi</button>} />)
+        : note ? <Empty title={note.title} body={note.body} action={<button type="button" className="s2-btn is-primary" onClick={() => setView("run")}>Hitung ulang</button>} />
         : <div className="rpt-root" data-report-ready={busy ? "false" : "true"}>
             {stale && <p className="rpt-notice is-warn no-print" role="alert">{stale.message}</p>}
             {calc ? <EngineeringCalc data={data} projectId={id} project={project} /> : <ProductionReport data={data} projectId={id} project={project} />}
