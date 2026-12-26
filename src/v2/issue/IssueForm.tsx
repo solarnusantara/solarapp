@@ -37,6 +37,9 @@ export default function IssueForm({ data, go, set, openSheet, fixed, appendix, d
   const blockers = GATED.has(status) ? blockersOf(set, comments.all, design.solution?.validations ?? design.micro?.checks ?? [], studyOf(layout)) : null, lines = blockers ? blockerLines(blockers) : [];
   const stopped = lines.length > 0 && !(force && why.trim() && mayOverride(user.role)), next = codeFor(all, status, code);
   const nothing = !plan.changed.length && !appendix, taken = all.some((i) => i.code === next);
+  const openNo = openSheet && ((no: string) => { const s = set.sheets.find((x) => x.no === no); if (s) openSheet(s.id); });
+  // A greyed button says what it waits for.
+  const waits = !session ? "Proyek ini belum bisa disimpan dari akun atau koneksi ini." : nothing ? "Ubah desain dulu, lalu terbitkan." : taken ? "Ganti kode revisi." : [!reason.trim() && "isi alasan terbit", stopped && "selesaikan yang menahan di atas"].filter(Boolean).join(" dan ");
   const running = useRef(false);
 
   const go_ = async () => {
@@ -71,7 +74,7 @@ export default function IssueForm({ data, go, set, openSheet, fixed, appendix, d
         <b>{num(lines.length)} hal menahan terbit {ISSUE_STATUS[status].toLowerCase()}</b>
         <ul>{blockers.comments.map((c) => <li key={c.id}>Komentar {c.n} masih terbuka: {c.text}{openSheet && set.sheets.some((s) => s.id === c.sheet) && <> <button type="button" className="s2-link" onClick={() => openSheet(c.sheet)}>Buka</button></>}</li>)}
           {[...blockers.failed, ...blockers.blocked].map((t) => <li key={t}>{t}</li>)}</ul>
-        <MissingList gaps={blockers.gaps} go={go} />
+        <MissingList gaps={blockers.gaps} go={go} openNo={openNo} />
         {mayOverride(user.role) ? <>
           <label className="s2-check"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />Tetap terbitkan, atas tanggung jawab saya</label>
           {force && <label className="s2-field">Alasan tetap terbit, tersimpan di riwayat<textarea className="s2-input" rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></label>}
@@ -79,9 +82,10 @@ export default function IssueForm({ data, go, set, openSheet, fixed, appendix, d
       </div>}
       {blockers && (studyOf(layout) || blockers.later.length > 0) && <>
         <label className="s2-check"><input type="checkbox" checked={studyOf(layout)} disabled={!session} onChange={(e) => { const on = e.target.checked; void session?.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, studyInScope: on } })); }} />Kajian PLN termasuk lingkup pekerjaan ini</label>
-        {blockers.later.length > 0 && <details><summary className="s2-note">{num(blockers.later.length)} hal hanya untuk permohonan ke PLN, tidak menahan</summary><MissingList gaps={blockers.later} go={go} /></details>}
+        {blockers.later.length > 0 && <details><summary className="s2-note">{num(blockers.later.length)} hal hanya untuk permohonan ke PLN, tidak menahan</summary><MissingList gaps={blockers.later} go={go} openNo={openNo} /></details>}
       </>}
       <button type="submit" className="s2-btn is-primary" disabled={busy || !session || stopped || nothing || taken || !reason.trim()}><Lock size={14} aria-hidden="true" />{busy ? "Membekukan" : `Terbitkan revisi ${next}`}</button>
+      {!busy && waits && <p className="s2-note">Belum bisa diterbitkan: {waits}{/[.]$/.test(waits) ? "" : "."}</p>}
       {note && <p className={`s2-note ${note.bad ? "is-error" : ""}`} role={note.bad ? "alert" : "status"}>{note.text}</p>}
     </form>
   );

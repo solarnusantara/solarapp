@@ -58,7 +58,7 @@ export function RedlineLayer({ items, draft, drawing, active, onArea, onPick, st
   useEffect(() => { setPts([]); setHover(null); }, [tool, drawing]);
   useEffect(() => { if (drawing && clicking) svg.current?.focus({ preventScroll: true }); }, [drawing, tool]);
   const made = (k: Shape["k"], at: Pt[]) => {
-    const pin = at[k === "arrow" || k === "dim" ? at.length - 1 : 0];
+    const pin = at[k === "arrow" ? at.length - 1 : 0];
     setShape({ k, pts: at.flatMap((p) => [p.x, p.y]), ...(k === "stamp" && { stamp: shape?.stamp ?? STAMPS[0] }) });
     setPts([]); setHover(null); onArea([pin.x, pin.y]);
   };
