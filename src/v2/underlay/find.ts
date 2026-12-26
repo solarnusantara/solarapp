@@ -155,8 +155,10 @@ function cuts(ax: number, ay: number, bx: number, by: number, x0: number, y0: nu
 
 /** Drawing objects are kept in the shared document, so one take stays modest. */
 export const MAX_TAKE = 3000;
-/** Plain letter height for taken text, mm on paper: the sheet scale is not known here. */
+/** For text whose size the file does not tell, mm on paper. */
 const TEXT_H = 2.5;
+/** The layout DXF is written at 1:100: this many real millimetres to one of paper. */
+const PLOT = 100;
 
 /** The picked lines and texts as ordinary drawing objects, on layers named after the file's own. */
 export function takeOver(u: Placed, keys: Iterable<Key>, layers: Layer[]): { objects: Record<string, Obj>; layers: Record<string, Layer> } {
@@ -170,12 +172,14 @@ export function takeOver(u: Placed, keys: Iterable<Key>, layers: Layer[]): { obj
     added[id] = { id, name, color: 7, line: "solid", visible: true, locked: false };
     return id;
   };
+  /** Paper millimetres of a letter: its size on a PDF page, or its real size in a CAD drawing at 1:100. */
+  const height = (h: number) => { const mm = h * (u.g.mm ?? (u.g.drawn ? u.o.w / u.g.w / PLOT : 0)); return Math.round(mm * 100) / 100 || mm || TEXT_H; };
   const round = (p: Pt): Pt => ({ x: Math.round(p.x), y: Math.round(p.y) });
   for (const key of keys) {
     const i = Number(key.slice(1)), id = newId();
     if (key[0] === "t") {
       const t = u.g.texts[i];
-      if (t) objects[id] = { id, layer: layer(t.l), t: "text", at: round(toCanvas(m, t.x, t.y)), text: t.t, h: TEXT_H, ...(Math.abs(t.rot + (u.o.rot ?? 0)) > 0.05 && { rot: Number((t.rot + (u.o.rot ?? 0)).toFixed(2)) }) };
+      if (t) objects[id] = { id, layer: layer(t.l), t: "text", at: round(toCanvas(m, t.x, t.y)), text: t.t, h: height(t.h), ...(Math.abs(t.rot + (u.o.rot ?? 0)) > 0.05 && { rot: Number((t.rot + (u.o.rot ?? 0)).toFixed(2)) }) };
       continue;
     }
     const path = u.g.paths[i];

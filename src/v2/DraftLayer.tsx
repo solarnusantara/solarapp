@@ -15,7 +15,7 @@ const COLOR: Partial<Record<DraftTool, string>> = { keepout: "#ef7b7b", walkway:
 const m = (mm: number) => `${num(mm / 1000, 2)} m`;
 const len = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mids, draftTargets, under, scaleUnder, kinds, panHeld, ghost, canTurn, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
+export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mids, draftTargets, under, scaleUnder, kinds, panHeld, ghost, canTurn, scaleName, onArea, onRect, onLine, onScale, onPlace, onLeave }: {
   tool: DraftTool; px: number; X: (mm: number) => number; Y: (mm: number) => number;
   locate: (clientX: number, clientY: number) => Pt | null; mmPerPx: () => number;
   /** The element the canvas fills; size boxes and prompts are placed in it. */
@@ -25,6 +25,8 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
   /** Outline that hangs on the pointer while pasting. */
   ghost: Pt[] | null; canTurn: boolean;
   onArea: (p: Pt[]) => void; onRect: (kind: "keepout" | "walkway" | "skylight", p: Pt[]) => void; onLine: (kind: LineKind, p: Pt[]) => void;
+  /** The underlay whose scale is being set. */
+  scaleName?: string;
   onScale: (a: Pt, b: Pt, lengthMm: number, straight: boolean) => void; onPlace: (dx: number, dy: number) => void; onLeave: () => void;
 }) {
   const [pts, setPts] = useState<Pt[]>([]);
@@ -125,7 +127,7 @@ export function DraftLayer({ tool, px, X, Y, locate, mmPerPx, host, targets, mid
   const closed = tool !== "polygon" || now?.s.kind === "close";
   const tilt = tool === "scale" && done ? tiltOf(pts[0], pts[1]) : 0;
   const prompt = bad ?? (tool === "place" ? "Klik untuk menaruh"
-    : tool === "scale" ? (done ? null : pts.length ? "Klik ujung satunya" : "Klik satu ujung garis yang panjangnya diketahui")
+    : tool === "scale" ? (done ? null : pts.length ? "Klik ujung satunya" : `Klik satu ujung garis ${scaleName ? `di ${scaleName} ` : ""}yang panjangnya diketahui`)
     : tool === "measure" ? (done ? m(len(pts[0], pts[1])) : pts.length ? "Klik titik kedua, atau ketik panjang<sudut" : "Klik titik pertama")
     : boxy ? (last ? "Klik sudut seberangnya, atau ketik ukuran" : "Klik sudut pertama")
     : line ? (pts.length >= 2 ? "Klik belokan berikutnya, atau Enter untuk selesai" : pts.length ? "Klik titik berikutnya, atau ketik panjang<sudut" : "Klik ujung pertama")

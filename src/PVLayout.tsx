@@ -52,6 +52,8 @@ import { saveGeom, useGeoms } from "./v2/underlay/useGeoms";
 import { UnderlayCanvas } from "./v2/underlay/UnderlayCanvas";
 import { UnderlayPanel } from "./v2/underlay/UnderlayPanel";
 import { UnderlayTool } from "./v2/underlay/UnderlayTool";
+import { loadSource, saveSource, type Source } from "./v2/underlay/source";
+import { isTracing, useSeeThrough } from "./v2/underlay/useSeeThrough";
 import { alignOverlay, placeOf, takeOver, toCanvas, underOf, type Key, type Placed } from "./v2/underlay/find";
 import { bestRows, rowsAlong } from "./v2/bestRows";
 import { layoutDxf } from "./v2/drawings";
@@ -910,6 +912,7 @@ export default function PVLayout({
   const draftFile = useRef(new Map<string, { file: File; page: number; pages: number; refs: File[] }>());
   /** The underlay the panel and the scale tool work on, and what the pointer does with it. */
   const [activeUnder, setActiveUnder] = useState<string | null>(null);
+  const [seeThrough, setSeeThrough] = useSeeThrough();
   const [underMode, setUnderMode] = useState<"move" | "take" | "align" | null>(null);
   const [underBusy, setUnderBusy] = useState("");
   const [dxfReview, setDxfReview] = useState<Review | null>(null);
@@ -1503,40 +1506,50 @@ export default function PVLayout({
   const canvasIsFree = starter && !backgroundImage && !obstacles.length && !walkways.length;
   /** Files of removed underlays stay while undo can bring them back, and are deleted on leaving the screen. */
   const dropped = useRef(new Set<string>());
-  const dropFiles = (o: Overlay) => { for (const id of [/\/files\/(photo-[\w-]+)$/.exec(o.dataUrl)?.[1], ...(o.vec ?? [])]) if (id) dropped.current.add(id); };
+  const dropFiles = (o: Overlay) => { for (const id of [/\/files\/(photo-[\w-]+)$/.exec(o.dataUrl)?.[1], ...(o.vec ?? []), ...(o.sources ?? []).flatMap((s) => s.ids)]) if (id) dropped.current.add(id); };
   useEffect(() => () => {
     const used = JSON.stringify(overlaysRef.current);
     if (projectId) for (const id of dropped.current) if (!used.includes(id)) void deleteFile(projectId, id).catch(() => undefined);
   }, []);
   const removeUnder = (o: Overlay) => {
     dropFiles(o); setUnderMode(null);
+    if (toolMode === "scale" && o.id === draft?.id) pickTool("select");
     applyOverlays(overlays.filter((x) => x.id !== o.id));
     setNotice(`${o.name} dihapus. Ctrl+Z mengembalikannya.`);
   };
-  const addDraft = async (file: File, page = 1, replace?: string, refs: File[] = (replace && draftFile.current.get(replace)?.refs) || []) => {
+  const addDraft = async (file: File, page = 1, replace?: string, picked?: File[]) => {
     setNotice("Membuka gambar acuan."); setActiveStep(1); setUnderBusy("Membuka berkas");
     try {
       const sum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
       const before = latest.current.overlays.find((x) => x.id === replace), another = before && draftFile.current.get(before.id)?.file !== file;
-      if (another && before.src === sum && !refs.length) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
+      if (another && before.src === sum && !picked) { setNotice("Berkas sama, tidak ada yang berubah."); setUnderBusy(""); return; }
+      const refs = picked ?? (replace ? draftFile.current.get(replace)?.refs ?? (await keptFiles(before)).slice(1) : []);
       const pic = await readDraft(file, page, setUnderBusy, refs), id = `photo-${crypto.randomUUID()}`;
       setUnderBusy("Menyimpan");
       let src = "";
       if (projectId) { await putFile(projectId, id, pic.blob); src = fileUrl(projectId, id); }
       else src = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("Gambar tidak terbaca.")); r.readAsDataURL(pic.blob); });
       const vec = pic.geom ? await saveGeom(projectId ?? undefined, pic.geom) : undefined;
-      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", absent: pic.absent, src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
+      let sources: Source[] | undefined;
+      if (projectId && (pic.absent || refs.length)) {
+        const kept = await Promise.all([file, ...refs].map((f) => saveSource(projectId, f))).catch(() => [null]);
+        if (kept.every((s) => s !== null)) sources = kept as Source[];
+        else pic.note = `${pic.note ?? ""} Berkas aslinya tidak tersimpan (terlalu besar atau server menolak): setelah halaman dimuat ulang, pilih lagi.`.trim();
+      }
+      latest.current.addUnder({ id: `draft-${id}`, name: file.name, mime: "image/jpeg", sources, absent: pic.absent, src: sum, dataUrl: src, x: 0, y: 0, w: 1, h: 1, opacity: 0.75, visible: true, ...(vec ? { vec, org: pic.org } : { corners: pic.corners }) }, pic, replace);
       draftFile.current.set(`draft-${id}`, { file, page: pic.page, pages: pic.pages, refs });
     } catch (e) { setNotice((e as Error).message); }
     setUnderBusy("");
   };
   const changedNote = (was?: number, now?: number) => `Berkas berubah${was !== undefined && now !== undefined ? `: ${was.toLocaleString("id-ID")} garis menjadi ${now.toLocaleString("id-ID")}` : ""}`;
   /** The files a drawing refers to. After a page reload the drawing itself has to be among them. */
-  const addRefs = (id: string, files: File[]) => {
+  const keptFiles = async (o?: Overlay): Promise<File[]> => (projectId && o?.sources ? Promise.all(o.sources.map((s) => loadSource(projectId, s))).catch(() => []) : []);
+  const addRefs = async (id: string, files: File[]) => {
     const o = overlays.find((x) => x.id === id), had = draftFile.current.get(id), wanted = new Set((o?.absent ?? []).map(stemOf));
-    const host = had?.file ?? files.find((f) => !wanted.has(stemOf(f.name)));
+    const [main, ...others] = had ? [had.file, ...had.refs] : await keptFiles(o);
+    const host = main ?? files.find((f) => !wanted.has(stemOf(f.name)));
     if (!host) { setNotice(`Pilih juga berkas utamanya (${o?.name}) bersama berkas rujukannya.`); return; }
-    void addDraft(host, 1, id, [...(had?.refs ?? []), ...files.filter((f) => f !== host)]);
+    void addDraft(host, 1, id, [...others, ...files.filter((f) => f !== host)]);
   };
   const reloadUnder = (id: string) => { reloading.current = id; reloadInput.current?.click(); };
   const readBack = async (file: File) => {
@@ -1594,6 +1607,7 @@ export default function PVLayout({
     if (old) dropFiles(old);
     const all = old ? overlays.map((x) => (x === old ? o : x)) : [...overlays, o];
     setActiveUnder(o.id);
+    if (toolMode === "scale") pickTool(starter ? "polygon" : "select");
     if (pic.mm && canvasIsFree && !rest.length) { const c = canvasAsDraft(o); storeFirst([c.o], c.next, c.nextSettings); }
     else applyOverlays(all);
     if (old) { setNotice(o.changed && o.changed !== old.changed ? `${o.name} dimuat ulang. ${o.changed}. Ctrl+Z mengembalikan yang lama.` : pic.note ?? ""); return; }
@@ -2885,7 +2899,7 @@ export default function PVLayout({
 
                 {/* 6. PV Modules: Authentic Crystalline Solar Cells */}
                 {layers.pvModules && segments.map(seg => seg.visible && (
-                  <g key={seg.id} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
+                  <g key={seg.id} opacity={v2 && seeThrough && isTracing(activeStep, toolMode) && overlays.some((o) => o.visible) ? 0.3 : undefined} transform={v2 && draggingSegmentId === seg.id && dragSegmentStartRef.current.initialPoly[0] ? `translate(${(seg.polygon[0].x - dragSegmentStartRef.current.initialPoly[0].x) * scale} ${(seg.polygon[0].y - dragSegmentStartRef.current.initialPoly[0].y) * scale})` : undefined}>
                     <ModuleLayer panels={livePanels?.id === seg.id ? livePanels.panels : seg.panels} selected={selectedIds} scale={scale} originX={originX} originY={originY} onPick={pickModule} locate={locateRef.current.fn} />
                   </g>
                 ))}
@@ -3117,7 +3131,7 @@ export default function PVLayout({
                 )}
                 {v2 && isDraftTool(toolMode) && (
                   <DraftLayer key={toolMode} tool={toolMode} px={px} X={(mm) => originX + mm * scale} Y={(mm) => originY + mm * scale} locate={locateRef.current.fn} mmPerPx={mmPerPx}
-                    host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} under={draw.snapOn ? under : undefined} scaleUnder={draw.snapOn ? draftUnder : undefined} kinds={draw.snaps} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} canTurn={!backgroundImage}
+                    host={wrapRef.current} targets={cornersOf(null)} mids={midsOf()} draftTargets={draftCorners(draft)} under={draw.snapOn ? under : undefined} scaleUnder={draw.snapOn ? draftUnder : undefined} kinds={draw.snaps} panHeld={() => isSpacePressedRef.current} ghost={toolMode === "place" ? clipOutline() : null} scaleName={draft?.name} canTurn={!backgroundImage}
                     onArea={addArea} onRect={(kind, p) => createKeepoutFromRect(kind, p[0].x, p[0].y, p[2].x - p[0].x, p[2].y - p[0].y)} onLine={addLine} onScale={scaleDraft} onPlace={placeCopy} onLeave={() => setToolMode("select")} />
                 )}
                 {v2 && <DrawLayer draw={draw} scale={scale} originX={originX} originY={originY} px={px} locate={locateRef.current.fn} host={wrapRef.current} panHeld={() => isSpacePressedRef.current}
@@ -3249,8 +3263,8 @@ export default function PVLayout({
     const imagePane = (
       <>
         <Section title="Gambar acuan">
-          <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null}
-            onPick={(id) => { setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder} onRefs={addRefs} onAlign={(id) => startUnder(id, "align")}
+          <UnderlayPanel list={overlays} geoms={geoms} loading={geomsLoading} failed={geomsFailed} active={draft?.id ?? null} busy={underBusy} pages={(draft && draftFile.current.get(draft.id)) || null} seeThrough={seeThrough} onSeeThrough={setSeeThrough}
+            onPick={(id) => { if (toolMode === "scale" && id !== draft?.id) pickTool("select"); setActiveUnder(id); setUnderMode(null); }} onFile={(f) => void addDraft(f)} onReload={reloadUnder} onRefs={(id, files) => void addRefs(id, files)} onAlign={(id) => startUnder(id, "align")}
             onChange={applyOverlays} onDraftChange={setOverlays} onSettle={() => applyOverlays(overlays)} onRemove={removeUnder}
             onMove={(id) => startUnder(id, "move")} onTake={(id) => startUnder(id, "take")} onScale={(id) => { setActiveUnder(id); pickTool("scale"); }}
             onPage={(n) => { const f = draft && draftFile.current.get(draft.id); if (f) void addDraft(f.file, n, draft.id); }} />

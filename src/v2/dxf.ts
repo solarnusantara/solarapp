@@ -18,8 +18,10 @@ type M = [number, number, number, number, number, number];
 
 /** $INSUNITS codes that a building drawing uses. */
 const UNIT_MM: Record<number, number> = { 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 7: 1e6, 10: 914.4, 14: 100 };
-/** Kinds that show nothing on the drawing itself. An ATTDEF is only the template of the text beside each insert. */
-const IGNORED = new Set(["ATTDEF", "VIEWPORT", "POINT", "SEQEND", "VERTEX", "WIPEOUT"]);
+/** Kinds that show nothing on the drawing itself. */
+const IGNORED = new Set(["VIEWPORT", "SEQEND", "VERTEX"]);
+/** Not drawn here, so they are named. Inside a block an ATTDEF only shows when constant: elsewhere it is the template of the text beside each insert. */
+const UNDRAWN = new Set(["ATTDEF", "POINT", "WIPEOUT"]);
 const H_ALIGN = [0, 0.5, 1, 0.5, 0.5, 0], DEG = Math.PI / 180;
 const MAX_DEPTH = 8, MAX_POINTS = 2_000_000, MAX_TEXTS = 50_000;
 
@@ -134,7 +136,7 @@ export function parseDxf(text: string, refs?: Map<string, string>): DxfDrawing {
           v.push({ x: n(10), y: n(20), bulge: n(42) });
         }
         pts = joined(v, (num(70) & 1) === 1);
-      } else if (IGNORED.has(kind)) continue;
+      } else if (IGNORED.has(kind) || (UNDRAWN.has(kind) && (num(67) === 1 || hidden.has(layer) || (kind === "ATTDEF" && depth > 0 && !(num(70) & 2))))) continue;
       else if (kind === "LINE") pts = [[num(10), num(20)], [num(11), num(21)]];
       else if (kind === "LWPOLYLINE") {
         const v: Array<{ x: number; y: number; bulge: number }> = [];

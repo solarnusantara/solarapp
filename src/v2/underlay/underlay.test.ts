@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeOverlay, type Overlay } from "../../pv/overlayModel";
 import { parseDxf } from "../dxf";
-import { decodeGeom, encodeGeom, fromDxf, fromPdf, GRID, originMm } from "./geom";
+import { decodeGeom, encodeGeom, fromDxf, fromPdf, GRID, originMm, pack, unpack } from "./geom";
 import { alignOverlay, pickAt, pickBox, placeOf, snapUnder, takeOver, toCanvas, toGrid, underOf } from "./find";
 
 const file = (entities: string) => `0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|0|SECTION|2|ENTITIES|${entities}0|ENDSEC|0|EOF`.split("|").join("\n");
@@ -100,5 +100,38 @@ describe("aligning an underlay by two pairs of points", () => {
     expect([got.w, got.h, got.rot]).toEqual([8000, 4000, 90]);
     expect((alignOverlay(o, p, q, false) as Overlay).w).toBe(4000);
     expect(alignOverlay(o, [p[0], p[0]], q, true)).toHaveProperty("why");
+  });
+});
+
+describe("what the import must not lose quietly", () => {
+  it("counts wipeouts, points and loose attribute definitions, not the template inside a block", () => {
+    const d = parseDxf("0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n10\n0\n20\n0\n0\nATTDEF\n8\n0\n10\n0\n20\n0\n40\n1\n2\nTAG\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nA\n10\n0\n20\n0\n11\n10\n21\n10\n0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n0\nWIPEOUT\n8\nA\n0\nPOINT\n8\nA\n10\n1\n20\n1\n0\nATTDEF\n8\nA\n10\n1\n20\n1\n40\n1\n2\nX\n0\nENDSEC\n0\nEOF");
+    expect(d.skipped).toEqual({ WIPEOUT: 1, POINT: 1, ATTDEF: 1 });
+  });
+  it("keeps each PDF text at its size on the page when taken over", () => {
+    const g = fromPdf({ ops: {}, fnArray: [], argsArray: [], view: { transform: [1, 0, 0, -1, 0, 300], width: 400, height: 300 }, text: [{ str: "kecil", transform: [6, 0, 0, 6, 10, 10] }, { str: "besar", transform: [0, 20, -20, 0, 100, 100] }] });
+    const u = { o: { id: "draft-p", name: "p", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w: 40000, h: 30000, opacity: 1, visible: true } as Overlay, g };
+    const got = Object.values(takeOver(u, ["t0", "t1"], []).objects) as Array<{ h: number; rot?: number }>;
+    expect(got.map((o) => o.h)).toEqual([1.48, 4.94]);
+    expect(got.map((o) => o.rot)).toEqual([undefined, -90]);
+  });
+});
+
+describe("kept source files", () => {
+  it("packs bytes into pieces and back, and refuses a stored entry of another shape", async () => {
+    const bytes = new TextEncoder().encode("0\nSECTION\n".repeat(5000));
+    expect(await unpack(await pack(bytes))).toEqual(bytes);
+    const base = { id: "draft-a", name: "a", mime: "image/jpeg", dataUrl: "/api/design/projects/p/files/photo-12345678", x: 0, y: 0, w: 1, h: 1 };
+    expect(normalizeOverlay({ ...base, sources: [{ name: "a.dxf", ids: ["weather-s-12345678-0"] }] })?.sources).toHaveLength(1);
+    expect(normalizeOverlay({ ...base, sources: [{ name: "a.dxf", ids: ["../x"] }] })?.sources).toBeUndefined();
+  });
+});
+
+describe("text taken from a CAD underlay", () => {
+  it("keeps its real height, so the layout DXF gives it back", () => {
+    const g = fromDxf(parseDxf("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nA\n10\n0\n20\n0\n11\n20000\n21\n10000\n0\nTEXT\n8\nA\n10\n100\n20\n100\n40\n350\n1\nKOLOM\n0\nENDSEC\n0\nEOF"));
+    const u = { o: { id: "draft-d", name: "d", mime: "image/jpeg", dataUrl: "x", x: 0, y: 0, w: 20400, h: 10400, opacity: 1, visible: true } as Overlay, g };
+    const [t] = Object.values(takeOver(u, ["t0"], []).objects) as Array<{ h: number }>;
+    expect(t.h).toBe(3.5);
   });
 });

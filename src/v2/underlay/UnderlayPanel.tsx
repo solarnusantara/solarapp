@@ -11,7 +11,7 @@ const ACCEPT = "image/*,application/pdf,.pdf,.dxf,.dwg";
 /** A file from CAD can carry thousands of layers; the list shows this many. */
 const MAX_LAYERS = 300;
 
-export function UnderlayPanel({ list, geoms, loading, failed, active, busy, pages, onPick, onFile, onChange, onDraftChange, onSettle, onRemove, onMove, onScale, onTake, onPage, onReload, onRefs, onAlign }: {
+export function UnderlayPanel({ list, geoms, loading, failed, active, busy, pages, onPick, onFile, onChange, onDraftChange, onSettle, onRemove, onMove, onScale, onTake, onPage, onReload, onRefs, onAlign, seeThrough, onSeeThrough }: {
   /** In drawing order: the last one lies on top. */
   list: Overlay[]; geoms: Map<string, Geom>; loading: Set<string>; failed: Set<string>;
   active: string | null;
@@ -26,6 +26,7 @@ export function UnderlayPanel({ list, geoms, loading, failed, active, busy, page
   onRemove: (o: Overlay) => void; onMove: (id: string) => void; onScale: (id: string) => void; onTake: (id: string) => void; onPage: (page: number) => void; onReload: (id: string) => void; onAlign: (id: string) => void;
   /** Files an underlay refers to, picked by the user. */
   onRefs: (id: string, files: File[]) => void;
+  seeThrough: boolean; onSeeThrough: (on: boolean) => void;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [turning, setTurning] = useState<string | null>(null);
@@ -116,6 +117,7 @@ export function UnderlayPanel({ list, geoms, loading, failed, active, busy, page
         })}
       </ul>}
       {picker}
+      {list.length > 0 && <label className="s2-check"><input type="checkbox" checked={seeThrough} onChange={(e) => onSeeThrough(e.target.checked)} />Modul tembus pandang saat menjiplak</label>}
     </div>
   );
 }
