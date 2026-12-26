@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { siteCoords } from "./design";
 import { layoutDxf } from "./drawings";
-import { parseDxf } from "./dxf";
+import { parseDxf, stemOf } from "./dxf";
 
 const file = (entities: string, before = "") => `0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|${before}0|SECTION|2|ENTITIES|${entities}0|ENDSEC|0|EOF`.split("|").join("\n");
 
@@ -53,4 +53,20 @@ describe("the layout as DXF", () => {
 describe("where the project is", () => {
   const medan = { lat: 3.5952, lng: 98.6722 } as any;
   it("stays with the project when the layout has no point", () => expect(siteCoords({ site: { address: "" } } as any, medan)).toEqual({ lat: 3.5952, lng: 98.6722 }));
+});
+
+describe("drawings that refer to other files", () => {
+  const dxf = (body: string) => body.split("|").join("\n");
+  const host = dxf("0|SECTION|2|HEADER|9|$INSUNITS|70|4|0|ENDSEC|0|SECTION|2|BLOCKS|0|BLOCK|2|STR|70|4|10|0|20|0|1|..\\konsultan\\Struktur.dwg|0|ENDBLK|0|ENDSEC|0|SECTION|2|ENTITIES|0|LINE|8|A|10|0|20|0|11|1000|21|900|0|INSERT|8|0|2|STR|10|500|20|500|0|ENDSEC|0|EOF|");
+  const other = dxf("0|SECTION|2|HEADER|9|$INSUNITS|70|6|0|ENDSEC|0|SECTION|2|ENTITIES|0|LINE|8|KOLOM|10|0|20|0|11|0|21|2|0|ENDSEC|0|EOF|");
+
+  it("names the file that is missing", () => expect(parseDxf(host).absent).toEqual(["Struktur.dwg"]));
+
+  it("draws it in place when given, in its own units and on layers of its own", () => {
+    const d = parseDxf(host, new Map([[stemOf("struktur.DXF"), other]]));
+    expect(d.absent).toEqual([]);
+    expect(d.paths[1]).toMatchObject({ layer: "STR|KOLOM", pts: [[500, 500], [500, 2500]] });
+  });
+
+  it("stops at a file that refers to itself", () => expect(parseDxf(host, new Map([["struktur", host]])).absent).toEqual(["Struktur.dwg"]));
 });
