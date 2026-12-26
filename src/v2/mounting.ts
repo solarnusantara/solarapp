@@ -1,4 +1,5 @@
 import { levelled, spin, type TurnedBox } from "../pv/turned";
+import { letter } from "./drawings";
 import { onRoof, planScale } from "../pv/slope";
 import { sideOf, uphill } from "../pv/service";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -24,6 +25,8 @@ export interface MountingInputs {
   /** The maker's rules, from the site page. */
   endOverhangMm?: number | null; cantileverPct?: number | null; maxRailM?: number | null; breakGapMm?: number | null; spliceClearMm?: number | null;
   clampMinMm?: number | null; clampMaxMm?: number | null;
+  /** A rail end may be lengthened by up to this to sit on a purlin; set by the fix offered on the screen. */
+  reachMm?: number | null;
   /** Per module id, the roof it lies on: purlins and wind zones. */
   roofs?: Map<number, RoofFrame>;
 }
@@ -34,6 +37,8 @@ type P = { x: number; y: number };
 /** One segment in its real size, rows level. */
 export interface RoofFrame {
   segment: string; rot: number;
+  /** Letter of the roof in the drawings. */
+  label: string;
   /** Plan = o + f × (real - o), in the level frame. */
   o: P; f: P;
   /** Uphill, one of the four axes of the level frame. */
@@ -80,13 +85,17 @@ export function purlinLines(r: RoofFrame): Array<[P, P]> {
 export function roofFrames(layout: SavedLayout | null): Map<number, RoofFrame> {
   const out = new Map<number, RoofFrame>(), set = (layout?.settings ?? {}) as any, site = set.siteData ?? {}, zones = set.roofZones ?? {};
   const north = Number((layout?.site as any)?.rotationDeg) || 0;
-  const dir = site.purlinDir as string | undefined, pitch = pos(site.purlinPitchMm), first = nonNeg(site.purlinFirstMm), edge = pos(zones.edgeM);
+  const edge = pos(zones.edgeM);
+  let count = 0;
   for (const s of layout?.segments ?? []) {
     if (s.visible === false || !s.panels?.length) continue;
+    // Purlins may differ from roof to roof; what a roof does not say for itself comes from the site data.
+    const own = (set.purlins?.[s.id] ?? {}) as { dir?: string; pitchMm?: number; firstMm?: number };
+    const dir = (own.dir || site.purlinDir) as string | undefined, pitch = pos(own.pitchMm) ?? pos(site.purlinPitchMm), first = nonNeg(own.firstMm) ?? nonNeg(site.purlinFirstMm);
     const head = s.panels[0], rot = Number(head.rot) || 0, f = planScale(s), o = spin({ x: head.x, y: head.y }, -rot);
     const up = sideOf(Number(s.tilt) > 0.5 && Number.isFinite(Number(s.azimuth)) ? uphill(Number(s.azimuth), north) : -90, Number(s.tilt) > 0.5 ? rot : 0);
     const plan = (s.polygon?.length ?? 0) > 2 ? s.polygon.map((q) => spin(q, -rot)) : [];
-    const frame: RoofFrame = { segment: s.id, rot, o, f, up, plan, purlins: null, zones: edge === null ? null : { edgeMm: edge * 1000, spacingM: { interior: null, edge: pos(zones.edgeSpacingM), corner: pos(zones.cornerSpacingM) } } };
+    const frame: RoofFrame = { segment: s.id, label: letter(count++), rot, o, f, up, plan, purlins: null, zones: edge === null ? null : { edgeMm: edge * 1000, spacingM: { interior: null, edge: pos(zones.edgeSpacingM), corner: pos(zones.cornerSpacingM) } } };
     if (plan.length && dir && pitch !== null && first !== null) {
       // "Across" purlins run across the slope, so they differ in the uphill direction; the others differ from left to right.
       const step = dir.startsWith("Searah") ? { x: -up.y, y: up.x } : up, axis = step.x ? "x" : "y", sign = step.x || step.y;
@@ -155,11 +164,52 @@ export interface Rail {
   splices: number[]; mids: number[]; ends: number[];
   /** Which row of modules, and which of its two rails. */
   run: number; no: 0 | 1;
+  /** R1 upward from the eave, or from the left edge, as the setting-out sheet of its roof numbers them. */
+  name?: string;
 }
-export interface Issue { code: "clamp" | "purlin-pitch" | "purlin-off" | "purlin-few" | "cantilever" | "splice" | "break-gap" | "offset"; level: "fail" | "warn"; text: string }
+export interface Issue {
+  code: "clamp" | "spacing" | "purlin-off" | "purlin-few" | "cantilever" | "splice" | "break-gap" | "offset"; level: "fail" | "warn"; text: string;
+  /** The rails it is about. */
+  rails?: Rail[];
+  /** What one click can set to mend it. */
+  fix?: { reachMm: number; rails: number };
+}
 export const pointOn = (r: Pick<Rail, "along" | "at">, v: number): P => (r.along === "x" ? { x: v, y: r.at } : { x: r.at, y: v });
 
 const EPS = 1e-6;
+/** A rail end missing its purlin by no more than this is offered to be lengthened. */
+const NEARLY_MM = 50;
+
+/** Turns the level frame by quarter turns until the eave is at the bottom. */
+export const upright = (up: P) => (p: P): P => (up.y < 0 ? p : up.y > 0 ? { x: -p.x, y: -p.y } : up.x > 0 ? { x: p.y, y: -p.x } : { x: -p.y, y: p.x });
+
+/** Rails of each roof in the order they are named: across the rails first, then along. */
+function nameRails(rails: Rail[]) {
+  const roofs = new Map<string, Array<{ r: Rail; across: number; start: number }>>();
+  for (const r of rails) {
+    const turn = upright(r.roof?.up ?? { x: 0, y: -1 }), a = turn(pointOn(r, r.s0)), z = turn(pointOn(r, r.s1)), flat = Math.abs(z.x - a.x) > Math.abs(z.y - a.y);
+    const item = { r, across: Math.round(flat ? -a.y : a.x), start: Math.min(flat ? a.x : -a.y, flat ? z.x : -z.y) }, key = r.roof?.segment ?? "";
+    roofs.get(key)?.push(item) ?? roofs.set(key, [item]);
+  }
+  for (const list of roofs.values()) list.sort((a, b) => a.across - b.across || a.start - b.start).forEach((x, n) => (x.r.name = `R${n + 1}`));
+}
+export const railLabel = (r: Rail) => `${r.roof ? `${r.roof.label}-` : ""}${r.name}`;
+const listed = (rails: Rail[]) => (rails.length ? ` Rel: ${rails.slice(0, 8).map(railLabel).join(", ")}${rails.length > 8 ? ` dan ${rails.length - 8} lainnya` : ""}.` : "");
+
+export interface Span { gap: number; asked: number; zone: Zone }
+/** Each distance between supports of a rail against the tightest spacing asked anywhere under it, millimetres. */
+export function spansOf(r: Rail, i: MountingInputs): Span[] {
+  const z = r.roof?.zones, at = r.supports ?? [];
+  const ask = (v: number): Omit<Span, "gap"> => { const zone = z ? zoneAt(r.roof!, pointOn(r, v)) : "interior"; return { zone, asked: ((z && z.spacingM[zone]) || i.supportSpacingM || 0) * 1000 }; };
+  return at.slice(1).map((b, k) => {
+    const a = at[k];
+    let best = ask(a);
+    for (let v = a + 100; z && v < b; v += 100) { const q = ask(v); if (q.asked < best.asked) best = q; }
+    if (z) { const q = ask(b - 1); if (q.asked < best.asked) best = q; }
+    return { gap: b - a, ...best };
+  });
+}
+
 /** A rail this far from a purlin line is not on it: the fixing screw would miss. */
 const ON_PURLIN_MM = 25;
 
@@ -168,8 +218,8 @@ const ON_PURLIN_MM = 25;
  * so they cannot differ. Positions are real millimetres on the roof.
  */
 export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; breaks: number; issues: Issue[] } {
-  const rails: Rail[] = [], found = new Map<Issue["code"], { n: number; worst: number }>();
-  const flag = (code: Issue["code"], worst = 0) => { const f = found.get(code) ?? { n: 0, worst: 0 }; found.set(code, { n: f.n + 1, worst: Math.max(f.worst, worst) }); };
+  const rails: Rail[] = [], found = new Map<Issue["code"], { n: number; worst: number; rails: Set<Rail> }>(), reach = new Map<Rail, number>();
+  const flag = (code: Issue["code"], worst = 0, rail?: Rail) => { const f = found.get(code) ?? { n: 0, worst: 0, rails: new Set<Rail>() }; f.n++; f.worst = Math.max(f.worst, worst); if (rail) f.rails.add(rail); found.set(code, f); };
   const over = i.endOverhangMm ?? 0, stock = i.railStockM * 1000;
   let breaks = 0;
   runs.forEach((run, k) => {
@@ -210,9 +260,18 @@ export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; bre
         const s0 = j ? joint(parts[j - 1][parts[j - 1].length - 1], mods[0]) + gap : run.from - over;
         const s1 = j < parts.length - 1 ? joint(mods[mods.length - 1], parts[j + 1][0]) - gap : run.to + over;
         const rail: Rail = { along: run.along, rot: run.rot, roof, at, s0, s1, supports: null, splices: [], mids: mods.slice(1).map((p, m) => joint(mods[m], p)), ends: [lo(mods[0]), hi(mods[mods.length - 1])], run: k, no };
-        if (i.supportSpacingM) rail.supports = supportsOf(rail, i, parallel ? null : purlins, flag);
-        let from = s0;
-        while (s1 - from > stock + EPS) {
+        if (purlins && !parallel) {
+          // A purlin just past an end is reached when the fix allows it, and counted for the offer when not.
+          for (const [end, out] of [["s0", -1], ["s1", 1]] as const) {
+            const past = purlins.at.map((p) => (p - rail[end]) * out).filter((d) => d > EPS && d <= NEARLY_MM);
+            if (!past.length) continue;
+            const need = Math.min(...past);
+            if (i.reachMm && need <= i.reachMm + EPS) rail[end] += out * need; else reach.set(rail, Math.max(reach.get(rail) ?? 0, need));
+          }
+        }
+        if (i.supportSpacingM) rail.supports = supportsOf(rail, i, parallel ? null : purlins, (code, v) => flag(code, v, rail));
+        let from = rail.s0;
+        while (rail.s1 - from > stock + EPS) {
           let cut = from + stock;
           const clear = i.spliceClearMm;
           if (clear) {
@@ -226,10 +285,12 @@ export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; bre
       });
     });
   });
+  nameRails(rails);
+  for (const rail of rails) for (const s of spansOf(rail, i)) if (s.asked && s.gap > s.asked + 1) flag("spacing", s.gap - s.asked, rail);
   const mm = (v: number) => Math.round(v).toLocaleString("id-ID");
   const say: Record<Issue["code"], [Issue["level"], (n: number, worst: number) => string]> = {
     clamp: ["fail", (n, w) => `${n} rel menjepit modul di ${mm(w)} mm dari ujung, di luar zona clamp manual modul (${mm(i.clampMinMm ?? 0)} sampai ${mm(i.clampMaxMm ?? 0)} mm). Geser rel di Struktur.`],
-    "purlin-pitch": ["fail", (_, w) => `Jarak antar gording ${mm(w)} mm lebih besar dari jarak dudukan terbesar. Tanya ahli struktur.`],
+    spacing: ["fail", (_, w) => `Jarak dudukan yang diminta tidak terpenuhi: ada bentang yang lebih panjang sampai ${mm(w)} mm, karena gording terlalu jarang. Tambah gording, pakai rel yang diizinkan berbentang itu, atau tanya ahli struktur.`],
     "purlin-off": ["fail", (n, w) => `${n} rel sejajar gording tidak jatuh di atas gording${Number.isFinite(w) ? ` (meleset sampai ${mm(w)} mm)` : ""}. Geser rel, atau pakai rel melintang gording.`],
     "purlin-few": ["fail", (n) => `${n} rel hanya punya kurang dari 2 gording di bawahnya.`],
     cantilever: ["fail", (n, w) => `${n} ujung rel menggantung sampai ${mm(w)} mm, lebih dari batas kantilever.`],
@@ -237,7 +298,10 @@ export function railLayout(runs: Run[], i: MountingInputs): { rails: Rail[]; bre
     "break-gap": ["warn", (n, w) => `${n} sambungan muai jatuh di celah modul ${mm(w)} mm, kurang lebar untuk dua end clamp. Lebarkan celah di situ.`],
     offset: ["warn", (_, w) => `Jarak rel ${mm(w)} mm melewati tengah modul, jadi dipakai seperempat sisi.`],
   };
-  const issues = [...found].map(([code, f]): Issue => ({ code, level: say[code][0], text: say[code][1](f.n, f.worst) }));
+  const issues = [...found].map(([code, f]): Issue => {
+    const own = [...f.rails], short = code === "cantilever" ? own.filter((r) => reach.has(r)) : [];
+    return { code, level: say[code][0], text: say[code][1](code === "spacing" ? f.rails.size : f.n, f.worst) + listed(own), ...(own.length && { rails: own }), ...(short.length && { fix: { reachMm: Math.ceil(Math.max(...short.map((r) => reach.get(r)!)) - EPS), rails: short.length } }) };
+  });
   return { rails, breaks, issues };
 }
 
@@ -263,7 +327,6 @@ function supportsOf(r: Rail, i: MountingInputs, purlins: RoofFrame["purlins"], f
     while (k < on.length - 1) {
       const s = step(on[k]);
       let next = k + 1;
-      if (on[next] - on[k] > s + EPS) flag("purlin-pitch", on[next] - on[k]);
       while (next + 1 < on.length && on[next + 1] - on[k] <= step(on[k]) + EPS) next++;
       out.push(on[(k = next)]);
     }
@@ -285,10 +348,15 @@ function supportsOf(r: Rail, i: MountingInputs, purlins: RoofFrame["purlins"], f
   return out;
 }
 
+/** The longest distance between supports anywhere, millimetres. */
+export const longestSpan = (t: Pick<Takeoff, "spans">): number => Math.max(t.spans.interior.drawn, t.spans.edge.drawn, t.spans.corner.drawn);
+
 export interface Takeoff {
   modules: number; runs: number; rails: number; railM: number; bars: number; splices: number; midClamps: number; endClamps: number; supports: number | null;
   /** Expansion breaks, over all rails: each adds a rail end pair and a bonding jumper. */
   breaks: number; issues: Issue[];
+  /** Longest distance between supports as drawn and the tightest one asked, per zone, millimetres. */
+  spans: Record<Zone, { drawn: number; asked: number }>;
   /** Clamps and supports by wind zone, once the edge width is known. */
   zones: Record<Zone, { clamps: number; supports: number; modules: number }> | null;
 }
@@ -297,8 +365,10 @@ export function takeoff(runs: Run[], i: MountingInputs): Takeoff {
   const { rails, breaks, issues } = railLayout(runs, i);
   let railM = 0, splices = 0, mid = 0, end = 0, supports = 0, modules = 0, zoned = false;
   const zones = { interior: { clamps: 0, supports: 0, modules: 0 }, edge: { clamps: 0, supports: 0, modules: 0 }, corner: { clamps: 0, supports: 0, modules: 0 } };
+  const spans = { interior: { drawn: 0, asked: 0 }, edge: { drawn: 0, asked: 0 }, corner: { drawn: 0, asked: 0 } };
   for (const r of runs) modules += r.panels.length;
   for (const r of rails) {
+    for (const s of spansOf(r, i)) { const z = spans[s.zone]; z.drawn = Math.max(z.drawn, s.gap); z.asked = z.asked ? Math.min(z.asked, s.asked) : s.asked; }
     railM += (r.s1 - r.s0) / 1000;
     splices += r.splices.length; mid += r.mids.length; end += r.ends.length; supports += r.supports?.length ?? 0;
     if (!r.roof?.zones) continue;
@@ -308,7 +378,7 @@ export function takeoff(runs: Run[], i: MountingInputs): Takeoff {
   }
   if (zoned) for (const r of runs) for (const p of r.panels as Array<Box & { id: number }>) { const roof = i.roofs?.get(p.id); if (roof?.zones) zones[zoneAt(roof, { x: p.x + p.w / 2, y: p.y + p.h / 2 })].modules++; }
   return {
-    modules, runs: runs.length, rails: RAILS * runs.length, railM, splices, midClamps: mid, endClamps: end, breaks, issues, zones: zoned ? zones : null,
+    modules, runs: runs.length, rails: RAILS * runs.length, railM, splices, midClamps: mid, endClamps: end, breaks, issues, spans, zones: zoned ? zones : null,
     // The epsilon keeps a rail of exactly n bars from asking for one more.
     bars: Math.ceil((railM * (1 + i.wastePct / 100)) / i.railStockM - 1e-9), supports: i.supportSpacingM ? supports : null,
   };

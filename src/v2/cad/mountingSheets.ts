@@ -7,7 +7,7 @@ import type { StudioDesign } from "../design";
 import { fitScale, type Plan } from "../drawings";
 import { num } from "../format";
 import { groundParts, runsOf, takeoffOf } from "../ground";
-import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines } from "../mounting";
+import { mountingInputs, pointOn, railLayout, toReal, zoneOf, type MountingInputs, type RoofFrame, type Zone, purlinLines, upright } from "../mounting";
 import { needs } from "../mountingSite";
 import { zoneInputs } from "../roofZones.data";
 import type { Gap } from "../siteData";
@@ -19,9 +19,6 @@ import { Pen, textW, type Pt, type View } from "./pen";
 
 /** More roofs than this and the rest is left to the DXF of the rail plan; the last sheet says so. */
 const MAX_BLOCK_SHEETS = 12;
-
-/** Turns the level frame by quarter turns until the eave is at the bottom. */
-const upright = (up: Pt) => (p: Pt): Pt => (up.y < 0 ? p : up.y > 0 ? { x: -p.x, y: -p.y } : up.x > 0 ? { x: p.y, y: -p.x } : { x: -p.y, y: p.x });
 
 function blockPanels(d: StudioDesign, plan: Plan, block: number) {
   let from = 0;
@@ -57,7 +54,7 @@ function settingOut(d: StudioDesign, inputs: MountingInputs, plan: Plan, block: 
     for (const v of l.r.supports ?? []) { const q = p.at(turn(pointOn(l.r, v))); p.circle("DUDUKAN", q.x, q.y, 0.6, "#fff"); }
     // A name on every rail while they stand far enough apart to be read.
     const prev = n ? Math.abs(across(l) - across(ordered[n - 1])) / scale : 9;
-    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), `R${n + 1}`, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
+    if (prev > 2.3 || prev < 0.01) { const q = p.at(flat ? (l.a.x < l.z.x ? l.z : l.a) : { x: l.a.x, y: Math.min(l.a.y, l.z.y) }); p.text(q.x + (flat ? 0.6 : 0), q.y - (flat ? 0.6 : 1.2), l.r.name!, { h: 1.6, a: flat ? "e" : "m", clear: true }); }
   });
   const names = ordered.map((l, n) => `R${n + 1} ${Math.round(across(l))}`);
   // Chain across the rails: the first few from the edge, then the whole distance to the last one.
@@ -134,7 +131,8 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   }
   for (const s of plan.supports) p.circle("DUDUKAN", p.X(s.x), p.Y(s.y), 0.45, "#fff");
   const z = frames[0].zones!, sp = (k: Zone) => z.spacingM[k] ?? inputs.supportSpacingM;
-  table(p, 24, TITLE.y - 45, 200, { title: "Isi tiap zona", widths: [0.2, 0.16, 0.2, 0.2, 0.24], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak dudukan paling jauh"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada"]) });
+  const drawn = (k: Zone) => { const s = t.spans[k]; return s.drawn ? `${num(s.drawn / 1000, 2)} m${sp(k) && s.drawn > sp(k)! * 1000 + 1 ? ", TIDAK TERPENUHI" : ""}` : "belum ada"; };
+  table(p, 24, TITLE.y - 45, 232, { title: "Isi tiap zona", widths: [0.13, 0.11, 0.13, 0.11, 0.2, 0.32], head: ["Zona", "Modul", "Dudukan", "Clamp", "Jarak diminta", "Jarak terpanjang tergambar"], rows: ([["interior", "Tengah"], ["edge", "Tepi"], ["corner", "Sudut"]] as const).map(([k, l]) => [l, num(t.zones![k].modules), inputs.supportSpacingM ? num(t.zones![k].supports) : "belum ada", num(t.zones![k].clamps), sp(k) ? `${num(sp(k)!, 2)} m` : "belum ada", drawn(k)]) });
   // Samples hatched like the plan, so edge and corner can be told apart.
   p.text(STRIP_X, 156, "KETERANGAN", { h: 2.2, b: true });
   ([["KOP_TIPIS", `Zona tepi, lebar ${num(z.edgeMm / 1000, 2)} m`, [1]], ["PENGHALANG", "Zona sudut, dua tepi bertemu", [1, -1]]] as const).forEach(([layer, label, dirs], i) => {
@@ -147,7 +145,7 @@ function zoneSheet(d: StudioDesign, layout: SavedLayout | null, inputs: Mounting
   p.circle("DUDUKAN", STRIP_X + 6, 183, 0.8, "#fff"); p.text(STRIP_X + 15, 183.8, "Dudukan");
   scaleBar(p, 26, TITLE.y - 50, scale);
   const missing: Gap[] = [...(inputs.supportSpacingM ? [] : [{ text: "Jarak dudukan atap, dari ahli struktur", to: "mounting" as const }]), ...(z.spacingM.edge && z.spacingM.corner ? [] : [{ text: "Jarak dudukan zona tepi dan sudut, dari ahli struktur", to: "mounting" as const }])];
-  strip(p, [source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
+  strip(p, [...t.issues.filter((x) => x.code === "spacing").map((x) => x.text), source("Sumber jarak dudukan per zona", zoneInputs(layout).spacingSource), "Lebar zona dan jarak dudukan adalah isian pengguna. Zona dihitung dari denah: dalam satu lebar dari satu tepi adalah tepi, dari dua tepi adalah sudut.", "Tekanan angin tiap zona ada di Struktur dan mounting, dari koefisien ahli struktur.", APPROVAL], missing);
   return sheet("wind-zones", "ST-002", "Zona angin atap dan dudukan", p, missing, "Gambar tata letak");
 }
 function holds(poly: Pt[], p: Pt): boolean {

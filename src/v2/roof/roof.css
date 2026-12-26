@@ -7,3 +7,5 @@
 .rv-compare{position:absolute;inset:56px 8px 8px;z-index:7;overflow:auto;padding:0 12px 12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--panel)}
 .rv-rename{display:flex;gap:4px;padding:4px}
 .s2-table tr.is-replaced td:not(:nth-child(3)){text-decoration:line-through;opacity:.65}
+.rv-roof{display:grid;gap:6px;border:1px solid var(--border);border-radius:8px;padding:8px}
+.rv-roof legend{font-weight:600;padding:0 4px}

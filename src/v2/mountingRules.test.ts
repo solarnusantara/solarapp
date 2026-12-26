@@ -80,7 +80,7 @@ describe("purlins", () => {
     const i = mountingInputs(layout), { rails, issues } = railLayout(railRuns(panels), i), lines = i.roofs!.get(1)!.purlins!;
     expect(lines.axis).toBe("x");
     for (const r of rails) for (const s of r.supports!) expect(lines.at.some((p) => Math.abs(p - s) < 0.01)).toBe(true);
-    expect(issues.filter((x) => x.code === "purlin-pitch")).toEqual([]);
+    expect(issues.filter((x) => x.code === "spacing")).toEqual([]);
   });
   it("draws them across the roof, one line each, cut to its edge", () => {
     const { layout } = roof(site, {}, { azimuth: 180 }), frame = mountingInputs(layout).roofs!.get(1)!, lines = purlinLines(frame);
@@ -90,7 +90,7 @@ describe("purlins", () => {
   });
   it("warns when the purlins are further apart than the supports may be", () => {
     const { layout, panels } = roof(site, { mounting: { supportSpacingM: 1.2 } }, { azimuth: 90 }, 8, 1);
-    expect(takeoff(railRuns(panels), mountingInputs(layout)).issues.map((x) => x.code)).toContain("purlin-pitch");
+    expect(takeoff(railRuns(panels), mountingInputs(layout)).issues.map((x) => x.code)).toContain("spacing");
   });
   it("measures the first purlin from the lower edge of the roof", () => {
     const { layout, H } = roof(site, {}, { azimuth: 180 });

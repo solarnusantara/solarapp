@@ -10,7 +10,7 @@ import { variantsOf } from "../roof/variants";
 import { findings } from "../roof/rules";
 import { spanNote } from "../roof/span";
 import { groundParts, sectionOf, sectionShapes, takeoffOf } from "../ground";
-import { mountingInputs } from "../mounting";
+import { longestSpan, mountingInputs } from "../mounting";
 import { reportMeta } from "../report";
 import { loadOf } from "../load";
 import { siteGaps, type Gap } from "../siteData";
@@ -189,7 +189,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   planSheet({
     id: "mounting", no: "PV-003", title: d.ground ? "Rencana gording dan tiang" : "Rencana rel", kind: "mounting",
     table: mountTable(d, layout, plan, count),
-    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak paling jauh ${num(inputs.supportSpacingM, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
+    signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, ...(plan.purlins.length ? [{ l: "FONDASI", t: "Gording atap" } as Sign] : []), ...(plan.splices.length ? [{ l: "REL", as: "tick", t: `Sambungan ${rail}, batang ${num(inputs.railStockM, 1)} m` } as Sign] : []), ...(plan.supports.length ? [{ l: "DUDUKAN", as: "ring", t: `Dudukan, jarak terpanjang ${num(longestSpan(takeoffOf(d.ground, d.roofPanels, inputs)) / 1000, 2)} m` } as Sign] : []), ...(plan.posts.length ? [{ l: "TIANG", as: "ring", t: "Tiang" } as Sign] : [])],
     notes: [
       inputs.railOffsetMm ? `Dua ${rail} per baris, ${num(inputs.railOffsetMm)} mm dari ujung modul.` : `Dua ${rail} per baris pada seperempat sisi modul.`,
       ...(inputs.clampMinMm != null && inputs.clampMaxMm != null ? [`Zona clamp manual modul ${num(inputs.clampMinMm)} sampai ${num(inputs.clampMaxMm)} mm dari ujung.`] : ["Zona clamp yang diizinkan ada di manual modul."]),
