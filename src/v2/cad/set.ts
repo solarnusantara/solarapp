@@ -1,4 +1,5 @@
 // The set of drawings of a project. Which sheets there are, how many, and at what scale follows from the design.
+import { IEC_AC_CABLES, acFactors } from "../../electricalEngine";
 import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import type { StudioDesign } from "../design";
@@ -126,9 +127,10 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const flat = layout?.segments?.some((x) => x.slopeNorth === undefined && Number(x.tilt) > 3 && x.visible !== false) && !d.ground;
 
   // GN-002, a list of what still has to be handed in, not only of what was drawn.
-  if (s) {
+  const basisOf = s ?? (d.micro && d.config && { tMinC: d.config.tMinC, tMaxCellC: d.config.tMaxCellC, acFactors: acFactors(IEC_AC_CABLES[0], d.config, 1), inverter: { acVoltage: d.micro.vac ? `${num(d.micro.vac)} V per cabang` : "" } as never });
+  if (basisOf) {
     const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, { energy: !!given.energy, load: !!loadOf(layout), site: d.site });
-    table(p, 24, table(p, 24, 14, 170, STANDARDS) + 4, 170, designBasis(d, s));
+    table(p, 24, table(p, 24, 14, 170, STANDARDS) + 4, 170, designBasis(d, basisOf as never));
     // The regulation is about roofs; a plant on the ground follows its own procedure.
     if (!d.ground) { const y = table(p, 202, 14, 204, a); p.lines(202, y + 4, 200, "Daftar menurut Permen ESDM 2/2024, Lampiran II, kelas kapasitas dari daya DC. PLTS atap wajib punya SLO atau pernyataan pemenuhan SLO menurut Pasal 24 dan 25."); }
     drafts.push({ id: "basis", no: "GN-002", title: d.ground ? "Dasar desain" : "Dasar desain dan dokumen PLN", type: "Daftar", scale: null, missing: d.ground ? [] : a.gaps, pen: p });
@@ -357,8 +359,8 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const x2 = 24 + half + 8;
   let y = table(cover, x2, 14, 240 - 0, { title: "Data sistem", widths: [0.3, 0.7], head: ["Hal", "Nilai"], rows: [
     ["Proyek", project?.name ?? "belum diisi"], ...variantsOf(layout as any).filter((v) => v.active).map((v) => ["Varian layout", v.name]), ["Klien", project?.client_name || "belum diisi"], ["Alamat", d.address && d.address !== project?.name ? d.address : "belum diisi"], ["Koordinat", d.coords ? `${num(d.coords.lat, 6)}, ${num(d.coords.lng, 6)}` : "belum diisi"],
-    ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : "belum ada"],
-    ["String", strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : "belum ada"]] });
+    ["Daya DC, STC", `${num(d.dcKwp, 2)} kWp`], ["Daya AC", s ? `${num(s.acNameplateKw, 1)} kW` : d.micro?.acKw ? `${num(d.micro.acKw, 1)} kW` : "belum ada"], ["Modul", `${num(d.modules)} × ${d.module ? `${d.module.manufacturer} ${d.module.model}` : `${num(d.moduleWatts)} Wp`}${d.moduleChosen ? "" : ", belum dipilih"}`], ["Inverter", s ? `${s.inverterSummaryLabel}${d.inverterChosen ? "" : ", saran otomatis"}` : d.micro ? `${num(d.micro.units.length)} mikroinverter${d.micro.model ? ` ${d.micro.model}` : ""}` : "belum ada"],
+    [d.micro ? "Cabang AC" : "String", d.micro ? `${num(d.micro.branches.length)} cabang, paling banyak ${num(d.micro.size)} unit` : strings ? `${num(strings.strings.length)} string, ${num(s!.chosenModulesPerString)} modul per string` : "belum ada"], ["Kabel AC per inverter", s ? `${s.acCable.label} + PE ${num(peSizeMm2(s.acCable.sizeMm2))} mm²` : d.micro ? "Lihat jadwal kabel, EL-007" : "belum ada"]] });
   y = table(cover, x2, y + 4, 240, { title: "Pemeriksaan otomatis", widths: [0.3, 0.13, 0.57], head: ["Hal", "Hasil", "Keterangan"], rows: checks.map((v) => [v.label, verdict[v.status] ?? v.status, v.detail]) });
   const gaps = new Map<string, string[]>();
   for (const q of drafts) for (const m of q.missing) gaps.set(m.text, [...(gaps.get(m.text) ?? []), q.no]);
@@ -376,7 +378,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   drafts.unshift({ id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover });
   if (paper === "A2" || paper === "A1") drafts[0] = enlarge(drafts[0]);
 
-  const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
+  const capacity = `${num(d.dcKwp, 2)} kWp DC${s ? `, ${num(s.acNameplateKw, 1)} kW AC` : d.micro?.acKw ? `, ${num(d.micro.acKw, 1)} kW AC` : ""}, ${num(d.modules)} modul`;
   const kop = kopOf(layout);
   const framed = (q: Draft, i: number): CadSheet => {
     const body = q.pen.ents.length, r = states?.get(q.id);

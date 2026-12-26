@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { designLines } from "./boq";
 import { cableList } from "./cad/cables";
 import { drawingSet } from "./cad/set";
+import { handover } from "./cad/more";
 import { tagList } from "./cad/tags";
 import { fromProject } from "./toolsCalc";
 import { microCalc } from "./cad/microSheets";
@@ -66,7 +67,7 @@ describe("microinverters", () => {
     const ids = designLines(d, l).map((x) => x.id), list = cableList(d);
     expect(ids).toContain("sync-micro"); expect(ids).not.toContain("sync-dc-cable"); expect(ids).not.toContain("sync-dc-isolator");
     expect(list.cables.filter((c) => c.kind === "dc")).toEqual([]);
-    expect(list.cables.filter((c) => c.tag.startsWith("WA")).length).toBe(m.branches.length);
+    expect(list.cables.filter((c) => /^WA[1-9]/.test(c.tag)).length).toBe(m.branches.length);
     expect(tagList(d, [], list).map((t) => t.tag)).toEqual(expect.arrayContaining(["MI1", "QB1", "ACDB", "WA1"]));
     expect(words(l, "EL-001")).toContain("WT1 trunk");
     expect(words(l, "PV-002")).toContain("QB1");
@@ -109,5 +110,35 @@ describe("calculator prefill with optimisers", () => {
     expect(p.inverter).toBeUndefined();
     expect(p.cable.dcVolt).toBeNaN();
     expect(p.protection.voc).toBeNaN();
+  });
+});
+
+describe("microinverter set", () => {
+  const l = { ...layout(micro), electricalConfig: { mdpPin: { x: 0, y: 0 } } }, d = deriveDesign(l, null);
+  it("has every sheet of a plant, the AC side up to the main panel, and unit numbers", () => {
+    const set = drawingSet({ design: d, layout: l, project: null })!, nos = set.sheets.map((x) => x.no);
+    for (const no of ["GN-002", "EL-002", "EL-007", "SG-001"]) expect(nos).toContain(no);
+    const text = (no: string) => set.sheets.find((x) => x.no === no)!.ents.flatMap((e) => (e.k === "text" ? [e.t] : [])).join("|");
+    expect(text("PV-002")).toContain("MI1");
+    expect(text("GN-001")).not.toContain("Inverter belum ada");
+    expect(cableList(d, []).cables.map((c) => c.tag)).toContain("WA0");
+    expect(handover({ design: d, layout: l, rows: [], drawn: nos }).find((r) => r.part === "Keadaan darurat")!.where).not.toContain("Lembar");
+  });
+  it("keeps the words of a branch off the symbols of the single line diagram", () => {
+    for (const sheet of drawingSet({ design: d, layout: l, project: null })!.sheets.filter((x) => x.id.startsWith("sld"))) {
+      const boxes = sheet.ents.flatMap((e) => (e.k === "line" && e.l === "SIMBOL" && e.pts.length === 4 ? [e.pts] : []));
+      for (const e of sheet.ents) if (e.k === "text" && /^(PV cabang|MI\d|QB\d)/.test(e.t) && e.a !== "m") for (const b of boxes) {
+        const xs = b.map((p) => p.x), ys = b.map((p) => p.y);
+        expect(e.x >= Math.max(...xs) || e.x + e.t.length * e.h * 0.55 <= Math.min(...xs) || e.y <= Math.min(...ys) || e.y - e.h >= Math.max(...ys)).toBe(true);
+      }
+    }
+  });
+  it("offers fewer units when a branch cannot meet the drop, and wires the trunk between neighbours", () => {
+    const far = { ...layout(micro, 500), electricalConfig: { mdpPin: { x: -600000, y: -600000 } } }, big = deriveDesign(far, null).micro!;
+    expect(big.branches.some((b) => !b.cable)).toBe(true);
+    expect(big.fit).not.toBeNull();
+    expect(deriveDesign({ ...far, settings: { ...far.settings, siteData: { ...micro, microBranchUse: big.fit! } } }, null).micro!.branches.every((b) => b.cable)).toBe(true);
+    const typical = d.micro!.branches.map((b) => b.trunkM).sort((a, b) => a - b);
+    expect(typical.at(-1)!).toBeLessThan(typical[Math.floor(typical.length / 2)] * 3);
   });
 });

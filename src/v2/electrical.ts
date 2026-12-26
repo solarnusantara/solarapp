@@ -129,11 +129,13 @@ export interface ServiceCable { runs: number; cable: IecCableOption; izA: number
 export const MAX_RUNS = 8;
 /** AC panel to the main panel: the fewest parallel cables, then the thinnest, that carry the incomer and stay within 2 %. */
 export function serviceCable(d: StudioDesign, rows: InverterRow[], incomerA: number | null): ServiceCable | null {
-  const m = d.site.lvmdpM ?? mainRouteM(d), r = rows[0];
-  if (!m || !incomerA || !r || !d.config) return null;
-  const amps = rows.reduce((a, x) => a + x.ibA, 0);
+  const r = rows[0];
+  return r ? serviceFor(d, { m: d.site.lvmdpM ?? mainRouteM(d), amps: rows.reduce((a, x) => a + x.ibA, 0), threePhase: r.threePhase, vac: r.vac, incomerA }) : null;
+}
+export function serviceFor(d: StudioDesign, { m, amps, threePhase, vac, incomerA }: { m: number | null; amps: number; threePhase: boolean; vac: number; incomerA: number | null }): ServiceCable | null {
+  if (!m || !incomerA || !d.config) return null;
   for (let runs = 1; runs <= MAX_RUNS; runs++) for (const cable of IEC_AC_CABLES) {
-    const izA = runs * cable.ampacityA * acFactors(cable, d.config, runs).total, dropPct = acDrop(m, amps / runs, r.threePhase, r.vac, cable);
+    const izA = runs * cable.ampacityA * acFactors(cable, d.config, runs).total, dropPct = acDrop(m, amps / runs, threePhase, vac, cable);
     if (izA >= incomerA && dropPct <= 2) return { runs, cable, izA, lengthM: m, dropPct };
   }
   return null;

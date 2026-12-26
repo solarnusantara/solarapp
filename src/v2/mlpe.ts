@@ -5,7 +5,7 @@ import { BREAKERS_A, IEC_AC_CABLES, acFactors, type ElectricalDesignConfig, type
 import { cablePath, type Route } from "../pv/cableRoute";
 import { num } from "./format";
 import { MICRO, OPT, MICRO_GROUP, OPT_GROUP } from "./mlpeSite";
-import type { InverterRow } from "./electrical";
+import type { InverterRow, ServiceCable } from "./electrical";
 import type { Gap, SiteData, SiteKey } from "./siteData";
 
 export * from "./mlpeSite";
@@ -48,37 +48,51 @@ export interface MicroBranch {
 }
 export interface Micro {
   model: string | null; per: number | null; units: MicroUnit[]; branches: MicroBranch[]; acKw: number | null; vac: number | null; threePhase: boolean | null;
-  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** One module, coldest Voc, as each input sees it. */ module: { vocColdV: number; isc: number; wp: number }; checks: Verdict[]; missing: Gap[];
+  panel: At | null; incomerA: number | null; /** Current of the busiest phase. */ busyA: number; /** Units on a branch as wired, and the most that keeps every branch within the drop when this does not. */ size: number; fit: number | null; /** AC panel to the main panel. */ service: ServiceCable | null; /** One module, coldest Voc, as each input sees it. */ module: { vocColdV: number; isc: number; wp: number }; checks: Verdict[]; missing: Gap[];
 }
 export function microDesign(c: {
   panels: Array<{ x: number; y: number; w: number; h: number }>; blocks: number[]; site: SiteData; config: ElectricalDesignConfig; vocColdV: number; isc: number; wp: number;
   /** Where the AC panel stands, when somebody marked it. */ panel: At | null; trays: At[][];
 }): Micro {
   const s = c.site, from = "datasheet mikroinverter", per = s.microPer ?? null, max = s.microBranchMax ?? null;
-  const units: MicroUnit[] = [], branches: MicroBranch[] = [];
+  const units: MicroUnit[] = [], ends: number[] = [];
   let at = 0;
   // Modules of one segment only share a unit and a branch: a trunk cable does not jump between roofs.
+  // Row by row, to and fro, so neighbours in the list are neighbours on the roof and a trunk never crosses back.
   if (per) for (const count of c.blocks) {
-    const first = units.length;
+    const order = serpentine(c.panels, at, count);
     for (let k = 0; k < count; k += per) {
-      const mine = Array.from({ length: Math.min(per, count - k) }, (_, i) => at + k + i), mid = mine.map((i) => c.panels[i]);
+      const mine = order.slice(k, k + per), mid = mine.map((i) => c.panels[i]);
       units.push({ no: units.length + 1, modules: mine, at: { x: mid.reduce((a, p) => a + p.x + p.w / 2, 0) / mid.length, y: mid.reduce((a, p) => a + p.y + p.h / 2, 0) / mid.length } });
     }
     at += count;
-    const size = max ?? 0;
-    for (let k = first; size && k < units.length; k += size) {
-      const list = units.slice(k, Math.min(units.length, k + size));
-      const currentA = s.microA ? list.length * s.microA : null, breakerA = currentA ? BREAKERS_A.find((x) => x >= 1.25 * currentA - 1e-9) ?? null : null;
-      const trunkM = list.slice(1).reduce((a, u, i) => a + Math.hypot(u.at.x - list[i].at.x, u.at.y - list[i].at.y), 0) / 1000;
-      const route = c.panel ? cablePath(list[0].at, c.panel, c.trays) : null, runM = route ? Math.max(5, route.mm / 1000 + 5) : null;
-      const vac = s.microVac ?? null, drop = (m: number, a: number, mm2: number, rho: number) => (vac ? ((2 * m * a * rho) / mm2 / vac) * 100 : null);
-      // Current along the trunk grows unit by unit, so half of it over the whole length.
-      const trunkDropPct = currentA && s.microTrunkMm2 ? drop(trunkM, currentA / 2, s.microTrunkMm2, 0.0217) : null;
-      const rho = (x: IecCableOption) => (x.material === "Cu" ? 0.0217 : 0.0355);
-      const cable = currentA && breakerA && runM && vac ? IEC_AC_CABLES.find((x) => x.ampacityA * acFactors(x, c.config, 1).total >= breakerA && drop(runM, currentA, x.sizeMm2, rho(x))! + (trunkDropPct ?? 0) <= 2) ?? null : null;
-      branches.push({ no: branches.length + 1, units: list, currentA, breakerA, trunkM, trunkDropPct, runM, route, cable, dropPct: cable ? drop(runM!, currentA!, cable.sizeMm2, rho(cable))! + (trunkDropPct ?? 0) : null });
-    }
+    ends.push(units.length);
   }
+  const wired = (size: number) => {
+    const out: MicroBranch[] = [];
+    let first = 0;
+    for (const end of ends) {
+      for (let k = first; size && k < end; k += size) {
+        const list = units.slice(k, Math.min(end, k + size));
+        const currentA = s.microA ? list.length * s.microA : null, breakerA = currentA ? BREAKERS_A.find((x) => x >= 1.25 * currentA - 1e-9) ?? null : null;
+        const trunkM = list.slice(1).reduce((a, u, i) => a + Math.hypot(u.at.x - list[i].at.x, u.at.y - list[i].at.y), 0) / 1000;
+        const route = c.panel ? cablePath(list[0].at, c.panel, c.trays) : null, runM = route ? Math.max(5, route.mm / 1000 + 5) : null;
+        const vac = s.microVac ?? null, drop = (m: number, a: number, mm2: number, rho: number) => (vac ? ((2 * m * a * rho) / mm2 / vac) * 100 : null);
+        // Current along the trunk grows unit by unit, so half of it over the whole length.
+        const trunkDropPct = currentA && s.microTrunkMm2 ? drop(trunkM, currentA / 2, s.microTrunkMm2, 0.0217) : null;
+        const rho = (x: IecCableOption) => (x.material === "Cu" ? 0.0217 : 0.0355);
+        const cable = currentA && breakerA && runM && vac ? IEC_AC_CABLES.find((x) => x.ampacityA * acFactors(x, c.config, 1).total >= breakerA && drop(runM, currentA, x.sizeMm2, rho(x))! + (trunkDropPct ?? 0) <= 2) ?? null : null;
+        out.push({ no: out.length + 1, units: list, currentA, breakerA, trunkM, trunkDropPct, runM, route, cable, dropPct: cable ? drop(runM!, currentA!, cable.sizeMm2, rho(cable))! + (trunkDropPct ?? 0) : null });
+      }
+      first = end;
+    }
+    return out;
+  };
+  // Fewer units than the maker allows, once somebody chose it for the drop.
+  const size = max ? Math.min(max, s.microBranchUse ?? max) : 0, branches = wired(size);
+  const solvable = !!(c.panel && s.microA && s.microVac && s.microTrunkMm2), short = (l: MicroBranch[]) => l.some((b) => !b.cable);
+  let fit: number | null = null;
+  if (solvable && short(branches)) for (let n = size - 1; n > 0 && fit === null; n--) if (!short(wired(n))) fit = n;
   const threePhase = s.microGrid === "3 fasa" ? true : s.microGrid === "1 fasa" ? false : null;
   // Single phase branches on a three phase panel are shared over the phases in turn.
   const phase = [0, 1, 2].map((p) => branches.filter((_, i) => (threePhase ? i % 3 === p : p === 0)).reduce((a, b) => a + (b.currentA ?? 0), 0));
@@ -88,13 +102,13 @@ export function microDesign(c: {
       () => [...(c.vocColdV > s.microInVmax! ? [`Voc dingin ${num(c.vocColdV, 1)} V, batas ${num(s.microInVmax!, 1)} V`] : []), ...(c.isc > s.microInImax! ? [`Isc ${num(c.isc, 1)} A, batas ${num(s.microInImax!, 1)} A`] : []), ...(c.wp > s.microInPmax! ? [`Daya ${num(c.wp)} W, batas ${num(s.microInPmax!)} W`] : [])],
       () => `${num(c.vocColdV, 1)} V, ${num(c.isc, 1)} A, ${num(c.wp)} W per input`),
     judge("micro-branch", "Cabang AC mikroinverter", [[per, "modul per unit"], [max, "unit paling banyak per cabang"], [s.microA, "arus AC per unit"], [s.microVac, "tegangan AC"]], from,
-      () => branches.filter((b) => !b.breakerA).map((b) => `Cabang ${b.no} di luar deret pemutus`), () => `${num(branches.length)} cabang, paling banyak ${num(max)} unit`),
+      () => named(branches.filter((b) => !b.breakerA), "di luar deret pemutus"), () => `${num(branches.length)} cabang, paling banyak ${num(size)} unit`),
     !c.panel ? { id: "micro-drop", status: "warn", label: "Drop cabang AC belum bisa dihitung", detail: "Tandai letak panel AC (LVMDP) di Gambar." }
       : judge("micro-drop", "Drop tegangan cabang AC", [[s.microTrunkMm2, "penampang kabel trunk"], [s.microVac, "tegangan AC"], [s.microA, "arus AC per unit"], [per, "modul per unit"], [max, "unit per cabang"]], from,
-        () => branches.filter((b) => !b.cable).map((b) => `Cabang ${b.no}: tidak ada kabel di daftar yang menahan drop 2 %`), () => `Paling besar ${num(Math.max(0, ...branches.map((b) => b.dropPct ?? 0)), 2)} %, batas 2 %`),
+        () => named(branches.filter((b) => !b.cable), "tidak punya kabel di daftar yang menahan drop 2 %"), () => `Paling besar ${num(Math.max(0, ...branches.map((b) => b.dropPct ?? 0)), 2)} %, batas 2 %`),
   ];
   const acKw = per && s.microW ? (units.length * s.microW) / 1000 : null;
-  return { model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, panel: c.panel, incomerA, busyA: busy, module: { vocColdV: c.vocColdV, isc: c.isc, wp: c.wp }, checks,
+  return { model: s.microModel?.trim() || null, per, units, branches, acKw, vac: s.microVac ?? null, threePhase, size, fit, service: null, panel: c.panel, incomerA, busyA: busy, module: { vocColdV: c.vocColdV, isc: c.isc, wp: c.wp }, checks,
     missing: [...missingOf(s, MICRO_GROUP), ...(c.panel ? [] : [{ text: "Letak panel AC (LVMDP), tandai di Gambar", to: "cad" as const }])] };
 }
 export const isMicro = (s: SiteData) => s.mlpe === MICRO;
@@ -112,4 +126,14 @@ export function optLimits(rows: InverterRow[], inverters: ElectricalSolution["in
       () => each.filter((x) => x.most * i! > x.limit + 1e-9).map((x) => `${x.r.label}: ${num(x.most)} string × ${num(i!, 1)} A = ${num(x.most * i!, 1)} A, batas ${num(x.limit, 1)} A per MPPT`),
       () => `Paling besar ${num(Math.max(0, ...each.map((x) => x.most * i!)), 1)} A, batas ${num(Math.min(...each.map((x) => x.limit)), 1)} A per MPPT`),
   ];
+}
+
+/** Branch numbers with what is wrong with them, said once and not once per branch. */
+const named = (l: Array<{ no: number }>, what: string): string[] => (l.length ? [`${num(l.length)} cabang ${what}: ${l.slice(0, 6).map((b) => `QB${b.no}`).join(", ")}${l.length > 6 ? ` dan ${num(l.length - 6)} lain` : ""}`] : []);
+
+/** The modules `from` to `from + count`, row by row, each row the other way. */
+function serpentine(panels: Array<{ x: number; y: number; w: number; h: number }>, from: number, count: number): number[] {
+  const byY = Array.from({ length: count }, (_, i) => from + i).sort((a, b) => panels[a].y - panels[b].y), rows: number[][] = [];
+  for (const i of byY) { const row = rows.at(-1); if (row && panels[i].y - panels[row[0]].y < panels[i].h / 2) row.push(i); else rows.push([i]); }
+  return rows.flatMap((r, k) => r.sort((a, b) => (panels[a].x - panels[b].x) * (k % 2 ? -1 : 1)));
 }

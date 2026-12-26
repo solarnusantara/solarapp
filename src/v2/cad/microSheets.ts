@@ -1,6 +1,8 @@
 // The two drawings of a microinverter plant: the single line diagram of its AC branches, and where each branch lies.
 import { around } from "../../pv/turned";
 import { acFactors } from "../../electricalEngine";
+import { cablePath } from "../../pv/cableRoute";
+import type { Gap } from "../siteData";
 import type { StudioDesign } from "../design";
 import type { Micro } from "../mlpe";
 import type { SheetTable } from "../sheets";
@@ -14,7 +16,7 @@ import { fitScale, type Plan } from "../drawings";
 import { Pen } from "./pen";
 import { SYMBOL } from "./sld";
 
-const PER_SHEET = 8, mm2 = (v: number) => num(v, v % 1 ? 1 : 0);
+const PER_SHEET = 7, mm2 = (v: number) => num(v, v % 1 ? 1 : 0);
 
 export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
   const m = d.micro!, out: Draft[] = [], v = (x: number | null, k: number, u: string) => (x === null ? "belum ada" : `${num(x, k)} ${u}`);
@@ -23,9 +25,10 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
     ...m.checks.filter((c) => c.status !== "pass").map((c) => `${c.label}: ${c.detail}`)];
   const pages = Math.max(1, Math.ceil(m.branches.length / PER_SHEET));
   for (let page = 0; page < pages; page++) {
-    const p = new Pen(), shown = m.branches.slice(page * PER_SHEET, (page + 1) * PER_SHEET), step = 33, bus = 150;
+    // Symbols are 14 wide: the words of a branch start clear of them and end before the next one.
+    const p = new Pen(), shown = m.branches.slice(page * PER_SHEET, (page + 1) * PER_SHEET), step = (STRIP_X - 40) / PER_SHEET, bus = 150;
     shown.forEach((b, i) => {
-      const x = 30 + step * i, say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(x + 6, y + k * 3, q, { h: 1.8, w: step - 8, b: !k }));
+      const x = 30 + step * i, say = (y: number, ...t: string[]) => t.forEach((q, k) => p.text(x + 9, y + k * 3, q, { h: 1.8, w: step - 18, b: !k }));
       SYMBOL.array(p, x, 30); say(27, `PV cabang ${b.no}`, `${num(b.units.reduce((a, u) => a + u.modules.length, 0))} modul`);
       p.line("KABEL_DC", [x, 34], [x, 48]);
       SYMBOL.inverter(p, x, 55, false); say(52, `MI${b.units[0].no}${b.units.length > 1 ? ` - MI${b.units.at(-1)!.no}` : ""}`, `${num(b.units.length)} unit`, v(b.currentA, 1, "A"));
@@ -39,7 +42,7 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
     p.text(STRIP_X - 18, bus - 2, `ACDB, ${m.threePhase === null ? "jumlah fasa belum dipilih" : m.threePhase ? "3 fasa + N" : "1 fasa + N"}, ${v(m.vac, 0, "V")} per cabang`, { h: 1.8, a: "e" });
     if (!page) {
       p.line("KABEL_AC", [40, bus], [40, 158]); SYMBOL.breaker(p, 40, 163); p.text(46, 164, `QA0 incomer ${v(m.incomerA, 0, "A")}`, { b: true });
-      p.line("KABEL_AC", [40, 168], [40, 196]); p.box("BELUM_ADA", 27, 196, 26, 14); p.text(40, 204, "LVMDP", { a: "m", b: true });
+      p.line("KABEL_AC", [40, 168], [40, 196]); p.text(46, 182, `WA0 ${mainText(m)}`, { h: 1.8 }); p.box("BELUM_ADA", 27, 196, 26, 14); p.text(40, 204, "LVMDP", { a: "m", b: true });
       p.line("KABEL_AC", [110, bus], [110, 160]); SYMBOL.spd(p, 110, 165); p.line("PE", [110, 168], [110, 172]); SYMBOL.earth(p, 110, 174); p.text(115, 165, `FA1 SPD AC tipe ${lightning(d.site).spd}`, { b: true });
     }
     table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Cabang AC", widths: [0.12, 0.2, 0.14, 0.14, 0.22, 0.18], head: ["Cabang", "Unit", "Arus", "Panjang", "Kabel", "Drop"], rows: shown.map((b) => [`${b.no}`, `MI${b.units[0].no}-MI${b.units.at(-1)!.no}`, v(b.currentA, 1, "A"), v(b.runM, 0, "m"), b.cable?.label ?? "belum ada", v(b.dropPct, 2, "%")]) });
@@ -53,18 +56,40 @@ export function microSheets(d: StudioDesign, plan: Plan): Draft[] {
   for (const q of plan.modules) p.mBox("PV_MODUL", q);
   for (const b of m.branches) {
     p.mLine("STRING", b.units.map((u) => u.at));
-    for (const u of b.units) { const a = p.at(u.at); p.circle("STRING", a.x, a.y, 0.7, "#fff"); }
+    for (const u of b.units) { const a = p.at(u.at); p.circle("STRING", a.x, a.y, 0.7, "#fff"); p.text(a.x, a.y + 2.4, `MI${u.no}`, { h: 1.3, a: "m", clear: true }); }
     const first = p.at(b.units[0].at);
     p.text(first.x, first.y - 1.4, `QB${b.no}`, { h: 1.8, a: "m", b: true, clear: true });
   }
   if (m.panel) { const a = p.at(m.panel); p.box("SIMBOL", a.x - 2, a.y - 2, 4, 4, "#fff"); p.text(a.x, a.y + 5, "ACDB", { h: 2, a: "m", b: true }); }
   strip(p, ["Garis menghubungkan unit dalam satu cabang AC, lingkaran adalah satu mikroinverter.", ...notes], m.missing);
   out.push({ ...sheet("string", "PV-002", "Rencana cabang mikroinverter", p, [], "Gambar tata letak"), scale: scale as never });
+  out.push(acRoute(d, plan));
   out.push(...threeLines(d), written("calc", "EL-004", "Hitungan listrik", "Hitungan", microCalc(d), "Satu modul satu input, jadi tegangan DC adalah tegangan satu modul. ρ pada 70 °C: tembaga 0,0217, aluminium 0,0355 Ω·mm²/m."));
   const tests = microTests(m);
   for (let i = 0, page = 1; i < tests.rows.length; i += 34, page++) out.push(written(`test-${page}`, `TS-001${page > 1 ? `-${page}` : ""}`, "Formulir uji cabang AC", "Formulir uji", { ...tests, rows: tests.rows.slice(i, i + 34) }));
   out.push(written("system-test", "TS-002", "Formulir uji sistem", "Formulir uji", SYSTEM_TESTS, "Nilai batas, tegangan uji dan urutan uji menurut IEC 62446-1. Hasil tiap cabang AC ada di TS-001."));
   return out;
+}
+
+const mainText = (m: Micro) => (m.service ? `${m.service.runs > 1 ? `${m.service.runs} × ` : ""}${m.service.cable.label}, ${num(m.service.lengthM, 1)} m` : "penampang dan panjang belum ada");
+
+/** Where the AC cables of the branches and the one to the main panel run. */
+function acRoute(d: StudioDesign, plan: Plan): Draft {
+  const m = d.micro!, lvmdp = plan.pins.find((q) => q.kind === "lvmdp");
+  const view = around([...plan.modules, ...(lvmdp ? [{ x: lvmdp.x, y: lvmdp.y, w: 0, h: 0 }] : []), ...(m.panel ? [{ ...m.panel, w: 0, h: 0 }] : [])]), area = { x: FRAME.x0 + 8, y: FRAME.y0 + 8, w: STRIP_X - FRAME.x0 - 24, h: TITLE.y - FRAME.y0 - 16 };
+  const scale = fitScale(view, area), p = new Pen({ scale, px: area.x, py: area.y, mx: view.x, my: view.y });
+  for (const q of plan.modules) p.mBox("PV_MODUL", q);
+  for (const b of m.branches) {
+    if (b.route) p.mLine("KABEL_AC", b.route.pts);
+    const a = p.at(b.units[0].at);
+    p.text(a.x, a.y - 1.4, `WA${b.no}`, { h: 1.8, a: "m", b: true, clear: true });
+  }
+  if (m.panel) { const a = p.at(m.panel); p.box("INVERTER", a.x - 2, a.y - 2, 4, 4, "#fff"); p.text(a.x, a.y + 5, "ACDB", { h: 2, a: "m", b: true }); }
+  if (lvmdp) { const a = p.at(lvmdp); p.box("SIMBOL", a.x - 2, a.y - 2, 4, 4, "#fff"); p.text(a.x, a.y + 5, "LVMDP", { h: 2, a: "m", b: true }); }
+  if (m.panel && lvmdp) p.mLine("KABEL_AC", cablePath(m.panel, lvmdp, []).pts);
+  const missing: Gap[] = [...(m.panel ? [] : [{ text: "Letak panel AC (LVMDP), tandai di Gambar", to: "cad" as const }]), ...(m.service ? [] : [{ text: "Panjang ACDB ke LVMDP", key: "lvmdpM" as const }])];
+  strip(p, ["Garis merah: kabel AC tiap cabang (WA) dari unit pertama ke ACDB.", `WA0, ACDB ke LVMDP: ${mainText(m)}.`], missing);
+  return { ...sheet("cable", "EL-002", "Jalur kabel AC", p, missing, "Gambar tata letak"), scale: scale as never };
 }
 
 type T = Pick<SheetTable, "title" | "head" | "widths" | "rows">;
@@ -129,7 +154,7 @@ export function microCalc(d: StudioDesign): T {
     ["KHA kabel cabang", "KHA × faktor koreksi ≥ In", most?.cable ? `${most.cable.label}, KHA ${num(most.cable.ampacityA)} A` : "kabel belum ada", v(iz, 0, "A"), most?.breakerA ? `≥ ${num(most.breakerA)} A` : "belum ada", iz === null || !most?.breakerA ? "Data kurang" : iz >= most.breakerA ? "Lolos" : "Tidak lolos"],
     row(`Drop tegangan AC, cabang ${far?.no ?? "-"}`, "trunk (arus rata-rata) + 2 × L × I × ρ / S / V", `trunk ${v(far?.trunkM, 1, "m")}, L ${v(far?.runM, 1, "m")}, V ${v(m.vac, 0, "V")}`, far?.dropPct, 2, "%", 2),
     ["Incomer ACDB", "In ≥ 1,25 × arus fasa terberat", m.busyA ? `1,25 × ${num(m.busyA, 1)} A` : "arus belum ada", v(m.incomerA, 0, "A"), "deret IEC 60947", m.incomerA ? "Lolos" : "Data kurang"],
-    ["Kabel ACDB ke LVMDP", "-", "belum dihitung untuk mikroinverter", "belum ada", "", "Data kurang"]] };
+    ["Kabel ACDB ke LVMDP", "KHA ≥ In incomer; drop ≤ 2 %", m.service ? `L ${num(m.service.lengthM, 1)} m, ${mainText(m).split(",")[0]}` : "panjang atau data panel belum ada", v(m.service?.izA, 0, "A"), m.incomerA ? `≥ ${num(m.incomerA)} A` : "belum ada", m.service ? "Lolos" : "Data kurang"]] };
 }
 
 /** One line per branch, with room to write what was measured. */

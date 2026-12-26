@@ -63,6 +63,7 @@ function microCables(d: StudioDesign): Cable[] {
     if (b.units.length > 1) out.push({ tag: `WT${b.no}`, kind: "ac", from: `MI${b.units[0].no} sampai ${last}`, to: at, type: "Kabel trunk mikroinverter", sizeMm2: site.microTrunkMm2 ?? null, cores: 3, lengthM: b.trunkM, currentA: b.currentA, izA: null, dropPct: b.trunkDropPct, odMm: null, route: null });
     out.push({ tag: `WA${b.no}`, kind: "ac", from: at, to: "ACDB", type: b.cable?.label ?? "belum ada", sizeMm2: b.cable?.sizeMm2 ?? null, cores: 3, lengthM: b.runM, currentA: b.currentA, izA: b.cable ? b.cable.ampacityA * acFactors(b.cable, d.config!, 1).total : null, dropPct: b.dropPct, odMm: b.cable ? site.acOdMm ?? nyy(3, b.cable.sizeMm2, b.cable.material) : null, route: b.route });
   }
+  if (m.branches.length) { const v = m.service; out.push({ tag: "WA0", kind: "main", from: "ACDB", to: "LVMDP", type: v ? `${v.runs > 1 ? `${v.runs} × ` : ""}${v.cable.label}` : "belum ada", sizeMm2: v?.cable.sizeMm2 ?? null, cores: m.threePhase ? 4 : 2, lengthM: v?.lengthM ?? site.lvmdpM ?? null, currentA: m.busyA || null, izA: v?.izA ?? null, dropPct: v?.dropPct ?? null, odMm: null, route: null }); }
   const rod = d.pins && firstPin(d.pins, "electrode"), bar = m.panel;
   if (bar) out.push({ tag: "G1", kind: "earth", from: "Rel PE ACDB", to: rod?.tag ?? "Elektroda bumi", type: "Penghantar pembumian (Cu)", sizeMm2: site.earthMm2 ?? null, cores: 1, lengthM: rod ? Math.max(1, cablePath(bar, rod, []).mm / 1000) : null, currentA: null, izA: null, dropPct: null, odMm: null, route: null });
   return out;

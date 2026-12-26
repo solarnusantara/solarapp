@@ -116,6 +116,8 @@ function microLines(d: StudioDesign, add: (id: string, category: string, descrip
   if (!known || b.some((x) => !x.cable)) add("sync-micro-cable-open", "Cable", "Kabel AC cabang ke ACDB", "Penampang menunggu data", "m", null, known ? (m.panel ? "Isi data mikroinverter di layar String" : "Tandai letak panel AC di Gambar") : ask);
   for (const [label, len] of sizes) add(`sync-micro-cable-${label.replace(/\W+/g, "")}`, "Cable", `Kabel AC ${label}`, "Cabang mikroinverter ke ACDB, sudah termasuk PE", "m", len, "Jalur dari unit pertama ke panel AC");
   for (const [a, n] of breakers) add(`sync-mccb-${a}`, "Electrical", `MCB cabang ${num(a)} A`, breaking(d.site, m.vac ?? 0), "unit", n, "Satu tiap cabang");
+  const v = m.service;
+  if (known) add("sync-micro-main", "Cable", v ? `Kabel AC ${v.runs > 1 ? `${v.runs} × ` : ""}${v.cable.label}` : "Kabel AC ACDB ke LVMDP", v ? "ACDB ke LVMDP" : "Penampang menunggu data", "m", v ? v.lengthM * v.runs : d.site.lvmdpM ?? null, v ? (d.site.lvmdpM ? "Panjang dari Data lapangan" : "Jalur ACDB ke LVMDP di denah") : "Isi panjang ACDB ke LVMDP di Data lapangan atau tandai keduanya di Gambar");
   if (m.incomerA) add("sync-incomer", "Electrical", `Incomer ${num(m.incomerA)} A`, breaking(d.site, m.vac ?? 0), "unit", 1, "Fasa terbeban paling besar");
   add("sync-spd-ac", "Electrical", `SPD AC tipe ${lightning(d.site).spd}`, "Uc menurut sistem jaringan", "unit", 1, "Panel AC");
   add("sync-acdb", "Electrical", "Panel ACDB, enclosure", "Ukuran dan IP dari pembuat panel", "unit", 1, "Diagram satu garis");
