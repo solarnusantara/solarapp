@@ -2,13 +2,20 @@
 import { useEffect, useState } from "react";
 import { LAYOUT_SAVED_EVENT } from "../api";
 import { useLayoutSession } from "../collab/session";
-import { ROOF_TYPES, unknownSlopes } from "../pv/roofPlanes";
+import { ROOF_TYPES, typeSettled, unknownRoofs } from "../pv/roofPlanes";
+import { NumberField } from "./LayoutFrame";
 
 export const roofTypeOf = (doc: any): string => doc?.settings?.survey?.roofType ?? "";
 /** The document with this roof type, or without one. */
 export function withRoofType(doc: any, type: string): any {
   const { roofType: _old, ...survey } = doc.settings?.survey ?? {};
   return { ...doc, settings: { ...doc.settings, survey: type ? { ...survey, roofType: type } : survey } };
+}
+
+/** The document with the slope of one roof. Same field as Beban struktur. */
+export function withRoofSlope(doc: any, id: string, deg: number): any {
+  const zones = doc.settings?.roofZones ?? {};
+  return { ...doc, settings: { ...doc.settings, roofZones: { ...zones, slopeDeg: { ...zones.slopeDeg, [id]: deg } } } };
 }
 
 /** The last answer given in a message, per project, so it can be taken back once the message is gone. */
@@ -31,7 +38,8 @@ function useDoc(projectId: string | null) {
 export default function RoofTypeAsk({ projectId, message, className }: { projectId: string | null; message?: string; className?: string }) {
   const { session, doc } = useDoc(projectId);
   const [failed, setFailed] = useState(false);
-  if (!projectId || !session || !doc || !unknownSlopes(doc, doc.settings?.system === "Ground-mounted").length) return null;
+  const open = unknownRoofs(doc, doc?.settings?.system === "Ground-mounted");
+  if (!projectId || !session || !doc || !open.length) return null;
   const now = roofTypeOf(doc);
   const pick = async (type: string) => {
     given.set(projectId, { before: now, after: type });
@@ -46,7 +54,10 @@ export default function RoofTypeAsk({ projectId, message, className }: { project
           {[...new Set([...ROOF_TYPES, ...(now ? [now] : [])])].map((t) => <option key={t}>{t}</option>)}
         </select>
       </label>
-      {now && <p className="s2-note">Kemiringan segmen juga perlu diisi di Layout.</p>}
+      {typeSettled(doc) && <>
+        <p className="s2-note">Modul berdiri di rangka atau berjarak antar baris, jadi kemiringan modul bukan kemiringan atap. Isi kemiringan atapnya, 0 kalau datar.</p>
+        {open.map((s) => <NumberField key={s.id} label={`Kemiringan atap, ${s.name}`} unit="°" digits={1} min={0} max={80} value={NaN} onCommit={(v) => void session.patch((d: any) => withRoofSlope(d, s.id, v)).then((ok: boolean) => setFailed(!ok))} />)}
+      </>}
       {failed && <p className="s2-note" role="alert">Belum tersimpan. Mencoba lagi otomatis.</p>}
     </div>
   );

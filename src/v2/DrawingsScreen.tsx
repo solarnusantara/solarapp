@@ -40,6 +40,7 @@ import type { StudioData } from "./useStudioData";
 import { otherChosen, switchVariant } from "./roof/variants";
 import { GapList } from "./SiteDataScreen";
 import { Attachments, EquipmentOrigin, ListDownload, Notes, Places, SignEditor } from "./HandoverPanel";
+import { SiteMapPanel } from "./SiteMapPanel";
 
 /** On paper everything is black on white, on screen and in print alike. */
 export const PAPER_CSS = `
@@ -194,6 +195,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
         <NumberField label="Diameter batang" unit="mm" digits={1} min={5} max={100} value={earth.rodMm ?? NaN} onCommit={(v) => setEarth({ rodMm: v })} onClear={() => setEarth({ rodMm: null })} />
       </Section>}
       <div ref={panel} style={{ display: "contents" }}>
+      {sheet.id === "site" && <SiteMapPanel data={data} draw={() => go("layout")} />}
       {/^(site|cable|earth|signs)/.test(sheet.id) && <Places data={data} set={set} />}
       {sheet.id.startsWith("notes") && <Notes data={data} />}
       {sheet.id.startsWith("signs") && <SignEditor data={data} />}
@@ -201,7 +203,7 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       {sheet.id === "docs" && <Attachments data={data} />}
       </div>
       <GapList gaps={sheet.missing} go={go} onHere={() => toPanel()} />
-      {sheet.id === "cover" && <><GapList title="Semua yang belum ada" gaps={(every ? everyGap : everyGap.slice(0, FEW)).map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />
+      {sheet.id === "cover" && <><GapList title="Belum ada di lembar" gaps={(every ? everyGap : everyGap.slice(0, FEW)).map((g) => g.gap)} go={go} onHere={(g) => open(everyGap.find((x) => x.gap === g)!.sheet)} />
         {everyGap.length > FEW && <button type="button" className="s2-link" aria-expanded={every} onClick={() => setEvery(!every)}>{every ? "Lihat sedikit" : `Lihat semua, ${everyGap.length}`}</button>}</>}
       <Section title="Bandingkan">
         <label className="s2-btn is-wide"><GitCompare size={14} aria-hidden="true" />Bandingkan dengan PDF

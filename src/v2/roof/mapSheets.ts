@@ -4,7 +4,7 @@ import { spotKey } from "./model3d";
 import type { SavedLayout } from "../../engine/layoutStore";
 type Draft = { id: string; no: string; title: string; type: string; scale: number | null; missing: Gap[]; pen: Pen };
 import { FRAME, type Sign } from "../cad/frame";
-import { Pen } from "../cad/pen";
+import { MIN_TEXT, Pen, tightW } from "../cad/pen";
 import type { PlanKind } from "../cad/plan";
 import type { StudioDesign } from "../design";
 import { hatched, type Plan } from "../drawings";
@@ -42,7 +42,7 @@ function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
     table: { title: "Pemakaian kapasitas terberat per zona", widths: [0.06, 0.09, 0.07, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.18], head: ["Blok", "Zona", "Modul", "Hisap klem", "Geser klem", "Pemberat", "Beban mati", "Angin tekan", "Gording", "Hasil"], notes: [],
       rows: s.rows.map((r) => [r.label, ZONE_NAME[r.zone], num(r.modules), cell(r, "uplift"), cell(r, "shear"), cell(r, "ballast"), cell(r, "dead"), cell(r, "down"), cell(r, "purlin"), r.over ? `${num(r.over)} lewat` : r.missing ? "data kurang" : s.rail.some((x) => x.startsWith(`Blok ${r.label}:`)) ? "rel gagal" : "di bawah kapasitas"]) },
     notes: [
-      "Angka pada modul: pemakaian cek terberatnya (kebutuhan dibagi kapasitas). Di atas 100% diarsir silang. Tanda ? berarti data kurang, bukan lolos.",
+      "Angka pada modul: pemakaian cek terberatnya (kebutuhan dibagi kapasitas). Di atas 100% diarsir silang. Tanda ? berarti data kurang, bukan lolos. Modul yang terlalu kecil untuk angka hanya diberi warna dan arsir; angka terberatnya ada di tabel.",
       `Kecepatan angin rancangan ${s.design === null ? "belum diisi" : `${num(s.design, 1)} m/s`}. Tekanan menurut SNI 1727:2020, koefisien dari: ${z.coefSource.trim() || "belum dicatat"}.`,
       z.clampBasis ? `Kapasitas klem ${z.clampBasis === "izin" ? "izin" : "tereduksi"}, dibandingkan dengan kombinasi ${COMBO[z.clampBasis].name}.` : "Jenis kapasitas klem belum dinyatakan.",
       ...s.notes,
@@ -58,8 +58,11 @@ function strengthSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
     const c = strengthClass(m);
     p.mBox("PV_MODUL", b, FILL[c]);
     if (c === 3) hatched(p, b);
-    const wide = Math.abs(p.X(b.x + b.w) - p.X(b.x)), label = m.state === "missing" || m.ratio === null ? "?" : percent(m.ratio);
-    if (wide >= 3.2) p.text(p.X(b.x + b.w / 2), p.Y(b.y + b.h / 2) + 0.6, label, { h: Math.min(1.8, wide / 4), a: "m", clear: c === 3 });
+    const wide = Math.abs(p.X(b.x + b.w) - p.X(b.x)), tall = Math.abs(p.Y(b.y + b.h) - p.Y(b.y)), label = m.state === "missing" || m.ratio === null ? "?" : percent(m.ratio);
+    // Across the module, or up it when it is narrow. A number that fits neither way is left to the fill and the table.
+    const need = tightW(label, MIN_TEXT), mx = p.X(b.x + b.w / 2), my = p.Y(b.y + b.h / 2), high = MIN_TEXT * 0.35;
+    if (need <= wide && MIN_TEXT <= tall) p.text(mx, my + high, label, { a: "m", clear: c === 3 });
+    else if (need <= tall && MIN_TEXT <= wide) p.text(mx + high, my, label, { a: "m", rot: -90, clear: c === 3 });
   });
 }
 
@@ -84,10 +87,16 @@ function fireSheet({ d, layout, plan, planSheet, drafts, base }: Args) {
   });
   const p = penOf(drafts, "fire");
   for (const l of plan.kit) if (l.kind === "firewall") p.mLine("DINDING_API", l.points);
+  const marks: Array<{ x: number; y: number }> = [];
   findings.forEach((f, n) => {
     if (!f.boxes.length) return;
     if (f.level === "fail") for (const b of f.boxes) { p.mBox("PENGHALANG", b); hatched(p, b); }
-    const b = f.boxes[0], x = p.X(b.x + b.w / 2), y = p.Y(b.y + b.h / 2);
+    // Two findings on the same module: the number moves to a free module of its own, or else beside the first one.
+    const spots = f.boxes.map((b) => ({ x: p.X(b.x + b.w / 2), y: p.Y(b.y + b.h / 2) })), free = (q: { x: number; y: number }) => marks.every((m) => Math.hypot(m.x - q.x, m.y - q.y) > 4.6);
+    let at = spots.find(free) ?? spots[0];
+    while (!free(at)) at = { x: at.x + 4.7, y: at.y };
+    marks.push(at);
+    const { x, y } = at;
     p.circle("TEKS", x, y, 2.2, "#fff"); p.text(x, y + 0.7, String(n + 1), { h: 2, a: "m", b: true });
   });
   for (const q of pins) { const x = p.X(q.x), y = p.Y(q.y); p.box("INVERTER", x - 1.5, y - 1.5, 3, 3, "#fff"); p.text(x + 2.2, y + 0.7, `${PIN_KINDS[q.kind].label}${q.tag ? ` ${q.tag}` : ""}`, { h: 1.8, b: true, clear: true }); }

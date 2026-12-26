@@ -16,7 +16,8 @@ export type Tick = "miring" | "panah" | "titik";
 export type Unit = "mm" | "m";
 /** Line type and width of one object; without them it takes those of its layer. `z` above 0 lies on top, below 0 underneath. */
 /** `color` is an AutoCAD colour number of its own; without it the layer's. `part` marks a piece of the symbol being edited. */
-interface Base { id: string; layer: string; line?: LineType; weight?: number; color?: number; z?: number; part?: Extract<Obj, { t: "insert" }> }
+/** `src` marks what was fetched from OpenStreetMap, which the site sheet must attribute; `name` is what the map calls it. */
+interface Base { id: string; layer: string; src?: "osm"; name?: string; line?: LineType; weight?: number; color?: number; z?: number; part?: Extract<Obj, { t: "insert" }> }
 export type Obj = Base & (
   /** `bulge` per side, as DXF keeps it: tan of a quarter of the arc, positive counter-clockwise. `width` in mm of roof. */
   | { t: "line"; pts: Pt[]; closed?: boolean; bulge?: number[]; width?: number }
@@ -24,7 +25,8 @@ export type Obj = Base & (
   /** From a0, sweeping `sweep` degrees clockwise on screen. */
   | { t: "arc"; c: Pt; r: number; a0: number; sweep: number }
   /** `h` is the letter height on paper in mm, so it reads at any sheet scale. */
-  | { t: "text"; at: Pt; text: string; h: number; rot?: number; style?: string }
+  /** `rh` is a letter height on the roof in mm instead, for lettering taken over with the lines around it: it grows and shrinks with them. */
+  | { t: "text"; at: Pt; text: string; h: number; rh?: number; rot?: number; style?: string }
   | { t: "leader"; pts: Anchor[]; text: string; h: number; style?: string }
   /** Radius: a is the centre, b on the curve. Angle: a is the corner, b and c on the two sides. `at` places the dimension line. */
   | { t: "dim"; mode: DimMode; a: Anchor; b: Anchor; c?: Anchor; at: Pt; style?: string; h?: number; dp?: number; unit?: Unit; tick?: Tick; textAt?: Pt }
@@ -68,7 +70,7 @@ const SHAPES: Record<ObjType, (o: any) => boolean> = {
   line: (o) => pts(o.pts, 2) && (o.bulge === undefined || (Array.isArray(o.bulge) && o.bulge.every(num))) && (o.width === undefined || (num(o.width) && o.width >= 0)),
   circle: (o) => pt(o.c) && num(o.r) && o.r > 0,
   arc: (o) => pt(o.c) && num(o.r) && o.r > 0 && num(o.a0) && num(o.sweep) && o.sweep > 0 && o.sweep <= 360,
-  text: (o) => pt(o.at) && typeof o.text === "string" && num(o.h) && o.h > 0,
+  text: (o) => pt(o.at) && typeof o.text === "string" && num(o.h) && o.h > 0 && (o.rh === undefined || (num(o.rh) && o.rh > 0)),
   leader: (o) => pts(o.pts, 2) && typeof o.text === "string" && num(o.h) && o.h > 0,
   dim: (o) => ["aligned", "x", "y", "radius", "angle"].includes(o.mode) && pt(o.a) && pt(o.b) && pt(o.at) && (o.mode !== "angle" || pt(o.c)),
   hatch: (o) => pts(o.pts, 3) && ["miring", "silang", "penuh"].includes(o.pattern) && num(o.spacing) && o.spacing > 0,

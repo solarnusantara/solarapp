@@ -61,7 +61,7 @@ const GAP: Record<string, Omit<Gap, "key">> = {
   wind: { text: "Kecepatan angin dasar", to: "mounting", at: "Kecepatan angin dasar" },
   height: { text: "Tinggi atap", to: "mounting", at: "Tinggi atap" },
   exposure: { text: "Kategori eksposur", to: "mounting", at: "Kategori eksposur" },
-  slope: { text: "Jenis atap (menentukan atapnya datar atau miring)", to: "survey", at: "Jenis atap" },
+  slope: { text: "Jenis atap atau kemiringan atap", to: "survey", at: "Jenis atap" },
   purlinPitch: { text: "Jarak antar gording tersimpan dua kali dan berbeda, pilih satu", to: "structure", at: "Jarak antar gording" },
   coef: { text: "Koefisien angin per zona, lebar tepi dan sumbernya", to: "structure", press: ["Isi data"], at: "Sumber koefisien" },
   windSource: { text: "Sumber kecepatan angin", to: "structure", press: ["Isi data"], at: "Sumber kecepatan angin" },

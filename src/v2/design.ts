@@ -1,6 +1,6 @@
 import { cablePath } from "../pv/cableRoute";
 import { firstPin } from "./pins";
-import { REPLACED, conversionOf, decidedByMlpe, isMicro, isOptimiser, microDesign, optLimits, optimised, overall, type Micro } from "./mlpe";
+import { REPLACED, conversionOf, decidedByMlpe, isMicro, isOptimiser, microDesign, optLengths, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
 // report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
@@ -190,7 +190,8 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
       cableAirC: fin(cfg?.cableAirC) || null,
       acLaying: cfg?.acLaying ?? null,
     };
-    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts, trayPaths(layout));
+    const site = siteOf(layout);
+    solution = solveElectricalDesign(panels, moduleWatts, moduleWidthMm, moduleHeightMm, areaW, areaH, config, keepouts, trayPaths(layout), isOptimiser(site) ? optLengths(site) : null);
   }
 
   const design: StudioDesign = {

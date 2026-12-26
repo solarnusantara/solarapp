@@ -253,7 +253,7 @@ export function inverterSheet(c: Ctx, from = 0): Draft | null {
   const tight = from ? [] : spacingProblems(c.d, c.plan.inverters);
   strip(p, [
     ...(tight.length ? [`PERHATIAN: ${spacingText(tight)}.`] : []),
-    ...(count > shown ? [`Lembar ini INV-${from + 1} sampai INV-${from + shown} dari ${count} inverter.`] : []),
+    ...(count > shown ? [`Lembar ini ${shown > 1 ? `INV-${from + 1} sampai INV-${from + shown}` : `INV-${from + 1}`} dari ${count} inverter.`] : []),
     ...(sol.secondaryInverterCount || sol.others?.length ? ["Ukuran badan digambar mengikuti inverter utama."] : []),
     "Garis putus-putus adalah ruang bebas. Tidak boleh ada benda lain di dalamnya.", ...(s.invWmm || !spec.dimensionsMm ? [] : ["Ukuran badan inverter dari katalog."]), source("Sumber data inverter", s.invSource),
   ], missing);

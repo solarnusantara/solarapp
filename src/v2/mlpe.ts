@@ -21,6 +21,24 @@ function judge(id: string, title: string, need: Array<[unknown, string]>, from: 
 }
 
 export interface Optimised { model: string | null; per: number | null; units: number | null; iOut: number | null; vString: number | null; checks: Verdict[]; missing: Gap[] }
+/** Modules a string of optimisers may hold, from the datasheet; null until the three figures are typed. */
+export const optLengths = (site: SiteData): { min: number; max: number } | null => (site.optPer && site.optMin && site.optMax ? { min: (site.optMin - 1) * site.optPer + 1, max: site.optMax * site.optPer } : null);
+/** Modules of one roof plane can be divided when some length takes all of them, the last string being long enough too. */
+export function divides(count: number, l: { min: number; max: number }): boolean {
+  for (let n = l.min; n <= Math.min(l.max, count); n++) if (count % n === 0 || count % n >= l.min) return true;
+  return false;
+}
+/** For every roof plane that cannot: what is left over, and the nearest counts that would work. */
+function undivided(s: ElectricalSolution, l: { min: number; max: number }): string[] {
+  return s.stringGroups.flatMap((g) => (g.sides ?? []).flatMap((count, side) => {
+    if (!count || divides(count, l)) return [];
+    let down = count - 1, up = count + 1;
+    while (down > 0 && !divides(down, l)) down--;
+    while (!divides(up, l) && up < count + 2 * l.max) up++;
+    return [`${g.inverterLabel}${g.sides!.filter(Boolean).length > 1 ? `, bidang atap ${side + 1}` : ""}: ${num(count)} modul tidak bisa dibagi menjadi string ${num(l.min)} sampai ${num(l.max)} modul. Yang bisa: ${down > 0 ? `${num(down)} atau ` : ""}${num(up)} modul`];
+  }));
+}
+
 export function optimised(s: ElectricalSolution, site: SiteData): Optimised {
   const per = site.optPer ?? null, lengths = s.stringGroups.flatMap((g) => g.slots.map((x) => x.modules)), from = "datasheet optimiser";
   const counts = per ? lengths.map((l) => Math.ceil(l / per)) : [], units = per ? counts.reduce((a, b) => a + b, 0) : null;
@@ -30,7 +48,7 @@ export function optimised(s: ElectricalSolution, site: SiteData): Optimised {
       () => [...(voc > site.optInVmax! ? [`Voc dingin ${num(voc, 1)} V, batas ${num(site.optInVmax!, 1)} V`] : []), ...(m.isc > site.optInImax! ? [`Isc ${num(m.isc, 1)} A, batas ${num(site.optInImax!, 1)} A`] : []), ...(per! * m.powerWp > site.optInPmax! ? [`Daya ${num(per! * m.powerWp)} W, batas ${num(site.optInPmax!)} W`] : [])],
       () => `${num(voc, 1)} V, ${num(m.isc, 1)} A, ${num(per! * m.powerWp)} W per optimiser`),
     judge("opt-string", "Panjang dan daya string optimiser", [[per, "modul per optimiser"], [site.optMin, "optimiser paling sedikit per string"], [site.optMax, "paling banyak per string"], [site.optStringPmax, "daya maks per string"]], from,
-      () => [...(counts.some((c) => c < site.optMin!) ? [`Ada string dengan ${num(Math.min(...counts))} optimiser, paling sedikit ${num(site.optMin!)}`] : []), ...(counts.some((c) => c > site.optMax!) ? [`Ada string dengan ${num(Math.max(...counts))} optimiser, paling banyak ${num(site.optMax!)}`] : []), ...(watts > site.optStringPmax! ? [`String terbesar ${num(watts)} W, batas ${num(site.optStringPmax!)} W`] : [])],
+      () => [...(optLengths(site) ? undivided(s, optLengths(site)!) : []), ...(counts.some((c) => c < site.optMin!) ? [`Ada string dengan ${num(Math.min(...counts))} optimiser, paling sedikit ${num(site.optMin!)}`] : []), ...(counts.some((c) => c > site.optMax!) ? [`Ada string dengan ${num(Math.max(...counts))} optimiser, paling banyak ${num(site.optMax!)}`] : []), ...(watts > site.optStringPmax! ? [`String terbesar ${num(watts)} W, batas ${num(site.optStringPmax!)} W`] : [])],
       () => `${num(Math.min(...counts))} sampai ${num(Math.max(...counts))} optimiser per string`),
   ];
   return { model: site.optModel?.trim() || null, per, units, iOut: site.optOutImax ?? null, vString: site.optStringV ?? null, checks, missing: missingOf(site, OPT_GROUP) };
