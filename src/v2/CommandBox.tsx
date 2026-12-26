@@ -9,7 +9,7 @@ export function CommandBox({ commands, onClose }: { commands: Command[]; onClose
   const run = (c: Command | undefined, picked = false) => {
     if (!c) { setBad("Perintah itu tidak ada."); return; }
     const { rest } = splitCommand(text);
-    if (c.takes && !rest) { setText(`${c.names[0]} `); setAt(0); if (picked || splitCommand(text).name === c.names[0]) setBad(`Lanjutkan dengan angkanya, misalnya ${c.names[0]} ${c.takes}`); return; }
+    if (c.takes && !rest && !c.bare) { setText(`${c.names[0]} `); setAt(0); if (picked || splitCommand(text).name === c.names[0]) setBad(`Lanjutkan dengan angkanya, misalnya ${c.names[0]} ${c.takes}`); return; }
     const why = c.run(rest);
     if (why) setBad(why); else onClose();
   };

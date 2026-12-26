@@ -1,6 +1,6 @@
 import { planScale } from "../pv/slope";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3 } from "lucide-react";
+import { Ban, Cable, Copy, Eye, EyeOff, FileImage, Footprints, Hand, Layers, MapPin, Minus, MousePointer2, Pentagon, Plus, Redo2, Ruler, ShieldCheck, SlidersHorizontal, Square, Terminal, Trash2, Undo2, Grid3x3, PencilRuler } from "lucide-react";
 import { peerColor } from "../collab/Peers";
 import { usePeers, type LayoutSession } from "../collab/session";
 import { AUTHENTIC_PV_MODULES } from "../pvDatabase";
@@ -21,7 +21,7 @@ export interface SegmentLike {
 export interface KeepoutLike { kind: "walkway" | "obstacle"; id: string | number; label?: string; visible: boolean; x: number; y: number; w: number; h: number; heightM?: number; type?: "skylight" }
 export type Tool = "select" | "pan" | "polygon" | "rectangle" | "keepout" | "walkway" | "autoarray" | "measure" | "scale" | "place" | "skylight" | LineKind;
 /** Which panel is open on the right. */
-export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit";
+export type Pane = "segment" | "keepout" | "image" | "wiring" | "advanced" | "kit" | "draw";
 
 /** Commits on Enter or when leaving the field, so half-typed numbers are never saved or sent to others. */
 /** A typed number the Indonesian way: "9.500.000", "9,5", and for money also "9,5 jt". NaN when it is not a number. */
@@ -269,6 +269,7 @@ export function LayoutFrame(p: LayoutFrameProps) {
   const rail: Array<{ label: string; key?: string; icon: ReactNode; on: boolean; go: () => void } | null> = [
     { label: "Pilih", key: "V", icon: <MousePointer2 size={18} />, on: p.tool === "select" && drawing, go: () => { if (!drawing) p.onPane("segment"); p.onTool("select"); } },
     { label: "Geser", key: "H", icon: <Hand size={18} />, on: p.tool === "pan", go: () => p.onTool("pan") },
+    { label: "Gambar", icon: <PencilRuler size={18} />, on: p.pane === "draw", go: () => { p.onTool("select"); p.onPane("draw"); } },
     null,
     { label: "Draft", icon: <FileImage size={18} />, on: p.pane === "image" || p.tool === "scale", go: () => { if (p.hasDraft) { p.onTool("select"); p.onPane("image"); } else pickFile.current?.click(); } },
     { label: "Peta", icon: <MapPin size={18} />, on: false, go: p.onMap },
