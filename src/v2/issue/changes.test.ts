@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { changesOf, type Frozen } from "../asBuilt";
-import type { Ent } from "../cad/pen";
+import { table } from "../cad/frame";
+import { PAPER_VIEW, Pen, type Ent } from "../cad/pen";
+import { overlay } from "./sheets";
+import { diffTables } from "./tableDiff";
 import { changedBoxes } from "./marks";
 
 const roof = (n: number, x = 0) => ({ name: "Segmen A", tilt: 10, azimuth: 0, outline: [x, 0, x + 20000, 0, x + 20000, 10000, x, 10000], modules: Array.from({ length: n }, (_, i) => [x + i * 1200, 500, 1134, 2278, 0]).flat() });
@@ -27,3 +30,19 @@ describe("awan revisi", () => {
     expect(boxes.length).toBeGreaterThan(1);
   });
 });
+
+describe("banding lembar tabel", () => {
+  const sheet = (rows: string[][]) => { const p = new Pen(); table(p, 24, 14, 200, { title: "Daftar material", widths: [0.1, 0.6, 0.3], head: ["No", "Uraian", "Jumlah"], rows }); return p.ents; };
+  const was = sheet([["1", "Modul", "578"], ["2", "Rel", "90"]]), now = sheet([["1", "Modul", "564"], ["2", "Klem", "12"], ["3", "Rel", "90"]]);
+  it("menyebut baris yang berubah, nomor urut yang bergeser tidak dihitung", () => {
+    const d = diffTables(was, now)!;
+    expect(d.rows).toEqual([{ table: "DAFTAR MATERIAL", was: "1 | Modul | 578", now: "1 | Modul | 564" }, { table: "DAFTAR MATERIAL", now: "2 | Klem | 12" }]);
+    expect(d.added.filter((e) => e.k === "line")).toHaveLength(2);
+    expect(d.same.some((e) => e.k === "text" && e.t === "Rel")).toBe(true);
+    expect(overlay({ ...shown, ents: was, body: was.length }, { ...shown, ents: now, body: now.length }).removed).toEqual([]);
+  });
+  it("lembar yang gambarnya berubah tetap ditumpuk", () => {
+    expect(diffTables(was, [...now, { k: "line", l: "SEGMEN", pts: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }])).toBeNull();
+  });
+});
+const shown = { id: "bq", no: "BQ-001", title: "BOQ", view: PAPER_VIEW };

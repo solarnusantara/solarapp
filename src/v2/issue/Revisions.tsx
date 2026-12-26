@@ -1,3 +1,4 @@
+import type { RowChange } from "./tableDiff";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Download, GitCompare, Plus } from "lucide-react";
 import { getCurrentUser } from "../../api";
@@ -15,13 +16,13 @@ import { RedlineLayer, RedlinePanel, useRedlines, when } from "../SheetComments"
 import type { Area } from "../redline";
 import type { ModuleId } from "../steps";
 import { projectStrings } from "../stringTest";
-import { Empty, Screen, Section, Title } from "../ui";
+import { Empty, Screen, Section, Title, Table } from "../ui";
 import type { StudioData } from "../useStudioData";
 import IssueForm, { projectReader } from "./IssueForm";
 import { cloudEnts, changedBoxes } from "./marks";
 import { ISSUE_STATUS, cloudsOf, dayOf, issuesOf, lastOf, standing, type Issue } from "./model";
 import { transmittalZip, transmittalsOf, trNo, type Transmittal } from "./register";
-import { commentsOn, overlay, stamped, withComments, type Shown } from "./sheets";
+import { commentsOn, overlay, rowsPage, stamped, withComments, type Shown } from "./sheets";
 import { sheetSig, type Reader } from "./store";
 
 const STANDING = { berlaku: "berlaku", sebagian: "sebagian digantikan", digantikan: "digantikan" } as const;
@@ -158,7 +159,7 @@ function Compare({ data, set, read, all, from, back }: { data: StudioData; set: 
       <Section title="Bandingkan">
         <label className="s2-field">Lama<select className="s2-select" value={a} onChange={(e) => setA(e.target.value)}>{all.map((i) => <option key={i.id} value={i.id}>{name(i)}</option>)}</select></label>
         <label className="s2-field">Baru<select className="s2-select" value={b} onChange={(e) => setB(e.target.value)}><option value={NOW}>Desain sekarang</option>{all.map((i) => <option key={i.id} value={i.id}>{name(i)}</option>)}</select></label>
-        <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => void pdf(`Banding ${at.no}`, [{ id: at.id, no: at.no, title: at.no, ents: [...ents, ...boxes.flatMap((x) => cloudEnts(x, now?.code ?? "?"))], view: (pair!.cur ?? pair!.old)!.view, body: 0, paper }])}><Download size={14} aria-hidden="true" />Cetak tumpukan ini, PDF</button>
+        <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => void pdf(`Banding ${at.no}`, [{ id: at.id, no: at.no, title: at.no, ents: [...ents, ...boxes.flatMap((x) => cloudEnts(x, now?.code ?? "?"))], view: (pair!.cur ?? pair!.old)!.view, body: 0, paper }, ...rowsPage(at.no, diff!.rows ?? [])])}><Download size={14} aria-hidden="true" />Cetak tumpukan ini, PDF</button>
         <button type="button" className="s2-btn is-wide" disabled={!pair} onClick={() => saveDxf({ ...(pair!.cur ?? pair!.old)!, ents, missing: [] }, "banding")}><Download size={14} aria-hidden="true" />Tumpukan ini, DXF</button>
         <button type="button" className="s2-btn is-wide" onClick={back}>Kembali ke revisi</button>
       </Section>
@@ -176,10 +177,12 @@ function Compare({ data, set, read, all, from, back }: { data: StudioData; set: 
       <Title sub={`Revisi ${was.code} dibanding ${now ? `revisi ${now.code}` : "desain sekarang"}. ${sheets.length ? `${num(sheets.length)} lembar berbeda.` : "Semua lembar sama."}`}>Bandingkan</Title>
       {!at ? <Empty title="Tidak ada bedanya" body="Semua lembar sama persis." /> : <>
         <div className="s2-chips iv-sheets">{sheets.map((s) => <button type="button" key={s.id} className={s.id === at.id ? "is-on" : undefined} aria-pressed={s.id === at.id} onClick={() => setSheet(s.id)}>{s.no}<small>{s.what}</small></button>)}</div>
-        <p className="s2-note"><span className="iv-key is-old"><i />Garis putus jingga: dulu ada</span><span className="iv-key"><i />Garis biru: sekarang</span><span>Abu-abu: tetap</span></p>
+        <p className="s2-note">{diff?.rows ? <><span className="iv-key"><i />Biru: baris baru atau berubah</span><span>Isi yang lama ada di daftar di bawah lembar.</span></> : <><span className="iv-key is-old"><i />Garis putus jingga: dulu ada</span><span className="iv-key"><i />Garis biru: sekarang</span><span>Abu-abu: tetap</span></>}</p>
         <style>{PAPER_CSS}</style>
         {diff ? <div className="s2-paper"><svg className="dw" viewBox={`0 0 ${page.w} ${page.h}`} role="img" aria-label={`Perbandingan ${at.no}`}><rect width={page.w} height={page.h} fill="#fff" /><g className="iv-same"><Ents ents={diff.same} /></g><Ents ents={diff.removed} /><Ents ents={diff.added} /></svg></div>
           : <p className="s2-note" role="status">{error ?? "Menumpuk lembar"}</p>}
+        {diff?.rows && <Table<RowChange> label="Baris yang berubah" empty="Tidak ada baris yang berubah." rows={diff.rows} rowKey={(_, i) => String(i)} cols={[
+          { head: "Tabel", width: "18%", cell: (r) => r.table }, { head: "Dulu", cell: (r) => r.was ?? "-" }, { head: "Sekarang", cell: (r) => r.now ?? "-" }]} />}
       </>}
     </Screen>
   );

@@ -7,6 +7,7 @@ import { isOpen, type Numbered } from "../redline";
 import { statusOf } from "./register";
 import { compareSheets, markEnts, onLayer, supersededEnts } from "./marks";
 import { replacedBy, type Issue } from "./model";
+import { diffTables, type RowChange } from "./tableDiff";
 
 export interface Shown { paper?: PaperName; id: string; no: string; title: string; ents: Ent[]; view: View; body: number }
 
@@ -40,8 +41,20 @@ export function withComments(sheets: Shown[], list: Numbered[]): Shown[] {
   return out;
 }
 
+/** The changed rows of a compared sheet, on a page of their own. */
+export function rowsPage(no: string, rows: RowChange[]): Shown[] {
+  return Array.from({ length: Math.ceil(rows.length / 40) }, (_, i) => {
+    const p = new Pen();
+    p.box("BINGKAI", 20, 10, A3.w - 30, A3.h - 20);
+    table(p, 24, 14, 382, { title: `Baris yang berubah, ${no}`, widths: [0.18, 0.41, 0.41], head: ["Tabel", "Dulu", "Sekarang"], rows: rows.slice(i * 40, i * 40 + 40).map((r) => [r.table, r.was ?? "-", r.now ?? "-"]) }, 6);
+    return { id: `rows-${i + 1}`, no, title: "Baris yang berubah", ents: p.ents, view: PAPER_VIEW, body: p.ents.length };
+  });
+}
+
 /** One sheet over another: what stayed in grey, what left in dashed orange, what came in blue. */
-export function overlay(was: Shown | null, now: Shown | null): { same: Ent[]; removed: Ent[]; added: Ent[] } {
+export function overlay(was: Shown | null, now: Shown | null): { same: Ent[]; removed: Ent[]; added: Ent[]; /** On a sheet of tables: what changed, row by row. */ rows?: RowChange[] } {
+  const t = was && now && was.view.scale === 1 && now.view.scale === 1 ? diffTables(was.ents.slice(0, was.body), now.ents.slice(0, now.body)) : null;
+  if (t) return { same: t.same, removed: [], added: onLayer(t.added, "REV_BARU"), rows: t.rows };
   const d = compareSheets(was, now);
   return { same: d.same, removed: onLayer(d.removed, "REV_LAMA"), added: onLayer(d.added, "REV_BARU") };
 }
