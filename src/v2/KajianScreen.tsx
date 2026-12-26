@@ -22,6 +22,7 @@ import type { StudioData } from "./useStudioData";
 import "./kajian.css";
 
 type Mode = CaseId | "jam" | "fault";
+const SHEETS = [["short", "Hubung singkat"], ["flow", "Aliran daya"], ["harm", "Harmonisa"], ["stab", "Paket data stabilitas"]] as const;
 /** Fields typed on other pages too: shown here because the study needs them, stored in the same place. */
 const SHARED: SiteKey[] = ["trafoKva", "trafoUkPct", "iscKa", "meter", "lvmdpM", "lvmdpBusA", "earthing", "exportKw", "uvV", "ovV", "ufHz", "ofHz", "docShort", "docFlow", "docHarmonics", "docStability"];
 const ICON = { siap: CircleCheck, data: CircleDashed, ahli: UserCheck };
@@ -39,7 +40,8 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
   const { design, layout } = data, site = design.site;
   const study = useMemo(() => studyOf(design, layout), [design, layout]);
   const groups = useMemo(() => {
-    const ctx = { ground: design.ground, many: (design.solution?.acPanels.length ?? 1) > 1, cls: capacityClass(design.dcKwp ?? 0), roofType: surveyOf(layout).roofType, mlpe: site.mlpe };
+    // Somebody who opened the study of a small plant still gets every field it needs.
+    const ctx = { ground: false, many: (design.solution?.acPanels.length ?? 1) > 1, cls: Math.max(3, capacityClass(design.dcKwp ?? 0)), roofType: surveyOf(layout).roofType, mlpe: site.mlpe };
     const shared = groupsFor(ctx).flatMap((g) => g.fields).filter((f) => SHARED.includes(f.key));
     const own = STUDY_GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => !f.when || f.when(ctx)) })).filter((g) => g.fields.length);
     return [{ id: "data", title: "Trafo, panel dan proteksi", from: GROUPS[0].from, fields: shared }, ...own];
@@ -126,10 +128,10 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
       {undo && <p className="s2-note" role="status">Diterapkan: {undo.label}. <button type="button" className="s2-link" onClick={() => { void undo.run(); setUndo(null); }}>Urungkan</button></p>}
       {error && <p className="s2-note is-error" role="alert">{error}</p>}
       <SignOff study={study} save={save} />
-      <Section title="Lembar gambar">
-        {(["short", "flow", "harm"] as const).concat(capacityClass(design.dcKwp ?? 0) >= 3 ? ["stab" as never] : []).map((k) => <Row key={k} label={{ short: "Hubung singkat", flow: "Aliran daya", harm: "Harmonisa", stab: "Paket data stabilitas" }[k as "short"]} value={SHEET_OF[k]} />)}
+      {!design.ground && capacityClass(design.dcKwp ?? 0) >= 2 && <Section title="Lembar gambar">
+        {SHEETS.filter((x) => x[0] !== "stab" || capacityClass(design.dcKwp ?? 0) >= 3).map(([k, label]) => <Row key={k} label={label} value={SHEET_OF[k]} />)}
         <button type="button" className="s2-btn is-wide" onClick={() => go("cad")}>Buka gambar dan PDF</button>
-      </Section>
+      </Section>}
       <Section title="Terkait">
         <button type="button" className="s2-link" onClick={() => go("sld")}>Diagram SLD</button>
         <button type="button" className="s2-link" onClick={() => go("cable")}>Ukuran dan panjang kabel</button>

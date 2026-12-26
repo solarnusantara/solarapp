@@ -6,9 +6,10 @@ import { currentLimitPct } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { requirements } from "./require";
 import { gridZ, shortCircuits, trafoZ } from "./short";
-import { study } from "./study";
+import { study, studyOf } from "./study";
 import { suggestions, worst } from "./suggest";
-import { atMost, within, worstOf } from "./verdict";
+import { atMost, within, worstOf, VERDICT } from "./verdict";
+import { drawingSet } from "../cad/set";
 
 describe("load flow", () => {
   // Two buses have a closed form: V2⁴ + V2²(2(PR+QX) − V1²) + (P²+Q²)(R²+X²) = 0, line to line, total power.
@@ -188,5 +189,28 @@ describe("results that cannot lie", () => {
     const fixes = suggestions(input, base);
     expect(fixes.length).toBeGreaterThan(0);
     for (const f of fixes) if (f.apply?.site) expect(worst(study({ design: d, site: { ...d.site, ...f.apply.site } })!).vMax).toBeLessThanOrEqual(105);
+  });
+});
+
+describe("the sheets", () => {
+  const load = { id: "l", name: "meter", stepMin: 60, utcOffsetH: 7, kwh: 1, peakKw: 300, measured: 8760 };
+  const set = (site: object, n = 360) => { const base = flat(n), layout: any = { ...base, settings: { ...base.settings, load, siteData: { ...full, ...site } } }; const design = deriveDesign(layout, null); return { design, layout, all: drawingSet({ design, layout, project: null })! }; };
+  const text = (sheet: { ents: any[] }) => sheet.ents.filter((e) => e.k === "text").map((e) => e.text ?? e.s ?? e.t ?? e.value).join("|");
+  const grid = (s: ReturnType<typeof set>) => s.all.sheets.filter((q) => /^EL-0(08|09|10|11)/.test(q.no));
+
+  it("adds them from 100 kWp, marked until an engineer signs", () => {
+    const small = set({}, 100), big = set({});
+    expect(grid(small)).toHaveLength(0);
+    expect(grid(big).map((q) => q.no)).toEqual(expect.arrayContaining(["EL-008", "EL-009", "EL-010"]));
+    for (const q of grid(big)) expect(text(q)).toContain("BELUM DIPERIKSA AHLI");
+    const signed = set({ engSign: { name: "Ahli Uji", no: "1", at: "2026-12-26", key: studyOf(big.design, big.layout)!.key } });
+    for (const q of grid(signed)) expect(text(q)).not.toContain("BELUM DIPERIKSA AHLI");
+    expect(text(grid(signed)[0])).toContain("Ahli Uji");
+    expect(text(signed.all.sheets.find((q) => q.no === "GN-002")!)).toContain("diperiksa Ahli Uji");
+  });
+  it("never words an unknown as a pass", () => {
+    const s = set({ invFaultA: undefined, harmSpectrum: undefined, loadPf: undefined, gridSkMva: undefined });
+    for (const q of grid(s)) expect(text(q).split("|")).not.toContain(VERDICT.lolos);
+    expect(text(grid(s).find((q) => q.no === "EL-010")!)).toContain(VERDICT.belum);
   });
 });

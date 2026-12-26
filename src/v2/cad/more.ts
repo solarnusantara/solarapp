@@ -15,6 +15,7 @@ import type { Gap } from "../siteData";
 import type { SheetTable } from "../sheets";
 import { SIGN_NOTE, shutdownSteps, signList, microShutdown } from "./signs";
 import { OD_SOURCES, toCsv, type CableList, type TrayLeg } from "./cables";
+import { gridSheets } from "./gridSheets";
 import { FRAME, STRIP_X, TITLE, heading, legend, north, notes, panes, scaleBar, table } from "./frame";
 import { Pen, dimension, wrapText, type View } from "./pen";
 
@@ -268,6 +269,6 @@ function documentSheets(c: MoreInput): MoreSheet[] {
 
 export function moreSheets(c: MoreInput): MoreSheet[] {
   const s = !!c.design.solution && c.rows.length > 0;
-  const made = [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...signSheets(c)] : c.design.micro ? [...scheduleSheets(c), ...signSheets(c)] : []), ...materialSheets(c)];
+  const made = [siteSheet(c), ...noteSheets(c), ...setoutSheets(c), ...(s ? [...routeSheets(c), ...scheduleSheets(c), ...gridSheets(c.design, c.layout, paged), ...signSheets(c)] : c.design.micro ? [...scheduleSheets(c), ...signSheets(c)] : []), ...materialSheets(c)];
   return [...made, ...documentSheets({ ...c, drawn: ["GN-001", ...(c.drawn ?? []), ...made.map((q) => q.no)] })];
 }

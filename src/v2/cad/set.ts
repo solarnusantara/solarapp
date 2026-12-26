@@ -21,6 +21,7 @@ import { deadLoad, loadWarnings } from "../roof/deadLoad";
 import { zoneLines } from "../roof/zoneCheck";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
+import { gridStates } from "./gridSheets";
 import { A3, FRAME, STRIP_X, TITLE, usePaper, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
 import { planFit, split } from "./planFit";
@@ -129,7 +130,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   // GN-002, a list of what still has to be handed in, not only of what was drawn.
   const basisOf = s ?? (d.micro && d.config && { tMinC: d.config.tMinC, tMaxCellC: d.config.tMaxCellC, acFactors: acFactors(IEC_AC_CABLES[0], d.config, 1), inverter: { acVoltage: d.micro.vac ? `${num(d.micro.vac)} V per cabang` : "" } as never });
   if (basisOf) {
-    const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, { energy: !!given.energy, load: !!loadOf(layout), site: d.site });
+    const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, { energy: !!given.energy, load: !!loadOf(layout), site: d.site, grid: gridStates(d, layout) });
     table(p, 24, table(p, 24, 14, 170, STANDARDS) + 4, 170, designBasis(d, basisOf as never));
     // The regulation is about roofs; a plant on the ground follows its own procedure.
     if (!d.ground) { const y = table(p, 202, 14, 204, a); p.lines(202, y + 4, 200, "Daftar menurut Permen ESDM 2/2024, Lampiran II, kelas kapasitas dari daya DC. PLTS atap wajib punya SLO atau pernyataan pemenuhan SLO menurut Pasal 24 dan 25."); }
