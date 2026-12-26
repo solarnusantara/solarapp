@@ -4,6 +4,8 @@ import { designLines } from "../boq";
 import { deriveDesign } from "../design";
 import { takeoffOf } from "../ground";
 import { mountingInputs } from "../mounting";
+import { num } from "../format";
+import { loadNotes } from "../mountingParts";
 import { toDxf } from "./pen";
 import { drawingSet } from "./set";
 import { plant } from "./big.test";
@@ -105,4 +107,10 @@ describe("small parts in the bill of quantities", () => {
     expect(b.get("sync-mp-tray-expand")!.quantity).toBe(1);
     expect(b.get("sync-mp-walk")).toMatchObject({ quantity: 12, unit: "m", description: "Grating FRP" });
   });
+});
+
+it("adds the entered clamp and support weights on the load sheet", () => {
+  const l = doc("Genteng", { clampKg: 0.1, supportKg: 0.5 }), t = takeoffOf(false, deriveDesign(l, null).roofPanels, mountingInputs(l));
+  const kg = 0.1 * (t.midClamps + t.endClamps) + 0.5 * t.supports!;
+  expect(loadNotes(deriveDesign(l, null), l, null)[0]).toContain(`jumlah ${num((kg * 9.80665) / 1000, 2)} kN`);
 });
