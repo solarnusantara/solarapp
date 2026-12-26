@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Project, SonusUser } from "../api";
+import BatteryScreen from "./BatteryScreen";
 import BoqScreen from "./BoqScreen";
 import CalcScreen from "./CalcScreen";
 import CalculatorScreen from "./CalculatorScreen";
@@ -71,6 +72,7 @@ export function v2Screen(p: ScreenProps): ReactNode {
     case "stringtest": return <StringTestScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "drone": return <DroneScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "asbuilt": return <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
+    case "battery": return <BatteryScreen key={p.data.project?.id} data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;
     case "mounting": return <MountingScreen data={p.data} go={p.go} />;
     default: return null;

@@ -34,6 +34,7 @@ export interface DeckContext {
   /** Satellite picture without the design on it. */ satellite: string | null;
   /** The picture on "Preview location": a photo, the 3D view, or null for the map with the layout. */ site: string | null;
   view: string | null; plan: Plan; section: TableSection | null; valueIdr: number | null;
+  /** The designed battery, with numbers only when they are computed for this design. */ battery?: { rows: Array<[string, string]>; ready: boolean } | null;
 }
 export interface Slide { key: string; title: string; body: ReactNode }
 /** Slides that always stay. */
@@ -184,6 +185,11 @@ export function deckSlides(c: DeckContext): Slide[] {
       <T id="terms" list at={[96, 338, 585]} text={[...(deck.brandClass ? ["Component Spec: Solar Panel Tier 1 & Inverter Big 10 Brand."] : []), "Prices are exclusive of tax (PPN).", "This is a preliminary indicative proposal.", "Maintenance cost: 0-2% of the project value for a 1-year contract period."].join("\n")} style={{ fontSize: 19.5, lineHeight: 1.4 }} />
       {drawings(c)}{logo(b)}{foot(b)}
     </> },
+    ...(c.battery ? [{ key: "battery", title: "Baterai", body: <>
+      {heading("BATTERY ENERGY STORAGE")}{sub(f.subtitle, true)}
+      <T id="rows" live list at={[102, 190, 1240]} text={c.battery.rows.map(([k, v]) => `${k} : ${v}`).join("\n")} style={{ fontSize: 24, lineHeight: 1.6 }} />
+      <T id="note" at={[102, 690, 1240]} text={c.battery.ready ? "Estimated from one year of measured load. Final figures follow detailed engineering." : "Battery results are not yet calculated for this design."} style={{ fontSize: 16, color: "#545454" }} />{logo(b)}{mid(b)}
+    </> }] : []),
     ...(b ? [] : [
     picture(b, "components", "Komponen dan garansi", heading("TECHNICAL SPECIFICATIONS - SUPPORTING COMPONENTS", { fontSize: 40 }), "components", [86, 160, 1270, 556], mid(b)),
     ]),

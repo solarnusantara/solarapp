@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Download } from "lucide-react";
 import { whileSaving } from "../collab/busy";
 import * as api from "../api";
+import { BatteryMoney } from "./BatterySections";
 import { boqTotals, designLines, mergeBoq } from "./boq";
 import { assumptionsFrom, economics, economicsCsv, type Assumptions } from "./economics";
 import { download } from "./download";
@@ -61,7 +62,8 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
     if (!id) return;
     const stored = await readBoq(id).catch(() => null);
     if (!stored) return setNote({ text: "BoQ belum bisa dibuka. Coba lagi.", bad: true });
-    const t = boqTotals(mergeBoq(designLines(data.design, data.layout), stored));
+    // The battery is its own money line, so it stays out of the PV capex.
+    const t = boqTotals(mergeBoq(designLines(data.design, data.layout), stored).filter((r) => !r.id.startsWith("sync-batt-")));
     if (t.beforeTax > 0) save({ capexIdr: Math.round(t.beforeTax) });
     else setNote({ text: "Belum ada harga di BoQ.", bad: true });
   };
@@ -112,6 +114,7 @@ export default function EconomicsScreen({ data, go }: { data: StudioData; go: (m
               <Card label="LCOE" value={num(e.lcoe)} unit="Rp/kWh" />
             </div>
           </Section>
+          <BatteryMoney data={data} go={go} pvCapex={a.capexIdr} pvSaving={e.years[0].savings} />
           <div className={`s2-capex ${capex ? "is-set" : ""}`}>
             <b>{capex ? `Capex ${rupiah(a.capexIdr)}` : "Isi capex untuk menghitung kelayakan"}</b>
             <p>Isi biaya per kWp, dikalikan {num(kwp, 1)} kWp, atau ambil jumlah dari BoQ sebelum PPN.</p>

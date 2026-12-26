@@ -1,3 +1,4 @@
+import { useBatteryPrint } from "./BatterySections";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Printer } from "lucide-react";
 import { whenRead } from "./whenRead";
@@ -45,7 +46,7 @@ export const CSS = `
 .rp .cover img{height:128mm;margin:0 0 12mm}.rp .cover h1{font-size:30pt}.rp .cover .sub{font-size:14pt}.rp .cover .nums{margin-top:12mm}.rp .cover .nums dd{font-size:14pt}
 ${PAPER_CSS}`;
 /** Pages a person can leave out. The summary and the basis of the numbers always stay. */
-const OPTIONAL: Array<[string, string]> = [["cover", "Sampul"], ["map", "Lokasi"], ["view", "Gambar 3D"], ["shade", "Bayangan"], ["energy", "Energi"], ["heat", "Produksi per jam"], ["plan", "Tata letak"], ["segments", "Segmen"], ["electrical", "Listrik"], ["voltage", "Tegangan string"], ["mounting", "Struktur"], ["money", "Ekonomi"], ["years", "Proyeksi tahunan"]];
+const OPTIONAL: Array<[string, string]> = [["cover", "Sampul"], ["map", "Lokasi"], ["view", "Gambar 3D"], ["shade", "Bayangan"], ["energy", "Energi"], ["heat", "Produksi per jam"], ["plan", "Tata letak"], ["segments", "Segmen"], ["electrical", "Listrik"], ["voltage", "Tegangan string"], ["mounting", "Struktur"], ["money", "Ekonomi"], ["battery", "Baterai"], ["years", "Proyeksi tahunan"]];
 
 type Cell = ReactNode;
 const T = ({ head, rows, right = [], total }: { head: string[]; rows: Cell[][]; right?: number[]; total?: Cell[] }) => (
@@ -97,6 +98,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     return whenRead(readEconomics(id), (x) => setMoney({ id, a: assumptionsFrom(x) }), () => setMoney("failed"));
   }, [id, tick]);
   const plan = useMemo(() => planOf(d, layout), [d, layout]);
+  const battery = useBatteryPrint(data);
   const rows = useMemo(() => inverterRows(d), [d]);
   const openComments = Object.values(redlinesOf((layout as any)?.redlines)).filter(isOpen).length;
   const m = reportMeta(layout), s = d.solution, showPr = m.pr.mode !== "hidden";
@@ -224,6 +226,12 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <h2>Asumsi</h2><Pairs rows={[["Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
     <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, dicocokkan per jam dengan data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.</p>
+  </> });
+  if (battery) pages.push({ key: "battery", title: "Baterai", body: <>
+    <h1>Baterai</h1><p className="sub">Tambahan di atas PLTS; halaman lain di laporan ini untuk PLTS saja</p><div style={{ height: "5mm" }} />
+    <Pairs rows={battery.rows} />
+    <p className="note">{battery.ready ? "Dihitung jam demi jam dengan data beban terukur oleh mesin hitung. Hemat adalah selisih tagihan dengan dan tanpa baterai; balik modal adalah perkiraan dari tahun pertama. Puncak dan hari gagal berlaku untuk tahun data itu, bukan jaminan." : "Hasil baterai untuk desain ini belum dihitung, jadi belum ada angka energi atau rupiah."}</p>
+    <p className="note">Persyaratan kebakaran dan ventilasi ruang baterai ditetapkan dari datasheet dan ahli proteksi kebakaran sebelum pemasangan.</p>
   </> });
   const yearTable = (list: typeof future) => <T head={["Tahun", "Energi, MWh", "Dari tahun 1", ...(m.co2 !== null ? ["CO₂, ton"] : [])]} right={[1, 2, 3]} rows={list.map((y) => [y.year, num(y.kwh / 1000, 1), `${num((y.kwh / e.p50Kwh) * 100, 1)} %`, ...(m.co2 !== null ? [num(tons(y.kwh), 0)] : [])])} />;
   pages.push({ key: "years", title: "Proyeksi tahunan", body: <>

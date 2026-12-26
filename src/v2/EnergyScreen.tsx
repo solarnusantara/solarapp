@@ -10,6 +10,7 @@ import { Bars, Empty, Metric, Row, Screen, Section, Title, WarningList } from ".
 import type { StudioData } from "./useStudioData";
 import ActualProduction from "./ActualProduction";
 import WeatherEffect from "./WeatherEffect";
+import { BatteryEnergy } from "./BatterySections";
 
 export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
   const [showZero, setShowZero] = useState(false);
@@ -62,6 +63,7 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
           <Section title="Energi per bulan" end={<span className="s2-unit">MWh</span>}>
             <Bars label="Energi per bulan dalam MWh" labels={MONTHS} values={e.monthlyKwh.map((v) => (v === null ? null : v / 1000))} format={(v) => num(v, 1)} />
           </Section>
+          <BatteryEnergy data={data} go={go} />
           <ActualProduction key={data.project?.id} data={data} energy={e} />
           <WeatherEffect data={data} />
         </div>

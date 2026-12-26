@@ -109,6 +109,7 @@ const moduleIcons: Record<ModuleId, any> = {
   admin: ShieldCheck,
   location: MapPin,
   string: Cable,
+  battery: Zap,
   sld: FileText,
   energy: Sun,
   calc: Sun,
@@ -125,7 +126,7 @@ const VALID_MODULES = [
   "dashboard", "projects", "calculator", "layout", "layout3d", "electrical", "cable",
   "protection", "structure", "cad", "boq", "economics", "survey", "tray", "breaker",
   "mounting", "report", "components", "settings", "admin",
-  "location", "string", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site"
+  "location", "string", "battery", "sld", "energy", "tools", "calc", "proposal", "stringtest", "asbuilt", "drone", "site"
 ] as const satisfies readonly ModuleId[];
 const isModule = (id: string): id is ModuleId => (VALID_MODULES as readonly string[]).includes(id);
 // Fails to compile when a screen is added and its address would open another one.
@@ -444,7 +445,7 @@ export default function App() {
     components: lang === "id" ? "Katalog Komponen" : "Component Library",
     settings: t.settings,
     admin: "Admin Studio",
-    location: "Lokasi", string: "String", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string", asbuilt: "As-built", drone: "Drone", site: "Data lapangan",
+    location: "Lokasi", string: "String", battery: "Baterai", sld: "SLD", energy: "Energi", calc: "Perhitungan", tools: "Alat cepat", proposal: "Proposal", stringtest: "Uji string", asbuilt: "As-built", drone: "Drone", site: "Data lapangan",
   };
 
     function openModule(id: ModuleId) {
