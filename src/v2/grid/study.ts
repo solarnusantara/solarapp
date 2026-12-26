@@ -10,7 +10,7 @@ import { V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { loadFlow, type LfNode } from "./loadflow";
 import { MV_VOLTS, buildNetwork, zTo, type GridNode, type Network } from "./network";
 import { shortCircuits, type ScBus } from "./short";
-import { atMost, fingerprint } from "./verdict";
+import { atMost, fingerprint, worstOf, type Verdict } from "./verdict";
 
 export type CaseId = "puncak" | "siang" | "normal" | "ekspor";
 export const CASES: Array<{ id: CaseId; label: string; short: string; load: "peakKw" | "dayMinKw" | "dayKw"; pv: boolean }> = [
@@ -95,6 +95,8 @@ export function solve(net: Network, site: SiteData, o: { id?: CaseId; loadKw: nu
 }
 
 const nameOf = (n: GridNode) => n.label;
+/** A panel stands the fault only if its breakers can break it and its busbar carries it, each rating that is given. */
+export const faultVerdict = (n: GridNode, ik3: number | null | undefined, complete: boolean): Verdict => worstOf([atMost(ik3, n.icuKa, complete), ...(n.icwKa ? [atMost(ik3, n.icwKa, complete)] : [])]);
 /** What in one load flow passes a limit or a rating. */
 export function findingsOf(net: Network, flow: Flow, when: string): Finding[] {
   const out: Finding[] = [];

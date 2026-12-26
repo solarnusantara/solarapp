@@ -72,6 +72,7 @@ export function suggestions(input: StudyInput, base: Study): Suggestion[] {
   if (base.sc) for (const n of base.net.nodes) {
     const ik = base.sc.get(n.id)?.ik3;
     if (ik && n.icuKa && atMost(ik, n.icuKa) === "gagal") out.push({ id: `icu-${n.id}`, problem: `Icu pemutus ${n.label} ${num(n.icuKa, 1)} kA, arus gangguan ${num(ik, 1)} kA`, fix: `Pemutus dengan Icu paling sedikit ${num(Math.ceil(ik * 10) / 10, 1)} kA`, proof: "Arus gangguan dihitung dari data di atas; pilih kelas Icu berikutnya dari katalog." });
+    if (ik && n.icwKa && atMost(ik, n.icwKa) === "gagal") out.push({ id: `icw-${n.id}`, problem: `Ketahanan busbar ${n.label} ${num(n.icwKa, 1)} kA, arus gangguan ${num(ik, 1)} kA`, fix: `Busbar dengan Icw paling sedikit ${num(Math.ceil(ik * 10) / 10, 1)} kA`, proof: "Atau ahli membuktikan pemutus di hulunya membatasi arus itu." });
   }
   const res = base.harm?.resonance;
   if (res && base.harm!.orders.some((o) => Math.abs(o.h - res) <= 1.5)) out.push({ id: "resonance", problem: `Kapasitor bank beresonansi di sekitar orde ${num(res, 1)}`, fix: "Kapasitor dengan reaktor peredam (detuned), atau ubah ukurannya", proof: "Ditentukan ahli dari data kapasitor. Isi ulang ukurannya untuk melihat hasilnya." });

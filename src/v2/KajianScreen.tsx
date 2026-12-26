@@ -10,7 +10,7 @@ import { BANDS, diagram } from "./grid/diagram";
 import { LIMIT_LIST, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "./grid/limits";
 import { MV_VOLTS } from "./grid/network";
 import { SHEET_OF, STATE_LABEL, requirements, type Requirement } from "./grid/require";
-import { CASES, day, loadsOf, studyOf, type CaseId, type Flow, type Study } from "./grid/study";
+import { CASES, day, faultVerdict, loadsOf, studyOf, type CaseId, type Flow, type Study } from "./grid/study";
 import { suggestions, type Suggestion } from "./grid/suggest";
 import { VERDICT, atMost, within, type Verdict } from "./grid/verdict";
 import { readLoad, type LoadFile } from "./load";
@@ -115,7 +115,7 @@ export default function KajianScreen({ data, go }: { data: StudioData; go: (m: M
 
   const tabs: Array<{ id: Mode; label: string; off?: string }> = [
     ...CASES.filter((c) => study.cases.some((x) => x.id === c.id)).map((c) => ({ id: c.id as Mode, label: c.short })),
-    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !days.length ? "Perlu produksi per jam dari simulasi" : "Perlu faktor daya beban" },
+    { id: "jam", label: "Per jam", off: hours ? undefined : !data.load ? "Perlu data meter pelanggan (di Energi)" : !days.length ? "Perlu produksi per jam dari simulasi (tidak tersedia saat energi dihitung engine)" : "Perlu faktor daya beban" },
     { id: "fault", label: "Hubung singkat" },
   ];
   const loads = loadsOf(site, data.load);
@@ -234,7 +234,7 @@ function Results({ study, flow, fault }: { study: Study; flow: Flow | null; faul
           { head: "Tiga fase (kA)", right: true, cell: (n) => `${study.scComplete ? "" : "≥ "}${num(study.sc!.get(n.id)!.ik3!, 2)}` },
           { head: "Satu fase min (kA)", right: true, cell: (n) => (study.sc!.get(n.id)!.ik1 ? num(study.sc!.get(n.id)!.ik1!, 2) : "-") },
           { head: "Icu (kA)", right: true, cell: (n) => (n.icuKa ? num(n.icuKa, 1) : "-") },
-          { head: "Hasil", cell: (n) => (n.kind === "main" || n.kind === "acdb" ? VERDICT[atMost(study.sc!.get(n.id)!.ik3, n.icuKa, study.scComplete)] : "-") },
+          { head: "Hasil", cell: (n) => (n.kind === "main" || n.kind === "acdb" ? VERDICT[faultVerdict(n, study.sc!.get(n.id)!.ik3, study.scComplete)] : "-") },
         ]} />
       </Fold>
     );
@@ -263,7 +263,7 @@ function Harm({ study, act }: { study: Study; act: (g: Gap) => void }) {
       {study.harmMissing.length > 0 && <p className="s2-note is-warn">{VERDICT.belum}{orders.length ? " seluruhnya" : ""}. Yang kurang: {study.harmMissing.map((m, i) => <span key={m.text}>{i > 0 && ", "}<button type="button" className="s2-link" onClick={() => act(m)}>{m.text}</button></span>)}.</p>}
       {study.thdOnly && <p className="s2-note">Hanya THDi {num(study.thdOnly.thdPct, 2)} % yang diketahui. {study.thdOnly.tddMaxPct === null ? "TDD belum bisa dibatasi tanpa beban puncak." : `TDD paling besar ${num(study.thdOnly.tddMaxPct, 2)} % (batas ${TDD_MAX_PCT} %).`} Batas tiap orde, distorsi tegangan dan resonansi tidak bisa disimpulkan tanpa spektrum.</p>}
       {orders.length > 0 && <>
-        <div className="kj-chart"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Arus harmonisa tiap orde dibanding batasnya, dalam persen arus beban">
+        <div className="kj-chart"><svg style={{ maxWidth: W }} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Arus harmonisa tiap orde dibanding batasnya, dalam persen arus beban">
           {orders.map((o, i) => {
             const x = 40 + i * 46, over = o.pct !== null && atMost(o.pct, o.limitPct) === "gagal";
             return (

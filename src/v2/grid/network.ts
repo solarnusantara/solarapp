@@ -57,7 +57,7 @@ export function buildNetwork(d: StudioDesign, site: SiteData, acCableId?: string
 
   // The utility side, as far as the medium voltage busbar.
   const sk = site.gridSkMva, xr = site.gridXr;
-  const grid: Feed = { kind: "grid", name: "Jaringan", detail: sk ? `Daya hubung singkat ${num(sk, 1)} MVA` : "Impedansi tidak dihitung", r: 0, x: 0, sc: ZERO(), loop: ZERO() };
+  const grid: Feed = { kind: "grid", name: "Jaringan", detail: sk ? `${num(sk, 0)} MVA dari PLN` : "Impedansi belum diisi", r: 0, x: 0, sc: ZERO(), loop: ZERO() };
   if (sk) {
     const lf = gridZ(volts, { mva: sk, xr, c: 1 })!, sc = gridZ(volts, { mva: sk, xr })!;
     Object.assign(grid, { r: lf.r, x: lf.x, sc, loop: sc });

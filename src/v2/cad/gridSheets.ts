@@ -6,7 +6,7 @@ import { num } from "../format";
 import { diagram, type Diagram, type Show } from "../grid/diagram";
 import { GRID_CODE, TDD_MAX_PCT, THDV_MAX_PCT, V_MAX_PCT, V_MIN_PCT } from "../grid/limits";
 import { requirements, type ReqState } from "../grid/require";
-import { studyOf, type Study } from "../grid/study";
+import { faultVerdict, studyOf, type Study } from "../grid/study";
 import { VERDICT, atMost, within, worstOf } from "../grid/verdict";
 import { loadOf } from "../load";
 import { GROUPS, STUDY_GROUPS, filled, type Gap, type SiteKey } from "../siteData";
@@ -100,7 +100,7 @@ export function gridSheets(d: StudioDesign, layout: SavedLayout | null, paged: P
     rows: s.net.nodes.filter((n) => n.kind !== "source").map((n) => {
       const b = s.sc?.get(n.id), ik = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null, panel = n.kind === "main" || n.kind === "acdb";
       return [n.label, b?.ik3 && n.kind !== "mv" ? num(Math.hypot(b.z.r, b.z.x) * 1000, 2) : "-", ik === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(ik, 2)}`, b?.ik3 && n.kind !== "mv" ? num(b.inverters, 2) : "-", b?.ik1 ? num(b.ik1, 2) : "-", n.icuKa ? num(n.icuKa, 1) : "-", n.icwKa ? num(n.icwKa, 1) : "-",
-        panel ? VERDICT[worstOf([atMost(b?.ik3, n.icuKa, s.scComplete), ...(n.icwKa ? [atMost(b?.ik3, n.icwKa, s.scComplete)] : [])])] : "-"];
+        panel ? VERDICT[faultVerdict(n, b?.ik3, s.scComplete)] : "-"];
     }),
   }, (p, y) => table(p, FRAME.x0 + 4, y, 250, { title: "Data masukan", widths: [0.36, 0.3, 0.34], head: ["Data", "Nilai", "Sumber"], rows: input }), input.length + 3));
 

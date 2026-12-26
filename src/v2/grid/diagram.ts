@@ -3,8 +3,8 @@
 import { num } from "../format";
 import { V_MAX_PCT, V_MIN_PCT } from "./limits";
 import { MV_VOLTS, type GridNode } from "./network";
-import type { Flow, Study } from "./study";
-import { VERDICT, atMost, within, type Verdict } from "./verdict";
+import { faultVerdict, type Flow, type Study } from "./study";
+import { VERDICT, within, type Verdict } from "./verdict";
 
 /** How full something is, for its colour; the percentage is always written beside it. */
 export type Load = "low" | "mid" | "high" | "over" | "none";
@@ -33,7 +33,7 @@ export function diagram(s: Study, show: Show, maxRows = 24, open: Set<number> = 
       const n = all.find((x) => x.id === ids[0])!, b = s.sc?.get(ids[0]);
       const kv = n.kind === "mv" ? s.mvKa : b?.ik3 ?? null;
       if (n.kind === "source") return { value: "", verdict: "belum" };
-      return { value: kv === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: n.icuKa ? atMost(b?.ik3, n.icuKa, s.scComplete) : "belum" };
+      return { value: kv === null ? VERDICT.belum : `${s.scComplete || n.kind === "mv" ? "" : "≥ "}${num(kv, 1)} kA`, verdict: faultVerdict(n, b?.ik3, s.scComplete) };
     }
     const v = ids.map((id) => flow?.buses.get(id)?.vPct).filter((x): x is number => x !== undefined);
     if (!v.length) return { value: VERDICT.belum, verdict: "belum" };
