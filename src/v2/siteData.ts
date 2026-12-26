@@ -3,8 +3,9 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import { num } from "./format";
 import type { ModuleId } from "./steps";
+import { MOUNT_GROUPS, type MountSite } from "./mountingSite";
 
-export interface SiteData {
+export interface SiteData extends MountSite {
   trafoKva?: number; trafoUkPct?: number; iscKa?: number; mvPoint?: string; trafoPlace?: string;
   lvmdpMainA?: number; lvmdpBusA?: number; meter?: string; earthing?: string; lvmdpM?: number;
   dcIsolator?: string; dcSpd?: string; uvV?: number; ovV?: number; ufHz?: number; ofHz?: number;
@@ -22,7 +23,7 @@ export interface Gap { text: string; key?: SiteKey; to?: ModuleId }
 export const BUILT_IN = "Bawaan inverter", SEPARATE = "Terpisah";
 export const PURLIN = { across: "Melintang lereng", along: "Searah lereng" } as const;
 export interface Field { key: SiteKey; label: string; kind: "number" | "text" | "choice" | "date"; unit?: string; digits?: number; min?: number; max?: number; options?: string[]; hint?: string; when?: (c: SiteContext) => boolean }
-export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number }
+export interface SiteContext { ground: boolean; /** More than one AC panel, each with a transformer of its own. */ many: boolean; /** Capacity class of the regulation, 0 to 4. */ cls: number; roofType?: string }
 export interface Group { id: string; title: string; from: string; fields: Field[] }
 const roof = (c: SiteContext) => !c.ground, one = (c: SiteContext) => !c.many, asked = (from: number) => (c: SiteContext) => !c.ground && c.cls >= from;
 export const GROUPS: Group[] = [
@@ -49,13 +50,14 @@ export const GROUPS: Group[] = [
     { key: "electrode", label: "Letak elektroda bumi", kind: "text" }, { key: "peRoute", label: "Jalur PE dari rangka ke inverter", kind: "choice", options: ["Satu tray dengan kabel DC", "Jalur sendiri di atap"] }] },
   { id: "roof", title: "Rangka", from: "survey dan ahli struktur", fields: [
     { key: "purlinDir", label: "Arah gording atap", kind: "choice", options: [PURLIN.across, PURLIN.along], when: roof },
-    { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof },
+    { key: "purlinPitchMm", label: "Jarak antar gording", kind: "number", unit: "mm", min: 200, max: 12000, when: roof }, { key: "purlinFirstMm", label: "Gording pertama dari tepi atap", kind: "number", unit: "mm", min: 0, max: 12000, when: roof, hint: "Gording melintang: dari tepi bawah atap. Searah lereng: dari tepi kiri dilihat dari bawah." },
     { key: "frame", label: "Profil rangka", kind: "text", when: (c) => c.ground }, { key: "foundation", label: "Ukuran fondasi dan nomor uji tanah", kind: "text", when: (c) => c.ground }] },
   { id: "approval", title: "Persetujuan struktur", from: "ahli struktur berlisensi", fields: [
     { key: "approvedBy", label: "Nama", kind: "text" }, { key: "approvedNo", label: "Nomor lisensi", kind: "text" }, { key: "approvedAt", label: "Tanggal", kind: "date" }, { key: "approvedDoc", label: "Nomor surat atau laporan", kind: "text" }] },
   { id: "study", title: "Kajian yang diminta PLN", from: "konsultan atau PLN", fields: [
     { key: "docShort", label: "Analisis hubung singkat", kind: "text", when: asked(2) }, { key: "docFlow", label: "Kajian aliran daya", kind: "text", when: asked(2) }, { key: "docHarmonics", label: "Dampak harmonisa", kind: "text", when: asked(2) },
     { key: "docStability", label: "Kajian stabilitas", kind: "text", when: asked(3) }, { key: "docForecast", label: "Prakiraan cuaca", kind: "text", when: asked(4) }] },
+  ...MOUNT_GROUPS,
 ];
 export const groupsFor = (c: SiteContext): Group[] => GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => f.when?.(c) ?? true) })).filter((g) => g.fields.length);
 export const filled = (s: SiteData, k: SiteKey): boolean => s[k] !== undefined && s[k] !== null && s[k] !== "";
