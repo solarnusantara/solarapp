@@ -47,6 +47,8 @@ const PLACES: Place[] = [
   { label: "Optimiser atau mikroinverter", to: "string", at: "Optimiser atau mikroinverter", words: "optimizer mlpe microinverter" },
   { label: "Ruang bebas inverter", to: "string", at: "Ruang bebas inverter", words: "clearance jarak" },
   { label: "Penangkal petir", to: "protection", at: "Penangkal petir", words: "lightning lps spd 62305" },
+  { label: "Aliran daya dan hubung singkat", to: "kajian", words: "kajian pln load flow short circuit kA daya balik ekspor" },
+  { label: "Harmonisa dan TDD", to: "kajian", words: "harmonic thdi resonansi kapasitor" },
   { label: "Label dan penanda kabel", to: "sld", at: "Label dan penanda kabel", words: "tag marker cetak stiker" },
   { label: "Baterai dan pangkas beban puncak", to: "battery", words: "bess battery storage peak shaving simpan energi cadangan padam ups hybrid wbp" },
   { label: "Taruh kabinet baterai di denah", to: "layout", press: ["Kabel"], words: "bess lokasi posisi jarak bebas" },

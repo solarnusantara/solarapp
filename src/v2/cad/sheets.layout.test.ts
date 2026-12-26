@@ -27,8 +27,10 @@ type Sheets = NonNullable<ReturnType<typeof drawingSet>>["sheets"];
 const words = (ents: Sheets[number]["ents"]) => ents.flatMap((e) => (e.k === "text" && e.h ? [e] : []));
 /** The list of drawings and each title block say the same scale, and a numbered one is what the drawing says or is drawn at. */
 function scales(sheets: Sheets): string[] {
-  const covers = sheets.filter((s) => s.no.startsWith("GN-001")).flatMap((s) => words(s.ents));
+  // Each page of the list is read by itself: rows of two pages share their height.
+  const pages = sheets.filter((s) => s.no.startsWith("GN-001")).map((s) => words(s.ents));
   return sheets.flatMap((s) => {
+    const covers = pages.find((list) => list.some((e) => e.t === s.no && list.some((o) => o !== e && Math.abs(o.y - e.y) < 0.01 && o.x > e.x))) ?? [];
     const row = covers.find((e) => e.t === s.no && covers.some((o) => o !== e && Math.abs(o.y - e.y) < 0.01 && o.x > e.x));
     const listed = row && covers.filter((o) => Math.abs(o.y - row.y) < 0.01 && o.x > row.x && o.x < row.x + 140 * paperScale(s.paper ?? "A3")).sort((a, b) => a.x - b.x)[1]?.t;
     const block = words(s.ents.slice(s.body)), at = block.findIndex((e) => e.t === "Skala"), title = at >= 0 ? block[at + 1]?.t : undefined;

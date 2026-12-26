@@ -4,10 +4,9 @@ import * as api from "../api";
 import type { PowerCalculatorData, Project } from "../api";
 import { whileSaving } from "../collab/busy";
 import { pvTariff, type PvTariff } from "../tariff";
-import { billNow, designedBattery, type Bill } from "./battery";
+import { billNow, type Bill } from "./battery";
 import { calculatorOf } from "./calculator";
-import { assumptionsFrom, priced } from "./economics";
-import { readCalculator, readEconomics } from "./stored";
+import { readCalculator } from "./stored";
 import type { StudioData } from "./useStudioData";
 
 type Calc = PowerCalculatorData | null | "failed";
@@ -21,30 +20,6 @@ export function useCalculator(id: string | null | undefined): Calc | undefined {
   const now = useSyncExternalStore(subscribe, () => (id ? docs.get(id) : undefined));
   useEffect(() => { if (id) void loadCalculator(id); }, [id]);
   return now;
-}
-
-/** A battery project's money is the engine's bill, so the old pages show no saving of their own for it. */
-export function useHasBattery(id: string | null | undefined): boolean {
-  const [has, setHas] = useState<{ id: string; yes: boolean } | null>(null);
-  useEffect(() => {
-    let live = true;
-    if (id) api.fetchProjectLayout(id).then((l) => live && setHas({ id, yes: !!designedBattery(l) }), () => {});
-    return () => { live = false; };
-  }, [id]);
-  return has?.id === id && !!has?.yes;
-}
-
-/** The price per kWh of a project for the pages that have no layout at hand: the typed one, else the class's. */
-export function useProjectPrice(id: string | null | undefined): number | null {
-  const calc = useCalculator(id), battery = useHasBattery(id);
-  const [stored, setStored] = useState<{ id: string; a: ReturnType<typeof assumptionsFrom> } | null>(null);
-  useEffect(() => {
-    let live = true;
-    if (id) readEconomics(id).then((e) => live && setStored({ id, a: assumptionsFrom(e) }), () => {});
-    return () => { live = false; };
-  }, [id]);
-  if (battery || !stored || stored.id !== id || calc === undefined || calc === "failed") return null;
-  return priced(stored.a, tariffOf(null, calc, null).pln)?.tariffIdr ?? null;
 }
 
 export interface UseTariff {

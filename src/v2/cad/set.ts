@@ -23,6 +23,7 @@ import { ZONES_OPEN, purlinLine, zoneLines } from "../roof/zoneCheck";
 import { mapSheets } from "../roof/mapSheets";
 import { bookOf, sigOf } from "../issue/model";
 import { cloudEnts } from "../issue/marks";
+import { gridStates } from "./gridSheets";
 import { paginate } from "./paginate";
 import { A3, FRAME, FULL_W, STRIP_X, TITLE, paperScale, saidScale, sheetScale, upScale, usePaper, useStrip, useRoom, useWidth, frame, legend, north, notes, panes, scaleBar, table, tableH, heading, type Sign, ROW } from "./frame";
 import { Pen, type Ent, type View } from "./pen";
@@ -38,6 +39,7 @@ import { joinList, joinText } from "../joins";
 import { moreSheets } from "./more";
 import { detail, drawPlan, planView, type PlanKind } from "./plan";
 import { mountingSheets } from "./mountingSheets";
+import { dutyOf, icuText } from "../grid/fault";
 import { PER_OVERVIEW, PER_SHEET, drawOverview, drawSld, symbols } from "./sld";
 import { PER_THREE_LINE, drawThreeLine } from "./threeLine";
 import { stringPlan, stringsText, unequal, type StringPlan } from "./strings";
@@ -161,7 +163,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   // GN-002, a list of what still has to be handed in, not only of what was drawn.
   const basisOf = s ?? (d.micro && d.config && { tMinC: d.config.tMinC, tMaxCellC: d.config.tMaxCellC, acFactors: acFactors(IEC_AC_CABLES[0], d.config, 1), inverter: { acVoltage: d.micro.vac ? `${num(d.micro.vac)} V per cabang` : "" } as never });
   if (basisOf) {
-    const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, { energy: !!given.energy, load: !!loadOf(layout), site: d.site });
+    const p = new Pen(), a = utilityDocuments(d.dcKwp ?? 0, { energy: !!given.energy, load: !!loadOf(layout), site: d.site, grid: gridStates(d, layout) });
     table(p, 24, table(p, 24, 14, 170, STANDARDS) + 4, 170, designBasis(d, basisOf as never));
     // The regulation is about roofs; a plant on the ground follows its own procedure.
     if (!d.ground) { const y = table(p, 202, 14, 204, a); p.lines(202, y + 4, 200, "Daftar menurut Permen ESDM 2/2024, Lampiran II, kelas kapasitas dari daya DC. PLTS atap wajib punya SLO atau pernyataan pemenuhan SLO menurut Pasal 24 dan 25."); }
@@ -276,7 +278,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
       for (let page = 0; page < Math.ceil(mine.length / PER_SHEET); page++) {
         const p = new Pen(), first = !page && !k;
         const feed = batteryFeeder(d, rows);
-        drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, service, battery: d.battery, feeder: feed, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
+        drawSld(p, { joins: joinList(d, rows), rows: mine, prot, solution: s, strings, page, site: d.site, icu: icuText(dutyOf(d, mine[0].panel, mine[0].vac)), service, battery: d.battery, feeder: feed, ...(many ? { of: { no: k + 1, count: panels.length, kva: q.kva } } : {}) });
         panes(p, TITLE.y);
         table(p, FRAME.x0 + 4, TITLE.y + 2, 202, { title: "Jadwal kabel", widths: [0.08, 0.2, 0.3, 0.1, 0.1, 0.1, 0.12], head: ["Kabel", "Dari, ke", "Jenis", "Panjang", "Arus", "KHA", "Drop"], rows: mine.slice(page * PER_SHEET, (page + 1) * PER_SHEET).map((r) => { const n = r.label.replace("INV-", ""), pe = peSizeMm2(s.acCable.sizeMm2); return [`WA${n}`, `${r.label}, ${many ? `ACDB-${k + 1}` : "ACDB"}`, `${s.acCable.label} + PE ${num(pe, pe % 1 ? 1 : 0)}`, r.acLengthM === null ? "belum ada" : `${num(r.acLengthM, 1)} m`, `${num(r.ibA, 1)} A`, `${num(s.acIzA)} A`, r.acDropPct === null ? "belum ada" : `${num(r.acDropPct, 2)}%`]; }).concat([["WD", "String, inverter", `${s.stringCable.label}, plus dan minus`, "lihat gambar", s.optimiser ? (s.optimiser.iOut === null ? "belum ada" : `${num(s.optimiser.iOut, 1)} A`) : `${num(s.moduleSpec.imp, 1)} A`, `${num(s.stringCable.ampacityA)} A`, `${num(Math.max(...mine.map((r) => r.dcDropPct)), 2)}% paling besar`], ...(feed && !k ? [["WB1", "Baterai BT1, ACDB", feed.cable?.label ?? "belum ada", feed.lengthM === null ? "belum ada" : `${num(feed.lengthM, 1)} m`, `${num(feed.currentA, 1)} A`, feed.izA === null ? "belum ada" : `${num(feed.izA)} A`, feed.dropPct === null ? "belum ada" : `${num(feed.dropPct, 2)}%`]] : [])]) });
         let y = symbols(p, STRIP_X, heading(p, 14, "Simbol"), !!s.optimiser, !!d.battery);
@@ -315,7 +317,7 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   routePlans({ id: "earth", no: "EL-003", title: "Pembumian dan bonding", kind: "earth", table: earth, signs: [...base, { l: "REL", t: d.ground ? "Gording" : "Rel" }, { l: "BONDING", as: "ring", t: `Titik bonding ${rail} ke PE` }, ...(plan.cables.length ? [{ l: "PE", t: "PE, satu jalur dengan kabel AC" } as Sign] : [])], notes: [...earth.notes, "Semua bagian konduktif terbuka yang dibumikan terhubung ekuipotensial ke satu titik.", ...placeNote], missing: [...(d.pins?.some((q) => q.kind === "electrode") || d.site.earthRods ? [] : [{ key: "earthRods" as const, text: "Jumlah elektroda bumi" }]), ...(d.site.earthMm2 ? [] : [{ key: "earthMm2" as const, text: "Penampang penghantar pembumian" }]), ...(d.rodOhm === null ? [{ text: "Ukuran batang elektroda dan resistivitas tanah", to: "cad" as const }] : []), ...gap.electrode, ...gap.pe, ...lightning(d.site).missing, ...placeGap] });
   if (s && strings && rows.length) {
     const p = new Pen();
-    const y = table(p, 24, 14, FULL_W, calculations(s, rows, prot, d.site, service), 6);
+    const y = table(p, 24, 14, FULL_W, calculations(s, rows, prot, d.site, service, dutyOf(d, undefined, rows[0].vac)), 6);
     p.lines(24, y + 5, 200, `ρ pada 70 °C: tembaga 0,0217, aluminium 0,0355 Ω·mm²/m. Modul ${s.moduleSpec.model}, inverter ${s.inverter.model}. Baris drop tegangan dan arus memakai inverter dengan nilai terbesar.`);
     drafts.push({ id: "calc", no: "EL-004", title: "Hitungan listrik", type: "Hitungan", scale: null, missing: gap.short, pen: p });
     addThreeLine();
@@ -430,9 +432,18 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const per = room ? Math.floor((room.h - 16) / ROW) - 1 : 64;
   let listEnd = 0;
   for (let from = 0; from < (room ? rowsOf.length : 1); from += per) listEnd = table(cover, from ? A3.w + (from / per) * (half + 8) : 24, 14, half, { title: from ? "Daftar gambar, lanjutan" : "Daftar gambar", widths: [0.18, 0.43, 0.14, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: rowsOf.slice(from, from + per) });
-  if (!room && all.length > per) cover.text(24, listEnd + 3.5, `${all.length - per} lembar berikutnya memakai nomor lanjutan.`);
+  // On our own frame the rest of a long list takes pages of its own, two columns each; the second stops above the title block.
+  const rest: Pen[] = [];
+  for (let from = per, k = 0; !room && from < rowsOf.length; k++) {
+    if (k % 2 === 0) rest.push(new Pen());
+    const n = k % 2 ? 52 : per;
+    table(rest[rest.length - 1], 24 + (k % 2) * (half + 8), 14, half, { title: "Daftar gambar, lanjutan", widths: [0.18, 0.43, 0.14, 0.08, 0.17], head: ["Nomor", "Judul", "Skala", "Rev", "Tanggal"], rows: rowsOf.slice(from, from + n) });
+    from += n;
+  }
+  if (rest.length) cover.text(24, listEnd + 3.5, `Daftar berlanjut di ${top.no}-L1.`);
   cover.lines(TITLE.x, 232, 176, s && moved.get("GN-002") !== null ? say("Standar acuan dan dasar desain ada di GN-002.") : "Format gambar menurut ISO 5457, ISO 7200 dan ISO 128.");
-  return pages({ id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover, own: false });
+  const first: Draft = { id: "cover", no: top.no, title: top.title, type: "Daftar", scale: null, missing: [], pen: cover, own: false };
+  return [...pages(first), ...rest.flatMap((pen, i) => pages({ ...first, id: pageId("cover", i + 1), no: `${top.no}-L${i + 1}`, title: `${top.title}, lanjutan`, pen }))];
   };
   let front = coverPages(room ? 2 : 1);
   for (let tries = 0, count = room ? 2 : 1; tries < 3 && front.length !== count; tries++) front = coverPages((count = front.length));

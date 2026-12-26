@@ -236,7 +236,7 @@ export type PlnSubstation = {
 
 const KNOWN_PLN_SUBSTATIONS: Array<{ name: string; voltage: string; lat: number; lng: number }> = [
 
-  // --- Semarang & Jawa Tengah (Terdekat dengan Mas Silueta / KIC Semarang) ---
+  // --- Semarang & Jawa Tengah (sekitar KIC Semarang) ---
 
   { name: "GI 150 kV Krapyak (Semarang Barat)", voltage: "150/20 kV", lat: -6.9850, lng: 110.3620 },
 
@@ -545,7 +545,7 @@ export async function fetchSolarClimatology(
   }
 
   const carbonOffsetTons = Math.round(annualEnergyMwh * EMISI_GRID_JAWA_BALI * 10) / 10;
-  // The price follows the customer's class, which this function does not know; priceYield fills it in.
+  // The price follows the customer's class, which this function does not know; no page prints this.
   const annualSavingsIdr = NaN;
 
   // Month-by-month calculation

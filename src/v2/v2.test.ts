@@ -5,7 +5,6 @@ import { DEFAULT_CONDITION_PRESETS } from "../gisSolarService";
 import p90 from "../reports/fixtures/helioPvsystP90.json";
 import { buildSimRequest, deriveDesign } from "./design";
 import { energyFromEngine, energyFromHourly } from "./energy";
-import { readUi } from "./flag";
 import { num, rupiah, signedPct } from "./format";
 import { moduleFor, nextStep, stepOf } from "./steps";
 import { LOSS_FIELDS } from "./losses";
@@ -29,16 +28,11 @@ const sim: HourlySimResponse = {
   heatmap12x24: [], assumptions: {} as any,
 };
 
-describe("interface flag", () => {
-  it("always opens the one interface", () => expect(readUi()).toBe("v2"));
-});
-
 describe("routes", () => {
-  it("opens the closest screen of the other interface", () => {
-    expect(moduleFor("v1", "energy")).toBe("report");
-    expect(moduleFor("v1", "electrical")).toBe("layout");
-    expect(moduleFor("v2", "electrical")).toBe("string");
-    expect(moduleFor("v2", "report")).toBe("report");
+  it("sends an old address to the screen that replaced it", () => {
+    expect(moduleFor("electrical")).toBe("string");
+    expect(moduleFor("tray")).toBe("tools");
+    expect(moduleFor("report")).toBe("report");
   });
   it("walks the four steps", () => {
     expect(stepOf("cable")?.id).toBe("listrik");

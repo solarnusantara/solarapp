@@ -3,7 +3,7 @@ import { firstPin } from "./pins";
 import { REPLACED, conversionOf, decidedByMlpe, isMicro, isOptimiser, microDesign, optLengths, optLimits, optimised, overall, type Micro } from "./mlpe";
 import { stringOptsOf, type StringOpts } from "./stringOpts";
 // One reading of a saved layout, shared by every v2 screen. It follows the same rules as the printed
-// report (EngineeringReport), so the numbers on screen and in the PDF come from the same inputs.
+// report, so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
 import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";

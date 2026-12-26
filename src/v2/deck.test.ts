@@ -5,7 +5,7 @@ import { boqCost, deckFacts, deckFlow, deckGaps, deckMeta, projectValue, type De
 import { deriveDesign } from "./design";
 import type { Energy } from "./energy";
 import { reportMeta } from "./report";
-import { moduleFor, stepOf } from "./steps";
+import { stepOf } from "./steps";
 
 const layout = (settings: object = {}) => ({
   settings: { system: "Ground-mounted", tilt: 10, areaWidth: 68000, areaHeight: 68000, ...settings },
@@ -74,8 +74,7 @@ describe("indicative route", () => {
   it("skips the bills when only the location is known", () => expect(deckFlow(base).map((s) => s.state)).toEqual(["skip", "done", "open", "open"]));
   it("asks for the bills once there is a customer ID", () => expect(deckFlow({ ...base, plnId: "5123" })[0].state).toBe("open"));
   it("does not ask for a BoQ when the price came another way", () => expect(deckFlow({ ...base, billsKwp: 180, value: { idr: 1, source: "manual" } }).map((s) => s.state)).toEqual(["done", "done", "skip", "done"]));
-  it("is a tab of the last step, and opens the report in the old interface", () => {
+  it("is a tab of the last step", () => {
     expect(stepOf("proposal")?.id).toBe("hasil");
-    expect(moduleFor("v1", "proposal")).toBe("report");
   });
 });
