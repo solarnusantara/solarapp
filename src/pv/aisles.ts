@@ -24,6 +24,11 @@ export const AISLE_PRESETS: AislePreset[] = [
       { title: "Fire Safety Guideline for Building Applied Photovoltaic Systems on Flat Roofs", by: "ZAG, FRISSBE, 2024", url: "https://nbco.nbco.localgov.ie/sites/default/files/4567776/2025-03/2024%20Fire%20Safety%20Guideline%20for%20Building%20Applied%20photvoltaic%20Systems%20on%20Flat%20Roofs.pdf", says: "blok 40 × 40 m" },
     ] },
 ];
+/** The maintenance size comes from a range, a path every 20 to 30 m, so any length in it is as good. */
+export const stretchable = (a: Partial<Aisles>): boolean => {
+  const long = Math.max(a.blockXMm ?? 0, a.blockYMm ?? 0), p = AISLE_PRESETS[0];
+  return Math.min(a.blockXMm ?? 0, a.blockYMm ?? 0) === p.blockYMm && a.aisleXMm === p.aisleXMm && a.aisleYMm === p.aisleYMm && long >= 20000 && long <= 30000;
+};
 /** Somebody chose to have none; an absent value means nobody chose yet. */
 export const NO_AISLES: Aisles = { blockXMm: 0, blockYMm: 0, aisleXMm: 0, aisleYMm: 0 };
 const pick = (a: Aisles): Aisles => ({ blockXMm: a.blockXMm, blockYMm: a.blockYMm, aisleXMm: a.aisleXMm, aisleYMm: a.aisleYMm });
@@ -32,10 +37,12 @@ export const STANDARD: Aisles = pick(AISLE_PRESETS[0]);
 export const aislesOf = (s: Partial<Aisles> | null | undefined): Aisles | null => (s && AISLE_KEYS.every((k) => typeof s[k] === "number" && s[k]! >= 0) ? pick(s as Aisles) : null);
 export const hasAisles = (s: Partial<Aisles>): boolean => (!!s.blockXMm && !!s.aisleXMm) || (!!s.blockYMm && !!s.aisleYMm);
 export const sameAisles = (a: Aisles, b: Aisles) => AISLE_KEYS.every((k) => a[k] === b[k]);
-/** What a new roof gets: the project's own standard, otherwise the one above. Tables on the ground already stand apart. */
-export const standardOf = (settings: unknown): Aisles => {
+/** Whether the project or the company set a size of its own, which is then a limit. */
+export const ownStandard = (settings: unknown, company?: Partial<Aisles> | null) => !!(aislesOf((settings as { aisles?: Partial<Aisles> } | null | undefined)?.aisles) ?? aislesOf(company));
+/** What a new roof gets: the project's own standard, then the company's, then the one above. Tables on the ground already stand apart. */
+export const standardOf = (settings: unknown, company?: Partial<Aisles> | null): Aisles => {
   const s = settings as { system?: string; aisles?: Partial<Aisles> } | null | undefined;
-  return s?.system === "Ground-mounted" ? NO_AISLES : aislesOf(s?.aisles) ?? STANDARD;
+  return s?.system === "Ground-mounted" ? NO_AISLES : aislesOf(s?.aisles) ?? aislesOf(company) ?? STANDARD;
 };
 
 export interface Axis {
@@ -43,6 +50,7 @@ export interface Axis {
   /** Modules that stand together on one table, and the extra room after it. */ per: number; extra: number;
   /** Largest block and strip, 0 for none. */ block: number; aisle: number;
   /** The project's rule: no block longer than `max` without a path of `path`. */ max?: number; path?: number;
+  /** Blocks of a multiple of this many modules, so that whole strings fit in them. Never at the cost of a strip more. */ step?: number;
   eps: number;
 }
 /** Modules lost when one stands from `a` to `b`. */
@@ -86,10 +94,21 @@ export function starts(a: Axis, cost?: Cost, under: number[] = []): number[] {
     const even = Array.from({ length: blocks }, (_, b) => base + (b < more ? 1 : 0)), at = lay(rows, even);
     if (!fits(at)) continue;
     if (blocks === 1) return at;
+    const whole = a.step ? wholeSteps(tables, blocks, most, a.step / gcd(a.step, per)) : null, stepped = whole && lay(rows, whole);
+    if (stepped && fits(stepped)) return onLines(stepped, whole.map((n) => n * per), size, hi + eps, under);
     const simple = !a.path || a.aisle >= a.path - eps, sizes = cost && simple ? cheapest(tables, blocks, most, (t, b) => { const s = lo + t * pitch + b * (a.aisle - joint); return cost(s, s + table); }) : even;
     return onLines(sizes === even ? at : lay(rows, sizes), sizes.map((n) => n * per), size, hi + eps, under);
   }
   return [];
+}
+
+export const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+/** The same number of blocks, all but the last a multiple of `step` tables; null when that does not fit. */
+export function wholeSteps(tables: number, blocks: number, most: number, step: number): number[] | null {
+  const steps = Math.floor(tables / step), base = Math.floor(steps / blocks), more = steps % blocks;
+  const out = Array.from({ length: blocks }, (_, b) => (base + (b < more ? 1 : 0)) * step);
+  out[blocks - 1] += tables % step;
+  return out.every((n) => n > 0 && n <= most) ? out : null;
 }
 
 /** Block sizes that lose the fewest modules; among those the most even. */
@@ -128,6 +147,20 @@ function onLines(at: number[], sizes: number[], size: number, hi: number, under:
   return out;
 }
 
+/** Modules side by side in the largest block along one axis. */
+function longestRun(at: number[], a: Axis): number {
+  const strip = a.size + a.gap + a.extra + Math.max(1, (a.aisle - a.gap - a.extra) / 2);
+  let most = 1, run = 1;
+  for (let i = 1; i < at.length; i++) { run = at[i] - at[i - 1] < strip ? run + 1 : 1; most = Math.max(most, run); }
+  return most;
+}
+/** Modules that cannot be in a string of their own block: what is left over in each block, added up. */
+export function spill(seg: Parameters<typeof blockOf>[0], panels: TurnedBox[], string: number): number {
+  const count = new Map<number, number>();
+  for (const b of blockOf(seg, panels) ?? []) count.set(b, (count.get(b) ?? 0) + 1);
+  return [...count.values()].reduce((n, c) => n + (c % string), 0);
+}
+
 export interface Box { x0: number; x1: number; y0: number; y1: number }
 /** The upright box round points or a turned box, on a canvas turned back by `rot`. */
 export function levelBox(points: P[], rot: number, more = 0): Box {
@@ -135,8 +168,13 @@ export function levelBox(points: P[], rot: number, more = 0): Box {
   return { x0: Math.min(...xs) - more, x1: Math.max(...xs) + more, y0: Math.min(...ys) - more, y1: Math.max(...ys) + more };
 }
 /** Every pair of layouts worth counting: the even one, and those with the strips moved to what stands on the roof. */
-export function grids(x: Axis, y: Axis, inTheWay: Box[], under: { x: number[]; y: number[] }): Array<{ xs: number[]; ys: number[] }> {
+export function grids(x: Axis, y: Axis, inTheWay: Box[], under: { x: number[]; y: number[] }, /** Modules in one string. */ string = 0): Array<{ xs: number[]; ys: number[] }> {
   const xs = starts(x, undefined, under.x), ys = starts(y, undefined, under.y), out = [{ xs, ys }];
+  if (string > 1) {
+    const inX = string / gcd(string, longestRun(ys, y)), inY = string / gcd(string, longestRun(xs, x));
+    if (inX > 1) out.push({ xs: starts({ ...x, step: inX }, undefined, under.x), ys });
+    if (inY > 1) out.push({ xs, ys: starts({ ...y, step: inY }, undefined, under.y) });
+  }
   const near = inTheWay.filter((b) => b.x1 > x.lo && b.x0 < x.hi && b.y1 > y.lo && b.y0 < y.hi);
   if (!near.length) return out;
   // A wide thing on the roof costs a module in every row or column it reaches.
@@ -145,7 +183,7 @@ export function grids(x: Axis, y: Axis, inTheWay: Box[], under: { x: number[]; y
   const same = (p: number[], q: number[]) => p.length === q.length && p.every((v, i) => Math.abs(v - q[i]) < 1);
   if (!same(mx, xs)) out.push({ xs: mx, ys });
   if (!same(my, ys)) out.push({ xs, ys: my });
-  if (out.length === 3) out.push({ xs: mx, ys: my });
+  if (!same(mx, xs) && !same(my, ys)) out.push({ xs: mx, ys: my });
   return out;
 }
 

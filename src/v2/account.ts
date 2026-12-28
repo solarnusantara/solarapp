@@ -1,12 +1,15 @@
 // Who is signed in, their company and what they may do there. One copy for the whole app, refreshed after every change.
 import { useSyncExternalStore } from "react";
 import { getCurrentUser } from "../api";
+import type { Aisles } from "../pv/aisles";
 
 export type Role = "owner" | "admin" | "member" | "viewer";
 export interface Company { id: string; name: string; phone: string; email: string; website: string; address: string; about: string; logo: string | null }
 export interface Account {
   user: { id: string; name: string; email: string; phone: string; jobTitle: string; company: string | null; external: boolean; emailVerified: boolean; avatar: string | null };
   org: Company | null; role: Role | null; canWrite: boolean; canManage: boolean;
+  /** The company's own strips between blocks of modules, and whether this person may set them. Missing on older servers. */
+  aisles?: Aisles | null; canSetStandard?: boolean;
   /** The server keeps this company's runs apart from everybody else's, so the full calculation is open. */
   fullEngine?: boolean;
 }
