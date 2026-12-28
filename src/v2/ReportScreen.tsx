@@ -159,7 +159,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <h2>Energi per bulan, MWh</h2><MonthBars kwh={e.monthlyKwh} />
     <h2>Dokumen</h2>
     <T head={["Nomor", "Revisi", "Status", "Tanggal", "Disiapkan", "Diperiksa", "Disetujui"]} rows={[[m.no || "-", m.rev || "-", m.status, day, m.prepared || "-", m.checked || "-", m.approved || "-"]]} />
-    {warnings.length > 0 && <p className="open">{num(warnings.length)} hal belum final dan bisa mengubah angka di laporan ini. Daftarnya di halaman terakhir.</p>}
+    {warnings.length > 0 && <p className="open">{num(warnings.length)} parameter masih memerlukan verifikasi dan dapat memengaruhi hasil perhitungan pada laporan ini. Rincian tersedia pada halaman terakhir.</p>}
   </> });
   if (hasSiteMap(layout)) pages.push({ key: "map", title: "Lokasi", body: <>
     <h1>Lokasi</h1><p className="sub">{[d.address, d.coords && `${num(d.coords.lat, 5)}; ${num(d.coords.lng, 5)}`].filter(Boolean).join(". ") || "-"}</p>
@@ -168,18 +168,18 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   if (view) pages.push({ key: "view", title: "Gambar 3D", body: <>
     <h1>Gambar 3D</h1><p className="sub">{num(d.modules)} modul. {view.caption}</p>
     <img src={fileUrl(project.id, view.id)} alt="Model 3D" style={{ marginTop: "6mm", maxHeight: "190mm", objectFit: "contain" }} />
-    <p className="note">Bentuk bangunan adalah pendekatan dari data survey, bukan hasil ukur.</p>
+    <p className="note">Geometri bangunan merupakan pemodelan awal berdasarkan data survei dan bukan hasil pengukuran struktural rinci.</p>
   </> });
   if (shades.length) pages.push({ key: "shade", title: "Bayangan", body: <>
     <h1>Bayangan</h1><p className="sub">Matahari paling utara (21 Juni) dan paling selatan (21 Desember)</p>
     <div className="shades">{shades.map((p) => <figure key={p.id}><img src={fileUrl(project.id, p.id)} alt={p.caption} style={{ height: "78mm" }} /><figcaption>{p.caption}</figcaption></figure>)}</div>
-    <p className="note">Bayangan dari bangunan dan penghalang yang digambar di model. Pohon atau bangunan yang belum digambar tidak terlihat di sini.</p>
+    <p className="note">Simulasi bayangan memperhitungkan bangunan dan penghalang yang telah dimodelkan. Vegetasi atau bangunan sekitar yang belum dimodelkan tidak termasuk dalam analisis ini.</p>
   </> });
   pages.push({ key: "energy", title: "Energi", body: <>
     <h1>Energi</h1><p className="sub">{e.engineLabel}, cuaca {e.weather}</p>
     <div className="two"><div><h2>Per bulan</h2><T head={["Bulan", "Energi, MWh", "Bagian"]} right={[1, 2]} rows={e.monthlyKwh.map((v, i) => [MONTHS[i], v === null ? "-" : num(v / 1000, 1), v === null ? "-" : `${num((v / e.p50Kwh) * 100, 1)} %`])} total={["Setahun", num(e.p50Kwh / 1000, 1), "100 %"]} /></div>
       <div><h2>Peluang tercapai</h2><T head={["Nilai", "Energi per tahun"]} right={[1]} rows={e.pValues.map((p) => [`P${p.p}`, mwh(p.kwh)])} />
-        <p className="note">P90 berarti 9 dari 10 tahun menghasilkan paling sedikit angka ini.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>
+        <p className="note">Nilai P90 menunjukkan tingkat keyakinan 90% bahwa produksi tahunan akan melampaui angka tersebut.{isNum(e.sigmaPct) ? ` Ketidakpastian ${num(e.sigmaPct, 1)} %.` : ""}</p>
         <h2>Radiasi</h2><Pairs rows={[["Bidang datar (GHI)", `${num(e.ghi, 0)} kWh/m²`], ["Bidang modul (POA)", `${num(e.poa, 0)} kWh/m²`]]} /></div></div>
     <h2>Rugi-rugi, dari tahap sebelumnya</h2>
     <T head={["Tahap", "Perubahan", "Asal angka"]} right={[1]} rows={e.losses.map((l) => [l.label, signedPct(l.deltaPct), l.source])} total={showPr ? ["Total terhadap POA", isNum(e.totalLossPct) ? signedPct(-e.totalLossPct) : "-", "100 % dikurangi performance ratio"] : undefined} />
@@ -203,7 +203,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   if (!s) for (const p of microElectrical(d, m)) pages.push({ key: "electrical", ...p });
   else pages.push({ key: "electrical", title: "Listrik", body: <>
     <h1>Listrik</h1><p className="sub">{s.inverterSummaryLabel}{d.inverterChosen ? "" : ", saran otomatis yang belum disetujui"}</p>
-    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", tebakan yang belum dipilih"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ...((s.optimiser ? [["Tegangan string", "Diatur optimiser, cek di alat pembuatnya"]] : [["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]) as Array<[string, string]>)]} /></div>
+    <div className="two"><div><h2>Modul</h2><Pairs rows={[["Tipe", d.module ? `${d.module.manufacturer} ${d.module.model}${d.moduleChosen ? "" : ", referensi awal (belum ditetapkan pada desain)"}` : "Belum dipilih dari katalog"], ["Daya", `${num(d.moduleWatts)} Wp`], ["Ukuran", `${num(d.moduleWidthMm)} × ${num(d.moduleHeightMm)} mm`], ["Modul per string", num(s.chosenModulesPerString)], ...((s.optimiser ? [["Tegangan string", "Diatur optimiser, cek di alat pembuatnya"]] : [["Voc string, paling dingin", `${num(s.stringVocColdV, 1)} V`], ["Vmp string, paling panas", `${num(s.stringVmpHotV, 1)} V`]]) as Array<[string, string]>)]} /></div>
       <div><h2>Inverter</h2><Pairs rows={[["Tipe", s.inverter.model], ["Daya AC", `${num(s.inverter.ratedPowerKw)} kW`], ["Batas tegangan DC", `${num(s.inverter.maxDcVoltageV)} V`], ["Rentang MPPT", `${num(s.inverter.mpptVoltageRangeV[0])} sampai ${num(s.inverter.mpptVoltageRangeV[1])} V`], ["MPPT, input DC", `${num(s.inverter.mpptCount)}, ${num(s.inverter.totalDcInputs)}`], ["Kabel DC, kabel AC", `${num(s.stringCable.sizeMm2)} mm², ${num(s.acCable.sizeMm2)} mm² ${s.acCable.material}`]]} /></div></div>
     <h2>Pemeriksaan</h2><T head={["Hal", "Hasil", "Keterangan"]} rows={s.validations.map((v) => [v.label, v.status === "pass" ? "Lolos" : v.status === "fail" ? <span className="bad">Tidak lolos</span> : "Perlu dicek", v.detail])} />
     <h2>Per inverter</h2>{inverterTable(inv[0])}
@@ -232,7 +232,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     <h2>Asumsi</h2><Pairs rows={[[saving?.state === "ok" && saving.engine ? "Setara tarif, dari tagihan mesin hitung" : "Tarif listrik", `Rp ${num(a.tariffIdr, 2)}/kWh`], ["Kenaikan tarif", `${num(a.escalationPct, 2)} % per tahun`], ["Tingkat diskonto", `${num(a.discountRatePct, 2)} %`], ["Operasi dan pemeliharaan", `${num(a.omPct, 2)} % capex per tahun`], ["Degradasi modul", `${num(a.degradationPct, 2)} % per tahun`]]} />
     <h2>Arus kas</h2><T head={["Tahun", "Energi, MWh", "Hemat", "O&M", "Kumulatif setelah capex"]} right={[1, 2, 3, 4]} rows={eco.years.filter((y) => y.year <= 5 || y.year % 5 === 0 || y.year === a.lifetimeYears).map((y) => [y.year, num(y.kwh / 1000, 1), rupiah(y.savings), rupiah(y.om), rupiah(y.cumulativeNet)])} />
-    <p className="note">{use ? `Hemat memakai ${num(use.share * 100, 1)} % energi yang terpakai sendiri, ${use.atLeast ? "batas bawah dari Hitung dengan" : "dicocokkan per jam dengan"} data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : saving?.state === "ok" && saving.share < 1 ? `Hemat memakai ${num(saving.share * 100, 1)} % energi, batas bawah dari Hitung, karena PR laporan ini lebih tinggi.` : "Hemat dihitung seolah semua energi dipakai sendiri."} Pajak, pinjaman dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
+    <p className="note">{use ? `Estimasi penghematan menggunakan ${num(use.share * 100, 1)} % energi yang terserap langsung, ${use.atLeast ? "batas bawah hasil simulasi terhadap" : "dicocokkan per jam dengan"} data beban ${data.load!.name}. Energi yang diekspor dinilai Rp 0.` : saving?.state === "ok" && saving.share < 1 ? `Estimasi penghematan menggunakan ${num(saving.share * 100, 1)} % energi sebagai batas bawah karena PR laporan ditetapkan lebih tinggi.` : "Estimasi penghematan diasumsikan seluruh produksi energi terserap secara langsung (self-consumption 100%)."} Pajak, pinjaman, dan penggantian inverter belum termasuk.{saving?.state === "ok" && saving.engine ? ` ${BILL_LEAVES_OUT}` : ""}</p>
   </> });
   if (battery) pages.push({ key: "battery", title: "Baterai", body: <>
     <h1>Baterai</h1><p className="sub">Tambahan di atas PLTS; halaman lain di laporan ini untuk PLTS saja</p><div style={{ height: "5mm" }} />
@@ -252,7 +252,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   pages.push({ title: "Dasar hitungan", body: <>
     <h1>Dasar hitungan</h1>
     <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
-    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan {num(m.pr.pct, 1)} % oleh tim teknik, bukan hasil simulasi. Dasar: {m.pr.basis}. Simulasi memberi {num(data.energy?.prPct, 1)} %; energi, P90 {study.state === "none" ? "dan ekonomi mengikuti angka yang ditetapkan." : "mengikuti angka yang ditetapkan. Uang proyek ber-baterai tidak dicetak, karena mesin hitung belum bisa menghitung tagihan pada PR itu."}</p></>}
+    {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan sebesar {num(m.pr.pct, 1)} % oleh tim teknik (bukan hasil simulasi). Dasar penetapan: {m.pr.basis}. Hasil simulasi adalah {num(data.energy?.prPct, 1)} %; estimasi energi dan P90 {study.state === "none" ? "serta proyeksi ekonomi mengikuti nilai yang ditetapkan." : "mengikuti nilai yang ditetapkan. Proyeksi finansial sistem baterai tidak ditampilkan karena mesin hitung belum mendukung penyesuaian PR manual."}</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
     <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
   </> });
@@ -261,7 +261,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
 
   const save = async (p: Partial<ReportMeta>) => {
     const ok = session?.doc ? await session.patch((doc: any) => ({ ...doc, settings: { ...doc.settings, report: { ...doc.settings?.report, ...p } } })) : false;
-    setNote(ok ? "Tersimpan" : session?.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.");
+    setNote(ok ? "Tersimpan" : session?.state === "denied" ? "Anda tidak memiliki akses untuk menyimpan perubahan." : "Perubahan belum tersimpan. Sistem akan mencoba kembali secara otomatis.");
   };
   const field = (key: "no" | "rev" | "prepared" | "checked" | "approved" | "date" | "co2Source", label: string) => (
     <label className="s2-field"><span>{label}</span><input key={m[key]} className="s2-input" type={key === "date" ? "date" : "text"} maxLength={60} defaultValue={m[key]} onBlur={(x) => { const v = x.target.value.trim(); if (v !== m[key]) void save({ [key]: v }); }} onKeyDown={(x) => x.key === "Enter" && x.currentTarget.blur()} /></label>
