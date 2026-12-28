@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Box, Camera, Minus, Pause, Play, Plus, RotateCcw, Save, Square, Sun } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Box, Camera, Check, Copy, Minus, Pause, Play, Plus, RotateCcw, Save, Sparkles, Square, Sun } from "lucide-react";
 import { NumberField } from "./LayoutFrame";
 import { num } from "./format";
 import { Row, Section } from "./ui";
@@ -7,6 +7,7 @@ import { Row, Section } from "./ui";
 export type View = "iso" | "top" | "north" | "south";
 export interface SunPos { azimuth: number; elevation: number }
 interface Props {
+  projectId?: string;
   canvas: ReactNode; notice: ReactNode;
   modules: number; kwp: number; obstacles: number;
   sun: SunPos; date: string; hour: number; zone: string; playing: boolean;
@@ -47,12 +48,152 @@ function SunChart({ curves, sun }: Pick<Props, "curves" | "sun">) {
 }
 
 export default function View3DFrame(p: Props) {
+  const [editMode, setEditMode] = useState<"manual" | "mcp">("manual");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [jsonText, setJsonText] = useState("");
+  const [mcpNote, setMcpNote] = useState<{ text: string; bad?: boolean } | null>(null);
+
   const year = Number(p.date.slice(0, 4));
   const views: Array<[View, string, ReactNode]> = [["iso", "Isometrik", <Box size={14} />], ["top", "Atas", <Square size={14} />], ["north", "Dari utara", <Sun size={14} />], ["south", "Dari selatan", <Sun size={14} />]];
   const roof = p.surface !== "terrain" && p.surface !== "flat";
+
+  const currentSceneJson = JSON.stringify(
+    {
+      schema: "sonus-3d-scene/v1",
+      projectId: p.projectId ?? null,
+      surface: p.surface,
+      ridge: p.ridge,
+      fit: p.fit,
+      size: {
+        w: Number(p.size.w.toFixed(1)),
+        h: Number(p.size.h.toFixed(1)),
+        wall: Number(p.size.wall.toFixed(1)),
+        pitch: Number(p.size.pitch.toFixed(1)),
+      },
+      sun: { date: p.date, hour: p.hour },
+      camera: "iso",
+    },
+    null,
+    2
+  );
+
+  const samplePrompt = `Ubah scene 3D proyek "${p.projectId || "active"}" (atap ${p.size.w}×${p.size.h} m, miring ${p.size.pitch}°) ke JSON sonus-3d-scene/v1: atap datar/pelana, dinding 8 m, dan arah matahari 21 Des jam 15.00.`;
+
+  const copyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      setMcpNote({ text: "Gagal menyalin ke clipboard.", bad: true });
+    }
+  };
+
+  const applySceneJson = () => {
+    try {
+      const raw = JSON.parse(jsonText.trim() || currentSceneJson);
+      if (!raw || typeof raw !== "object") throw new Error("JSON harus berupa objek.");
+      const allowedSurfaces = new Set(p.surfaces.map(([v]) => v));
+      if (typeof raw.surface === "string" && allowedSurfaces.has(raw.surface)) {
+        p.onSurface(raw.surface);
+      }
+      if (raw.ridge === "NS" || raw.ridge === "WE") {
+        p.onRidge(raw.ridge);
+      }
+      if (raw.fit === "fit-panels" || raw.fit === "full-site") {
+        p.onFit(raw.fit);
+      }
+      if (raw.size && typeof raw.size === "object") {
+        const patch: Partial<{ w: number; h: number; wall: number; pitch: number }> = {};
+        if (Number.isFinite(raw.size.w)) patch.w = Math.max(10, Math.min(500, Number(raw.size.w)));
+        if (Number.isFinite(raw.size.h)) patch.h = Math.max(10, Math.min(500, Number(raw.size.h)));
+        if (Number.isFinite(raw.size.wall)) patch.wall = Math.max(2, Math.min(30, Number(raw.size.wall)));
+        if (Number.isFinite(raw.size.pitch)) patch.pitch = Math.max(1, Math.min(60, Number(raw.size.pitch)));
+        if (Object.keys(patch).length > 0) p.onSize(patch);
+      }
+      if (raw.sun && typeof raw.sun === "object") {
+        if (typeof raw.sun.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.sun.date)) p.onDate(raw.sun.date);
+        if (Number.isFinite(raw.sun.hour)) p.onHour(Math.max(6, Math.min(18, Number(raw.sun.hour))));
+      }
+      if (raw.camera === "iso" || raw.camera === "top" || raw.camera === "north" || raw.camera === "south") {
+        p.onView(raw.camera);
+      }
+      setMcpNote({ text: "JSON scene diterapkan ke viewport 3D." });
+    } catch (err) {
+      setMcpNote({ text: err instanceof Error ? err.message : "Format JSON tidak valid.", bad: true });
+    }
+  };
+
   return (
     <section className="s2-cad" aria-label="3D dan bayangan">
       <aside className="s2-objects s2-3d-left" aria-label="Kamera dan bangunan">
+        <div className="s2-toggle" role="group" aria-label="Mode edit 3D" style={{ marginBottom: 10 }}>
+          <button type="button" aria-pressed={editMode === "manual"} onClick={() => setEditMode("manual")}>Manual</button>
+          <button type="button" aria-pressed={editMode === "mcp"} onClick={() => { setEditMode("mcp"); if (!jsonText) setJsonText(currentSceneJson); setMcpNote(null); }} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Sparkles size={12} aria-hidden="true" />AI / MCP
+          </button>
+        </div>
+
+        {editMode === "mcp" ? (
+          <div style={{ display: "grid", gap: 10 }}>
+            <Section title="Bridge MCP & JSON">
+              <p className="s2-note" style={{ marginTop: 0 }}>
+                Edit 3D aman via skema <strong>sonus-3d-scene/v1</strong> (tanpa eksekusi kode Three.js mentah).
+              </p>
+              <div style={{ display: "grid", gap: 6 }}>
+                <button type="button" className="s2-btn is-wide" onClick={() => void copyText("id", p.projectId || "")} disabled={!p.projectId}>
+                  {copiedKey === "id" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  {copiedKey === "id" ? "Project ID tersalin" : "Salin Project ID"}
+                </button>
+                <button type="button" className="s2-btn is-wide" onClick={() => void copyText("prompt", samplePrompt)}>
+                  {copiedKey === "prompt" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  {copiedKey === "prompt" ? "Prompt AI tersalin" : "Salin Contoh Prompt"}
+                </button>
+                <button type="button" className="s2-btn is-wide" onClick={() => { setJsonText(currentSceneJson); setMcpNote({ text: "JSON diperbarui dari scene aktif." }); }}>
+                  <RotateCcw size={13} aria-hidden="true" /> Ambil Scene Saat Ini
+                </button>
+              </div>
+            </Section>
+
+            <label className="s2-field">
+              JSON Scene (tempel hasil AI)
+              <textarea
+                value={jsonText || currentSceneJson}
+                onChange={(e) => setJsonText(e.target.value)}
+                rows={11}
+                spellCheck={false}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  fontFamily: "monospace",
+                  fontSize: 10.5,
+                  lineHeight: 1.4,
+                  background: "#09100c",
+                  color: "#cfe0d5",
+                  border: "1px solid #24382b",
+                  borderRadius: 6,
+                  padding: "7px 8px",
+                  resize: "vertical",
+                }}
+              />
+            </label>
+
+            <button type="button" className="s2-btn is-primary is-wide" onClick={applySceneJson}>
+              <Check size={14} aria-hidden="true" /> Terapkan JSON ke 3D
+            </button>
+
+            {mcpNote && (
+              <p className={`s2-note ${mcpNote.bad ? "is-error" : ""}`} role="status" style={{ margin: 0 }}>
+                {mcpNote.text}
+              </p>
+            )}
+
+            <p className="s2-note" style={{ margin: 0, fontSize: 10.5 }}>
+              MCP tools: <code>get_3d_scene</code>, <code>update_3d_building</code>, <code>set_sun_camera</code>.
+            </p>
+          </div>
+        ) : (
+        <>
         <h2>Kamera</h2>
         <div className="s2-group">{views.map(([id, label, icon]) => <button type="button" key={id} onClick={() => p.onView(id)}>{icon}<span>{label}</span></button>)}</div>
         <h2>Bangunan</h2>
@@ -86,6 +227,8 @@ export default function View3DFrame(p: Props) {
         )}
         {!roof && p.dem && <><button type="button" className="s2-btn is-wide" disabled={p.dem.busy} onClick={p.onDem}>{p.dem.busy ? "Mengambil elevasi" : "Ambil elevasi tanah"}</button>{p.dem.note && <p className="s2-note" role="status">{p.dem.note}</p>}</>}
         {p.saved && <p className="s2-note"><Save size={12} aria-hidden="true" /> Bentuk bangunan tersimpan {p.saved}</p>}
+        </>
+        )}
       </aside>
       <div className="s2-canvas">
         {p.canvas}{p.notice}

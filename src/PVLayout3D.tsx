@@ -1215,6 +1215,7 @@ export default function PVLayout3D({
   };
   return (
     <View3DFrame
+      projectId={projectId ?? undefined}
       canvas={<div ref={hostRef} className="s2-3d-host" />}
       notice={<>{glFailed && <WebGLUnavailable lang="id" />}<RoofTypeAsk projectId={projectId} message={NO_SLOPE} className="s2-roof-ask" /></>}
       modules={panelCount} kwp={capacity} obstacles={obstacleCount}
