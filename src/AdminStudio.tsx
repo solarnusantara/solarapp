@@ -264,7 +264,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
   ];
 
   return (
-    <div style={{ padding: "20px 24px", color: "#edf5ef", maxWidth: 1400, margin: "0 auto" }}>
+    <div style={{ padding: "24px 32px", color: "#edf5ef", width: "100%", maxWidth: "none", boxSizing: "border-box" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 14, flexWrap: "wrap", marginBottom: 18 }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#b8f36b", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>
@@ -611,7 +611,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
             </div>
 
             <div style={{ background: "#0e1712", border: "1px solid #24382b", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#9fb3a6", lineHeight: 1.5 }}>
-              <strong style={{ color: "#edf5ef" }}>Catatan model soiling:</strong> Endpoint <code style={{ color: "#b8f36b" }}>/api/design/sim/soiling</code> sudah aktif memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality (PM2.5/PM10)</strong> + curah hujan 365 hari dengan model HSU dan baseline film tropis 1,5%. Engineer tetap dapat melakukan override manual lewat Condition Set (PostgreSQL) jika ada data survey lokal atau kontrak cuci panel.
+              <strong style={{ color: "#edf5ef" }}>Catatan model soiling:</strong> Endpoint <code style={{ color: "#b8f36b" }}>/api/design/sim/soiling</code> aktif memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality (PM2.5/PM10)</strong> + curah hujan 365 hari dengan model HSU dan baseline film tropis 1,5%. Saat ini layar <strong>Energi</strong> di v2 belum menarik endpoint ini secara otomatis (masih memakai nilai bawaan 2,8%).
             </div>
           </div>
         )}
