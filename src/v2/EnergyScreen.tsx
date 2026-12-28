@@ -1,5 +1,5 @@
 import { conversionOf } from "./mlpe";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MONTHS, isNum, num, signedPct } from "./format";
 import type { ModuleId } from "./steps";
 import { NumberField } from "./LayoutFrame";
@@ -86,8 +86,34 @@ export default function EnergyScreen({ data, go }: { data: StudioData; go: (m: M
 
 /** Saved in the project, so everybody works with the same energy. */
 function LossForm({ data, engine }: { data: StudioData; engine: boolean }) {
-  const { losses, session, design } = data;
+  const { losses, session, design, project } = data;
   const [note, setNote] = useState<string | null>(null);
+  const [soilingRec, setSoilingRec] = useState<{
+    recommendedSoilingPct: number;
+    pm25AvgUgM3: number;
+    pm10AvgUgM3: number;
+    rainDays5mmPerYear: number;
+    hsuRawPct: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const lat = Number(project?.lat);
+    const lng = Number(project?.lng);
+    const tilt = Number.isFinite(design.tilt) ? design.tilt : 10;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    let cancelled = false;
+    fetch(`/api/design/sim/soiling?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&tilt_deg=${tilt.toFixed(1)}`, {
+      credentials: "same-origin",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.ok && Number.isFinite(d.recommendedSoilingPct)) setSoilingRec(d);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [project?.lat, project?.lng, design.tilt]);
   const patch = async (f: (doc: any) => any) => {
     const ok = session?.doc ? await session.patch(f) : false;
     setNote(ok ? "Tersimpan di proyek. Energi dihitung ulang." : session?.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Mencoba lagi otomatis.");
@@ -104,6 +130,37 @@ function LossForm({ data, engine }: { data: StudioData; engine: boolean }) {
   const all = Object.fromEntries(LOSS_FIELDS.map(({ key }) => [key, (losses.condition as any)[key]])) as Losses;
   return (
     <div className="s2-loss-form">
+      {soilingRec && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            padding: "8px 10px",
+            marginBottom: 8,
+            borderRadius: 6,
+            background: "#0d1b12",
+            border: "1px solid #22402c",
+            fontSize: 11.5,
+          }}
+        >
+          <span style={{ color: "#9fb3a6" }}>
+            Saran debu dari <strong style={{ color: "#b8f36b" }}>Open-Meteo + HSU</strong>:{" "}
+            <strong style={{ color: "#edf5ef" }}>{num(soilingRec.recommendedSoilingPct, 2)}%</strong>{" "}
+            (PM2.5 {num(soilingRec.pm25AvgUgM3, 1)} · PM10 {num(soilingRec.pm10AvgUgM3, 1)} µg/m³ · {soilingRec.rainDays5mmPerYear} hr hujan ≥5 mm · HSU {num(soilingRec.hsuRawPct, 2)}%)
+          </span>
+          <button
+            type="button"
+            className="s2-btn"
+            style={{ padding: "4px 9px", fontSize: 11, borderColor: "rgba(184, 243, 107, 0.45)", color: "#b8f36b" }}
+            onClick={() => void store({ soilingFlatPct: Number(soilingRec.recommendedSoilingPct.toFixed(2)) })}
+          >
+            Pakai {num(soilingRec.recommendedSoilingPct, 2)}%
+          </button>
+        </div>
+      )}
       <div className="s2-form-3">{LOSS_FIELDS.map((f) => <NumberField key={f.key} label={f.label} unit="%" digits={2} min={0} max={f.max} value={(losses.condition as any)[f.key] ?? NaN} onCommit={(v) => void store({ [f.key]: v })} />)}</div>
       {losses.own.size < LOSS_FIELDS.length || losses.onlyHere ? <button type="button" className="s2-btn" onClick={() => void store(all)}>{losses.onlyHere ? "Simpan nilai ini ke proyek" : "Pakai semua nilai ini untuk proyek"}</button> : null}
       <label className="s2-field"><span>Pemasangan, untuk suhu modul</span>

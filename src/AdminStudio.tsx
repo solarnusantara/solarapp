@@ -265,6 +265,25 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
 
   return (
     <div style={{ padding: "24px 32px", color: "#edf5ef", width: "100%", maxWidth: "none", boxSizing: "border-box" }}>
+      <style>{`
+        .admin-api-table {
+          width: 100%;
+          table-layout: fixed;
+          border-collapse: collapse;
+        }
+        .admin-api-table th,
+        .admin-api-table td {
+          white-space: normal !important;
+          word-break: break-word;
+          overflow-wrap: anywhere;
+          vertical-align: top;
+          padding: 10px 12px;
+        }
+        .admin-api-table td:last-child,
+        .admin-api-table th:last-child {
+          text-align: right;
+        }
+      `}</style>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 14, flexWrap: "wrap", marginBottom: 18 }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#b8f36b", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>
@@ -512,8 +531,15 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 13, fontWeight: 700, color: "#edf5ef" }}>
                 <Globe size={15} color="#b8f36b" /> API Eksternal (Pihak Ketiga) — {EXTERNAL_APIS.length} endpoint
               </div>
-              <div className="table-wrap">
-                <table>
+              <div style={{ width: "100%", overflowX: "hidden" }}>
+                <table className="admin-api-table">
+                  <colgroup>
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "27%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "28%" }} />
+                    <col style={{ width: "10%" }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th>Nama API</th>
@@ -528,17 +554,18 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
                       <tr key={item.name}>
                         <td>
                           <strong>{item.name}</strong>
-                          <div style={{ fontSize: 10, color: "#8aa092", fontFamily: "monospace" }}>{item.location}</div>
+                          <div style={{ fontSize: 10, color: "#8aa092", fontFamily: "monospace", marginTop: 2 }}>{item.location}</div>
                         </td>
-                        <td style={{ fontSize: 11, fontFamily: "monospace", color: "#cfe0d5", wordBreak: "break-all" }}>{item.endpoint}</td>
+                        <td style={{ fontSize: 11, fontFamily: "monospace", color: "#cfe0d5" }}>{item.endpoint}</td>
                         <td style={{ fontSize: 11 }}>
                           <div style={{ fontWeight: 700, color: "#b8f36b" }}>{item.method}</div>
-                          <div style={{ color: "#8aa092" }}>{item.auth}</div>
+                          <div style={{ color: "#8aa092", marginTop: 2 }}>{item.auth}</div>
                         </td>
-                        <td style={{ fontSize: 12, color: "#cfe0d5", maxWidth: 320 }}>{item.purpose}</td>
+                        <td style={{ fontSize: 12, color: "#cfe0d5", lineHeight: 1.45 }}>{item.purpose}</td>
                         <td>
                           <span
                             style={{
+                              display: "inline-block",
                               fontSize: 10,
                               fontWeight: 700,
                               padding: "3px 8px",
@@ -563,8 +590,15 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 13, fontWeight: 700, color: "#edf5ef" }}>
                 <Server size={15} color="#b8f36b" /> API Internal (`sonus-studio-api` / PostgreSQL) — {INTERNAL_APIS.length} grup route
               </div>
-              <div className="table-wrap">
-                <table>
+              <div style={{ width: "100%", overflowX: "hidden" }}>
+                <table className="admin-api-table">
+                  <colgroup>
+                    <col style={{ width: "20%" }} />
+                    <col style={{ width: "27%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "28%" }} />
+                    <col style={{ width: "10%" }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th>Modul</th>
@@ -611,7 +645,7 @@ export default function AdminStudio({ currentUserId, onOpenCatalog }: Props) {
             </div>
 
             <div style={{ background: "#0e1712", border: "1px solid #24382b", borderRadius: 8, padding: "10px 14px", fontSize: 12, color: "#9fb3a6", lineHeight: 1.5 }}>
-              <strong style={{ color: "#edf5ef" }}>Catatan model soiling:</strong> Endpoint <code style={{ color: "#b8f36b" }}>/api/design/sim/soiling</code> aktif memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality (PM2.5/PM10)</strong> + curah hujan 365 hari dengan model HSU dan baseline film tropis 1,5%. Saat ini layar <strong>Energi</strong> di v2 belum menarik endpoint ini secara otomatis (masih memakai nilai bawaan 2,8%).
+              <strong style={{ color: "#edf5ef" }}>Catatan model soiling:</strong> Endpoint <code style={{ color: "#b8f36b" }}>/api/design/sim/soiling</code> aktif memakai <strong style={{ color: "#b8f36b" }}>Open-Meteo Air Quality (PM2.5/PM10)</strong> + curah hujan 365 hari dengan model HSU dan baseline film tropis 1,5%, dan sudah terhubung di panel <strong>Rugi-rugi → Ubah asumsi</strong> pada layar <strong>Energi</strong>.
             </div>
           </div>
         )}
