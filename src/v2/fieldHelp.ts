@@ -1,5 +1,6 @@
 // Two helpers for the layout: the free distance between tilted rows that the sun asks for, and walkways across a big field.
 import { sunAt } from "./shading";
+import { hasAisles } from "../pv/aisles";
 import type { Walkway } from "../PVLayout";
 
 const RAD = Math.PI / 180;
@@ -21,11 +22,11 @@ export const BIG_FIELD_MM = 20000;
 type P = { x: number; y: number; w: number; h: number; rot?: number };
 export interface Field { x: number; y: number; w: number; h: number }
 /** The box around the modules of each segment that is big and crossed by no walkway. Turned rows are reported apart. */
-export function bigFields(segments: Array<{ panels: P[]; visible?: boolean; colSpacing?: number; rotation?: number }>, walkways: Array<Field & { visible?: boolean }>): { open: Field[]; turned: number } {
+export function bigFields(segments: Array<{ panels: P[]; visible?: boolean; colSpacing?: number; blockXMm?: number; blockYMm?: number; aisleXMm?: number; aisleYMm?: number; rotation?: number }>, walkways: Array<Field & { visible?: boolean }>): { open: Field[]; turned: number } {
   const open: Field[] = [];
   let turned = 0;
   for (const s of segments) {
-    if (s.visible === false || !s.panels.length || s.colSpacing) continue;
+    if (s.visible === false || !s.panels.length || s.colSpacing || hasAisles(s)) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of s.panels) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + p.w); y1 = Math.max(y1, p.y + p.h); }
     const f = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };

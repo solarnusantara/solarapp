@@ -22,6 +22,7 @@ const PLACES: Place[] = [
   { label: "Masukkan DXF yang sudah diedit", to: "layout", press: under, at: "Ubahan dari CAD", words: "autocad kembali beda diff" },
   { label: "Citra peta", to: "layout", press: under, at: "Citra peta", words: "google maps satelit" },
   { label: "Varian layout", to: "layout", at: "Varian", words: "alternatif opsi variant bandingkan" },
+  { label: "Jalur antar blok modul", to: "layout", at: "Jalur antar blok", words: "aisle walkway celah lorong perawatan jarak blok" },
   { label: "Jarak tepi per sisi", to: "layout", at: "Jarak tepi per sisi", words: "setback" },
   { label: "Tinggi bangunan dan parapet", to: "layout", at: "Tinggi bangunan dan parapet", words: "eave ridge gutter talang nok" },
   { label: "Peta kekuatan atap", to: "layout", map: "strength", words: "heatmap angin klem pemberat beban mati kapasitas uplift strength wind" },

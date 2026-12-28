@@ -8,14 +8,27 @@ export interface PvString { /** As printed. */ name: string; /** Stays the same 
 export interface StringPlan { /** Modules behind one optimiser, to mark where each begins. */ per?: number; strings: PvString[]; /** Modules left over: not connected to anything. */ spare: number[] }
 
 /** Row by row, there and back, so neighbours in the string are neighbours on the roof. */
-function snake(modules: TurnedBox[], at: number[]): number[] {
+function snake(modules: Array<TurnedBox & { part?: number }>, at: number[]): number[] {
+  const parts = [...new Set(at.map((i) => modules[i].part))].sort((a, b) => (a ?? 0) - (b ?? 0));
+  if (parts.length < 2) return rowByRow(modules, at);
+  // One block after another, entered at the corner nearest to where the last one ended, so a string crosses a strip only when its block is full.
+  const mid = (i: number) => ({ x: modules[i].x + modules[i].w / 2, y: modules[i].y + modules[i].h / 2 }), out: number[] = [];
+  for (const part of parts) {
+    const own = rowByRow(modules, at.filter((i) => modules[i].part === part)), last = out.length ? mid(out[out.length - 1]) : null;
+    const ways = [own, [...own].reverse(), ...[rowByRow(modules, own, true)].flatMap((w) => [w, [...w].reverse()])];
+    const far = (w: number[]) => (last ? Math.hypot(mid(w[0]).x - last.x, mid(w[0]).y - last.y) : 0);
+    out.push(...ways.reduce((a, w) => (far(w) < far(a) - 1 ? w : a)));
+  }
+  return out;
+}
+function rowByRow(modules: TurnedBox[], at: number[], right = false): number[] {
   const flat = at.map((i) => ({ i, b: levelled(modules[i]) })).map(({ i, b }) => ({ i, x: b.x + b.w / 2, y: b.y + b.h / 2, h: b.h })).sort((a, b) => a.y - b.y || a.x - b.x);
   const rows: (typeof flat)[] = [];
   for (const m of flat) { const row = rows.at(-1); if (row && m.y - row[0].y < m.h / 2) row.push(m); else rows.push([m]); }
-  return rows.flatMap((r, k) => { r.sort((a, b) => a.x - b.x); return (k % 2 ? r.reverse() : r).map((m) => m.i); });
+  return rows.flatMap((r, k) => { r.sort((a, b) => a.x - b.x); return ((k % 2 === 1) !== right ? r.reverse() : r).map((m) => m.i); });
 }
 
-export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number; side: number }>, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = [], opts: StringOpts | null = null): StringPlan {
+export function stringPlan(modules: Array<TurnedBox & { inverter: number; block: number; part?: number; side: number }>, rows: InverterRow[], perString: number, manual: ManualString[] | null = null, ids: number[] = [], opts: StringOpts | null = null): StringPlan {
   const strings: Raw[] = [], spare: number[] = [], route = opts?.route;
   const lay = (at: number[]) => (route ? arrange(modules, at, route) : at);
   if (manual) {

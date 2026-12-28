@@ -44,6 +44,7 @@ export default function RoofKitPanel({ layout, ground, canPropose, onDraw, onSky
         <><Row label="Keran" value={`${num(tapsOf(lines.filter((l) => l.kind === "pipe"), layout))} pcs`} />{!k.tapM && (aisles > 0 ? <p className="s2-note">Satu keran per lorong antar modul. Isi jarak kalau aturannya lain.</p> : assumed(`satu keran tiap ${ASSUMED.tapM} m`))}</>)}
       {group("tray", <div className="s2-form-2">{field("trayMm", "Lebar tray", "mm", 50, 1000, 0)}{field("trayDropM", "Turun di dinding", "m", 0, 200, 1)}</div>, <Row label="Panjang" value={`${num(sum("tray", lengthM) + (k.trayDropM ?? 0), 1)} m`} />)}
       {group("fence", null, <><Row label="Panjang" value={`${num(sum("fence", lengthM), 1)} m`} /><p className="s2-note">Gambar mengelilingi inverter atau panel. Panjangnya dari gambar.</p></>)}
+      {!ground && group("gutter", <p className="s2-note">Modul tidak dipasang di atasnya, dan jalur antar blok digeser ke sini kalau muat.</p>)}
       <Section title="Inverter">
         <div className="s2-field">Dudukan inverter
           <div className="s2-toggle" role="group" aria-label="Dudukan inverter">{([["frame", "Rangka baja"], ["wall", "Dinding"]] as const).map(([v, l]) => <button type="button" key={v} aria-pressed={k.inverterMount === v} onClick={() => onKit({ inverterMount: k.inverterMount === v ? null : v })}>{l}</button>)}</div>

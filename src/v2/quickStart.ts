@@ -7,6 +7,7 @@ import { satelliteUrl } from "../GoogleMapsModal";
 import { generatePanelsForSegment, type FieldSegment } from "../PVLayout";
 import { emptyMonths, pastedValues } from "./calculator";
 import { planScale } from "../pv/slope";
+import { standardOf } from "../pv/aisles";
 import { SIZING_DEFAULTS, sizeSystems, topologyOf } from "./sizing";
 
 export interface Point { lat: number; lng: number }
@@ -47,9 +48,12 @@ export function starterLayout(i: { at: Point; address: string; kwp: number; grou
   const spacing = i.ground ? 2000 : 0, breaks = i.ground ? Math.ceil(rows / 2) - 1 : 0;
   // On a roof the rows look shorter from above, so the rectangle is that much smaller too.
   const lies = { tilt: 10, azimuth: 0, slopeNorth: i.ground ? undefined : 0 }, seen = planScale(lies);
-  const width = Math.ceil((columns * w + (columns - 1) * GAP) * seen.x) + 2 * SETBACK, height = Math.ceil((rows * h + (rows - 1) * GAP) * seen.y) + breaks * (spacing - GAP) + 2 * SETBACK;
+  const aisles = standardOf({ system: i.ground ? "Ground-mounted" : "Rooftop" });
+  /** Room for the strips between the blocks. */
+  const strips = (n: number, size: number, block: number, aisle: number) => (block && aisle > GAP ? (Math.ceil(n / Math.max(1, Math.floor((block - size) / (size + GAP)) + 1)) - 1) * (aisle - GAP) : 0);
+  const width = Math.ceil((columns * w + (columns - 1) * GAP + strips(columns, w, aisles.blockXMm, aisles.aisleXMm)) * seen.x) + 2 * SETBACK, height = Math.ceil((rows * h + (rows - 1) * GAP + strips(rows, h, aisles.blockYMm, aisles.aisleYMm)) * seen.y) + breaks * (spacing - GAP) + 2 * SETBACK;
   const polygon = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => ({ x: x + MARGIN, y: y + MARGIN }));
-  const segment: FieldSegment = { id: STARTER, name: "Perkiraan awal", color: "#38bdf8", polygon, orientation: "portrait", ...lies, gap: GAP, setback: SETBACK,
+  const segment: FieldSegment = { id: STARTER, name: "Perkiraan awal", color: "#38bdf8", polygon, orientation: "portrait", ...lies, ...(!i.ground && aisles), gap: GAP, setback: SETBACK,
     moduleWatts: i.module.powerWp, moduleWidth: w, moduleHeight: h, moduleId: i.module.id, ...(i.ground && { tableRows: 2, rowSpacing: spacing }), panels: [], visible: true };
   segment.panels = generatePanelsForSegment(segment);
   const areaWidth = width + 2 * MARGIN, areaHeight = height + 2 * MARGIN, picture = satelliteUrl(i.at, areaWidth / 1000, areaHeight / 1000);

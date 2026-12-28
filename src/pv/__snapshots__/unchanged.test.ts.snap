@@ -6,7 +6,7 @@ exports[`old projects > shipped layouts place the same modules 1`] = `
     "ROOF_C 80:d328638d 20:a63b269c 20:358d6497 80:1c9f03ad 20:1cbf4070 80:d5902b95 80:13b7c605 20:d4b42a0 80:f9702809 20:4faf6423 20:b41996b 80:59416e29 80:a4abf85 20:60c064df 80:8c0a1ba5 20:bb6d22b5 80:b745d2a9 20:467a7233 80:bdee9fc5 20:507a8493 80:6f13b9f9 20:16ce2372 80:7a7e65a1 20:d5d5c19",
     "ROOF_D 768:4ecf1b61 96:f6cec9dd",
   ],
-  "sample": "648:af26f5b9",
+  "sample": "648:c0fd10d5",
 }
 `;
 

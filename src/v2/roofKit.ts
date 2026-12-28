@@ -10,11 +10,12 @@ import type { Pt } from "./draft";
 import { num } from "./format";
 import { surveyOf } from "./survey";
 
-export type LineKind = "safety" | "pipe" | "tray" | "fence" | "firewall";
+export type LineKind = "safety" | "pipe" | "tray" | "fence" | "firewall" | "gutter";
 export interface RoofLine { kind: LineKind; points: Pt[]; /** Made by the program and not yet looked at by a person. */ proposed?: boolean }
 export const LINE_KINDS: Record<LineKind, { label: string; color: string }> = {
   safety: { label: "Tali pengaman", color: "#f2b544" }, pipe: { label: "Pipa air", color: "#5eb1ff" }, tray: { label: "Tray kabel", color: "#c9a7ff" }, fence: { label: "Pagar atau kanopi peralatan", color: "#8fd19e" },
   firewall: { label: "Dinding api atau sambungan muai", color: "#ff7a59" },
+  gutter: { label: "Talang", color: "#4fd1c5" },
 };
 /** Stored in the shared document as one entry per line, so two people never overwrite each other's. */
 export type RoofLines = Record<string, RoofLine>;
@@ -85,7 +86,7 @@ export function tapsOf(pipes: RoofLine[], layout: SavedLayout | null | undefined
 }
 
 /** How far each line runs outside the modules, so the three do not lie on top of each other. */
-const OFFSET: Record<Exclude<LineKind, "fence" | "firewall">, number> = { tray: 200, pipe: 450, safety: 800 };
+const OFFSET: Record<Exclude<LineKind, "fence" | "firewall" | "gutter">, number> = { tray: 200, pipe: 450, safety: 800 };
 /** Room for the three of them between the modules and the edge of the roof. */
 export const SERVICE_MM = 1000;
 /** In less than this the lines cannot be told apart, so none are proposed. */
@@ -107,7 +108,7 @@ function edgesOf(layout: SavedLayout | null | undefined): Edge[] {
   }
   return out;
 }
-const missing = (layout: SavedLayout | null | undefined): Array<Exclude<LineKind, "fence" | "firewall">> => { const have = new Set(roofLinesOf(layout).map((l) => l.kind)); return (Object.keys(OFFSET) as Array<Exclude<LineKind, "fence" | "firewall">>).filter((k) => !have.has(k)); };
+const missing = (layout: SavedLayout | null | undefined): Array<Exclude<LineKind, "fence" | "firewall" | "gutter">> => { const have = new Set(roofLinesOf(layout).map((l) => l.kind)); return (Object.keys(OFFSET) as Array<Exclude<LineKind, "fence" | "firewall" | "gutter">>).filter((k) => !have.has(k)); };
 
 /** Roofs whose modules leave too little room for the lines, with the strip each of them needs. */
 export const serviceNeeds = (layout: SavedLayout | null | undefined): Map<string, Service> =>

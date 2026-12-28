@@ -53,7 +53,7 @@ export function sourceOf(r: Rules, key: RuleNumber): string | null {
 }
 export const RULE_NAME: Record<RuleNumber, string> = { edgeM: "tepi atap", pathM: "lebar jalur", maxArrayM: "panjang blok", maxWidthM: "lebar blok", skylightM: "skylight", hatchM: "akses naik", wallM: "dinding api", reachM: "jangkauan dari jalur", fallM: "jalan orang dari tepi", parapetSafeMm: "parapet aman", padEdgeM: "alas dari tepi" };
 /** The number each finding rests on. */
-const OF: Record<Finding["code"], RuleNumber> = { edge: "edgeM", skylight: "skylightM", hatch: "hatchM", wall: "wallM", array: "maxArrayM", path: "pathM", reach: "reachM", fall: "fallM", drain: "padEdgeM" };
+const OF: Record<Finding["code"], RuleNumber | null> = { edge: "edgeM", skylight: "skylightM", hatch: "hatchM", wall: "wallM", gutter: null, array: "maxArrayM", path: "pathM", reach: "reachM", fall: "fallM", drain: "padEdgeM" };
 
 export interface FireFinding {
   id: string; level: "fail" | "missing" | "info";
@@ -67,6 +67,7 @@ const TEXT: Record<Finding["code"], { rule: (r: Rules) => string; fix: string }>
   skylight: { rule: (r) => `Ruang bebas skylight dan ventilasi asap ${num(r.skylightM!, 2)} m`, fix: "Geser atau matikan modul di sekitar bukaan." },
   hatch: { rule: (r) => `Ruang bebas akses naik ${num(r.hatchM!, 2)} m`, fix: "Kosongkan sekitar akses, atau pindahkan titik aksesnya." },
   wall: { rule: (r) => (r.wallM ? `Jalur bebas dinding api ${num(r.wallM, 2)} m` : "Modul tidak melintasi dinding api atau sambungan muai"), fix: "Putus array di garis itu." },
+  gutter: { rule: () => "Talang tetap terbuka, supaya bisa dibersihkan", fix: "Isi ulang segmennya, atau matikan modul di atas talang." },
   array: { rule: (r) => `Blok paling besar ${num(r.maxArrayM!, 1)} × ${num(r.maxWidthM ?? r.maxArrayM!, 1)} m`, fix: "Beri jalur pejalan yang memotong blok." },
   path: { rule: (r) => `Jalur paling sempit ${num(r.pathM!, 2)} m`, fix: "Lebarkan jalurnya." },
   reach: { rule: (r) => `Paling jauh ${num(r.reachM!, 1)} m dari jalur`, fix: "Tambah jalur di tengah blok." },
@@ -79,7 +80,7 @@ export function fireReport(layout: SavedLayout | null, d: StudioDesign, extra: {
   if (!layout || d.ground) return [];
   const r = rulesOf(layout), out: FireFinding[] = [], pins = pinsOf(layout);
   const missing = (id: string, what: string, fix: string, go: FireFinding["go"]) => out.push({ id, level: "missing", what, rule: "Data belum ada, jadi belum diperiksa", fix, boxes: [], go });
-  for (const f of findings(layout, extra.bases ?? [])) if (f.code !== "drain") out.push({ id: f.code, level: "fail", what: f.text, rule: `${TEXT[f.code].rule(r)} (${sourceOf(r, OF[f.code]) ?? "sumber belum ditulis"})`, fix: TEXT[f.code].fix, boxes: f.boxes });
+  for (const f of findings(layout, extra.bases ?? [])) if (f.code !== "drain") out.push({ id: f.code, level: "fail", what: f.text, rule: `${TEXT[f.code].rule(r)}${OF[f.code] ? ` (${sourceOf(r, OF[f.code]!) ?? "sumber belum ditulis"})` : ""}`, fix: TEXT[f.code].fix, boxes: f.boxes });
 
   if (!r.edgeM) missing("edge", "Jarak modul dari tepi atap belum ditentukan", "Pilih aturan atau isi jaraknya.", RULES);
   if (!r.maxArrayM || !r.pathM) missing("array", "Ukuran blok dan lebar jalur belum ditentukan", "Pilih aturan atau isi angkanya.", RULES);
