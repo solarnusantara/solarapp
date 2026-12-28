@@ -6,6 +6,7 @@ import { num } from "../format";
 import { pinsOf } from "../pins";
 import { roofLinesOf } from "../roofKit";
 import { parapetMm } from "./building";
+import { purlinLines, roofFrames } from "../mounting";
 
 export interface Rules {
   /** Free strip from the roof edge to the modules, m. */ edgeM?: number;
@@ -39,7 +40,7 @@ export const rulesOf = (l: SavedLayout | null | undefined): Rules => {
 };
 
 type P = { x: number; y: number };
-export interface Finding { code: "edge" | "array" | "path" | "fall" | "drain" | "skylight" | "hatch" | "wall" | "reach"; text: string; boxes: TurnedBox[] }
+export interface Finding { code: "edge" | "array" | "path" | "fall" | "drain" | "skylight" | "hatch" | "wall" | "gutter" | "reach"; text: string; boxes: TurnedBox[] }
 interface Edge { a: P; b: P; seg: any; i: number }
 
 const distance = (p: P, a: P, b: P) => {
@@ -118,7 +119,7 @@ function apart(box: P[], line: P[], closed: boolean): number {
   return d;
 }
 
-export type ClearCode = "edge" | "skylight" | "hatch" | "wall";
+export type ClearCode = "edge" | "skylight" | "hatch" | "wall" | "gutter";
 /** One thing modules keep away from, and how far in mm. A fire wall counts even with no distance given: nothing goes over it. */
 export interface Clear { code: ClearCode; mm: number; line: P[]; closed: boolean; name: string }
 export function clearances(layout: SavedLayout | null): Clear[] {
@@ -129,6 +130,7 @@ export function clearances(layout: SavedLayout | null): Clear[] {
     out.push({ code: "skylight", mm: r.skylightM * 1000, line: cornersOf(o), closed: true, name: o.label || "skylight" });
   if (r.hatchM) for (const p of pinsOf(layout)) if (p.kind === "access") out.push({ code: "hatch", mm: r.hatchM * 1000, line: [p, p], closed: false, name: "akses naik" });
   for (const l of roofLinesOf(layout)) if (l.kind === "firewall") out.push({ code: "wall", mm: (r.wallM ?? 0) * 1000, line: l.points, closed: false, name: "dinding api atau sambungan muai" });
+  for (const l of roofLinesOf(layout)) if (l.kind === "gutter") out.push({ code: "gutter", mm: 0, line: l.points, closed: false, name: "talang" });
   return out;
 }
 /** The rule a module in this place would break, or null. A millimetre of rounding is not a breach. */
@@ -144,15 +146,23 @@ export function tooNear(box: TurnedBox, clear: Clear[]): Clear | null {
 }
 
 /** What placing modules on one roof has to respect. Empty for a roof whose rules a person set aside. */
-export interface Guard { clear: Clear[]; lengthMm?: number; widthMm?: number; pathMm?: number }
+export interface Guard { clear: Clear[]; lengthMm?: number; widthMm?: number; pathMm?: number; /** Lines of the purlins under the roof, as far as the survey gives them. */ purlins?: Array<[P, P]> }
+/** Purlins of one roof as the survey gives them, also before it has any module. */
+function purlinsUnder(layout: SavedLayout | null, segId: string): Array<[P, P]> {
+  const s = visible(layout).find((x) => x.id === segId);
+  if (!s) return [];
+  const probe = { id: 1, x: s.polygon[0].x, y: s.polygon[0].y, w: 1, h: 1, rot: Number(s.rotation) || 0 }, frame = roofFrames({ ...layout, segments: [{ ...s, panels: [probe] }] } as SavedLayout).get(`${segId} 1`);
+  return frame ? purlinLines(frame) : [];
+}
 export function guardOf(layout: SavedLayout | null, segId: string): Guard {
   const r = rulesOf(layout);
   if (r.waived?.[segId]) return { clear: [] };
-  return { clear: clearances(layout), ...(r.pathM && r.maxArrayM && { pathMm: r.pathM * 1000, lengthMm: r.maxArrayM * 1000, widthMm: (r.maxWidthM ?? r.maxArrayM) * 1000 }) };
+  const purlins = purlinsUnder(layout, segId);
+  return { clear: clearances(layout), ...(purlins.length && { purlins }), ...(r.pathM && r.maxArrayM && { pathMm: r.pathM * 1000, lengthMm: r.maxArrayM * 1000, widthMm: (r.maxWidthM ?? r.maxArrayM) * 1000 }) };
 }
 const CLEAR_TEXT: Record<ClearCode, (m: string) => string> = {
   edge: (m) => `lebih dekat dari ${m} ke tepi atap`, skylight: (m) => `lebih dekat dari ${m} ke skylight atau ventilasi asap`,
-  hatch: (m) => `lebih dekat dari ${m} ke akses naik`, wall: (m) => `di atas atau lebih dekat dari ${m} ke dinding api atau sambungan muai`,
+  hatch: (m) => `lebih dekat dari ${m} ke akses naik`, wall: (m) => `di atas atau lebih dekat dari ${m} ke dinding api atau sambungan muai`, gutter: () => "di atas talang",
 };
 export const clearText = (k: Pick<Clear, "code" | "mm">) => CLEAR_TEXT[k.code](`${num(k.mm / 1000, 2)} m`);
 
@@ -190,7 +200,7 @@ export function findings(layout: SavedLayout | null, bases: P[] = []): Finding[]
   // A roof set aside by a person, with a reason, is not listed as a breach.
   const segs = visible(layout).filter((s) => !r.waived?.[s.id]), edges = roofEdges(layout), panels = segs.flatMap((s) => s.panels ?? []) as TurnedBox[];
   const walkways = ((layout.walkways ?? []) as any[]).filter((w) => w.visible !== false);
-  for (const code of ["edge", "skylight", "hatch", "wall"] as const) {
+  for (const code of ["edge", "skylight", "hatch", "wall", "gutter"] as const) {
     const own = clear.filter((k) => k.code === code), near = own.length ? panels.filter((p) => tooNear(p, own)) : [];
     if (near.length) out.push({ code, boxes: near, text: `${num(near.length)} modul ${clearText(own[0])}.` });
   }

@@ -20,7 +20,7 @@ function keyOf(e: Ent): string {
 }
 
 /** Layers that draw things on the roof, as opposed to lettering, dimensions and tables. */
-const ROOF: ReadonlySet<Layer> = new Set(["BATAS_AREA", "SEGMEN", "PENGHALANG", "JALUR_JALAN", "PV_MODUL", "PV_BLOK", "STRING", "SISA_MODUL", "REL", "TIANG", "DUDUKAN", "INVERTER", "KABEL_AC", "KABEL_DC", "PE", "BONDING", "TALI_PENGAMAN", "PIPA_AIR", "TRAY_KABEL"]);
+const ROOF: ReadonlySet<Layer> = new Set(["BATAS_AREA", "TALANG", "SEGMEN", "PENGHALANG", "JALUR_JALAN", "PV_MODUL", "PV_BLOK", "STRING", "SISA_MODUL", "REL", "TIANG", "DUDUKAN", "INVERTER", "KABEL_AC", "KABEL_DC", "PE", "BONDING", "TALI_PENGAMAN", "PIPA_AIR", "TRAY_KABEL"]);
 /** On the roof and in the drawing pane; the legend beside it uses the same layers. */
 const onRoof = (e: Ent) => e.k !== "text" && e.k !== "image" && ROOF.has(e.l) && (e.k === "circle" ? [e] : e.k === "line" ? e.pts : e.rings.flat()).every((p) => p.x < STRIP_X - 4 && p.y < TITLE.y);
 

@@ -35,14 +35,14 @@ export function formatProblem(format: string): string | null {
   return "Nomor akan kembar. Pakai {n}, atau {i} dengan {s}, atau {i} dengan {m} dan {p}.";
 }
 
-type Boxes = Array<TurnedBox & { block: number }>;
+type Boxes = Array<TurnedBox & { block: number; part?: number }>;
 /** The modules of one string in the order the cable visits them, plus end first. */
 export function arrange(modules: Boxes, at: number[], route: StringRoute): number[] {
-  const blocks = [...new Set(at.map((i) => modules[i].block))], col = route.along === "col";
+  const of = (i: number) => `${modules[i].block}/${modules[i].part ?? 0}`, blocks = [...new Set(at.map(of))], col = route.along === "col";
   const bottom = route.start[0] === "b", right = route.start[1] === "r";
   return blocks.flatMap((b) => {
     // Across the rows is `v`, along a row is `u`.
-    const flat = at.filter((i) => modules[i].block === b).map((i) => {
+    const flat = at.filter((i) => of(i) === b).map((i) => {
       const q = levelled(modules[i]), x = q.x + q.w / 2, y = q.y + q.h / 2;
       return col ? { i, u: y, v: x, size: q.w } : { i, u: x, v: y, size: q.h };
     }).sort((a, z) => a.v - z.v || a.u - z.u);

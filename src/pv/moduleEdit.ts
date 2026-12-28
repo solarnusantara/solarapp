@@ -15,7 +15,7 @@ const short = (s: string) => s.split(" (")[0];
 function pitch(seg: FieldSegment) {
   const long = Math.max(seg.moduleWidth, seg.moduleHeight), narrow = Math.min(seg.moduleWidth, seg.moduleHeight), wide = seg.orientation === "landscape";
   const w = wide ? long : narrow, h = wide ? narrow : long, seen = planScale(seg), r = (v: number) => Math.round(v * 10) / 10;
-  return { w: r(w * seen.x), h: r(h * seen.y), stepX: (w + seg.gap) * seen.x, stepY: (h + seg.gap) * seen.y, extra: seg.rowSpacing ? Math.max(0, seg.rowSpacing - seg.gap) : 0, path: seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0 };
+  return { w: r(w * seen.x), h: r(h * seen.y), stepX: (w + seg.gap) * seen.x, stepY: (h + seg.gap) * seen.y, extra: Math.max(0, (seg.rowSpacing ?? 0) - seg.gap, ((seg.aisleYMm ?? 0) - seg.gap) * seen.y), path: Math.max(0, (seg.colSpacing ?? 0) - seg.gap, ((seg.aisleXMm ?? 0) - seg.gap) * seen.x) };
 }
 
 /** Places in line with a module at `from`: next to it, across the wider space between tables or groups, or whole steps away towards `to`. */

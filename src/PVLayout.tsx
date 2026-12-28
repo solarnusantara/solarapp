@@ -43,6 +43,9 @@ import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
 import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
+import { aislesOf, grids, hasAisles, levelBox, standardOf, type Aisles, type Axis } from "./pv/aisles";
+import AislePanel from "./v2/AislePanel";
+import { arrangements, type Arrangement } from "./v2/arrangements";
 import { fireExtra, fireReport } from "./v2/roof/fire";
 import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
 import { MapLine, FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
@@ -129,6 +132,9 @@ export interface FieldSegment {
   /** Modules side by side before a path, and how wide that path is in mm. Unset: only `gap` between them. */
   groupCols?: number;
   colSpacing?: number;
+  /** Largest block of modules and the free strips between blocks, along a row (X) and across the rows (Y), mm. 0 is a choice for none (pv/aisles.ts). */
+  blockXMm?: number; blockYMm?: number; aisleXMm?: number; aisleYMm?: number;
+  /** Never stored: lay the strips without looking at the purlins. */ noPurlins?: boolean;
   /** Rows turned clockwise from level on the canvas, -90 to 90 degrees. */
   rotation?: number;
   /** Power limit: filling stops here. */
@@ -425,8 +431,6 @@ export function generatePanelsForSegment(
 
   const stepX = (modW + seg.gap) * seen.x;
   const stepY = (modH + seg.gap) * seen.y;
-  const result: Panel[] = [];
-
   const collidesWithObsOrWalk = (p: { x: number; y: number; w: number; h: number }) => {
     for (const obs of obstacles) if (blocks(obs, p)) return true;
     for (const w of walkways) if (overlap(p, w)) return true;
@@ -438,24 +442,24 @@ export function generatePanelsForSegment(
   const path = seg.colSpacing ? Math.max(0, seg.colSpacing - seg.gap) : 0, perGroup = Math.max(1, Math.round(seg.groupCols || 1));
   // Corners are whole millimetres, so a slanted edge is never perfectly level after turning.
   const eps = rot ? 2 : FIT_EPS_MM;
-  // A block of modules stops at the longest the rules allow, and a walkway of theirs follows.
-  let blockY = minY, lastY = -Infinity;
-  for (let y = minY, row = 1; y <= maxY - planH + eps; y += stepY + (row % perTable ? 0 : extra), row++) {
-    if (guard.widthMm && y + planH - blockY > guard.widthMm + eps) blockY = y = Math.max(y, lastY + guard.pathMm!);
-    if (y > maxY - planH + eps) break;
-    lastY = y + planH;
-    let blockX = minX, lastX = -Infinity;
-    for (let x = minX, col = 1; x <= maxX - planW + eps; x += stepX + (col % perGroup ? 0 : path), col++) {
-      if (guard.lengthMm && x + planW - blockX > guard.lengthMm + eps) blockX = x = Math.max(x, lastX + guard.pathMm!);
-      if (x > maxX - planW + eps) break;
-      lastX = x + planW;
-      const flat: Panel = { id: newPanelId(), x, y, w: planW, h: planH, segmentId: seg.id };
-      if (!isPanelInsidePolygon(flat, setbackPoly, eps)) continue;
-      const candidate = placed(flat, rot);
-      if (!collidesWithObsOrWalk(candidate) && !tooNear(candidate, guard.clear) && !off.some((o) => overlap(o, candidate, 2))) result.push(candidate);
-    }
+  const x: Axis = { lo: minX, hi: maxX, size: planW, gap: stepX - planW, per: perGroup, extra: path, block: (seg.blockXMm ?? 0) * seen.x, aisle: (seg.aisleXMm ?? 0) * seen.x, max: guard.lengthMm, path: guard.pathMm, eps };
+  const y: Axis = { lo: minY, hi: maxY, size: planH, gap: stepY - planH, per: perTable, extra, block: (seg.blockYMm ?? 0) * seen.y, aisle: (seg.aisleYMm ?? 0) * seen.y, max: guard.widthMm, path: guard.pathMm, eps };
+  const lay = ({ xs, ys }: { xs: number[]; ys: number[] }): Panel[] => ys.flatMap((top) => xs.flatMap((left): Panel[] => {
+    const flat = { id: 0, x: left, y: top, w: planW, h: planH, segmentId: seg.id };
+    if (!isPanelInsidePolygon(flat, setbackPoly, eps)) return [];
+    const candidate = placed(flat, rot);
+    return collidesWithObsOrWalk(candidate) || tooNear(candidate, guard.clear) || off.some((o) => overlap(o, candidate, 2)) ? [] : [candidate];
+  }));
+  let best: Panel[] = [];
+  if (!hasAisles(seg)) best = lay(grids(x, y, [], { x: [], y: [] })[0]);
+  else {
+    const inTheWay = [...obstacles.filter((o) => o.visible !== false).map((o) => levelBox(edgeOf(o), rot, o.clearMm ?? 0)), ...walkways.filter((w) => w.visible !== false).map((w) => levelBox(edgeOf(w), rot)),
+      ...guard.clear.filter((c) => c.code !== "edge").map((c) => levelBox(c.line, rot, c.mm))];
+    const under: { x: number[]; y: number[] } = { x: [], y: [] };
+    for (const l of seg.noPurlins ? [] : guard.purlins ?? []) { const b = levelBox(l, rot); if (b.y1 - b.y0 < 50) under.y.push(b.y0); else if (b.x1 - b.x0 < 50) under.x.push(b.x0); }
+    for (const g of grids(x, y, inTheWay, under)) { const made = lay(g); if (made.length > best.length) best = made; }
   }
-  return result;
+  return best.map((p) => ({ ...p, id: newPanelId() }));
 }
 
 function loadSaved(userId: string, projectId: string | null): any {
@@ -1169,6 +1173,9 @@ export default function PVLayout({
   ];
   /** The project's rules on edges, skylights, the hatch and fire walls bind while modules are placed, not afterwards. */
   const guardFor = (seg: { id: string; polygon: Pt[] }, list: Obstacle[]) => guardOf({ ...(sharedDoc as any), segments: [...segments.filter((s) => s.id !== seg.id), { ...segments.find((s) => s.id === seg.id), ...seg }], obstacles: list }, seg.id);
+  /** What a new roof gets for strips between blocks. */
+  const aisleStandard = standardOf({ system: settings.system, aisles: (sharedDoc?.settings as any)?.aisles });
+  const divided = (s: FieldSegment): FieldSegment => (aislesOf(s) || s.panels.length ? s : { ...s, ...aisleStandard });
   const generate = (seg: FieldSegment, o: Obstacle[] = [], w: Walkway[] = []) => generatePanelsForSegment(seg, o, w, guardFor(seg, o));
   const keepClear = { obstacles, walkways, guard: (seg: FieldSegment) => guardFor(seg, obstacles) };
   /** Modules follow the segments that changed. */
@@ -1225,7 +1232,7 @@ export default function PVLayout({
   /** A new segment full of modules, with the settings of the segment worked on last. */
   const areaFrom = (polygon: Pt[], rest: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] }) => {
     const base = activeSegment ?? segments[0];
-    const seg: FieldSegment = seenFromAbove({ ...base, id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
+    const seg: FieldSegment = seenFromAbove({ ...(aislesOf(base) ? base : { ...base, ...aisleStandard }), id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
     const lay = (s: FieldSegment) => fill(s, rest, keep, generate);
     // Tables on the ground face the sun, whatever the plot looks like.
     return settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay);
@@ -1956,7 +1963,7 @@ export default function PVLayout({
   const handleGenerateSegmentPanels = (segId: string) => {
     const found = segments.find(s => s.id === segId);
     if (!found) return;
-    const target = seenFromAbove(found);
+    const target = seenFromAbove(divided(found));
     const generated = fill(target, segments, keepClear, generate);
     const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = renumber(filled);
     setSegments(next);
@@ -1974,7 +1981,7 @@ export default function PVLayout({
     const done: FieldSegment[] = [];
     const next = list.map((s) => {
       if (!visible.includes(s)) return s;
-      const seg = seenFromAbove(s), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: newPanelId(above) })) };
+      const seg = seenFromAbove(divided(s)), full = { ...seg, panels: fill(seg, done, keepClear, generate).map((p) => ({ ...p, id: newPanelId(above) })) };
       done.push(full);
       return full;
     });
@@ -1988,8 +1995,8 @@ export default function PVLayout({
   /** Puts the module or the arrangement of the active segment on every segment. Drawn modules stay as they are until refilled. */
   const copyToAll = (what: "module" | "rows") => {
     if (!activeSegment) return;
-    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing } = activeSegment;
-    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing }) })));
+    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm } = activeSegment;
+    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm }) })));
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
@@ -3086,6 +3093,7 @@ export default function PVLayout({
     const next = refit(segments.map((s) => (s.id === activeSegment.id || (group.has(s.id) && !("polygon" in patch || "name" in patch || "panels" in patch)) ? { ...s, ...patch } : s)));
     store(next);
   };
+  const compareRows = (): Arrangement[] => (activeSegment ? arrangements(seenFromAbove(divided(activeSegment)), (s) => fill(s, segments, keepClear, generate)) : []);
   const imagePane = (
     <>
       <Section title="Gambar acuan">
@@ -3158,6 +3166,8 @@ export default function PVLayout({
             onShadeTrim={trimShade}
             limit={shadeLimit}
             onLimit={setShadeLimit}
+            aisles={settings.system !== "Ground-mounted" && <AislePanel seg={activeSegment} filled={activeSegment.panels.length > 0} standard={aisleStandard} onPatch={patchSegment} compare={compareRows}
+              onStandard={(aisles: Aisles) => { void session?.patch((d) => ({ ...d, settings: { ...d.settings, aisles } })); setNotice("Atap berikutnya di proyek ini memakai jalur yang sama."); }} />}
             omitted={offOf(activeSegment).length}
             extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
             onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}

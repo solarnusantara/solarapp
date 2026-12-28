@@ -1,3 +1,4 @@
+import { blockOf } from "../pv/aisles";
 import { cablePath } from "../pv/cableRoute";
 import { firstPin } from "./pins";
 import { REPLACED, conversionOf, decidedByMlpe, isMicro, isOptimiser, microDesign, optLengths, optLimits, optimised, overall, type Micro } from "./mlpe";
@@ -49,7 +50,7 @@ export interface StudioDesign {
   /** The settings `solution` was solved with; null while nothing is drawn. */
   config: ElectricalDesignConfig | null;
   /** As drawn on the map, seen from above. */
-  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number; side?: string; seg?: string }>;
+  panels: Array<{ id: number; x: number; y: number; w: number; h: number; rot?: number; side?: string; seg?: string; /** Block between the free strips of its roof. */ part?: number }>;
   /** The same modules at their real size on the roof, for areas, rails and clamps. */
   roofPanels: StudioDesign["panels"];
   /** false: the inverter is the automatic recommendation, nobody picked it. */
@@ -72,6 +73,8 @@ const fin = (v: unknown): number | null => (v === null || v === undefined || v =
 const watts = (v: unknown): number => { const w = fin(v) ?? 0; return w > 1000 ? w / 10 : w; };
 
 /** Segments drawn on one roof differ by a fraction of a degree; that is still one direction. */
+/** The modules of a segment with the block between the free strips each stands in. */
+const aisled = (x: any): any[] => { const part = blockOf(x, x.panels); return part ? x.panels.map((p: any, i: number) => ({ ...p, part: part[i] })) : x.panels; };
 /** For each segment the name of its roof plane; segments facing the same way share one. */
 export function roofSides(segs: Array<{ tilt?: unknown; azimuth?: unknown }>): string[] {
   const seen: Array<Pick<Plane, "tilt" | "azimuth">> = [];
@@ -131,11 +134,11 @@ export function deriveDesign(layout: SavedLayout | null, project: Project | null
   const moduleWidthMm = fin(first?.moduleWidth) || fin(s.moduleWidth) || fin(s.panelWidth) || 2278;
   const moduleHeightMm = fin(first?.moduleHeight) || fin(s.moduleHeight) || fin(s.panelHeight) || 1134;
 
-  const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? x.panels.map((p) => ({ ...p, side: sides[i], seg: x.id })) : []));
+  const sides = roofSides(segs), segPanels = segs.flatMap((x, i) => (Array.isArray(x.panels) ? aisled(x).map((p) => ({ ...p, side: sides[i], seg: x.id })) : []));
   // `panels` at the top is for old layouts without segments; beside segments it can be a variant or a moment behind.
   const raw: any[] = segPanels.length || layout?.segments?.length ? segPanels : layout?.panels ?? [];
   const clean = (list: any[]) => list.map((p, i) => ({
-    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined, seg: p.seg as string | undefined,
+    id: fin(p.id) ?? i + 1, x: fin(p.x) ?? 0, y: fin(p.y) ?? 0, w: fin(p.w) || moduleWidthMm, h: fin(p.h) || moduleHeightMm, rot: fin(p.rot) ?? undefined, side: p.side as string | undefined, seg: p.seg as string | undefined, ...(p.part !== undefined && { part: p.part as number }),
   }));
   const panels = clean(raw), roofPanels = segs.some((x) => (x as any).slopeNorth !== undefined) ? segs.flatMap((x) => onRoof(clean((x.panels ?? []).map((p) => ({ ...p, seg: x.id }))), x as any)) : panels;
 
