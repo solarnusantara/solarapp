@@ -9,7 +9,7 @@ import { buildSimRequest, deriveDesign, type StudioDesign } from "./design";
 import { assumptionsFrom, economics, type Assumptions, type Economics } from "./economics";
 import { energyFromEngine, energyFromHourly, reportEnergy, withOverrides, type Energy } from "./energy";
 import { loadOf, readLoad, type LoadChoice, type SelfUse } from "./load";
-import { localLosses, lossesOf } from "./losses";
+import { localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { reportMeta } from "./report";
 import { shadingOf } from "./shading";
 import { simulate } from "./simulate";
@@ -21,6 +21,14 @@ import { selfUseFor } from "./useStudioData";
 import { weatherOf } from "./weather";
 
 export interface Evaluation { project: Project; design: StudioDesign; energy: Energy | null; load: LoadChoice | null; selfUse: SelfUse | null; assumptions: Assumptions | null; money: Economics | null; /** Why something is missing or not comparable. */ notes: string[]; /** What the saving is computed from. */ basis?: string }
+
+/** The hourly simulation of one layout, before the report's own PR. */
+export async function hourlyEnergy(id: string, layout: SavedLayout | null, design: StudioDesign, losses: ProjectLosses, hours = false) {
+  const shading = shadingOf(layout, design), shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
+  const req = buildSimRequest(design, losses.condition, shade), sim = req && await simulate(id, hours ? { ...req, includeHourly: true } : req, weatherOf(layout)?.id ?? null);
+  const hourly = energyFromHourly(sim, losses.condition, losses.own, !!shade);
+  return { asked: !!req, sim, energy: hourly && withOverrides(hourly, sharedOverrides(layout)) };
+}
 
 /** `given`: a layout already at hand, such as another variant of the same project. */
 export async function evaluate(project: Project, given?: SavedLayout): Promise<Evaluation> {
@@ -37,12 +45,9 @@ export async function evaluate(project: Project, given?: SavedLayout): Promise<E
   const usedEngine = !!raw;
   if (aside) notes.push("Hasil Hitung sudah usang, memakai simulasi per jam.");
   if (!raw) {
-    const shading = shadingOf(layout, design), shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
-    const req = buildSimRequest(design, losses.condition, shade);
-    sim = req && await simulate(id, load ? { ...req, includeHourly: true } : req, weatherOf(layout)?.id ?? null);
-    const hourly = energyFromHourly(sim, losses.condition, losses.own, !!shade);
-    raw = hourly && withOverrides(hourly, sharedOverrides(layout));
-    if (!raw) notes.push(req ? "Simulasi energi tidak menjawab." : design.modules ? "Lokasi belum diisi." : "Layout belum digambar.");
+    const run = await hourlyEnergy(id, layout, design, losses, !!load);
+    sim = run.sim; raw = run.energy;
+    if (!raw) notes.push(run.asked ? "Simulasi energi tidak menjawab." : design.modules ? "Lokasi belum diisi." : "Layout belum digambar.");
   }
   const energy = raw && reportEnergy(raw, reportMeta(layout).pr);
   const file = load && energy && !usedEngine ? await readLoad(id, load.id).catch(() => null) : null;

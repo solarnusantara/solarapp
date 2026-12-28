@@ -43,9 +43,11 @@ import { addVariant, removeVariant, switchVariant } from "./v2/roof/variants";
 import { redoAt, undoAt, variantKey, type Stepped } from "./v2/roof/variantHistory";
 import { blocks, outlineOf as edgeOf, setbackOf } from "./pv/shape";
 import { clearances, guardOf, tooNear, type Guard } from "./v2/roof/rules";
-import { aislesOf, grids, hasAisles, levelBox, standardOf, type Aisles, type Axis } from "./pv/aisles";
+import { AISLE_KEYS, aislesOf, grids, hasAisles, levelBox, ownStandard, spill, standardOf, type Aisles, type Axis } from "./pv/aisles";
 import AislePanel from "./v2/AislePanel";
-import { arrangements, type Arrangement } from "./v2/arrangements";
+import { arrangementText, arrangements, bestArrangement, type Arrangement } from "./v2/arrangements";
+import { measureAll, rewired, wiringOf, type Measured } from "./v2/measure";
+import { call, loadAccount, useAccount } from "./v2/account";
 import { fireExtra, fireReport } from "./v2/roof/fire";
 import { FireLayer, StrengthLayer } from "./v2/roof/MapLayer";
 import { MapLine, FirePanel, StrengthPanel, type Jump } from "./v2/roof/MapPanel";
@@ -134,6 +136,8 @@ export interface FieldSegment {
   colSpacing?: number;
   /** Largest block of modules and the free strips between blocks, along a row (X) and across the rows (Y), mm. 0 is a choice for none (pv/aisles.ts). */
   blockXMm?: number; blockYMm?: number; aisleXMm?: number; aisleYMm?: number;
+  /** Modules in one string, for blocks that hold whole strings. */ blockString?: number;
+  /** Somebody chose the direction or the blocks, so a new roof keeps them. */ ownRows?: boolean;
   /** Never stored: lay the strips without looking at the purlins. */ noPurlins?: boolean;
   /** Rows turned clockwise from level on the canvas, -90 to 90 degrees. */
   rotation?: number;
@@ -457,7 +461,15 @@ export function generatePanelsForSegment(
       ...guard.clear.filter((c) => c.code !== "edge").map((c) => levelBox(c.line, rot, c.mm))];
     const under: { x: number[]; y: number[] } = { x: [], y: [] };
     for (const l of seg.noPurlins ? [] : guard.purlins ?? []) { const b = levelBox(l, rot); if (b.y1 - b.y0 < 50) under.y.push(b.y0); else if (b.x1 - b.x0 < 50) under.x.push(b.x0); }
-    for (const g of grids(x, y, inTheWay, under)) { const made = lay(g); if (made.length > best.length) best = made; }
+    const string = seg.blockString ?? 0;
+    let left = Infinity;
+    for (const g of grids(x, y, inTheWay, under, string)) {
+      const made = lay(g);
+      if (!made.length || made.length < best.length) continue;
+      const over = string > 1 ? spill(seg, made, string) : 0;
+      // More modules first, then blocks that hold whole strings.
+      if (made.length > best.length || over < left) { best = made; left = over; }
+    }
   }
   return best.map((p) => ({ ...p, id: newPanelId() }));
 }
@@ -1106,9 +1118,10 @@ export default function PVLayout({
 
 
   /** `merge` replaces the last step, so one command is one step of undo. */
-  const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[], merge = false) => {
+  const pushHistory = (nextSegs: FieldSegment[], nextObs: Obstacle[], nextWalks: Walkway[], merge = false, via?: FieldSegment[]) => {
     const nextEntry: HistoryEntry = { segments: nextSegs, obstacles: nextObs, walkways: nextWalks, roofLines: linesRef.current, drawing: drawingRef.current, overlays: overlaysRef.current, variant: variantKey(sharedDoc as any) };
-    const next = pushSnapshot(history, merge && historyIndex > 0 && !history[historyIndex]?.step ? historyIndex - 1 : historyIndex, nextEntry);
+    const from = via ? pushSnapshot(history, historyIndex, { ...nextEntry, segments: via }) : { entries: history, index: historyIndex };
+    const next = pushSnapshot(from.entries, merge && historyIndex > 0 && !history[historyIndex]?.step ? historyIndex - 1 : from.index, nextEntry);
     setHistory(next.entries);
     setHistoryIndex(next.index);
   };
@@ -1174,7 +1187,8 @@ export default function PVLayout({
   /** The project's rules on edges, skylights, the hatch and fire walls bind while modules are placed, not afterwards. */
   const guardFor = (seg: { id: string; polygon: Pt[] }, list: Obstacle[]) => guardOf({ ...(sharedDoc as any), segments: [...segments.filter((s) => s.id !== seg.id), { ...segments.find((s) => s.id === seg.id), ...seg }], obstacles: list }, seg.id);
   /** What a new roof gets for strips between blocks. */
-  const aisleStandard = standardOf({ system: settings.system, aisles: (sharedDoc?.settings as any)?.aisles });
+  const account = useAccount(), ownAisles = { system: settings.system, aisles: (sharedDoc?.settings as any)?.aisles };
+  const aisleStandard = standardOf(ownAisles, account?.aisles), aislesFixed = ownStandard(ownAisles, account?.aisles);
   const divided = (s: FieldSegment): FieldSegment => (aislesOf(s) || s.panels.length ? s : { ...s, ...aisleStandard });
   const generate = (seg: FieldSegment, o: Obstacle[] = [], w: Walkway[] = []) => generatePanelsForSegment(seg, o, w, guardFor(seg, o));
   const keepClear = { obstacles, walkways, guard: (seg: FieldSegment) => guardFor(seg, obstacles) };
@@ -1191,7 +1205,8 @@ export default function PVLayout({
     if (kept.length) setNotice(`Modul di ${kept.join(", ")} pernah diedit satu per satu, jadi tidak diisi ulang otomatis.`);
     return renumber(out);
   };
-  const store = (next: FieldSegment[]) => { setSegments(next); pushHistory(next, obstacles, walkways); void saveDraft(next); };
+  /** `via`: one undo goes back to this instead of to what was there before. */
+  const store = (next: FieldSegment[], via?: FieldSegment[]) => { setSegments(next); pushHistory(next, obstacles, walkways, false, via); void saveDraft(next); };
   /** Stores a change to single modules, or says why it is not possible. */
   const applyEdit = (e: Edit, done = "") => {
     if ("why" in e) { setNotice(`Tidak bisa ditaruh di situ. ${e.why}`); return; }
@@ -1229,27 +1244,33 @@ export default function PVLayout({
   /** On a roof, modules are drawn as they look from above. Ground tables keep their real size; their drawings count on it. */
   const seenFromAbove = (s: FieldSegment): FieldSegment => ({ ...s, slopeNorth: settings.system === "Ground-mounted" ? undefined : site?.rotationDeg || 0 });
   const middleOf = (p: Pt[]): Pt => ({ x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length });
+  /** The project as it would be stored with these segments. */
+  const layoutWith = (list: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] } = keepClear) => ({ ...(sharedDoc as any), segments: list, obstacles: keep.obstacles, walkways: keep.walkways, roofLines, site, settings: { ...settings, ...(sharedDoc as any)?.settings } }) as SavedLayout;
+  const wireWith = (rest: FieldSegment[], keep = keepClear) => (s: FieldSegment) => wiringOf(deriveDesign(rewired(layoutWith(renumber([...rest.filter((x) => x.id !== s.id), s]), keep)), null));
+  const changed = (a: FieldSegment, b: FieldSegment) => (["orientation", ...AISLE_KEYS] as const).some((k) => a[k] !== b[k]);
   /** A new segment full of modules, with the settings of the segment worked on last. */
   const areaFrom = (polygon: Pt[], rest: FieldSegment[], keep: { obstacles: Obstacle[]; walkways: Walkway[] }) => {
     const base = activeSegment ?? segments[0];
-    const seg: FieldSegment = seenFromAbove({ ...(aislesOf(base) ? base : { ...base, ...aisleStandard }), id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
+    const seg: FieldSegment = seenFromAbove({ ...base, ...(!(base.ownRows && aislesOf(base)) && aisleStandard), blockString: undefined, id: `seg-${Date.now()}-${rest.length}`, name: nextName(rest.map((s) => s.name)), color: SEGMENT_PALETTE[rest.length % SEGMENT_PALETTE.length], polygon, rotation: undefined, maxKwp: undefined, panels: [], visible: true });
     const lay = (s: FieldSegment) => fill(s, rest, keep, generate);
     // Tables on the ground face the sun, whatever the plot looks like.
-    return settings.system === "Ground-mounted" ? { segment: { ...seg, panels: lay(seg) }, before: 0 } : bestRows(seg, north, lay);
+    if (settings.system === "Ground-mounted") return { segment: { ...seg, panels: lay(seg) }, before: 0, plain: null };
+    const rows = bestRows(seg, north, lay), made = seg.ownRows ? rows.segment : bestArrangement(rows.segment, lay, wireWith(rest, { ...keepClear, ...keep }), aislesFixed);
+    return { ...rows, segment: made, plain: made === rows.segment || !changed(made, rows.segment) ? null : rows.segment };
   };
   /** A drawn outline becomes a segment. */
   const addArea = (polygon: Pt[]) => {
     const rest = starter ? [] : segments;
-    const rows = areaFrom(polygon, rest, keepClear), seg = rows.segment, more = seg.rotation ? seg.panels.length - rows.before : 0;
+    const rows = areaFrom(polygon, rest, keepClear), seg = rows.segment, plain = rows.plain, more = seg.rotation ? (plain ?? seg).panels.length - rows.before : 0;
     const alone = rest.length ? generate(seg, obstacles, walkways).length : seg.panels.length;
     const under = alone > seg.panels.length ? rest.filter((o) => o.visible !== false && o.panels.some((p) => covers(p, middleOf(polygon)) || polygon.some((q) => covers(p, q)) || isPointInPolygon(p.x + p.w / 2, p.y + p.h / 2, polygon))).map((o) => shortName(o.name)) : [];
     if (alone && !seg.panels.length) { setNotice(`Area ini sudah terisi modul ${under.join(", ") || "segmen lain"}, jadi tidak ditambahkan.`); return; }
-    store(renumber([...rest, seg]));
+    store(renumber([...rest, seg]), plain ? renumber([...rest, plain]) : undefined);
     setActiveSegmentId(seg.id);
     setSelectedKeepout(null);
     setActiveStep(2);
     setToolMode("select");
-    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${seg.rotation ? ` Baris sejajar sisi atap${more > 0 ? `, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus` : ""}.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
+    setNotice(seg.panels.length ? `${seg.panels.length.toLocaleString("id-ID")} modul di ${seg.name}.${seg.rotation ? ` Baris sejajar sisi atap${more > 0 ? `, ${more.toLocaleString("id-ID")} modul lebih banyak daripada baris lurus` : ""}.` : ""}${plain ? ` Dipilih ${arrangementText(seg)}${seg.panels.length > plain.panels.length ? `, ${(seg.panels.length - plain.panels.length).toLocaleString("id-ID")} modul lebih banyak daripada ${arrangementText(plain)}` : ", susunan string-nya lebih baik"}. Urungkan untuk susunan sebelumnya.` : ""}${under.length ? ` Bagian yang sudah dipakai ${under.join(", ")} dilewati.` : ""}` : `${seg.name} terlalu sempit untuk modul ini.`);
   };
   const north = site?.rotationDeg || 0;
   // Free drawing ------------------------------------------------------------------------------
@@ -1963,13 +1984,15 @@ export default function PVLayout({
   const handleGenerateSegmentPanels = (segId: string) => {
     const found = segments.find(s => s.id === segId);
     if (!found) return;
-    const target = seenFromAbove(divided(found));
-    const generated = fill(target, segments, keepClear, generate);
+    const lay = (s: FieldSegment) => fill(s, segments, keepClear, generate), first = seenFromAbove(divided(found));
+    // A roof filled for the first time gets the best arrangement, like one that is drawn.
+    const fresh = !aislesOf(found) && !!aislesOf(first) && !found.ownRows && settings.system !== "Ground-mounted";
+    const target = fresh ? bestArrangement(first, lay, wireWith(starter ? [] : segments), aislesFixed) : first, generated = fresh ? target.panels : lay(target);
     const filled = segments.map(s => s.id === segId ? { ...target, panels: generated } : s), next = renumber(filled);
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
-    setNotice(`${generated.length.toLocaleString("id-ID")} modul di ${shortName(target.name)}.`);
+    setNotice(`${generated.length.toLocaleString("id-ID")} modul di ${shortName(target.name)}${fresh && changed(target, first) ? `, ${arrangementText(target)}` : ""}.`);
   };
 
   /** Fills several segments in one step, so one undo takes it back. */
@@ -1995,8 +2018,8 @@ export default function PVLayout({
   /** Puts the module or the arrangement of the active segment on every segment. Drawn modules stay as they are until refilled. */
   const copyToAll = (what: "module" | "rows") => {
     if (!activeSegment) return;
-    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm } = activeSegment;
-    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm }) })));
+    const { moduleId, moduleWatts, moduleWidth, moduleHeight, orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm, blockString, ownRows } = activeSegment;
+    const next = refit(segments.map((s) => ({ ...s, ...(what === "module" ? { moduleId, moduleWatts, moduleWidth, moduleHeight } : { orientation, gap, setback, tableRows, rowSpacing, groupCols, colSpacing, blockXMm, blockYMm, aisleXMm, aisleYMm, blockString, ownRows }) })));
     setSegments(next);
     pushHistory(next, obstacles, walkways);
     saveDraft(next);
@@ -3088,12 +3111,20 @@ export default function PVLayout({
 
   const pane: Pane = activeStep === 1 ? "image" : activeStep === 3 ? "keepout" : activeStep === 4 ? "wiring" : activeStep === 6 ? "kit" : activeStep === 7 ? "draw" : "segment";
   const setSiteAndSave = (next: Site) => { setSite(next); saveDraft(segments, obstacles, walkways, next); };
-  const patchSegment = (patch: Partial<FieldSegment>) => {
+  const patchSegment = (given: Partial<FieldSegment>) => {
     if (!activeSegment) return;
+    // A direction or size somebody sets is theirs; one taken from the comparison says so itself.
+    const patch = !("ownRows" in given) && ("orientation" in given || AISLE_KEYS.some((k) => k in given)) ? { ...given, ownRows: true, blockString: undefined } : given;
     const next = refit(segments.map((s) => (s.id === activeSegment.id || (group.has(s.id) && !("polygon" in patch || "name" in patch || "panels" in patch)) ? { ...s, ...patch } : s)));
     store(next);
   };
-  const compareRows = (): Arrangement[] => (activeSegment ? arrangements(seenFromAbove(divided(activeSegment)), (s) => fill(s, segments, keepClear, generate)) : []);
+  const compareRows = (): Arrangement[] => (activeSegment ? arrangements(seenFromAbove(divided(activeSegment)), (s) => fill(s, segments, keepClear, generate), wireWith(segments), aislesFixed || !!activeSegment.ownRows) : []);
+  /** Strings, cable and yearly energy of each, with the rest of the project as it is. */
+  const measureRows = async (list: Arrangement[]): Promise<Measured[]> => {
+    if (!activeSegment || !projectId) return [];
+    const seg = seenFromAbove(divided(activeSegment));
+    return measureAll(projectId, list.map((a) => { const s = { ...seg, ...a.patch }; return layoutWith(renumber(segments.map((x) => (x.id === s.id ? { ...s, panels: fill(s, segments, keepClear, generate) } : x)))); }));
+  };
   const imagePane = (
     <>
       <Section title="Gambar acuan">
@@ -3166,8 +3197,9 @@ export default function PVLayout({
             onShadeTrim={trimShade}
             limit={shadeLimit}
             onLimit={setShadeLimit}
-            aisles={settings.system !== "Ground-mounted" && <AislePanel seg={activeSegment} filled={activeSegment.panels.length > 0} standard={aisleStandard} onPatch={patchSegment} compare={compareRows}
-              onStandard={(aisles: Aisles) => { void session?.patch((d) => ({ ...d, settings: { ...d.settings, aisles } })); setNotice("Atap berikutnya di proyek ini memakai jalur yang sama."); }} />}
+            aisles={settings.system !== "Ground-mounted" && <AislePanel seg={activeSegment} filled={activeSegment.panels.length > 0} standard={aisleStandard} onPatch={patchSegment} compare={compareRows} measure={projectId ? measureRows : undefined} several={segments.length > 1}
+              onStandard={(aisles: Aisles) => { void session?.patch((d) => ({ ...d, settings: { ...d.settings, aisles } })); setNotice("Atap berikutnya di proyek ini memakai jalur yang sama."); }}
+              company={account?.aisles ?? null} onCompany={account?.canSetStandard ? async (aisles: Aisles) => { await call("PUT", "org/aisles", aisles); await loadAccount(); } : undefined} />}
             omitted={offOf(activeSegment).length}
             extra={!starter && settings.system !== "Ground-mounted" && <Heights seg={activeSegment} session={session} doc={sharedDoc} onParapets={(parapets) => patchSegment({ parapets })} />}
             onRestore={() => store(restoreModules(segments, new Set(offOf(activeSegment).map((o) => o.id))))}

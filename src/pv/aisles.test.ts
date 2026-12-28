@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { generatePanelsForSegment as gen, type FieldSegment, type Obstacle } from "../PVLayout";
 import { stringPlan } from "../v2/cad/strings";
-import { arrangements } from "../v2/arrangements";
+import { arrangements, bestArrangement } from "../v2/arrangements";
+import { deriveDesign } from "../v2/design";
+import { wiringOf } from "../v2/measure";
 import { fill, follow, isUntouched } from "../v2/draft";
 import { blocks, guardOf, sides } from "../v2/roof/rules";
-import { AISLE_PRESETS, NO_AISLES, STANDARD, blockOf, standardOf } from "./aisles";
+import { AISLE_PRESETS, NO_AISLES, STANDARD, blockOf, ownStandard, standardOf, wholeSteps } from "./aisles";
 
 const box = (w: number, h: number) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
 const seg = (more: Partial<FieldSegment> = {}): FieldSegment => ({ id: "a", name: "Segmen A", color: "", polygon: box(100000, 36800), orientation: "portrait", tilt: 0, azimuth: 0, gap: 20, setback: 500, moduleWatts: 620, moduleWidth: 1134, moduleHeight: 2382, panels: [], visible: true, ...STANDARD, ...more }) as FieldSegment;
@@ -86,12 +88,57 @@ describe("string mengikuti blok", () => {
   it("lebih jarang menyeberang jalur", () => { const now = crossing(true), was = crossing(false); console.log("string menyeberang jalur:", was, "->", now); expect(now).toBeLessThan(was); });
 });
 
-describe("bandingkan susunan", () => {
-  it("memberi paling banyak tiga, terbesar dulu, dengan batas blok yang sama", () => {
-    const list = arrangements(seg(), (s) => gen(s));
-    expect(list.length).toBe(3);
-    expect(list.some((a) => a.now)).toBe(true);
-    expect(list.every((a) => [a.patch.blockXMm, a.patch.blockYMm].sort().join() === [25000, 5000].sort().join())).toBe(true);
-    console.log(list.map((a) => `${a.label} ${a.modules}`).join(" | "));
+describe("susunan terbaik", () => {
+  const wire = (s: FieldSegment) => wiringOf(deriveDesign({ segments: [s], settings: { system: "Rooftop", areaWidth: 120000, areaHeight: 60000 } } as any, null));
+  const numbered = (s: FieldSegment) => gen(s).map((p, i) => ({ ...p, id: i + 1 }));
+  const roofs = [[52000, 11600], [82230, 39400], [60000, 25000], [30000, 14000], [75000, 30000], [120000, 60000]] as const;
+  it("tidak pernah lebih sedikit dari susunan biasa, dan blok serta jalurnya tetap di batas", () => {
+    let more = 0;
+    for (const [w, h] of roofs) {
+      const s = seg({ polygon: box(w, h), ...STANDARD }), on = (x: FieldSegment) => x.panels.length - wire(x)!.spare, plain = on({ ...s, panels: numbered(s) }), best = bestArrangement(s, numbered, wire), long = Math.max(best.blockXMm!, best.blockYMm!);
+      expect(on(best)).toBeGreaterThanOrEqual(plain);
+      more += on(best) - plain;
+      expect(long).toBeGreaterThanOrEqual(20000); expect(long).toBeLessThanOrEqual(30000);
+      expect(Math.min(best.blockXMm!, best.blockYMm!)).toBe(5000);
+      for (const g of blocks(best.panels, 600)) expect(sides(g).long).toBeLessThanOrEqual(30001);
+      // What is laid is what a refill gives, so the roof still follows a dragged corner.
+      expect(isUntouched(best, [], none, (x) => gen(x))).toBe(true);
+    }
+    expect(more).toBeGreaterThan(0);
+  });
+  it("modul tanpa string tidak dihitung sebagai kelebihan", () => {
+    const s = seg({ polygon: box(82230, 39400), ...STANDARD });
+    // As if the direction with the most modules left many of them out.
+    const top = bestArrangement(s, numbered, wire), all = (x: FieldSegment) => ({ ...wire(x)!, spare: x.orientation === top.orientation ? 200 : 0 });
+    expect(bestArrangement(s, numbered, all).orientation).not.toBe(top.orientation);
+  });
+  it("standar milik proyek atau perusahaan tetap jadi batas", () => {
+    const s = seg({ polygon: box(30000, 14000), ...STANDARD }), best = bestArrangement(s, numbered, wire, true);
+    expect([best.blockXMm, best.blockYMm].sort()).toEqual([25000, 5000].sort());
+    expect(ownStandard({})).toBe(false);
+    expect(ownStandard({}, STANDARD)).toBe(true);
+    expect(standardOf({}, AISLE_PRESETS[1]).aisleXMm).toBe(1500);
+    expect(standardOf({ aisles: STANDARD }, AISLE_PRESETS[1])).toEqual(STANDARD);
+    expect(standardOf({ system: "Ground-mounted" }, STANDARD)).toEqual(NO_AISLES);
+  });
+  it("blok kelipatan string tidak menambah jalur dan tidak mengurangi modul", () => {
+    expect(wholeSteps(70, 4, 21, 9)).toEqual([18, 18, 18, 16]);
+    expect(wholeSteps(55, 4, 18, 9)).toEqual([18, 18, 9, 10]);
+    expect(wholeSteps(70, 4, 21, 22)).toBeNull();
+    const s = seg({ polygon: box(82230, 39400), ...STANDARD });
+    for (const blockString of [14, 16, 18, 20, 22]) expect(gen({ ...s, blockString }).length).toBe(gen(s).length);
+  });
+  it("menampilkan yang sekarang bersama terbaik tiap arah, terbesar dulu", () => {
+    const s = seg({ polygon: box(82230, 39400), ...STANDARD }), list = arrangements(s, numbered, wire);
+    expect(list.length).toBeLessThanOrEqual(4);
+    expect(list.filter((a) => a.now).length).toBe(1);
+    expect(list.every((a, i) => !i || a.connected <= list[i - 1].connected)).toBe(true);
+    // Picking one lays exactly what it promised.
+    for (const a of list) expect(gen({ ...s, ...a.patch }).length).toBe(a.modules);
+  });
+  it("selesai cepat di atap beberapa megawatt", () => {
+    const s = seg({ polygon: box(170000, 95000), ...STANDARD }), t = performance.now(), best = bestArrangement(s, numbered, wire);
+    console.log(best.panels.length, "modul dalam", Math.round(performance.now() - t), "ms");
+    expect(performance.now() - t).toBeLessThan(8000);
   });
 });
