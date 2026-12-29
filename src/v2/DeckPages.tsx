@@ -143,7 +143,7 @@ export function deckSlides(c: DeckContext): Slide[] {
       {logo(b, 80, 39)}
       <T id="kind" at={[58, 246, 880]} text="INDICATIVE PROPOSAL" style={{ fontSize: 50, lineHeight: 1.3, fontWeight: 700, color: NAVY }} />
       <T id="title" live at={[58, 325, 880]} text={f.title} style={{ fontSize: shrink(f.title, 28, 96), lineHeight: 1.25, fontWeight: 600, letterSpacing: 1.6, color: NAVY }} />
-      {f.place && <T id="place" live at={[58, f.title.length > 48 ? 399 : 364, 880]} text={f.place} style={{ fontSize: 17, fontWeight: 600, color: NAVY }} />}
+      {f.place && <T id="place" live at={[58, f.title.length > 36 ? 412 : 368, 880]} text={f.place} style={{ fontSize: 17, fontWeight: 600, color: NAVY }} />}
       {(b ? brandContact(b) : CONTACT).map(([id, name, text, x, w, size]) => <T key={id} id={id} at={[x, 648, w]} text={`**${name}**\n${text}`} style={{ fontSize: size, lineHeight: 1.2, color: NAVY }} />)}
       {c.docNo && <T id="number" live at={[1040, 736, 340]} text={c.docNo} style={{ padding: "5px 12px", background: "rgba(0,0,0,.55)", color: "#fff", fontSize: shrink(c.docNo, 16, 30), letterSpacing: 1.2, whiteSpace: "nowrap", textAlign: "center" }} />}
     </> },
