@@ -225,7 +225,15 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     {section && <svg className="dw" viewBox="0 0 178 48" style={{ marginTop: "3mm" }} role="img" aria-label="Potongan meja"><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 178, h: 46 })} area={{ x: 0, y: 1, w: 178, h: 46 }} /></svg>}
     <h2>Kuantitas</h2><T head={["Item", "Jumlah", "Dihitung dari"]} right={[1]} rows={lines(mount.quantities)} />
     <h2>Beban</h2><T head={["Item", "Nilai", "Sumber"]} right={[1]} rows={lines(mount.loads)} />
-    <p className="note">{d.ground ? "Rangka, tiang dan fondasi" : "Kekuatan atap"} harus dibuktikan ahli struktur. Tanda - berarti datanya belum ada.</p>
+    <div style={{ marginTop: "5mm", padding: "3.2mm 4mm", border: "1px solid #d97706", borderLeft: "3px solid #d97706", borderRadius: "2px", background: "#fffbeb", breakInside: "avoid" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "2mm", fontWeight: 700, fontSize: "9.2pt", color: "#92400e", marginBottom: "1.2mm" }}>
+        <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "4mm", height: "4mm", borderRadius: "50%", background: "#d97706", color: "#fff", fontSize: "7.2pt", fontWeight: 800, lineHeight: 1 }}>!</span>
+        <span>Disclaimer Perhitungan Struktur &amp; Mounting</span>
+      </div>
+      <p style={{ margin: 0, fontSize: "8.3pt", lineHeight: 1.45, color: "#78350f" }}>
+        Kuantitas dan estimasi beban pada halaman ini dihitung menggunakan rumus serta standar generik (IEC/SNI/Eurocode) dan belum mengacu pada datasheet material mounting atau klem spesifik vendor. {d.ground ? "Rangka, tiang, dan fondasi" : "Kekuatan struktur atap"}, jarak dudukan/klem, serta kapasitas beban angin wajib diverifikasi dengan datasheet resmi pabrikan mounting dan perhitungan ahli struktur sebelum konstruksi. Tanda - berarti datanya belum tersedia.
+      </p>
+    </div>
   </> });
   if (a && eco) pages.push({ key: "money", title: "Ekonomi", body: <>
     <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun. Dasar hemat: {saving?.state === "ok" ? saving.basis : ""}.</p>
