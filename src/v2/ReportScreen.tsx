@@ -254,7 +254,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     <h2>Sumber</h2><Pairs rows={[
       ["Mesin hitung", e.engineLabel],
       ["Data cuaca", e.weather],
-      ["Data debu (soiling)", data.losses.own.has("soilingLossPct") ? "Open-Meteo Air Quality (PM2.5/PM10) & Curah Hujan (atau input proyek)" : "Asumsi bawaan"],
+      ["Data debu (soiling)", data.losses.own.has("soilingFlatPct") ? "Open-Meteo Air Quality (PM2.5/PM10) & Curah Hujan (atau input proyek)" : "Asumsi bawaan"],
       ["Datasheet modul & inverter", `${d.module ? `${d.module.manufacturer ? `${d.module.manufacturer} ` : ""}${d.module.model}` : "Belum dipilih"}${s?.inverterSummaryLabel ? ` · ${s.inverterSummaryLabel}` : ""}`],
       ["Peta & konteks lokasi", "Google Maps Static API (citra satelit georeferensi)"],
       ["Data lapangan", "Survey lapangan & dokumen proyek"],
