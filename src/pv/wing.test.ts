@@ -27,4 +27,12 @@ describe("a segment as one slope in 3D", () => {
     expect(wingFor([a, b], undefined, 0, 0)).toBe(a);
     expect(wingFor([], "b", 0, 0)).toBeNull();
   });
+  it("preserves per-segment wallHeightM when provided", () => {
+    const tall = wingOf({ ...seg(180, 2), wallHeightM: 8 }, at, 0);
+    const low = wingOf({ ...seg(180, 2), wallHeightM: 4 }, at, 0);
+    const def = wingOf(seg(180, 2), at, 0);
+    expect(tall.wallHeight).toBe(8);
+    expect(low.wallHeight).toBe(4);
+    expect(def.wallHeight).toBeUndefined();
+  });
 });

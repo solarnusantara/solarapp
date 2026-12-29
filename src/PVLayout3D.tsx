@@ -1,7 +1,7 @@
 import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
 import { roofPlanes } from "./pv/roofPlanes";
-import { addWing, wingFor, wingOf, wingRise, wingTurn, type Wing } from "./pv/wing";
+import { addContextBuildings, addWing, wingFor, wingOf, wingRise, wingTurn, type ContextBuilding, type Wing } from "./pv/wing";
 import { parseDxf } from "./v2/dxf";
 import { dxfFrom } from "./v2/dxfText";
 import { siteCoords } from "./v2/design";
@@ -687,6 +687,11 @@ export default function PVLayout3D({
       scene.add(groundPad);
 
       for (const wb of wingBoxes) addWing(scene, wb, baseRoofY, { wall: wallMat, roof: roofMat, side: gableMat });
+      const ctxBuildings = (saved as any)?.settings?.roof3d?.contextBuildings as ContextBuilding[] | undefined;
+      if (Array.isArray(ctxBuildings) && ctxBuildings.length > 0) {
+        const wingCentre = roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY };
+        addContextBuildings(scene, ctxBuildings, wingCentre, Number((site as any)?.rotationDeg) || 0);
+      }
     } else if (mode.startsWith("roof-")) {
       const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
       const wall = new THREE.Mesh(new THREE.BoxGeometry(buildingW, baseRoofY, buildingH), wallMat);
@@ -890,7 +895,8 @@ export default function PVLayout3D({
       }
 
       const wing = mode === "roof-segments" ? findWingAt(x, z, (p as any).segmentId) : null;
-      const base = (wing ? baseRoofY + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35) +
+      const wingTop = wing?.wallHeight && wing.wallHeight > 0 ? wing.wallHeight : baseRoofY;
+      const base = (wing ? wingTop + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35) +
         // Half the rise of a module on a frame, so its low edge stays above a level roof.
         (wing?.lean ? (Math.sin(wing.lean) * h) / 2 : 0);
 
