@@ -262,7 +262,19 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
       ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`],
     ]} />
     {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan sebesar {num(m.pr.pct, 1)} % oleh tim teknik (bukan hasil simulasi). Dasar penetapan: {m.pr.basis}. Hasil simulasi adalah {num(data.energy?.prPct, 1)} %; estimasi energi dan P90 {study.state === "none" ? "serta proyeksi ekonomi mengikuti nilai yang ditetapkan." : "mengikuti nilai yang ditetapkan. Proyeksi finansial sistem baterai tidak ditampilkan karena mesin hitung belum mendukung penyesuaian PR manual."}</p></>}
-    <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
+    <h2>Tahap berikutnya (DED &amp; Perizinan PLN)</h2>{warnings.length ? <>
+      <p className="note" style={{ marginBottom: "2.5mm" }}>Laporan ini bersifat indikatif. Daftar berikut lazim dilengkapi setelah kesepakatan awal pada tahap Detailed Engineering Design (DED), asesmen struktur, dan pengajuan izin PLN:</p>
+      <ul>{warnings.map((w) => {
+        const extra = w.id === "need-mount"
+          ? " (kecepatan angin desain, eksposur, koefisien hisap atap, berat rel/klem spesifik, dan kapasitas sisa beban atap dari ahli struktur)."
+          : w.id === "need-grid"
+            ? " (wajib untuk PLTS ≥ 100 kWp menurut Permen ESDM 2/2024: daya hubung singkat 20 kV, data trafo/LVMDP/ACDB, profil beban, serta harmonisa inverter)."
+            : w.id === "conditions"
+              ? " (variasi cuaca antar tahun dan ketidakpastian sistem untuk rentang P75/P90/P99; tidak memengaruhi estimasi P50)."
+              : "";
+        return <li key={w.id}><b>{w.title}</b>{w.body}{extra}</li>;
+      })}</ul>
+    </> : <p>Tidak ada data kosong yang diketahui.</p>}
     <div style={{ marginTop: "6mm", padding: "3.5mm 4mm", border: "1px solid #d97706", borderLeft: "3px solid #d97706", borderRadius: "2px", background: "#fffbeb", breakInside: "avoid" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "2mm", fontWeight: 700, fontSize: "9.5pt", color: "#92400e", marginBottom: "1.5mm" }}>
         <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "4.2mm", height: "4.2mm", borderRadius: "50%", background: "#d97706", color: "#fff", fontSize: "7.5pt", fontWeight: 800, lineHeight: 1 }}>!</span>
