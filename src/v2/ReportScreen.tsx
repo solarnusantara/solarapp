@@ -42,7 +42,7 @@ export const CSS = `
 .rp .nums{display:grid;grid-template-columns:repeat(4,1fr);border-top:.2mm solid #b9c2bc}.rp .nums div{padding:2.5mm 2mm 2.5mm 0;border-bottom:.2mm solid #b9c2bc}
 .rp .nums dt{font-size:8.5pt;color:#4a574f}.rp .nums dd{font-size:12.5pt;font-weight:700}
 .rp table{width:100%;border-collapse:collapse;font-size:9pt}.rp th,.rp td{padding:1.35mm 1.5mm 1.35mm 0;border-bottom:.2mm solid #d5dbd7;text-align:left;vertical-align:top;font-weight:400;color:inherit;background:none}
-.rp thead th{font-size:8.5pt;color:#4a574f;border-bottom-color:#17201b}.rp .r{text-align:right}.rp .r:not(:last-child){padding-right:4mm}.rp tfoot td,.rp .total td{font-weight:700;border-bottom-color:#17201b}
+.rp thead{background:none!important}.rp thead th{font-size:8.5pt;color:#4a574f!important;font-weight:600;border-bottom-color:#17201b;background:none!important}.rp .r{text-align:right}.rp .r:not(:last-child){padding-right:4mm}.rp tfoot td,.rp .total td{font-weight:700;border-bottom-color:#17201b}
 .rp .two{display:grid;grid-template-columns:1fr 1fr;gap:0 9mm}.rp svg{display:block;width:100%}.rp .bars text{font:3px Arial,sans-serif;fill:#17201b;text-anchor:middle}
 .rp .bad{font-weight:700;color:#a3261a}.rp li{margin:0 0 2.2mm;list-style:none}.rp li b{display:block}.rp .open{margin-top:5mm;padding:2.5mm 3mm;border:.3mm solid #17201b}
 .rp .cells text{font:2.9px Arial,sans-serif;fill:#17201b;text-anchor:middle}
@@ -225,15 +225,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
     {section && <svg className="dw" viewBox="0 0 178 48" style={{ marginTop: "3mm" }} role="img" aria-label="Potongan meja"><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 178, h: 46 })} area={{ x: 0, y: 1, w: 178, h: 46 }} /></svg>}
     <h2>Kuantitas</h2><T head={["Item", "Jumlah", "Dihitung dari"]} right={[1]} rows={lines(mount.quantities)} />
     <h2>Beban</h2><T head={["Item", "Nilai", "Sumber"]} right={[1]} rows={lines(mount.loads)} />
-    <div style={{ marginTop: "5mm", padding: "3.2mm 4mm", border: "1px solid #d97706", borderLeft: "3px solid #d97706", borderRadius: "2px", background: "#fffbeb", breakInside: "avoid" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "2mm", fontWeight: 700, fontSize: "9.2pt", color: "#92400e", marginBottom: "1.2mm" }}>
-        <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "4mm", height: "4mm", borderRadius: "50%", background: "#d97706", color: "#fff", fontSize: "7.2pt", fontWeight: 800, lineHeight: 1 }}>!</span>
-        <span>Disclaimer Perhitungan Struktur &amp; Mounting</span>
-      </div>
-      <p style={{ margin: 0, fontSize: "8.3pt", lineHeight: 1.45, color: "#78350f" }}>
-        Kuantitas dan estimasi beban pada halaman ini dihitung menggunakan rumus serta standar generik (IEC/SNI/Eurocode) dan belum mengacu pada datasheet material mounting atau klem spesifik vendor. {d.ground ? "Rangka, tiang, dan fondasi" : "Kekuatan struktur atap"}, jarak dudukan/klem, serta kapasitas beban angin wajib diverifikasi dengan datasheet resmi pabrikan mounting dan perhitungan ahli struktur sebelum konstruksi. Tanda - berarti datanya belum tersedia.
-      </p>
-    </div>
+    <p className="note">Tanda - berarti datanya belum tersedia. Lihat Disclaimer &amp; Batas Laporan di halaman terakhir.</p>
   </> });
   if (a && eco) pages.push({ key: "money", title: "Ekonomi", body: <>
     <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun. Dasar hemat: {saving?.state === "ok" ? saving.basis : ""}.</p>
@@ -278,7 +270,7 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
       </div>
       <p style={{ margin: 0, fontSize: "8.5pt", lineHeight: 1.45, color: "#78350f" }}>
         {e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "}
-        {d.ground ? "Rangka dan fondasi" : "Kekuatan struktur atap"}, arus hubung singkat, koordinasi proteksi, serta tahanan pembumian wajib diverifikasi oleh ahli struktur/elektrik dan pengukuran langsung di lapangan sebelum konstruksi.
+        Kuantitas dan estimasi beban struktur/mounting menggunakan rumus serta standar generik (IEC/SNI/Eurocode) dan belum mengacu pada datasheet material mounting atau klem spesifik vendor. {d.ground ? "Rangka, tiang, dan fondasi" : "Kekuatan struktur atap"}, jarak dudukan/klem, kapasitas beban angin, arus hubung singkat, koordinasi proteksi, serta tahanan pembumian wajib diverifikasi dengan datasheet resmi pabrikan dan ahli struktur/elektrik sebelum konstruksi.
       </p>
     </div>
   </> });
