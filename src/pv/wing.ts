@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import type { RoofPlane } from "./roofPlanes";
 
-export interface Wing { id: string; cx: number; cz: number; w: number; h: number; pitch: number; /** Downhill, on the map: x to the right, z down. */ dx: number; dz: number; /** Exact footprint polygon in 3D world meters (x, z) so rotated buildings never distort into axis-aligned boxes. */ polygon?: Array<{ x: number; z: number }>; /** Optional per-segment eave/wall height in meters. */ wallHeight?: number; /** From the centre down to the eave, m, when the roof plane says where that is. */ reach?: number; /** Tilt of modules on frames above a level roof. */ lean?: number }
+export interface Wing { id: string; cx: number; cz: number; w: number; h: number; pitch: number; /** Downhill, on the map: x to the right, z down. */ dx: number; dz: number; /** Exact footprint polygon in 3D world meters (x, z) so rotated buildings never distort into axis-aligned boxes. */ polygon?: Array<{ x: number; z: number }>; /** Optional per-segment eave/wall height in meters. */ wallHeight?: number; /** Optional shared world-space slope anchor (x, z in meters, heightM) so adjoining wings share one continuous roof plane with zero seam step. */ slopeAnchor?: { x: number; z: number; heightM: number }; /** From the centre down to the eave, m, when the roof plane says where that is. */ reach?: number; /** Tilt of modules on frames above a level roof. */ lean?: number }
 
 export interface ContextBuilding {
   id: string;
@@ -13,6 +13,8 @@ export interface ContextBuilding {
   wallHeightM: number;
   pitchDeg?: number;
   azimuthDeg?: number;
+  /** Optional shared map-mm slope anchor so adjoining context & active wings form one continuous pitched roof. */
+  slopeAnchor?: { x: number; y: number; heightM: number };
   /** When true, draws muted read-only existing PV strips on the roof (excluded from kWp/BoQ). */
   existingPv?: boolean;
   /** Optional measured row/gap pattern (meters) for existing PV strips so blank aisles match satellite imagery. */
@@ -27,6 +29,8 @@ export interface ContextBuilding {
     southMarginM?: number;
     northMarginM?: number;
     sideMarginM?: number;
+    /** Optional list of [rowFromSouth, col] cells to leave empty to match satellite blank spaces. */
+    skipCells?: Array<[number, number]>;
   };
 }
 const RAD = Math.PI / 180;
@@ -41,6 +45,10 @@ export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: num
   const tilt = hasVisualPitch ? Number(seg.visualPitchDeg) : (pitchDeg || (level ? 0 : own));
   const rawWallH = Number(seg.wallHeightM ?? seg.wallHeight);
   const wallHeight = Number.isFinite(rawWallH) && rawWallH > 0 ? rawWallH : undefined;
+  const sa = seg.slopeAnchor;
+  const slopeAnchor = sa && Number.isFinite(Number(sa.x)) && Number.isFinite(Number(sa.y)) && Number.isFinite(Number(sa.heightM))
+    ? { x: (Number(sa.x) - centre.x) / 1000, z: (Number(sa.y) - centre.y) / 1000, heightM: Number(sa.heightM) }
+    : undefined;
   const rawPoly: Array<{ x: number; z: number }> = Array.isArray(seg.polygon) && seg.polygon.length >= 3
     ? seg.polygon.map((p: any) => ({ x: ((Number(p.x) || 0) - centre.x) / 1000, z: ((Number(p.y) || 0) - centre.y) / 1000 }))
     : [];
@@ -57,6 +65,7 @@ export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: num
     pitch: Math.max(0, Math.min(60, tilt)) * RAD, dx: Math.sin(a), dz: -Math.cos(a),
     ...(polygon.length >= 3 && { polygon }),
     ...(wallHeight !== undefined && { wallHeight }),
+    ...(slopeAnchor && { slopeAnchor }),
     ...(level && !pitchDeg && own > 0 && { lean: own * RAD }),
     ...(plane && { reach: (((x0 + x1) / 2) * plane.ux + ((y0 + y1) / 2) * plane.uy - plane.eave) / 1000 }),
   };
@@ -64,6 +73,10 @@ export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: num
 
 /** Height of the roof above the top of the wall; zero at the eave, or at the lowest corner of a part with no plane. */
 export function wingRise(w: Wing, x: number, z: number): number {
+  if (w.slopeAnchor) {
+    // Shared continuous roof plane across adjoining wings: zero seam step guaranteed.
+    return Math.tan(w.pitch) * (-(x - w.slopeAnchor.x) * w.dx - (z - w.slopeAnchor.z) * w.dz);
+  }
   const reach = w.reach ?? (Math.abs(w.dx) * w.w + Math.abs(w.dz) * w.h) / 2;
   const rise = Math.tan(w.pitch) * (reach - (x - w.cx) * w.dx - (z - w.cz) * w.dz);
   // A known plane runs on past its eave as an overhang: clamping there would tilt the drawn roof away from its modules.
@@ -81,7 +94,7 @@ export function wingFor(wings: Wing[], id: unknown, x: number, z: number): Wing 
 }
 
 export function addWing(scene: THREE.Object3D, w: Wing, wallTop: number, mat: { wall: THREE.Material; roof: THREE.Material; side: THREE.Material }) {
-  const top = w.wallHeight && w.wallHeight > 0 ? w.wallHeight : wallTop;
+  const top = w.slopeAnchor ? w.slopeAnchor.heightM : (w.wallHeight && w.wallHeight > 0 ? w.wallHeight : wallTop);
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true;
@@ -163,14 +176,15 @@ export function addContextBuildings(
     if (!Array.isArray(b.polygon) || b.polygon.length < 3) continue;
     const h = Math.max(1, Number(b.wallHeightM) || 6);
     const w = wingOf(
-      { id: b.id, azimuth: b.azimuthDeg ?? 0, tilt: b.pitchDeg ?? 0, wallHeightM: h, polygon: b.polygon },
+      { id: b.id, azimuth: b.azimuthDeg ?? 0, tilt: b.pitchDeg ?? 0, wallHeightM: h, slopeAnchor: b.slopeAnchor, polygon: b.polygon },
       centre,
       northDeg,
       b.pitchDeg ?? 0,
       undefined,
       false,
     );
-    addWing(scene, w, h, { wall: ctxWallMat, roof: ctxRoofMat, side: ctxWallMat });
+    const roofBaseY = w.slopeAnchor ? w.slopeAnchor.heightM : h;
+    addWing(scene, w, roofBaseY, { wall: ctxWallMat, roof: ctxRoofMat, side: ctxWallMat });
 
     // Optional muted visual representation of already-installed rooftop PV blocks
     if (b.existingPv && b.polygon.length >= 4) {
@@ -232,25 +246,30 @@ export function addContextBuildings(
       }
 
       if (rowCenters.length === 0) continue;
+      const skipSet = new Set((pat?.skipCells ?? []).map(([r, c]) => `${r}:${c}`));
+      const cells: Array<{ cu: number; rc: { cv: number; depth: number } }> = [];
+      rowCenters.forEach((rc, rIdx) => {
+        for (let c = 0; c < bayCols; c++) {
+          if (skipSet.has(`${rIdx}:${c}`)) continue;
+          cells.push({ cu: marginU + c * (stripU + gapU) + stripU / 2, rc });
+        }
+      });
+      if (cells.length === 0) continue;
       const geo = new THREE.BoxGeometry(stripU, 0.08, 1);
-      const im = new THREE.InstancedMesh(geo, existPvMat, bayCols * rowCenters.length);
+      const im = new THREE.InstancedMesh(geo, existPvMat, cells.length);
       im.castShadow = false;
       im.receiveShadow = true;
       const dummy = new THREE.Object3D();
-      let idx = 0;
-      for (const rc of rowCenters) {
-        for (let c = 0; c < bayCols; c++) {
-          const cu = marginU + c * (stripU + gapU) + stripU / 2;
-          const wx = p0.x + ux * cu + vx * rc.cv;
-          const wz = p0.z + uz * cu + vz * rc.cv;
-          const wy = h + wingRise(w, wx, wz) + 0.14;
-          dummy.position.set(wx, wy, wz);
-          dummy.rotation.set(0, angle, 0);
-          dummy.scale.set(1, 1, rc.depth);
-          dummy.updateMatrix();
-          im.setMatrixAt(idx++, dummy.matrix);
-        }
-      }
+      cells.forEach(({ cu, rc }, idx) => {
+        const wx = p0.x + ux * cu + vx * rc.cv;
+        const wz = p0.z + uz * cu + vz * rc.cv;
+        const wy = roofBaseY + wingRise(w, wx, wz) + 0.14;
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, angle, 0);
+        dummy.scale.set(1, 1, rc.depth);
+        dummy.updateMatrix();
+        im.setMatrixAt(idx, dummy.matrix);
+      });
       im.instanceMatrix.needsUpdate = true;
       scene.add(im);
 
@@ -266,7 +285,7 @@ export function addContextBuildings(
           const cv = 2.0 + usableV / 2;
           const wx = p0.x + ux * cu + vx * cv;
           const wz = p0.z + uz * cu + vz * cv;
-          const wy = h + wingRise(w, wx, wz) + 0.08;
+          const wy = roofBaseY + wingRise(w, wx, wz) + 0.08;
           wDummy.position.set(wx, wy, wz);
           wDummy.rotation.set(0, angle, 0);
           wDummy.updateMatrix();

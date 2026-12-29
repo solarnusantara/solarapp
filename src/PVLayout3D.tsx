@@ -896,7 +896,7 @@ export default function PVLayout3D({
       }
 
       const wing = mode === "roof-segments" ? findWingAt(x, z, (p as any).segmentId) : null;
-      const wingTop = wing?.wallHeight && wing.wallHeight > 0 ? wing.wallHeight : baseRoofY;
+      const wingTop = wing?.slopeAnchor ? wing.slopeAnchor.heightM : (wing?.wallHeight && wing.wallHeight > 0 ? wing.wallHeight : baseRoofY);
       const base = (wing ? wingTop + wingRise(wing, x, z) : surfaceY(x, z)) + (mode.startsWith("roof-") ? 0.12 : system === "Ground-mounted" ? 1.15 : 0.35) +
         // Half the rise of a module on a frame, so its low edge stays above a level roof.
         (wing?.lean ? (Math.sin(wing.lean) * h) / 2 : 0);
