@@ -176,7 +176,8 @@ export default function PVLayout3D({
     const next = {
       surfaceMode: r3d?.surfaceMode || surfaceMode, ridgeAxis: r3d?.ridgeAxis || ridgeAxis, roofFitMode: r3d?.roofFitMode || roofFitMode,
       customRoofW: Number(r3d?.customRoofW) || customRoofW, customRoofH: Number(r3d?.customRoofH) || customRoofH,
-      wallHeight: Number(r3d?.wallHeight) || wallHeight, roofPitchDeg: Number(r3d?.roofPitchDeg) || roofPitchDeg,
+      wallHeight: Number(r3d?.wallHeight) || wallHeight,
+      roofPitchDeg: typeof r3d?.roofPitchDeg === "number" && Number.isFinite(r3d.roofPitchDeg) ? r3d.roofPitchDeg : roofPitchDeg,
     };
     storedKey.current = JSON.stringify(next);
     setSurfaceMode(next.surfaceMode); setRidgeAxis(next.ridgeAxis); setRoofFitMode(next.roofFitMode);

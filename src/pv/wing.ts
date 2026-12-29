@@ -36,7 +36,9 @@ const RAD = Math.PI / 180;
 export function wingOf(seg: any, centre: { x: number; y: number }, northDeg: number, pitchDeg?: number | null, plane?: RoofPlane, level = false): Wing {
   const xs = seg.polygon.map((p: any) => Number(p.x) || 0), ys = seg.polygon.map((p: any) => Number(p.y) || 0);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const a = ((Number(seg.azimuth) || 0) + northDeg) * RAD, own = Math.max(0, Math.min(60, Number(seg.tilt) || 0)), tilt = pitchDeg || (level ? 0 : own);
+  const a = ((Number(seg.azimuth) || 0) + northDeg) * RAD, own = Math.max(0, Math.min(60, Number(seg.tilt) || 0));
+  const hasVisualPitch = seg.visualPitchDeg !== undefined && seg.visualPitchDeg !== null && Number.isFinite(Number(seg.visualPitchDeg));
+  const tilt = hasVisualPitch ? Number(seg.visualPitchDeg) : (pitchDeg || (level ? 0 : own));
   const rawWallH = Number(seg.wallHeightM ?? seg.wallHeight);
   const wallHeight = Number.isFinite(rawWallH) && rawWallH > 0 ? rawWallH : undefined;
   const rawPoly: Array<{ x: number; z: number }> = Array.isArray(seg.polygon) && seg.polygon.length >= 3
