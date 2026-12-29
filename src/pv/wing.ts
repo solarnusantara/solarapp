@@ -15,6 +15,19 @@ export interface ContextBuilding {
   azimuthDeg?: number;
   /** When true, draws muted read-only existing PV strips on the roof (excluded from kWp/BoQ). */
   existingPv?: boolean;
+  /** Optional measured row/gap pattern (meters) for existing PV strips so blank aisles match satellite imagery. */
+  existingPvPattern?: {
+    cols?: number;
+    colGapM?: number;
+    stripDepthM?: number;
+    innerGapM?: number;
+    pairGapM?: number;
+    wideGapM?: number;
+    wideGapEvery?: number;
+    southMarginM?: number;
+    northMarginM?: number;
+    sideMarginM?: number;
+  };
 }
 const RAD = Math.PI / 180;
 
@@ -171,32 +184,67 @@ export function addContextBuildings(
       const vx = vVec.x / vLen, vz = vVec.z / vLen;
       const angle = -Math.atan2(uz, ux);
 
-      // Build clean bays matching factory PV strips with walkway aisles
-      const marginU = 2.0, marginV = 2.0;
+      const pat = b.existingPvPattern;
+      const marginU = pat?.sideMarginM ?? 2.0;
       const usableU = Math.max(0, uLen - marginU * 2);
-      const usableV = Math.max(0, vLen - marginV * 2);
-      const bayCols = Math.max(1, Math.round(usableU / 24));
-      const bayRows = Math.max(1, Math.round(usableV / 7.5));
-      const gapU = 1.6, gapV = 1.8;
+      const bayCols = Math.max(1, pat?.cols ?? Math.round(usableU / 24));
+      const gapU = pat?.colGapM ?? 1.6;
       const stripU = (usableU - (bayCols - 1) * gapU) / bayCols;
-      const stripV = (usableV - (bayRows - 1) * gapV) / bayRows;
-      if (stripU < 1 || stripV < 1) continue;
+      if (stripU < 1) continue;
 
-      const geo = new THREE.BoxGeometry(stripU, 0.08, stripV);
-      const im = new THREE.InstancedMesh(geo, existPvMat, bayCols * bayRows);
+      // Compute row centers along V from south edge (v = vLen) moving north (or using measured pattern)
+      const rowCenters: Array<{ cv: number; depth: number }> = [];
+      if (pat) {
+        const stripD = pat.stripDepthM ?? 2.1;
+        const innerG = pat.innerGapM ?? 0.6;
+        const pairG = pat.pairGapM ?? 1.2;
+        const wideG = pat.wideGapM ?? 3.0;
+        const wideEvery = Math.max(1, pat.wideGapEvery ?? 2);
+        const startMargin = pat.southMarginM ?? 2.6;
+        const endMargin = pat.northMarginM ?? 2.0;
+        // polygon is [north_w, north_e, south_e, south_w], so v = vLen is the south seam edge
+        let cursor = vLen - startMargin;
+        let pairIdx = 0;
+        while (cursor - stripD >= endMargin) {
+          rowCenters.push({ cv: cursor - stripD / 2, depth: stripD });
+          cursor -= stripD;
+          if (cursor - innerG - stripD >= endMargin) {
+            cursor -= innerG;
+            rowCenters.push({ cv: cursor - stripD / 2, depth: stripD });
+            cursor -= stripD;
+          }
+          pairIdx += 1;
+          cursor -= pairIdx % wideEvery === 0 ? wideG : pairG;
+        }
+      } else {
+        const marginV = 2.0;
+        const usableV = Math.max(0, vLen - marginV * 2);
+        const bayRows = Math.max(1, Math.round(usableV / 7.5));
+        const gapV = 1.8;
+        const stripV = (usableV - (bayRows - 1) * gapV) / bayRows;
+        if (stripV >= 1) {
+          for (let r = 0; r < bayRows; r++) {
+            rowCenters.push({ cv: marginV + r * (stripV + gapV) + stripV / 2, depth: stripV });
+          }
+        }
+      }
+
+      if (rowCenters.length === 0) continue;
+      const geo = new THREE.BoxGeometry(stripU, 0.08, 1);
+      const im = new THREE.InstancedMesh(geo, existPvMat, bayCols * rowCenters.length);
       im.castShadow = false;
       im.receiveShadow = true;
       const dummy = new THREE.Object3D();
       let idx = 0;
-      for (let r = 0; r < bayRows; r++) {
-        const cv = marginV + r * (stripV + gapV) + stripV / 2;
+      for (const rc of rowCenters) {
         for (let c = 0; c < bayCols; c++) {
           const cu = marginU + c * (stripU + gapU) + stripU / 2;
-          const wx = p0.x + ux * cu + vx * cv;
-          const wz = p0.z + uz * cu + vz * cv;
+          const wx = p0.x + ux * cu + vx * rc.cv;
+          const wz = p0.z + uz * cu + vz * rc.cv;
           const wy = h + wingRise(w, wx, wz) + 0.14;
           dummy.position.set(wx, wy, wz);
           dummy.rotation.set(0, angle, 0);
+          dummy.scale.set(1, 1, rc.depth);
           dummy.updateMatrix();
           im.setMatrixAt(idx++, dummy.matrix);
         }
@@ -205,6 +253,7 @@ export function addContextBuildings(
       scene.add(im);
 
       // Subtle central maintenance walkway strip along V
+      const usableV = Math.max(0, vLen - 4.0);
       const walkGeo = new THREE.BoxGeometry(0.9, 0.05, usableV);
       const walkCount = Math.max(0, bayCols - 1);
       if (walkCount > 0) {
@@ -212,7 +261,7 @@ export function addContextBuildings(
         const wDummy = new THREE.Object3D();
         for (let c = 0; c < walkCount; c++) {
           const cu = marginU + (c + 1) * stripU + (c + 0.5) * gapU;
-          const cv = marginV + usableV / 2;
+          const cv = 2.0 + usableV / 2;
           const wx = p0.x + ux * cu + vx * cv;
           const wz = p0.z + uz * cu + vz * cv;
           const wy = h + wingRise(w, wx, wz) + 0.08;
