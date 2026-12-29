@@ -2,6 +2,7 @@ import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
 import { roofPlanes } from "./pv/roofPlanes";
 import { addContextBuildings, addWing, wingFor, wingOf, wingRise, wingTurn, type ContextBuilding, type Wing } from "./pv/wing";
+import { satelliteUrlAtSpan } from "./GoogleMapsModal";
 import { parseDxf } from "./v2/dxf";
 import { dxfFrom } from "./v2/dxfText";
 import { siteCoords } from "./v2/design";
@@ -671,7 +672,7 @@ export default function PVLayout3D({
       const roofMat = new THREE.MeshStandardMaterial({ color: paint.roof, roughness: 0.72, metalness: 0.25, side: THREE.DoubleSide });
       const gableMat = new THREE.MeshStandardMaterial({ color: paint.gable, roughness: 0.85, metalness: 0.15, side: THREE.DoubleSide });
 
-      // Green courtyard pad fitted strictly inside the building wing perimeter
+      // Green courtyard pad fitted strictly inside the building wing perimeter (hidden once satellite imagery loads)
       const wMinX = Math.min(...wingBoxes.map(wb => wb.cx - wb.w / 2));
       const wMaxX = Math.max(...wingBoxes.map(wb => wb.cx + wb.w / 2));
       const wMinZ = Math.min(...wingBoxes.map(wb => wb.cz - wb.h / 2));
@@ -686,6 +687,32 @@ export default function PVLayout3D({
       groundPad.position.set((wMinX + wMaxX) / 2, 0.01, (wMinZ + wMaxZ) / 2);
       groundPad.receiveShadow = true;
       scene.add(groundPad);
+
+      // HelioScope-style georeferenced Google Maps satellite ground base plane
+      const satCoords = (site as any)?.coordinates;
+      const satSpanM = Number((site as any)?.imageSpanM);
+      const satCenterMm = (site as any)?.imageCenterMm;
+      if (satCoords?.lat && satCoords?.lng && satSpanM > 10 && satCenterMm?.x !== undefined && satCenterMm?.y !== undefined) {
+        const wingCentre = roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY };
+        const sat = satelliteUrlAtSpan({ lat: Number(satCoords.lat), lng: Number(satCoords.lng) }, satSpanM);
+        const satLoader = new THREE.TextureLoader();
+        satLoader.setCrossOrigin("anonymous");
+        satLoader.load(sat.url, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+          const satPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(sat.spanM, sat.spanM),
+            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.0 })
+          );
+          satPlane.rotation.x = -Math.PI / 2;
+          satPlane.rotation.z = -((Number((site as any)?.rotationDeg) || 0) * Math.PI) / 180;
+          satPlane.position.set((Number(satCenterMm.x) - wingCentre.x) / 1000, -0.02, (Number(satCenterMm.y) - wingCentre.y) / 1000);
+          satPlane.receiveShadow = true;
+          groundPad.visible = false;
+          scene.add(satPlane);
+          loop?.redraw();
+        });
+      }
 
       for (const wb of wingBoxes) addWing(scene, wb, baseRoofY, { wall: wallMat, roof: roofMat, side: gableMat });
       const ctxBuildings = (saved as any)?.settings?.roof3d?.contextBuildings as ContextBuilding[] | undefined;
