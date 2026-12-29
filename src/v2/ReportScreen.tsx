@@ -251,10 +251,28 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> });
   pages.push({ title: "Dasar hitungan", body: <>
     <h1>Dasar hitungan</h1>
-    <h2>Sumber</h2><Pairs rows={[["Mesin hitung", e.engineLabel], ["Data cuaca", e.weather], ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []), ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`]]} />
+    <h2>Sumber</h2><Pairs rows={[
+      ["Mesin hitung", e.engineLabel],
+      ["Data cuaca", e.weather],
+      ["Data debu (soiling)", data.losses.own.has("soilingLossPct") ? "Open-Meteo Air Quality (PM2.5/PM10) & Curah Hujan (atau input proyek)" : "Asumsi bawaan"],
+      ["Datasheet modul & inverter", `${d.module ? `${d.module.manufacturer ? `${d.module.manufacturer} ` : ""}${d.module.model}` : "Belum dipilih"}${s?.inverterSummaryLabel ? ` · ${s.inverterSummaryLabel}` : ""}`],
+      ["Peta & konteks lokasi", "Google Maps Static API (citra satelit georeferensi)"],
+      ["Data lapangan", "Survey lapangan & dokumen proyek"],
+      ...(e.ranAt ? [["Dihitung pada", dateTime(e.ranAt)] as [string, string]] : []),
+      ["Suhu untuk pemeriksaan string", `${num(d.config?.tMinC)} °C dan sel ${num(d.config?.tMaxCellC)} °C`],
+    ]} />
     {m.pr.mode === "manual" && <><h2>Performance ratio</h2><p>Ditetapkan sebesar {num(m.pr.pct, 1)} % oleh tim teknik (bukan hasil simulasi). Dasar penetapan: {m.pr.basis}. Hasil simulasi adalah {num(data.energy?.prPct, 1)} %; estimasi energi dan P90 {study.state === "none" ? "serta proyeksi ekonomi mengikuti nilai yang ditetapkan." : "mengikuti nilai yang ditetapkan. Proyeksi finansial sistem baterai tidak ditampilkan karena mesin hitung belum mendukung penyesuaian PR manual."}</p></>}
     <h2>Belum final</h2>{warnings.length ? <ul>{warnings.map((w) => <li key={w.id}><b>{w.title}</b>{w.body}</li>)}</ul> : <p>Tidak ada data kosong yang diketahui.</p>}
-    <h2>Batas laporan ini</h2><p>{e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "} {d.ground ? "Rangka dan fondasi" : "Kekuatan atap"}, arus hubung singkat dan tahanan bumi harus dibuktikan ahli struktur dan pengukuran di lapangan.</p>
+    <div style={{ marginTop: "6mm", padding: "3.5mm 4mm", border: "1px solid #d97706", borderLeft: "3px solid #d97706", borderRadius: "2px", background: "#fffbeb", breakInside: "avoid" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "2mm", fontWeight: 700, fontSize: "9.5pt", color: "#92400e", marginBottom: "1.5mm" }}>
+        <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "4.2mm", height: "4.2mm", borderRadius: "50%", background: "#d97706", color: "#fff", fontSize: "7.5pt", fontWeight: 800, lineHeight: 1 }}>!</span>
+        <span>Disclaimer &amp; Batas Laporan</span>
+      </div>
+      <p style={{ margin: 0, fontSize: "8.5pt", lineHeight: 1.45, color: "#78350f" }}>
+        {e.source === "engine" ? "" : data.shading.state === "ok" ? "Bayangan dihitung per jam dari penghalang yang digambar di layout. Tinggi atap mengikuti kemiringan tiap segmen dengan lisplang dianggap sama tinggi, rugi dianggap sebanding dengan luas yang teduh, dan bayangan antar baris modul belum termasuk. " : "Bayangan memakai satu persentase untuk setahun, karena belum ada penghalang yang bisa dihitung. "}
+        {d.ground ? "Rangka dan fondasi" : "Kekuatan struktur atap"}, arus hubung singkat, koordinasi proteksi, serta tahanan pembumian wajib diverifikasi oleh ahli struktur/elektrik dan pengukuran langsung di lapangan sebelum konstruksi.
+      </p>
+    </div>
   </> });
 
   const has = new Set(all.map((p) => p.key)), shownPages = all.filter((p) => !p.key || !m.hidden.includes(p.key));

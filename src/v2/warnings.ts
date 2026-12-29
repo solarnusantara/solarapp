@@ -82,12 +82,26 @@ export function collectWarnings(x: {
       id: "shading", level: "missing", title: "Bayangan belum dihitung", body: `Tinggi belum diisi: ${[...new Set(shading.missing.filter((m) => m !== NO_SLOPE))].slice(0, 4).map(localName).join(", ")}${new Set(shading.missing).size > 4 ? " dan lainnya" : ""}. Sementara ini memakai asumsi.`,
       action: shading.missing.length === 1 && shading.missing[0].startsWith("Tinggi atap") ? { label: "Isi di Survey", to: "survey" } : { label: "Isi tingginya", to: "layout", at: "Tinggi bangunan dan parapet" },
     });
-    const open = LOSS_FIELDS.length - losses.own.size - (shaded ? 1 : 0);
+    const VARIABILITY_KEYS = new Set(["weatherVariabilityPct", "systemVariabilityPct"]);
+    const energyLossFields = LOSS_FIELDS.filter((f) => !VARIABILITY_KEYS.has(f.key));
+    const ownEnergyCount = energyLossFields.filter((f) => losses.own.has(f.key)).length;
+    const openEnergy = Math.max(0, energyLossFields.length - ownEnergyCount - (shaded ? 1 : 0));
+    const varFields = LOSS_FIELDS.filter((f) => VARIABILITY_KEYS.has(f.key));
+    const openVar = varFields.filter((f) => !losses.own.has(f.key)).length;
     if (losses.onlyHere) w.push({
       id: "conditions", level: "note", title: "Kondisi rugi hanya ada di browser ini", body: "Orang lain di proyek ini melihat angka energi yang berbeda. Simpan ke proyek.", action: { label: "Buka kondisi rugi", to: "energy" },
     });
-    else if (open) w.push({
-      id: "conditions", level: "note", title: `${open} dari ${LOSS_FIELDS.length} asumsi rugi masih bawaan`, body: "Lihat baris bertanda asumsi bawaan di Rugi-rugi.", action: { label: "Isi kondisi rugi", to: "energy" },
+    else if (openEnergy) w.push({
+      id: "conditions", level: "note",
+      title: `${openEnergy} dari ${energyLossFields.length} asumsi rugi masih bawaan`,
+      body: `Lihat baris bertanda Asumsi bawaan di tabel Rugi-rugi.${openVar > 0 ? ` Selain itu, ${openVar} asumsi variabilitas P75/P90/P99 belum diisi khusus proyek.` : ""}`,
+      action: { label: "Isi kondisi rugi", to: "energy" },
+    });
+    else if (openVar) w.push({
+      id: "conditions", level: "note",
+      title: `${openVar} asumsi variabilitas P75/P90/P99 masih bawaan`,
+      body: "Digunakan untuk menghitung rentang ketidakpastian P75/P90/P99, bukan rugi energi.",
+      action: { label: "Isi kondisi rugi", to: "energy" },
     });
   }
   if (e?.exportCutKwh && e.exportCutKwh > 0.01 * e.p50Kwh) {
