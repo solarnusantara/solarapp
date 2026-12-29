@@ -12,7 +12,7 @@ export function priced(a: Assumptions, pln: PvTariff | null): Priced | null {
   const tariffIdr = a.tariffIdr ?? pln?.rate ?? null;
   return tariffIdr === null ? null : { ...a, tariffIdr };
 }
-export const DEFAULT_ASSUMPTIONS: Assumptions = { capexIdr: 0, tariffIdr: null, escalationPct: 3, omPct: 1, degradationPct: 0.45, discountRatePct: 8, lifetimeYears: 25 };
+export const DEFAULT_ASSUMPTIONS: Assumptions = { capexIdr: 0, tariffIdr: null, escalationPct: 1.5, omPct: 1, degradationPct: 0.45, discountRatePct: 8, lifetimeYears: 25 };
 
 export function assumptionsFrom(d: EconomicsData | null): Assumptions {
   const out = { ...DEFAULT_ASSUMPTIONS };
