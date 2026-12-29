@@ -34,14 +34,14 @@ import type { StudioData } from "./useStudioData";
 export const CSS = `
 .rp{box-sizing:border-box;position:relative;width:210mm;height:296.5mm;padding:16mm 16mm 20mm;overflow:hidden;background:#fff;color:#17201b;font:9.5pt/1.45 Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
 .rp *{box-sizing:border-box}.rp h1,.rp h2,.rp p,.rp dl,.rp dd,.rp ul{margin:0;padding:0;font-family:inherit;letter-spacing:0;color:inherit}
-.rp h1{font-size:22pt;line-height:1.15;font-weight:700}.rp h2{margin:7mm 0 2mm;font-size:11pt;line-height:1.3;font-weight:700}
+.rp h1{font-size:22pt;line-height:1.15;font-weight:700}.rp h2{margin:5mm 0 1.8mm;font-size:11pt;line-height:1.3;font-weight:700}
 .rp .top{display:flex;justify-content:space-between;padding-bottom:2.5mm;margin-bottom:7mm;border-bottom:.3mm solid #17201b;font-size:8.5pt}
 .rp .sub{margin-top:1.5mm;font-size:11pt;color:#4a574f}.rp .note{margin-top:2mm;font-size:8.5pt;color:#4a574f}
 .rp .foot{position:absolute;left:16mm;right:16mm;bottom:9mm;display:flex;justify-content:space-between;padding-top:2mm;border-top:.2mm solid #b9c2bc;font-size:8pt;color:#4a574f}
 .rp .key{margin:8mm 0 5mm}.rp .key b{font-size:34pt;line-height:1;font-weight:700}.rp .key span{margin-left:2mm;font-size:11pt;color:#4a574f}
 .rp .nums{display:grid;grid-template-columns:repeat(4,1fr);border-top:.2mm solid #b9c2bc}.rp .nums div{padding:2.5mm 2mm 2.5mm 0;border-bottom:.2mm solid #b9c2bc}
 .rp .nums dt{font-size:8.5pt;color:#4a574f}.rp .nums dd{font-size:12.5pt;font-weight:700}
-.rp table{width:100%;border-collapse:collapse;font-size:9pt}.rp th,.rp td{padding:1.35mm 1.5mm 1.35mm 0;border-bottom:.2mm solid #d5dbd7;text-align:left;vertical-align:top;font-weight:400;color:inherit;background:none}
+.rp table{width:100%;border-collapse:collapse;font-size:9pt}.rp th,.rp td{padding:0.95mm 1.5mm 0.95mm 0;border-bottom:.2mm solid #d5dbd7;text-align:left;vertical-align:top;font-weight:400;color:inherit;background:none}
 .rp thead{background:none!important}.rp thead th{font-size:8.5pt;color:#4a574f!important;font-weight:600;border-bottom-color:#17201b;background:none!important}.rp .r{text-align:right}.rp .r:not(:last-child){padding-right:4mm}.rp tfoot td,.rp .total td{font-weight:700;border-bottom-color:#17201b}
 .rp .two{display:grid;grid-template-columns:1fr 1fr;gap:0 9mm}.rp svg{display:block;width:100%}.rp .bars text{font:3px Arial,sans-serif;fill:#17201b;text-anchor:middle}
 .rp .bad{font-weight:700;color:#a3261a}.rp li{margin:0 0 2.2mm;list-style:none}.rp li b{display:block}.rp .open{margin-top:5mm;padding:2.5mm 3mm;border:.3mm solid #17201b}
