@@ -130,7 +130,13 @@ const ownProfile = (b: Brand): Slide => ({ key: "profile", title: "Profil perusa
 </> });
 
 export function deckSlides(c: DeckContext): Slide[] {
-  const { facts: f, deck, brand: b } = c;
+  const { facts: f, deck } = c;
+  const b: Brand | null = c.brand ? {
+    ...c.brand,
+    ...(deck.contactName.trim() ? { name: deck.contactName.trim() } : {}),
+    ...(deck.contactPhone.trim() ? { phone: deck.contactPhone.trim() } : {}),
+    ...(deck.contactEmail.trim() ? { email: deck.contactEmail.trim() } : {}),
+  } : null;
   const siteMap = <div className="map" style={{ width: "100%", height: "100%" }}><SiteMap layout={c.layout} /></div>;
   const site = c.site ? <img className="fill" src={c.site} alt="Lokasi proyek" /> : c.satellite ? siteMap : <div className="fill" style={{ background: "#edf8ff" }} />;
   const ground = c.satellite ?? c.site;
