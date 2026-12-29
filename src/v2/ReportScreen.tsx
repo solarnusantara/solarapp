@@ -46,7 +46,7 @@ export const CSS = `
 .rp .two{display:grid;grid-template-columns:1fr 1fr;gap:0 9mm}.rp svg{display:block;width:100%}.rp .bars text{font:3px Arial,sans-serif;fill:#17201b;text-anchor:middle}
 .rp .bad{font-weight:700;color:#a3261a}.rp li{margin:0 0 2.2mm;list-style:none}.rp li b{display:block}.rp .open{margin-top:5mm;padding:2.5mm 3mm;border:.3mm solid #17201b}
 .rp .cells text{font:2.9px Arial,sans-serif;fill:#17201b;text-anchor:middle}
-.rp img{display:block;width:100%;object-fit:cover;background:#eef1ef}.rp .shades{display:grid;grid-template-columns:1fr 1fr;gap:6mm 5mm;margin-top:6mm}.rp figure{margin:0}.rp figcaption{margin-top:1.5mm;font-size:8.5pt;color:#4a574f}
+.rp img{display:block;width:100%;object-fit:cover;background:#fff}.rp .shades{display:grid;grid-template-columns:1fr 1fr;gap:6mm 5mm;margin-top:6mm}.rp figure{margin:0}.rp figcaption{margin-top:1.5mm;font-size:8.5pt;color:#4a574f}
 .rp .cover img{height:128mm;margin:0 0 12mm}.rp .cover h1{font-size:30pt}.rp .cover .sub{font-size:14pt}.rp .cover .nums{margin-top:12mm}.rp .cover .nums dd{font-size:14pt}
 ${PAPER_CSS}`;
 /** Pages a person can leave out. The summary and the basis of the numbers always stay. */

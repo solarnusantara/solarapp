@@ -690,32 +690,39 @@ export default function PVLayout3D({
       groundPad.receiveShadow = true;
       scene.add(groundPad);
 
-      // HelioScope-style georeferenced Google Maps satellite ground base plane
+      // HelioScope-style georeferenced Google Maps satellite ground base plane (sharp inner tile + wide outer horizon skirt)
       const satCoords = (site as any)?.coordinates;
       const satSpanM = Number((site as any)?.imageSpanM);
       const satCenterMm = (site as any)?.imageCenterMm;
       if (satCoords?.lat && satCoords?.lng && satSpanM > 10 && satCenterMm?.x !== undefined && satCenterMm?.y !== undefined) {
         const wingCentre = roofFitMode === "full-site" ? { x: areaW * 500, y: areaH * 500 } : { x: panelCenterMmX, y: panelCenterMmY };
-        const sat = satelliteUrlAtSpan({ lat: Number(satCoords.lat), lng: Number(satCoords.lng) }, satSpanM);
+        const satAt = { lat: Number(satCoords.lat), lng: Number(satCoords.lng) };
         const satLoader = new THREE.TextureLoader();
         satLoader.setCrossOrigin("anonymous");
-        satLoader.load(sat.url, (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-          const satPlane = new THREE.Mesh(
-            new THREE.PlaneGeometry(sat.spanM, sat.spanM),
-            new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.0 })
-          );
-          satPlane.rotation.x = -Math.PI / 2;
-          satPlane.rotation.z = -((Number((site as any)?.rotationDeg) || 0) * Math.PI) / 180;
-          satPlane.position.set((Number(satCenterMm.x) - wingCentre.x) / 1000, -0.02, (Number(satCenterMm.y) - wingCentre.y) / 1000);
-          satPlane.receiveShadow = true;
-          groundPad.visible = false;
-          satLoaded = true;
-          if (gridRef) gridRef.visible = false;
-          scene.add(satPlane);
-          loop?.redraw();
-        });
+        const mountSat = (spanReq: number, yPos: number, isInner: boolean) => {
+          const sat = satelliteUrlAtSpan(satAt, spanReq);
+          satLoader.load(sat.url, (tex) => {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            const satPlane = new THREE.Mesh(
+              new THREE.PlaneGeometry(sat.spanM, sat.spanM),
+              new THREE.MeshStandardMaterial({ map: tex, roughness: 0.96, metalness: 0.0 })
+            );
+            satPlane.rotation.x = -Math.PI / 2;
+            satPlane.rotation.z = -((Number((site as any)?.rotationDeg) || 0) * Math.PI) / 180;
+            satPlane.position.set((Number(satCenterMm.x) - wingCentre.x) / 1000, yPos, (Number(satCenterMm.y) - wingCentre.y) / 1000);
+            satPlane.receiveShadow = true;
+            if (isInner) {
+              groundPad.visible = false;
+              satLoaded = true;
+              if (gridRef) gridRef.visible = false;
+            }
+            scene.add(satPlane);
+            loop?.redraw();
+          });
+        };
+        mountSat(satSpanM * 4, -0.08, false);
+        mountSat(satSpanM, -0.02, true);
       }
 
       for (const wb of wingBoxes) addWing(scene, wb, baseRoofY, { wall: wallMat, roof: roofMat, side: gableMat });
