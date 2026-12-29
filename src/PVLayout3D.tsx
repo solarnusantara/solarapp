@@ -666,6 +666,8 @@ export default function PVLayout3D({
     const surfaceY = (x: number, z: number) =>
       mode === "terrain" ? terrainHeight(x, z) : mode.startsWith("roof-") ? roofHeight(x, z) : 0;
 
+    let satLoaded = false;
+    let gridRef: THREE.GridHelper | null = null;
     // Building Box Walls & Gable Ends
     if (mode === "roof-segments" && wingBoxes.length > 0) {
       const wallMat = new THREE.MeshStandardMaterial({ color: paint.wall, roughness: 0.85, metalness: 0.15 });
@@ -709,6 +711,8 @@ export default function PVLayout3D({
           satPlane.position.set((Number(satCenterMm.x) - wingCentre.x) / 1000, -0.02, (Number(satCenterMm.y) - wingCentre.y) / 1000);
           satPlane.receiveShadow = true;
           groundPad.visible = false;
+          satLoaded = true;
+          if (gridRef) gridRef.visible = false;
           scene.add(satPlane);
           loop?.redraw();
         });
@@ -815,11 +819,13 @@ export default function PVLayout3D({
       scene.add(surfaceMesh);
     }
 
-    // Ground reference grid
+    // Ground reference grid (hidden automatically when satellite imagery is active)
     const gridSize = Math.max(span * 1.6, 60);
     const gridCell = span > 60 ? 5 : 1;
     const grid = new THREE.GridHelper(gridSize, Math.max(10, Math.round(gridSize / gridCell)), paint.grid, paint.grid);
     grid.position.y = mode.startsWith("roof-") ? 0 : Math.min(0, surfaceMin) - 0.05;
+    grid.visible = !satLoaded;
+    gridRef = grid;
     scene.add(grid);
 
     // Directional Compass Markers on ground
