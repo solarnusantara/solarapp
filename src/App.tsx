@@ -414,7 +414,7 @@ export default function App() {
         <V2Header active={active} project={activeProject} projects={projects} user={user} isAdmin={isAdmin} data={studio} go={openModule}
           openProject={(p) => openProject(p, stepOf(active) ? active : "layout")} newProject={openNewProjectModal} editProject={openEditProjectModal} />
         <ClashBanner session={studio.session} />
-        {activeProject && <V2Tabs active={active} go={openModule} data={studio} user={user} />}
+        {activeProject && <V2Tabs active={active} go={openModule} data={studio} user={user} isAdmin={isAdmin} />}
 
         <Dual active={active} data={studio} project={activeProject?.id ?? null}><div className={`page-content ${active === "admin" ? "is-legacy" : ""}`}>
           {missing ? (

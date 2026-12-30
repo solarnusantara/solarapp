@@ -89,7 +89,7 @@ export function screenFor(p: ScreenProps): ReactElement {
     case "protection": return <ProtectionScreen data={p.data} go={p.go} />;
     case "stringtest": return <StringTestScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
     case "drone": return <DroneScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
-    case "asbuilt": return <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} />;
+    case "asbuilt": return p.isAdmin ? <AsBuiltScreen key={p.data.project?.id} data={p.data} go={p.go} person={p.user.name} /> : <NotYet title="As-built" onBack={() => p.go("report")} />;
     case "battery": return <BatteryScreen key={p.data.project?.id} data={p.data} go={p.go} />;
     case "kajian": return <KajianScreen data={p.data} go={p.go} />;
     case "sld": return <SldScreen data={p.data} go={p.go} />;

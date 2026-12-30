@@ -140,13 +140,13 @@ function TabBadge({ b }: { b: Badge }) {
   </>;
 }
 
-export function Tabs({ active, go, data, user }: { active: ModuleId; go: (m: ModuleId) => void; data: StudioData; user: SonusUser }) {
+export function Tabs({ active, go, data, user, isAdmin = false }: { active: ModuleId; go: (m: ModuleId) => void; data: StudioData; user: SonusUser; isAdmin?: boolean }) {
   const step = stepOf(active);
   const badges = useTabBadges(data, step?.id ?? null, active);
   if (!step) return null;
   return (
     <nav className="s2-tabs" aria-label={`Bagian ${step.label}`}>
-      {step.tabs.map((t) => (
+      {step.tabs.filter((t) => t.id !== "asbuilt" || isAdmin).map((t) => (
         <Fragment key={t.id}>
           {t.sep && <span className="s2-tab-sep" aria-hidden="true" />}
           <button type="button" aria-current={t.id === active ? "page" : undefined} className={t.id === active ? "is-on" : undefined} onClick={() => go(t.id)}>{t.label}{badges[t.id] && <TabBadge b={badges[t.id]!} />}</button>
