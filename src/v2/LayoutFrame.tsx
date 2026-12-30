@@ -129,7 +129,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
   /** How far the canvas is turned from north up. */
   north: number;
   /** Shade on this segment: undefined when nothing casts any. */
-  shade?: { missing: string[]; lost: ArrayLike<number> }; onShadeTrim: (limit: number) => void;
+  shade?: { missing: string[]; lost: ArrayLike<number>; pending?: boolean }; onShadeTrim: (limit: number) => void;
   /** Modules of this segment that are switched off. */
   omitted: number; onRestore: () => void; extra?: ReactNode; /** The strips between blocks. */ aisles?: ReactNode;
   /** Share of the direct sun a module may lose in a year, %. */
@@ -164,7 +164,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
     seg.rowSpacing !== undefined && `jarak meja ${num(seg.rowSpacing / 1000, 2)} m`,
   ].filter(Boolean).join(", ") || "rapat, tanpa batas daya";
   const worst = `${num(Math.max(0, ...Array.from(shade?.lost ?? [])) * 100, 1)} %`;
-  const shadeState = !n ? "belum ada modul" : lat === null ? "lokasi belum diisi" : !shade ? "tidak ada yang membayangi" : shade.missing.length ? `${num(shade.missing.length)} tinggi belum diisi`
+  const shadeState = !n ? "belum ada modul" : lat === null ? "lokasi belum diisi" : !shade ? "tidak ada yang membayangi" : shade.pending ? "menghitung" : shade.missing.length ? `${num(shade.missing.length)} tinggi belum diisi`
     : `batas ${num(limit, 1)} %, paling teduh ${worst}, ${num(over)} di atas batas`;
   return (
     <div className="lf-seg">
@@ -245,7 +245,7 @@ export function SegmentInspector({ seg, starter, boxy, onMove, bounds, others, l
         <p className="s2-note">Kosongkan keduanya kalau modul rapat mengikuti atap.{(ground || seg.rowSpacing !== undefined) && sunGap !== null && ` Untuk ${num(rows)} baris per meja, jarak minimal ${num(Math.max(0, sunGap), 2)} m supaya tidak saling membayangi pukul 09.00 sampai 15.00.`}</p>
       </Fold>
       {!starter && <Fold keep="lf-shade" title="Bayangan per modul" warn={hidden.length > 0 || shaded} state={shadeState}>
-        {!n ? <p className="s2-note">Isi modul dulu.</p> : !shade ? <p className="s2-note">{lat === null ? "Isi lokasi proyek dulu." : "Belum ada benda yang membayangi segmen ini."}</p> : shade.missing.length ? <p className="s2-note">Belum bisa dihitung. Tinggi yang kurang disebut di atas.</p> : <>
+        {!n ? <p className="s2-note">Isi modul dulu.</p> : !shade ? <p className="s2-note">{lat === null ? "Isi lokasi proyek dulu." : "Belum ada benda yang membayangi segmen ini."}</p> : shade.pending ? <p className="s2-note" role="status">Menghitung bayangan.</p> : shade.missing.length ? <p className="s2-note">Belum bisa dihitung. Tinggi yang kurang disebut di atas.</p> : <>
           <NumberField label="Batas sinar langsung yang hilang setahun" unit="%" digits={1} min={0} max={100} value={limit} onCommit={onLimit} />
           <Row label="Paling teduh" value={worst} />
           <Row label="Modul di atas batas" value={num(over)} />

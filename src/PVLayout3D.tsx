@@ -1,3 +1,4 @@
+import { InstancedMesh2 } from "@three.ez/instanced-mesh";
 import { addRoofKit } from "./v2/roofKit3d";
 import { planScale } from "./pv/slope";
 import { roofPlanes } from "./pv/roofPlanes";
@@ -666,6 +667,11 @@ export default function PVLayout3D({
     const surfaceY = (x: number, z: number) =>
       mode === "terrain" ? terrainHeight(x, z) : mode.startsWith("roof-") ? roofHeight(x, z) : 0;
 
+    /** The same height the modules of that segment are placed on. */
+    const segmentY = (x: number, z: number, seg?: string) => {
+      const wing = mode === "roof-segments" && seg ? findWingAt(x, z, seg) : null;
+      return wing ? (wing.slopeAnchor ? wing.slopeAnchor.heightM : wing.wallHeight && wing.wallHeight > 0 ? wing.wallHeight : baseRoofY) + wingRise(wing, x, z) : surfaceY(x, z);
+    };
     let satLoaded = false;
     let gridRef: THREE.GridHelper | null = null;
     // Building Box Walls & Gable Ends
@@ -1102,7 +1108,7 @@ export default function PVLayout3D({
     });
 
     if (mode.startsWith("roof-")) addParapets(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
-    if (mode.startsWith("roof-")) addMountingParts(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY, paint.gable);
+    if (mode.startsWith("roof-")) addMountingParts(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), segmentY, paint.gable, renderer);
     addRoofKit(scene, shared as any, (p) => (roofFitMode === "full-site" ? { x: p.x / 1000 - areaW / 2, z: p.y / 1000 - areaH / 2 } : { x: (p.x - panelCenterMmX) / 1000, z: (p.y - panelCenterMmY) / 1000 }), surfaceY);
 
     if (!panels.length) {
@@ -1176,7 +1182,7 @@ export default function PVLayout3D({
       controls.dispose();
       releaseRenderer(renderer);
       scene.traverse(o => {
-        if (o instanceof THREE.InstancedMesh) o.dispose();
+        if (o instanceof THREE.InstancedMesh || o instanceof InstancedMesh2) o.dispose();
         if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.LineSegments) {
           o.geometry.dispose();
           const m = o.material;

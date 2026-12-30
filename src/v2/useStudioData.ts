@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import type { Project } from "../api";
 import type { ElectricalDesignConfig } from "../electricalEngine";
@@ -14,14 +14,15 @@ import { reportMeta } from "./report";
 import { loadUsedComponents } from "../catalogSearch";
 import { fetchStoredConditions, sharedOverrides } from "../reports/shared";
 import type { ConditionSetSettings } from "../gisSolarService";
-import { overLimits, stillMissing } from "./overLimits";
+import { useCalc } from "./calc";
+import { isHeld, onRelease } from "./hold";
 import { collectWarnings, type Warning } from "./warnings";
 import { ruleWarnings } from "./roof/warn";
 import { LOSS_FIELDS, localLosses, lossesOf, type ProjectLosses } from "./losses";
 import { weatherOf } from "./weather";
 import { knownSim, simKey, simulate } from "./simulate";
 import { loadOf, readLoad, selfUse, selfUseOf, totalOf, type LoadChoice, type LoadFile, type SelfUse } from "./load";
-import { shadingOf, type Shading } from "./shading";
+import { shadingPlan, type PlanesInput, type Shading } from "./shading";
 
 export type Status = "idle" | "loading" | "ok" | "error";
 export interface StudioData {
@@ -93,12 +94,17 @@ export function useStudioData(project: Project | null, active: string): StudioDa
       .then((first) => session.doc ?? first)
       .then((doc) => (doc && Object.keys(doc).length ? (doc as SavedLayout) : loadLayout(id)))
       .then((data) => live && setLayout({ id, data, status: "ok" }));
+    // During a drag only the newest document is kept; it is taken up just after the release, together with the final save.
+    let waiting: SavedLayout | null = null, timer = 0;
+    const release = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { if (waiting && !isHeld()) { const data = waiting; waiting = null; setLayout({ id, data, status: "ok" }); } }, 60); };
     const onSaved = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      if (d?.projectId === id) setLayout({ id, data: d.layout, status: "ok" });
+      if (d?.projectId !== id) return;
+      if (isHeld() || waiting) { waiting = d.layout; if (!isHeld()) release(); } else setLayout({ id, data: d.layout, status: "ok" });
     };
     window.addEventListener(api.LAYOUT_SAVED_EVENT, onSaved);
-    return () => { live = false; window.removeEventListener(api.LAYOUT_SAVED_EVENT, onSaved); };
+    const stop = onRelease(release);
+    return () => { live = false; stop(); window.clearTimeout(timer); window.removeEventListener(api.LAYOUT_SAVED_EVENT, onSaved); };
   }, [id, session, tick]);
 
   // The engine is run from the layout screen, so look again whenever the tab changes.
@@ -131,7 +137,12 @@ export function useStudioData(project: Project | null, active: string): StudioDa
   const engineEnergy = useMemo(() => (setAside ? null : energyFromEngine(engineResult, condition, losses.own)), [engineResult, setAside, condition, losses]);
 
   // A percentage somebody typed for this project goes before the calculation.
-  const shading = useMemo(() => shadingOf(current, design), [current, design]);
+  const plan = useMemo(() => shadingPlan(current, design), [current, design]);
+  // Every save makes a new document; the same key means the same answer.
+  const asked = useRef<PlanesInput | null>(null);
+  if (plan.state !== "ready") asked.current = null; else if (asked.current?.key !== plan.input.key) asked.current = plan.input;
+  const planes = useCalc("planes", "planes", asked.current), shadePending = plan.state === "ready" && !planes.fresh;
+  const shading = useMemo<Shading>(() => (plan.state !== "ready" ? plan : { state: "ok", planes: planes.fresh ? planes.value! : [] }), [plan.state === "ready" ? null : plan, planes.fresh, planes.value]);
   const shade = shading.state === "ok" && !losses.own.has("shadingLossPct") ? shading.planes : null;
   const load = loadOf(current), loadId = load?.id ?? null;
   const [loadFile, setLoadFile] = useState<{ id: string; data: LoadFile } | null>(null);
@@ -141,10 +152,14 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     readLoad(id, loadId).then((data) => live && setLoadFile({ id: loadId, data }), () => {});
     return () => { live = false; };
   }, [id, loadId, tick]);
+  const lastReq = useRef<{ id: string | null; req: api.HourlySimRequest | null }>({ id: null, req: null });
   const req = useMemo(() => {
+    // Until the shade is known the previous numbers stay, marked as old: a request without it would give too much energy.
+    if (shadePending) return lastReq.current.id === id ? lastReq.current.req : null;
     const r = layout.id === id && layout.status === "ok" ? buildSimRequest(design, condition, shade) : null;
     return r && loadId ? { ...r, includeHourly: true } : r;
-  }, [design, condition, shade, layout.id, layout.status, id, loadId]);
+  }, [design, condition, shade, shadePending, layout.id, layout.status, id, loadId]);
+  lastReq.current = { id, req };
   const weatherId = weatherOf(current)?.id ?? null;
   const key = req && engineReady && !engineEnergy ? simKey(req, weatherId) : null;
   const reqRef = useRef({ req, id, weatherId });
@@ -180,11 +195,11 @@ export function useStudioData(project: Project | null, active: string): StudioDa
     if (!forReport || !load) return null;
     return selfUseFor(forReport, engineEnergy ? engineResult : null, sim.key === key ? sim.data : null, load, loadFile?.id === load.id ? loadFile.data : null);
   }, [forReport, load?.id, loadFile, engineEnergy, engineResult, sim, key]);
-  const energyStatus: Status = engineEnergy ? "ok" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
+  const energyStatus: Status = engineEnergy ? "ok" : shadePending ? "loading" : key ? (sim.key === key ? sim.status : "loading") : id && (!engineReady || layout.status === "loading") ? "loading" : "idle";
   const settled = layout.id === id && layout.status === "ok";
-  // The full look at every limit takes a tenth of a second on a large roof, so typing and drawing go first.
-  const looked = useDeferredValue(useMemo(() => ({ id, settled, design, layout: layout.data }), [id, settled, design, layout.data]));
-  const over = useMemo(() => (looked.id && looked.settled ? [...overLimits(looked.design, looked.layout), ...stillMissing(looked.design, looked.layout)] : []), [looked]), overHere = looked.id === id ? over : NONE;
+  // The full look at every limit grows with the roof, so it is done beside the page; the previous list stays until then.
+  const look = useMemo(() => (id && settled ? { id, layout: current, project, catalogVersion } : null), [id, settled, current, project, catalogVersion]);
+  const checks = useCalc("checks", "checks", look), overHere = checks.value && (checks.of as typeof look)?.id === id ? checks.value : NONE;
   const warnings = useMemo(
     () => (id && settled ? [...collectWarnings({ design, energy, energyFailed: energyStatus === "error", losses, shading, engine: setAside, projectId: id }), ...ruleWarnings(layout.data, design), ...overHere] : []),
     [overHere, id, settled, design, energy, energyStatus, losses, shading, setAside, layout.data],
