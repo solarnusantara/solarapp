@@ -292,8 +292,12 @@ export function rankInverters(
   return ranked.sort((a, b) => a.score - b.score);
 }
 
+/** Low voltage PLN is 400 V; an 800 V inverter needs a transformer nobody asked for. No voltage in the label counts as low. */
+export const isLowVoltage = (inv: { acVoltage: string }): boolean => Number(/(\d{3,4})\s*V/i.exec(inv.acVoltage)?.[1] ?? 400) <= 415;
+
 export function recommendInverter(totalDcKwp: number, preferHybrid: boolean = false): { inverter: DesignableInverter; count: number } {
-  const { inverter, count } = rankInverters(totalDcKwp, preferHybrid)[0];
+  const ranked = rankInverters(totalDcKwp, preferHybrid);
+  const { inverter, count } = ranked.find((r) => isLowVoltage(r.inverter)) ?? ranked[0];
   return { inverter, count };
 }
 
