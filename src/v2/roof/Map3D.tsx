@@ -5,13 +5,14 @@ import type { Project } from "../../api";
 import type { SavedLayout } from "../../engine/layoutStore";
 import { deriveDesign } from "../design";
 import { num } from "../format";
+import type { Input } from "../calcJobs";
 import { shadeSources } from "../shading";
 import { Section } from "../ui";
 import { NOT_APPROVAL, fireReport } from "./fire";
 import type { Paint } from "./model3d";
 import { STRENGTH_CLASSES, strengthClass } from "./mapClass";
 import { MAPS, openMap, takeMap, type MapKind } from "./mapState";
-import { moduleLoss } from "./shade";
+import { useCalc } from "../calc";
 import { SHADE_CLASSES, shadeClass } from "./shadeClass";
 import { CHECK_LABEL, checksOf, onlyCheck, strength, type CheckKind } from "./strength";
 import { roofWind } from "./wind";
@@ -22,14 +23,21 @@ export function useMap3D(doc: any, project: Project | null, go?: (m: "layout") =
   const [kind, setKind] = useState<MapKind | null>(takeMap);
   useEffect(() => { const on = (e: Event) => setKind((e as CustomEvent<MapKind>).detail); window.addEventListener("s2-map", on); return () => window.removeEventListener("s2-map", on); }, []);
   const [check, setCheck] = useState<CheckKind | null>(null);
+  const sun = useMemo(() => {
+    if (kind !== "sun" || !doc?.segments) return null;
+    const ground = doc.settings?.system === "Ground-mounted", here = { segments: doc.segments, obstacles: doc.obstacles ?? [], settings: doc.settings, site: doc.site } as any, { missing, obstacles } = shadeSources(here, ground);
+    const panels = doc.segments.filter((s: any) => s.visible !== false).flatMap((s: any) => s.panels ?? []);
+    return { missing, input: missing.length || !doc.site?.coordinates ? null : { args: [here, ground, panels, obstacles, doc.site.coordinates.lat, Number(doc.site.rotationDeg) || 0] as Input<"loss">["args"] } };
+  }, [kind, doc]);
+  const loss = useCalc("map", "loss", sun?.input ?? null);
   const made = useMemo(() => {
     if (!kind || !doc?.segments) return null;
     const layout = doc as SavedLayout, segments = doc.segments.filter((s: any) => s.visible !== false), panels = segments.flatMap((s: any) => s.panels ?? []);
     if (kind === "sun") {
-      const ground = doc.settings?.system === "Ground-mounted", here = { segments: doc.segments, obstacles: doc.obstacles ?? [], settings: doc.settings, site: doc.site } as any;
-      const { missing, obstacles } = shadeSources(here, ground);
-      if (missing.length || !doc.site?.coordinates) return { paint: null, items: [] as Item[], note: missing.length ? `Tinggi belum diisi: ${missing.slice(0, 4).join(", ")}.` : "Isi lokasi dulu." };
-      const lost = moduleLoss(here, ground, panels, obstacles, doc.site.coordinates.lat, Number(doc.site.rotationDeg) || 0), count = SHADE_CLASSES.map(() => 0);
+      const missing = sun?.missing ?? [];
+      if (!sun?.input) return { paint: null, items: [] as Item[], note: missing.length ? `Tinggi belum diisi: ${missing.slice(0, 4).join(", ")}.` : "Isi lokasi dulu." };
+      if (!loss.fresh) return { paint: null, items: [] as Item[], note: "Menghitung bayangan." };
+      const lost = loss.value!, count = SHADE_CLASSES.map(() => 0);
       const colors = new Map<string, string>(panels.map((p: any, i: number) => { const c = shadeClass(lost[i]); count[c]++; return [spotKey(p), SHADE_CLASSES[c].color]; }));
       return { paint: { colors, arrows: null }, items: SHADE_CLASSES.map((c, i) => ({ ...c, count: count[i] })), note: "Sinar langsung yang hilang setahun." };
     }
@@ -47,7 +55,7 @@ export function useMap3D(doc: any, project: Project | null, go?: (m: "layout") =
     const hit = new Set(findings.flatMap((f) => f.boxes.map(spotKey)));
     const colors = new Map<string, string>(panels.map((p: any) => [spotKey(p), hit.has(spotKey(p)) ? "#d9363e" : "#94a3b8"]));
     return { paint: { colors, arrows: null }, items: [{ color: "#d9363e", label: "ada temuan", count: panels.filter((p: any) => hit.has(spotKey(p))).length }, { color: "#94a3b8", label: "tanpa temuan dari data yang ada", count: panels.filter((p: any) => !hit.has(spotKey(p))).length }], note: NOT_APPROVAL };
-  }, [kind, doc, project?.id, check]);
+  }, [kind, doc, project?.id, check, sun, loss.fresh, loss.value]);
   const section = (
     <Section title="Peta di modul">
       <select className="s2-select" aria-label="Peta di modul" value={kind ?? ""} onChange={(e) => setKind((e.target.value || null) as MapKind | null)}>

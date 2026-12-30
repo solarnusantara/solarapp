@@ -2,7 +2,7 @@
 import type { SavedLayout } from "../../engine/layoutStore";
 import { heightAt, inPolygon, riseAt, roofPlanes, type RoofPlane } from "../../pv/roofPlanes";
 import { levelled, spin } from "../../pv/turned";
-import { moduleShade, type Blocker, type Obstacle } from "../shading";
+import { moduleShade, type Blocker, type Near, type Obstacle } from "../shading";
 import { parapetMm } from "./building";
 
 const RAD = Math.PI / 180;
@@ -19,11 +19,18 @@ export function parapetsOf(layout: SavedLayout | null): Parapet[] {
   }));
 }
 
+/** Whether something in the box a..b can lie on a ray of at most `reach` mm, along (sx, sy), from a point of `n`. */
+const meets = (n: Near, sx: number, sy: number, reach: number, ax: number, ay: number, bx: number, by: number): boolean =>
+  reach > 0 && ax <= n.x1 + Math.max(0, sx * reach) + 1 && bx >= n.x0 + Math.min(0, sx * reach) - 1 && ay <= n.y1 + Math.max(0, sy * reach) + 1 && by >= n.y0 + Math.min(0, sy * reach) - 1;
+
 export function parapetShade(walls: Parapet[], planes: RoofPlane[] = []): Blocker | undefined {
   if (!walls.length) return undefined;
-  return (bearing, tan) => {
+  return (bearing, tan, near) => {
     const sx = Math.sin(bearing), sy = -Math.cos(bearing);
-    const rays = walls.map((w) => ({ w, ex: w.bx - w.ax, ey: w.by - w.ay, len: (w.heightM * 1000) / tan })).map((r) => ({ ...r, det: sx * r.ey - sy * r.ex })).filter((r) => Math.abs(r.det) > 1e-9);
+    // On a flat roof a wall counts from zero, so a point is never taken as higher than that here.
+    const around = near ? walls.filter((w) => meets(near, sx, sy, ((w.heightM + Math.max(w.za ?? 0, w.zb ?? 0) - Math.min(0, near.low)) * 1000) / tan, Math.min(w.ax, w.bx), Math.min(w.ay, w.by), Math.max(w.ax, w.bx), Math.max(w.ay, w.by))) : walls;
+    if (!around.length) return null;
+    const rays = around.map((w) => ({ w, ex: w.bx - w.ax, ey: w.by - w.ay, len: (w.heightM * 1000) / tan })).map((r) => ({ ...r, det: sx * r.ey - sy * r.ex })).filter((r) => Math.abs(r.det) > 1e-9);
     return (x, y, z = heightAt(planes, x, y)) => rays.some(({ w, ex, ey, len, det }) => {
       const qx = w.ax - x, qy = w.ay - y, t = (qx * ey - qy * ex) / det, u = (qx * sy - qy * sx) / det;
       // The wall stands on the slope and the point too: what counts is the difference.
@@ -94,21 +101,29 @@ export function rowShade(tables: Table[]): Blocker | undefined {
   };
 }
 
-const both = (a?: Blocker, b?: Blocker): Blocker | undefined => (!a || !b ? a ?? b : (bearing, tan) => {
-  const f = a(bearing, tan), g = b(bearing, tan);
+const both = (a?: Blocker, b?: Blocker): Blocker | undefined => (!a || !b ? a ?? b : (bearing, tan, near) => {
+  const f = a(bearing, tan, near), g = b(bearing, tan, near);
   return !f || !g ? f ?? g : (x, y, z) => f(x, y, z) || g(x, y, z);
 });
 
 /** One roof plane in the way of the sun on another: the other side of a ridge, or a roof that climbs in front. */
 export function slopeShade(planes: RoofPlane[]): Blocker | undefined {
   if (planes.length < 2) return undefined;
-  const tops = planes.map((p) => Math.max(...p.polygon.map((q) => riseAt(p, q.x, q.y))));
-  return (bearing, tan) => {
+  const all = planes.map((p) => {
+    const xs = p.polygon.map((q) => q.x), ys = p.polygon.map((q) => q.y);
+    return { p, top: Math.max(...p.polygon.map((q) => riseAt(p, q.x, q.y))), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
+  return (bearing, tan, near) => {
     const sx = Math.sin(bearing), sy = -Math.cos(bearing);
+    // The roofs a point of the box can stand on, and those that can stand in its sun; both in their own order.
+    const under = near ? all.filter((k) => meets(near, 0, 0, 1, k.x0, k.y0, k.x1, k.y1)) : all;
+    const front = near ? all.filter((k) => meets(near, sx, sy, ((k.top - near.low) * 1000) / tan, k.x0, k.y0, k.x1, k.y1)) : all;
+    if (!front.length) return null;
     return (x, y, z0) => {
-      const own = planes.findIndex((p) => inPolygon(x, y, p.polygon)), z = z0 ?? (own < 0 ? 0 : riseAt(planes[own], x, y));
-      return planes.some((p, k) => {
-        if (k === own || tops[k] <= z) return false;
+      const own = under.find((k) => inPolygon(x, y, k.p.polygon)), z = z0 ?? (own ? riseAt(own.p, x, y) : 0);
+      return front.some((k) => {
+        if (k === own || k.top <= z) return false;
+        const p = k.p;
         // Height along a straight ray is linear on a plane, so where the ray crosses the outline says it all.
         for (let i = 0, j = p.polygon.length - 1; i < p.polygon.length; j = i++) {
           const a = p.polygon[j], ex = p.polygon[i].x - a.x, ey = p.polygon[i].y - a.y, det = sx * ey - sy * ex;

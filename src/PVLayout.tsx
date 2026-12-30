@@ -78,6 +78,9 @@ import { layoutDxf } from "./v2/drawings";
 import { parseDxf, stemOf } from "./v2/dxf";
 import { applyChanges, compare, type Change } from "./v2/underlay/dxfBack";
 import { DxfBackMarks, DxfBackPanel, type Review } from "./v2/underlay/DxfBackPanel";
+import { useCalc } from "./v2/calc";
+import type { Input } from "./v2/calcJobs";
+import { hold } from "./v2/hold";
 import { shadeSources } from "./v2/shading";
 import { searchDraft, type Hit } from "./v2/similar";
 import { planScale } from "./pv/slope";
@@ -528,6 +531,7 @@ interface HistoryEntry extends Stepped {
 
 const NO_LINES: RoofLines = {};
 const DRAG_SAVE_MS = 500;
+const NO_LOSS: ArrayLike<number> = [];
 /** What may be stored of an electrical setup whose inverter is only suggested: the settings people made themselves. */
 const madeSettings = (c: ElectricalDesignConfig, own: ReadonlySet<string>): Partial<ElectricalDesignConfig> =>
   Object.fromEntries(Object.entries(c).filter(([k]) => own.has(k) && !/^(inverterId|inverterCount|moduleId|secondaryInverter)/.test(k)));
@@ -1090,6 +1094,7 @@ export default function PVLayout({
   // A drag is stored while it is still going on, so others see it move and a crash loses at most the last moment.
   // It waits for the previous save, and longer on a large drawing, so the pointer never lags behind.
   const isDragging = !!(draggingSegmentId || draggingCorner || draggingKeepout || draggingElecPin);
+  useEffect(() => { hold(isDragging); return () => hold(false); }, [isDragging]);
   useEffect(() => {
     if (!isDragging) return;
     let timer = 0;
@@ -1324,13 +1329,15 @@ export default function PVLayout({
     store(renumber(segments.map((s) => (s.id === seg.id ? segment : s))));
     setNotice(`Baris sejajar sisi atap, menghadap ${segment.azimuth.toLocaleString("id-ID")}°. ${segment.panels.length.toLocaleString("id-ID")} modul, ${more === 0 ? "sama banyak" : `${Math.abs(more).toLocaleString("id-ID")} ${more > 0 ? "lebih banyak" : "lebih sedikit"}`}.`);
   };
-  const shade = useMemo(() => {
+  const shadeAsk = useMemo(() => {
     if (!activeSegment?.panels.length || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return undefined;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any;
     const { missing, obstacles: high } = shadeSources(here, ground);
     if (!missing.length && !canShade(here, ground, high)) return undefined;
-    return { missing, lost: missing.length ? [] : moduleLoss(here, ground, activeSegment.panels, high, site.coordinates.lat, north) };
+    return { missing, input: missing.length ? null : { args: [here, ground, activeSegment.panels, high, site.coordinates.lat, north] as Input<"loss">["args"] } };
   }, [segments, activeSegment?.id, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const shadeLoss = useCalc("segment", "loss", shadeAsk?.input ?? null);
+  const shade = useMemo(() => shadeAsk && { missing: shadeAsk.missing, lost: shadeLoss.fresh ? shadeLoss.value! : NO_LOSS, pending: !!shadeAsk.input && !shadeLoss.fresh }, [shadeAsk, shadeLoss.fresh, shadeLoss.value]);
   const [shadeLimit, setShadeLimit] = useState(5);
   // The whole roof at once, only while the map is open; dragging keeps the last picture away instead of showing a wrong one.
   const [map, setMap] = useState<MapKind | null>(takeMap), sunMap = map === "sun";
@@ -1342,13 +1349,15 @@ export default function PVLayout({
     return () => { window.removeEventListener("s2-map", on); window.removeEventListener("s2-fields", fields); };
   }, []);
   const [mapCheck, setMapCheck] = useState<CheckKind | null>(null);
-  const sunlit = useMemo<Sunlit | null>(() => {
+  const sunAsk = useMemo(() => {
     if (!sunMap || !site?.coordinates || draggingKeepout || draggingSegmentId || draggingCorner) return null;
     const ground = settings.system === "Ground-mounted", here = { segments, obstacles, settings, site } as any, panels = segments.filter((s) => s.visible !== false).flatMap((s) => s.panels);
     if (!panels.length) return null;
     const { missing, obstacles: high } = shadeSources(here, ground);
-    return { panels, missing, lost: missing.length ? [] : moduleLoss(here, ground, panels, high, site.coordinates.lat, north) };
+    return { panels, missing, input: missing.length ? null : { args: [here, ground, panels, high, site.coordinates.lat, north] as Input<"loss">["args"] } };
   }, [sunMap, segments, obstacles, settings, site, north, draggingKeepout, draggingSegmentId, draggingCorner]);
+  const sunLoss = useCalc("map", "loss", sunAsk?.input ?? null);
+  const sunlit = useMemo<Sunlit | null>(() => sunAsk && { panels: sunAsk.panels, missing: sunAsk.missing, lost: sunLoss.fresh ? sunLoss.value! : NO_LOSS, pending: !!sunAsk.input && !sunLoss.fresh }, [sunAsk, sunLoss.fresh, sunLoss.value]);
   const busy = !!(draggingKeepout || draggingSegmentId || draggingCorner);
   // The maps read the very document the other screens read, with what is being edited here on top.
   const mapDoc = useMemo(() => (!map || sunMap || busy ? null : ({ ...(sharedDoc as any), segments, obstacles, walkways, roofLines, site, settings: { ...settings, ...(sharedDoc as any)?.settings } } as SavedLayout)), [map, busy, sharedDoc, segments, obstacles, walkways, roofLines, site, settings]);
@@ -1368,7 +1377,7 @@ export default function PVLayout({
   const roof = useRoofChecks({ ...sharedDoc, segments, obstacles, walkways, roofLines, settings, site } as any, !!(draggingKeepout || draggingSegmentId || draggingCorner));
   /** Modules over the limit go. Under a power limit, sunnier places elsewhere on the segment take over. */
   const trimShade = (percent: number) => {
-    if (!activeSegment || !shade || !site?.coordinates) return;
+    if (!activeSegment || !shade || shade.pending || !site?.coordinates) return;
     const k = keepClear, whole = activeSegment.maxKwp && isUntouched(activeSegment, segments, k, generate) ? fill({ ...activeSegment, maxKwp: undefined }, segments, k, generate) : null;
     // The shaded ones stay on the drawing, switched off; under a power limit a sunnier place can take over.
     const dark = new Set(activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > percent).map((p) => p.id));
@@ -2802,7 +2811,7 @@ export default function PVLayout({
                   </g>
                 ))}
 
-                {sunlit && !sunlit.missing.length && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
+                {sunlit && !sunlit.missing.length && !sunlit.pending && <ShadeMapLayer data={sunlit} px={px} scale={scale} originX={originX} originY={originY} />}
                 {shown && <StrengthLayer data={shown} px={px} scale={scale} originX={originX} originY={originY} />}
                 {fire && <FireLayer findings={fire.findings} clear={fire.clear} px={px} scale={scale} originX={originX} originY={originY} />}
                 {layers.pvModules && <RoofMarks off={offModules(segments)} flagged={activeStep === 6 ? roof.flagged : undefined} bases={roof.bases} ladders={laddersOf(sharedDoc as any)} shaded={shade && activeSegment && !sunMap ? activeSegment.panels.filter((_, i) => shade.lost[i] * 100 > shadeLimit) : undefined} scale={scale} originX={originX} originY={originY} />}
@@ -3229,7 +3238,7 @@ export default function PVLayout({
         onPickMap={(k) => { setMap(k); setMapFields(false); setMapCheck(null); setTrySpeed(null); }}
         showFields={mapFields}
         onShowFields={setMapFields}
-        mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : undefined} onOpen={() => setMapFields(false)} />
+        mapLine={sunMap ? <MapLine title="Bayangan" keys={sunlit && !sunlit.missing.length && !sunlit.pending ? SHADE_CLASSES.map((c, i) => ({ color: c.color, label: c.label, count: shadeSummary(sunlit.lost)?.counts[i] ?? 0 })) : undefined} note={sunlit?.missing.length ? "tinggi belum diisi" : sunlit?.pending ? "menghitung" : undefined} onOpen={() => setMapFields(false)} />
           : shown ? <MapLine title={`${mapCheck ? CHECK_LABEL[mapCheck] : "Kekuatan atap"}${shown.rail.length ? ", susunan rel gagal" : ""}`} keys={STRENGTH_CLASSES.map((c, i) => ({ color: c.color, label: c.short, hatch: c.hatch, count: shown.modules.filter((m) => strengthClass(m) === i).length }))} onOpen={() => setMapFields(false)} />
             : fire ? <MapLine title="Risiko kebakaran" note={`${fire.findings.filter((f) => f.level === "fail").length} dilanggar, ${fire.findings.filter((f) => f.level === "missing").length} belum ada data`} onOpen={() => setMapFields(false)} /> : null}
         mapPanel={sunMap ? <ShadeLegend data={sunlit} onHeights={() => setActiveStep(3)} onClose={() => setMap(null)} />

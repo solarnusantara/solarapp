@@ -59,6 +59,9 @@ describe("inverter elevation and 3D parts", () => {
   it("adds rails and ladders to the 3D scene", () => {
     const l = putLadder(doc(), { x: 15000, y: 18000 }, "l1"), scene = new THREE.Scene();
     addMountingParts(scene, l, (p) => ({ x: p.x / 1000, z: p.y / 1000 }), () => 8, 0x888888);
-    expect(scene.children.length).toBeGreaterThan(20);
+    const parts = scene.children as THREE.InstancedMesh[];
+    expect(parts.reduce((n, m) => n + m.count, 0)).toBeGreaterThan(20);
+    // However many bars there are, the graphics card is asked once.
+    expect(parts).toHaveLength(1);
   });
 });

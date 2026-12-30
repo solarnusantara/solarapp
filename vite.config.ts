@@ -55,6 +55,7 @@ export default defineConfig(({ command }) => {
       },
     }],
     base,
+    worker: { format: "es", rollupOptions: { output: { entryFileNames: "solar-studio-[name]-[hash].js", chunkFileNames: "solar-studio-[name]-[hash].js" } } },
     build: {
       outDir,
       emptyOutDir: true,

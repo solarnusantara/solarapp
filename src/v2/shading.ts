@@ -44,9 +44,28 @@ function hits(px: number, py: number, dx: number, dy: number, o: Rect): boolean 
   return true;
 }
 
-/** Other things that shade, such as parapets and the row in front: whether a point is dark with the sun at that bearing on the drawing and that height. */
-/** `z` is the height of the roof under the point, when the caller has it already. */
-export type Blocker = (bearing: number, tanElevation: number) => ((x: number, y: number, z?: number) => boolean) | null;
+/**
+ * Other things that shade, such as parapets and the row in front: whether a point is dark with the sun at that bearing on the drawing and that height.
+ * `z` is the height of the roof under the point, when the caller has it already. `near`: every point that will be asked about
+ * lies in this box, at least `low` metres high, so what cannot reach the box may be left out.
+ */
+export type Blocker = (bearing: number, tanElevation: number, near?: Near) => ((x: number, y: number, z?: number) => boolean) | null;
+export interface Near { x0: number; y0: number; x1: number; y1: number; low: number }
+
+/** Side of the squares a roof is cut into, mm: about the length of a shadow in the morning. */
+const TILE_MM = 15000;
+/** Points sorted into squares, so that each square looks only at the walls and roofs that can shade it. */
+function tilesOf(X: ArrayLike<number>, Y: ArrayLike<number>, Z: ArrayLike<number>): Array<{ near: Near; at: number[] }> {
+  const tiles = new Map<string, { near: Near; at: number[] }>();
+  for (let j = 0; j < X.length; j++) {
+    const key = `${Math.floor(X[j] / TILE_MM)},${Math.floor(Y[j] / TILE_MM)}`, t = tiles.get(key);
+    if (!t) { tiles.set(key, { near: { x0: X[j], x1: X[j], y0: Y[j], y1: Y[j], low: Z[j] }, at: [j] }); continue; }
+    const n = t.near;
+    n.x0 = Math.min(n.x0, X[j]); n.x1 = Math.max(n.x1, X[j]); n.y0 = Math.min(n.y0, Y[j]); n.y1 = Math.max(n.y1, Y[j]); n.low = Math.min(n.low, Z[j]);
+    t.at.push(j);
+  }
+  return [...tiles.values()];
+}
 
 /** Four points spread over a module. */
 function samplesOf(p: Module): Array<[number, number]> {
@@ -65,6 +84,7 @@ export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number
   order.forEach((p, i) => { mid[i] = panels[p].y + panels[p].h / 2; samplesOf(panels[p]).forEach(([x, y], k) => { X[4 * i + k] = x; Y[4 * i + k] = y; reach = Math.max(reach, Math.abs(y - mid[i])); }); });
   if (surface) { for (let j = 0; j < 4 * n; j++) Z[j] = surface(X[j], Y[j]); floor = Z.reduce((a, b) => Math.min(a, b), Infinity); if (!n) floor = 0; }
   let all = 0;
+  const tiles = also ? tilesOf(X, Y, Z) : [];
   for (const day of DAYS) for (let h = 0; h < 24; h++) {
     const s = sunAt(lat, day, h + 0.5);
     if (s.cosZenith <= 0.05) continue;
@@ -89,8 +109,10 @@ export function moduleShade(panels: Module[], obstacles: Obstacle[], lat: number
         }
       }
     }
-    const more = also?.(a, tan);
-    if (more) for (let j = 0; j < 4 * n; j++) if (!(shaded[j >> 2] & (1 << (j & 3))) && more(X[j], Y[j], Z[j])) shaded[j >> 2] |= 1 << (j & 3);
+    for (const t of tiles) {
+      const more = also!(a, tan, t.near);
+      if (more) for (const j of t.at) if (!(shaded[j >> 2] & (1 << (j & 3))) && more(X[j], Y[j], Z[j])) shaded[j >> 2] |= 1 << (j & 3);
+    }
     for (let i = 0; i < n; i++) if (shaded[i]) { lost[order[i]] += light * (BITS[shaded[i]] / 4); shaded[i] = 0; }
   }
   return lost.map((v) => v / all);
@@ -104,12 +126,16 @@ export function planeShade(panels: Module[], obstacles: Obstacle[], lat: number,
     points.push(...samplesOf(p));
   }
   const high = obstacles.filter((o) => o.heightM > 0), z = points.map(([x, y]) => surface?.(x, y) ?? 0);
+  const tiles = tilesOf(points.map((q) => q[0]), points.map((q) => q[1]), z);
   const hidden = (azimuth: number, tanElevation: number): number => {
     const a = (azimuth + northDeg) * RAD;
     const rays = high.map((o) => { const top = (o.baseM ?? 0) + o.heightM, len = 1000 / tanElevation; return { o, top, dx: len * Math.sin(a), dy: -len * Math.cos(a) }; });
     let n = 0;
-    const more = also?.(a, tanElevation);
-    for (let i = 0; i < points.length; i++) { const [x, y] = points[i]; if (rays.some((r) => r.top > z[i] && hits(x, y, r.dx * (r.top - z[i]), r.dy * (r.top - z[i]), r.o)) || more?.(x, y, z[i])) n++; }
+    for (const t of tiles) {
+      const more = also?.(a, tanElevation, t.near);
+      if (!more && !rays.length) continue;
+      for (const i of t.at) { const [x, y] = points[i]; if (rays.some((r) => r.top > z[i] && hits(x, y, r.dx * (r.top - z[i]), r.dy * (r.top - z[i]), r.o)) || more?.(x, y, z[i])) n++; }
+    }
     return points.length ? n / points.length : 0;
   };
   const round = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -141,9 +167,13 @@ export function shadeSources(layout: SavedLayout | null, ground: boolean): { mis
   }) };
 }
 
-let last: { key: string; value: Shading } | null = null;
+/** Everything `planesOf` needs, as plain data. `key` is the same as long as the answer is. */
+export interface PlanesInput { key: string; panels: Module[][]; obstacles: Obstacle[]; walls: ReturnType<typeof parapetsOf>; tables: ReturnType<typeof rackTables>; roof: ReturnType<typeof roofPlanes>; lat: number; north: number }
+export const planesOf = (i: PlanesInput): PlaneShade[] =>
+  i.panels.map((p) => planeShade(p, i.obstacles, i.lat, i.north, buildingShade(i.walls, i.tables, i.roof), i.roof.length ? (x, y) => heightAt(i.roof, x, y) : undefined));
 
-export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading {
+/** What there is to work out, without the working out. */
+export function shadingPlan(layout: SavedLayout | null, d: StudioDesign): Exclude<Shading, { state: "ok" }> | { state: "ready"; input: PlanesInput } {
   const drawn: any[] = Array.isArray(layout?.obstacles) ? (layout!.obstacles as any[]) : [];
   // The hourly simulator only knows the tilt and bearing of a plane, so rows in front of rows are worked out here too.
   const walls = parapetsOf(layout), tables = rackTables(layout, d.ground), rows = rowShade(tables) !== undefined, roof = roofPlanes(layout, d.ground);
@@ -155,6 +185,13 @@ export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading 
   let sig = 0;
   for (const p of d.planes) for (const m of p.panels) sig = (sig * 31 + m.x * 7 + m.y * 13 + m.w + m.h + (m.rot ?? 0)) % 2147483647;
   const key = JSON.stringify([obstacles, walls, rows && tables, roof, north, d.coords.lat, d.planes.map((p) => p.panels.length), sig]);
-  if (last?.key !== key) last = { key, value: { state: "ok", planes: d.planes.map((p) => planeShade(p.panels, obstacles, d.coords!.lat, north, buildingShade(walls, tables, roof), roof.length ? (x, y) => heightAt(roof, x, y) : undefined)) } };
+  return { state: "ready", input: { key, panels: d.planes.map((p) => p.panels), obstacles, walls, tables, roof, lat: d.coords.lat, north } };
+}
+
+let last: { key: string; value: Shading } | null = null;
+export function shadingOf(layout: SavedLayout | null, d: StudioDesign): Shading {
+  const plan = shadingPlan(layout, d);
+  if (plan.state !== "ready") return plan;
+  if (last?.key !== plan.input.key) last = { key: plan.input.key, value: { state: "ok", planes: planesOf(plan.input) } };
   return last.value;
 }
