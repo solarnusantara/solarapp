@@ -7,8 +7,8 @@ import { stringOptsOf, type StringOpts } from "./stringOpts";
 // report, so the numbers on screen and in the PDF come from the same inputs.
 import { trayPaths } from "./roofKit";
 import type { HourlySimRequest, Project } from "../api";
-import { ELECTRICAL_DEFAULTS, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
-import { acVoltage, inverterRows, serviceFor, unitAt } from "./electrical";
+import { ELECTRICAL_DEFAULTS, isLowVoltage, rankInverters, solveElectricalDesign, type ElectricalDesignConfig, type ElectricalSolution } from "../electricalEngine";
+import { inverterRows, serviceFor, unitAt } from "./electrical";
 import { num } from "./format";
 import type { PlaneShade } from "./shading";
 import type { SavedLayout } from "../engine/layoutStore";
@@ -98,8 +98,7 @@ const BASE_CONFIG = {
 
 export function suggestedElectrical(a: { panels: StudioDesign["panels"]; watts: number; widthMm: number; heightMm: number; areaW: number; areaH: number; moduleId: string | null; dcKwp: number; perString?: number | null; keepouts?: TurnedBox[] }): { config: ElectricalDesignConfig; fits: boolean } {
   const of = (r: { inverter: { id: string }; count: number }): ElectricalDesignConfig => ({ ...BASE_CONFIG, inverterId: r.inverter.id, inverterCount: r.count, moduleId: a.moduleId, manualModulesPerString: a.perString ?? null });
-  // Low voltage PLN is 400 V; an 800 V inverter needs a transformer nobody asked for.
-  const all = rankInverters(a.dcKwp, false, 2), low = all.filter((r) => (acVoltage(r.inverter.acVoltage) ?? 400) <= 415);
+  const all = rankInverters(a.dcKwp, false, 2), low = all.filter((r) => isLowVoltage(r.inverter));
   const ranked = low.length ? low : all;
   // Each try places every module, so very large sites get fewer.
   for (const r of ranked.slice(0, a.panels.length > 5000 ? 8 : 40)) {
