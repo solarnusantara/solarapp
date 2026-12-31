@@ -11,6 +11,8 @@ import { tableWarnings } from "./roof/tables";
 import { heightConflict, setHeight } from "./roof/building";
 import MountingRulesPanel from "./roof/MountingRulesPanel";
 import { longestSpan, mountingInputs, pointOn, railLayout, toPlan, type Box, type MountingInputs } from "./mounting";
+import { GENERIC } from "./basis";
+import { dropStale } from "./mountingCatalog";
 import { mountingRows, partsTables, type MountingLine } from "./mountingRows";
 import { loadVerdict } from "./loadVerdict";
 import SectionDrawing, { sectionSize } from "./SectionDrawing";
@@ -54,8 +56,8 @@ function Plan({ panels, real, inputs, ground, name, posts, rail }: { panels: Box
 const cols = (head: string) => [
   { head: "Item", cell: (r: MountingLine) => r.item, width: "27%" },
   { head: "Jumlah", cell: (r: MountingLine) => <><b>{r.value ?? "-"}</b> <i className="s2-unit">{r.unit}</i></>, right: true, width: "20%" },
-  { head, cell: (r: MountingLine) => r.from },
-  { head: "Status", cell: (r: MountingLine) => (r.value === null ? <CheckMark v="need" /> : <Status tone="muted">Terhitung</Status>), width: "17%" },
+  { head, cell: (r: MountingLine) => <>{r.from}{r.basis && <small className="s2-origin">{r.basis.formula}.</small>}</> },
+  { head: "Status", cell: (r: MountingLine) => <>{(r.value === null ? <CheckMark v="need" /> : !r.basis || r.basis.source ? <Status tone="muted">Terhitung</Status> : null)}{r.basis && (r.basis.source ? <small className="s2-origin">Data: {r.basis.source}</small> : <small className="s2-origin is-generic">{GENERIC}{r.basis.note ? `. ${r.basis.note}` : ""}</small>)}</>, width: "24%" },
 ];
 
 export default function MountingScreen({ data, go }: { data: StudioData; go: (m: ModuleId) => void }) {
@@ -75,7 +77,7 @@ export default function MountingScreen({ data, go }: { data: StudioData; go: (m:
   const part = ground ? groundParts(layout, design).find((p) => p.id === shown.id) ?? null : null;
   const g = ground ? groundTakeoff(partsTables(layout, design), inputs) : null, section = part && sectionOf(part, inputs);
   const sun = part && design.coords ? noShadeGapM(design.coords.lat, part.azimuth, part.riseM) : null;
-  const set = (p: Partial<MountingInputs>) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, mounting: { ...doc.settings?.mounting, ...p } } }));
+  const set = (p: Partial<MountingInputs>) => void session?.patch((doc) => ({ ...doc, settings: dropStale({ ...doc.settings, mounting: { ...doc.settings?.mounting, ...p } }) as any }));
 
   const side = (
     <>

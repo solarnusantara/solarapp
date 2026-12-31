@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Plus, Trash2 } from "lucide-react";
 import * as api from "../api";
 import { CATEGORY, UNITS, boqCsv, boqTotals, counted, designLines, mergeBoq, toStored, type BoqItem, type BoqRow } from "./boq";
+import { basisText } from "./basis";
 import { download } from "./download";
 import { num, rupiah } from "./format";
 import { getCurrentUser } from "../api";
@@ -137,7 +138,8 @@ export default function BoqScreen({ data, go }: { data: StudioData; go: (m: Modu
                   <><Cell label="Uraian" value={r.description} onCommit={(v) => patch(r.id, { description: v })} />
                     <select className="s2-cell" aria-label={`Kategori ${r.description}`} value={r.category} onChange={(e) => patch(r.id, { category: e.target.value })}>{Object.entries(CATEGORY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></>
                 )}
-                  <small className={!r.replaced && provisional(r) ? "is-need" : "is-from"}>{r.replaced ? "Perkiraan awal, diganti BOM vendor. Tidak dijumlah." : r.from}</small></td>
+                  <small className={!r.replaced && provisional(r) ? "is-need" : "is-from"}>{r.replaced ? "Perkiraan awal, diganti BOM vendor. Tidak dijumlah." : r.from}</small>
+                  {!r.replaced && r.basis && <><small className={r.basis.source ? "is-from" : "is-generic"}>{basisText(r.basis)}</small><small className="is-from">{r.basis.formula}</small></>}</td>
                 <td className="r">{r.auto && r.quantity === null ? <button type="button" className="s2-link" title={r.from} onClick={() => go("site")}>Isi data</button> : r.auto ? <b>{num(r.quantity)}</b> : <Cell money label={`Qty ${r.description}`} value={num(r.quantity, (r.quantity ?? 0) % 1 ? 2 : 0)} onCommit={(v) => patch(r.id, { quantity: money(v) })} />}
                   {r.auto ? <small>{r.unit}</small> : <select className="s2-cell r" aria-label={`Satuan ${r.description}`} value={r.unit} onChange={(e) => patch(r.id, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>}</td>
                 <td className="r">{r.priceFrom === "Menu Baterai" ? <><b>{num(r.unitPrice)}</b><small><button type="button" className="s2-link" onClick={() => go("battery")}>Menu Baterai</button></small></> : <><Cell money label={`Harga ${r.description}`} value={r.unitPrice ? num(r.unitPrice) : ""} onCommit={(v) => patch(r.id, { unitPrice: money(v), priceFrom: undefined })} />

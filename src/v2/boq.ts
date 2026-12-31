@@ -1,5 +1,6 @@
 // Bill of quantities: quantities come from the design every time it is opened; people own the prices and any extra lines.
 import type { SavedLayout } from "../engine/layoutStore";
+import { basisText, lineBasis, type Basis } from "./basis";
 import type { StudioDesign } from "./design";
 import { batteryFeeder, dcPeakV, inverterRows, peSizeMm2, protection } from "./electrical";
 import { num } from "./format";
@@ -19,7 +20,7 @@ import { vendorBomOf } from "./roof/vendor";
 
 /** The stored shape is shared with the old BoQ page, the report and Ekonomi, so category names stay as they are there. */
 export interface BoqItem { id: string; category: string; description: string; specification: string; unit: string; quantity: number; unitPrice: number; riskPct?: number; /** Which quote the price came from. Absent when somebody typed it. */ priceFrom?: string }
-export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean; /** An estimate the vendor's bill has taken over. */ replaced?: boolean }
+export interface BoqRow extends Omit<BoqItem, "quantity"> { quantity: number | null; from: string; auto: boolean; /** An estimate the vendor's bill has taken over. */ replaced?: boolean; /** Whose product data it uses and where the counting comes from. */ basis?: Basis | null }
 
 export const CATEGORY: Record<string, string> = {
   "PV Module": "Modul PV", Inverter: "Inverter", Cable: "Kabel", Electrical: "Proteksi", Mounting: "Mounting", Structure: "Struktur", "Cable Tray": "Tray kabel",
@@ -115,7 +116,7 @@ export function designLines(d: StudioDesign, layout: SavedLayout | null): Line[]
     const g1 = cableList(d, rows).cables.find((c) => c.kind === "earth");
     if (g1?.lengthM) add("sync-earth-cable", "Grounding", d.site.earthMm2 ? `Penghantar pembumian ${num(d.site.earthMm2)} mm² Cu` : "Penghantar pembumian, penampang belum diisi", "Rel PE ke elektroda", "m", g1.lengthM, "Jalur di denah");
   }
-  const sized = racewayLines(out, d, layout) as Line[];
+  const sized = (racewayLines(out, d, layout) as Line[]).map((l) => ({ ...l, basis: lineBasis(l.id, d, layout) }));
   const vendor = vendorBomOf(layout), keep = new Set(Array.isArray(vendor?.keep) ? vendor.keep : []);
   return vendor ? sized.map((l) => (l.category === "Mounting" && !l.id.startsWith("sync-vendor-") && !keep.has(l.id) ? { ...l, replaced: true } : l)) : sized;
 }
@@ -158,7 +159,7 @@ export function mergeBoq(lines: Line[], stored: BoqItem[]): BoqRow[] {
 }
 
 // A replaced line keeps its price for the day the bill is taken off, with no quantity so nothing that reads the list counts it.
-export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, replaced, quantity, ...r }) => ({ ...r, quantity: replaced ? 0 : quantity ?? 0 }));
+export const toStored = (rows: BoqRow[]): BoqItem[] => rows.map(({ from: _f, auto: _a, basis: _b, replaced, quantity, ...r }) => ({ ...r, quantity: replaced ? 0 : quantity ?? 0 }));
 
 export interface BoqTotals { goods: number; risk: number; beforeTax: number; priced: number; counted: number }
 export function boqTotals(all: Array<{ quantity: number | null; unitPrice: number; riskPct?: number; replaced?: boolean }>): BoqTotals {
@@ -171,6 +172,6 @@ export function boqTotals(all: Array<{ quantity: number | null; unitPrice: numbe
 export function boqCsv(rows: BoqRow[]): string {
   // A leading = + - @ would run as a formula in a spreadsheet.
   const q = (v: unknown) => { const t = String(v ?? ""); const s = typeof v === "string" && /^[=+\-@]/.test(t) ? `'${t}` : t; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const body = counted(rows).map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : ""]);
-  return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Sumber harga", "Cadangan (%)", "Jumlah (Rp)"], ...body].map((l) => l.map(q).join(",")).join("\n");
+  const body = counted(rows).map((r, i) => [i + 1, CATEGORY[r.category] ?? r.category, r.description, r.specification, r.unit, r.quantity ?? "", r.from, r.unitPrice || "", r.priceFrom ?? "", r.riskPct || 0, r.quantity && r.unitPrice ? Math.round(r.quantity * r.unitPrice * (1 + (r.riskPct ?? 0) / 100)) : "", r.basis ? basisText(r.basis) : "", r.basis?.formula ?? ""]);
+  return "\uFEFF" + [["No", "Kategori", "Uraian", "Spesifikasi", "Satuan", "Qty", "Asal kuantitas", "Harga satuan (Rp)", "Sumber harga", "Cadangan (%)", "Jumlah (Rp)", "Dasar data", "Asal rumus"], ...body].map((l) => l.map(q).join(",")).join("\n");
 }

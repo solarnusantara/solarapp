@@ -2,7 +2,9 @@
 import { NumberField } from "../LayoutFrame";
 import { MOUNT_GROUPS, roofKind } from "../mountingSite";
 import { GROUPS, PURLIN } from "../siteData";
+import SheetPicker from "../SheetPicker";
 import SiteFields from "../SiteFields";
+import type { SheetKind } from "../mountingCatalog";
 import { surveyOf } from "../survey";
 import { Fold } from "../ui";
 import type { StudioData } from "../useStudioData";
@@ -19,14 +21,15 @@ export default function MountingRulesPanel({ data }: { data: StudioData }) {
   const roofs = ground ? [] : (layout?.segments ?? []).filter((s) => s.visible !== false && s.panels?.length);
   const own = ((layout?.settings as any)?.purlins ?? {}) as Record<string, { dir?: string; pitchMm?: number; firstMm?: number }>;
   const put = (id: string, patch: object) => void session?.patch((doc) => ({ ...doc, settings: { ...doc.settings, purlins: { ...doc.settings?.purlins, [id]: { ...doc.settings?.purlins?.[id], ...patch } } } }));
-  const fold = (title: string, id: string) => {
+  const fold = (title: string, id: string, sheet?: SheetKind) => {
     const fields = shown(id), keys = fields.map((f) => f.key as string);
-    return fields.length ? <Fold title={title} state={`${filled(keys)} dari ${keys.length} diisi`}><SiteFields data={data} fields={fields} /></Fold> : null;
+    return fields.length ? <Fold title={title} state={`${filled(keys)} dari ${keys.length} diisi`}>{sheet && <SheetPicker data={data} kind={sheet} />}<SiteFields data={data} fields={fields} /></Fold> : null;
   };
   return (
     <>
-      {fold("Rel: ujung, kantilever, sambungan muai", "rail")}
-      {fold("Clamp: zona dan torsi", "clamp")}
+      {fold("Rel: ujung, kantilever, sambungan muai", "rail", "rail")}
+      {fold("Clamp: zona dan torsi", "clamp", "clamp")}
+      {fold("Tray: batang dan penyangga", "traysupport", "tray")}
       {fold("Dudukan atap dan kedap air", "attach")}
       {!ground && <Fold title="Gording per atap" state={site.purlinPitchMm || Object.values(own).some((o) => o.pitchMm) ? "diisi" : "belum ada"}>
         <SiteFields data={data} fields={PURLIN_FIELDS} />

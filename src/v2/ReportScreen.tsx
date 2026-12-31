@@ -220,13 +220,18 @@ export default function ReportScreen({ data, go }: { data: StudioData; go: (m: M
   </> }); }
   const lines = (r: MountingLine[]) => r.map((x) => [x.item, x.value === null ? "-" : `${x.value} ${x.unit}`, x.from]);
   const mount = mountingRows(d, layout), part = d.ground ? groundParts(layout, d).reduce((p, q) => (q.slopeM > p.slopeM ? q : p)) : null, section = part && sectionOf(part, mountingInputs(layout));
+  const named = [...new Set(mount.quantities.flatMap((x) => x.basis?.source ?? []))], origins = [...new Set(mount.quantities.flatMap((x) => (x.basis ? [`${x.item}: ${x.basis.formula.replace("Asal rumus: ", "")}`] : [])))].filter((t, k, all) => all.findIndex((u) => u.slice(u.indexOf(": ")) === t.slice(t.indexOf(": "))) === k);
+  const loads = <><T head={["Item", "Nilai", "Sumber"]} right={[1]} rows={lines(mount.loads)} />
+    <p className="note">Tanda - berarti datanya belum tersedia. Lihat Disclaimer &amp; Batas Laporan di halaman terakhir.</p></>;
   pages.push({ key: "mounting", title: "Struktur", body: <>
     <h1>Struktur dan mounting</h1><p className="sub">{d.ground ? "Meja di atas tanah" : "Rel di atas atap"}, {num(d.modules)} modul</p>
     {section && <svg className="dw" viewBox="0 0 178 48" style={{ marginTop: "3mm" }} role="img" aria-label="Potongan meja"><SectionDrawing section={section} scale={fitScale(sectionSize(section), { w: 178, h: 46 })} area={{ x: 0, y: 1, w: 178, h: 46 }} /></svg>}
-    <h2>Kuantitas</h2><T head={["Item", "Jumlah", "Dihitung dari"]} right={[1]} rows={lines(mount.quantities)} />
-    <h2>Beban</h2><T head={["Item", "Nilai", "Sumber"]} right={[1]} rows={lines(mount.loads)} />
-    <p className="note">Tanda - berarti datanya belum tersedia. Lihat Disclaimer &amp; Batas Laporan di halaman terakhir.</p>
+    <h2>Kuantitas</h2><T head={["Item", "Jumlah", "Dihitung dari", "Data"]} right={[1]} rows={mount.quantities.map((x) => [...lines([x])[0], x.basis?.source ? "Bersumber" : "Generik"])} />
+    <p className="note">Generik berarti masih generik, belum divalidasi: datasheet produknya belum ada.{named.length ? ` Bersumber: ${named.join("; ")}.` : ""} {origins.join(". ")}.</p>
+    {!d.ground && <><h2>Beban</h2>{loads}</>}
   </> });
+  // With its side view and the origins of the counts, a ground page has no room left for the loads.
+  if (d.ground) pages.push({ key: "mounting", title: "Struktur", body: <><h1>Beban struktur</h1><div style={{ height: "5mm" }} />{loads}</> });
   if (a && eco) pages.push({ key: "money", title: "Ekonomi", body: <>
     <h1>Ekonomi</h1><p className="sub">Capex {rupiah(a.capexIdr)}, umur {num(a.lifetimeYears)} tahun. Dasar hemat: {saving?.state === "ok" ? saving.basis : ""}.</p>
     <dl className="nums" style={{ marginTop: "7mm" }}>{([["NPV", rupiah(eco.npv)], ["IRR", isNum(eco.irrPct) ? `${num(eco.irrPct, 1)} %` : "-"], ["Payback", isNum(eco.paybackYears) ? `${num(eco.paybackYears, 1)} tahun` : "Tidak kembali"], ["LCOE", isNum(eco.lcoe) ? `Rp ${num(eco.lcoe)}/kWh` : "-"]] as Array<[string, string]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
