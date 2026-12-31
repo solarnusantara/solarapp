@@ -7,7 +7,7 @@ We are open for contributors. Our goal is to make solar and renewable energy des
 ## Rules Before Opening a PR
 
 - **No plagiarism.** Do not copy code, UI text, report formats, or databases from proprietary software such as HelioScope or PVsyst.
-- **No cracked `.pan` or `.ond` files.** Do not crack, reverse-engineer, or redistribute proprietary `.pan` or `.ond` files.
+- **Authorized `.pan`/`.ond` input, open JSON output.** Do not crack, reverse-engineer, scrape, or redistribute proprietary `.pan` or `.ond` files. Supplier-provided `.pan` or `.ond` files may be read as private project input when authorized; contributions to our standardized catalog must be submitted as open JSON backed by official public datasheets or written manufacturer authorization.
 - **Official datasheets only.** Add PV module, inverter, or material specs only from official public manufacturer datasheets or authorized submissions. Building this catalog takes time, and that is fine.
 - **Cite open standards.** Reference public standards (IEC 61724, IEC 62548, SNI 1727:2020, ISO 1461) instead of closed software.
 - **Using an AI agent?** Make sure it reads [AGENTS.md](./AGENTS.md) first.

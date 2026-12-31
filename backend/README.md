@@ -1,6 +1,6 @@
 # sonus-studio-api
 
-> **Ethics & Legal Notice (READ FIRST):** This project strictly avoids plagiarizing proprietary solar software (e.g., HelioScope, PVsyst) and never cracks `.pan`/`.ond` files. Component catalog entries in PostgreSQL must come only from official public manufacturer datasheets or authorized submissions. See [`../AGENTS.md`](../AGENTS.md) and [`../README.md`](../README.md).
+> **Ethics & Legal Notice (READ FIRST):** This project strictly avoids plagiarizing proprietary solar software (e.g., HelioScope, PVsyst) and never cracks, scrapes, or redistributes third-party `.pan`/`.ond` files. Authorized supplier-provided `.pan`/`.ond` files may be read as private project input, while this API serves standardized component data in open JSON backed by official public manufacturer datasheets or authorized submissions. See [`../AGENTS.md`](../AGENTS.md) and [`../README.md`](../README.md).
 
 Standalone Rust (Axum) microservice that serves the Sonus Studio component
 catalog (PV modules & inverters) from PostgreSQL. It runs independently from

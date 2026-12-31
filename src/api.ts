@@ -557,19 +557,26 @@ export async function fetchCatalog(): Promise<{
   inverters: InverterSpec[];
 } | null> {
   // Single Source of Truth: PostgreSQL Studio Catalog (/api/design/catalog)
-  try {
-    const res = await fetch("/api/design/catalog", { credentials: "include" });
-    if (res.ok) {
-      const pg = await res.json();
-      const modules: PVModuleSpec[] = Array.isArray(pg?.modules) ? pg.modules : [];
-      const inverters: InverterSpec[] = Array.isArray(pg?.inverters) ? pg.inverters : [];
-      if (modules.length > 0 || inverters.length > 0) {
-        upsertHelioCatalog({ modules, inverters }, false);
-        return { modules, inverters };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch("/api/design/catalog", { credentials: "include" });
+      if (res.ok) {
+        const pg = await res.json();
+        const modules: PVModuleSpec[] = Array.isArray(pg?.modules) ? pg.modules : [];
+        const inverters: InverterSpec[] = Array.isArray(pg?.inverters) ? pg.inverters : [];
+        if (modules.length > 0 || inverters.length > 0) {
+          upsertHelioCatalog({ modules, inverters }, false);
+          return { modules, inverters };
+        }
       }
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
+      console.warn("Could not fetch PostgreSQL studio catalog, keeping built-in fallback:", err);
     }
-  } catch (err) {
-    console.warn("Could not fetch PostgreSQL studio catalog, keeping built-in fallback:", err);
   }
   return null;
 }

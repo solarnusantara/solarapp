@@ -16,7 +16,7 @@ Open-source solar PV design and engineering web app. Built cleanly from scratch 
 Read this before contributing, adding data, or running an AI agent on this repo.
 
 - **No plagiarism.** We do not copy or clone proprietary solar software like HelioScope or PVsyst. That covers code, UI text, report templates, and proprietary databases.
-- **No cracking `.pan` or `.ond` files.** We do not crack, reverse-engineer, scrape, or redistribute proprietary module (`.pan`) or inverter (`.ond`) files.
+- **Authorized `.pan`/`.ond` input, open JSON output.** We never crack, reverse-engineer, scrape, extract from proprietary software databases, or redistribute third-party `.pan` or `.ond` files. If a manufacturer or authorized supplier provides a `.pan` or `.ond` file directly for a project, the app may read it as user-provided input (kept private unless redistribution is authorized). For our own standardized catalog and data exchange, we serve open JSON with clear datasheet attribution.
 - **Datasheet disclaimer.** Our PV module, inverter, and material database is still incomplete because we only use official public datasheets or authorized data from manufacturers. Building this the right way takes time, and that is fine. Ethics come first.
 - **Open standards only.** Calculations follow public standards such as IEC 61215, IEC 61730, IEC 61724, IEC 62548, SNI 1727:2020, and ISO 1461, using public weather data (NASA POWER, Open-Meteo).
 

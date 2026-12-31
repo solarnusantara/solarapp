@@ -549,6 +549,14 @@ export function solveElectricalDesign(
     ? AUTHENTIC_INVERTERS.find((inv) => inv.id === config.secondaryInverterId)
     : undefined;
   const gapNotes: ValidationItem[] = [];
+  if (config.inverterId && !requestedPrimary) {
+    gapNotes.push({
+      id: "inverter-missing-utama",
+      status: "warn",
+      label: "Inverter tersimpan belum termuat",
+      detail: `Inverter ${config.inverterId} tidak ditemukan di katalog yang termuat; sementara memakai saran otomatis. Muat ulang halaman jika katalog baru diperbarui.`,
+    });
+  }
   for (const [role, inv] of [["utama", requestedPrimary], ["sekunder", requestedSecondary]] as const) {
     if (inv && !isDesignableInverter(inv)) {
       gapNotes.push({

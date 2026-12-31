@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLowVoltage, recommendInverter } from "./electricalEngine";
+import { ELECTRICAL_DEFAULTS, isLowVoltage, recommendInverter, solveElectricalDesign } from "./electricalEngine";
 import { AUTHENTIC_INVERTERS } from "./pvDatabase";
 
 describe("automatic inverter choice", () => {
@@ -12,5 +12,17 @@ describe("automatic inverter choice", () => {
     expect(AUTHENTIC_INVERTERS.find((i) => i.id === "sungrow-sg125hx")).toMatchObject({
       acVoltage: "800 Vac 3-Ph", maxAcCurrentA: 90.2, maxDcVoltageV: 1500, mpptVoltageRangeV: [500, 1500], mpptCount: 6, totalDcInputs: 12,
     });
+  });
+
+  it("warns instead of silently replacing an inverter missing from the loaded catalog", () => {
+    const panels = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, x: i * 1200, y: 0, w: 1134, h: 2382 }));
+    const sol = solveElectricalDesign(panels, 650, 1134, 2382, 30000, 10000, {
+      ...ELECTRICAL_DEFAULTS,
+      inverterId: "missing-db-inverter-id",
+      inverterCount: 1,
+      acCableId: "",
+      inverterPins: [],
+    });
+    expect(sol.validations.some((v) => v.id === "inverter-missing-utama" && v.status === "warn")).toBe(true);
   });
 });

@@ -179,9 +179,10 @@ export default function App() {
       } catch {}
       setUser(resolvedUser);
 
-      api.fetchCatalog().catch(() => {});
-
-      const projs = await api.fetchProjects();
+      const [, projs] = await Promise.all([
+        api.fetchCatalog().catch(() => null),
+        api.fetchProjects(),
+      ]);
       setProjects(projs);
 
       const parsed = parseUrlRoute(projs);
