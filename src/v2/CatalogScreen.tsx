@@ -6,6 +6,7 @@ import { engineErrorMessage } from "../engine/client";
 import { fetchHelioPage, isHelioId, mapHelioItems, type HelioKind } from "../helioCatalog";
 import { AUTHENTIC_BATTERIES, AUTHENTIC_INVERTERS, AUTHENTIC_PV_MODULES, inverterDesignGaps, moduleDesignGaps, upsertHelioCatalog, useCatalogVersion, type BatterySpec, type InverterSpec, type PVModuleSpec } from "../pvDatabase";
 import { isNum, num } from "./format";
+import MaterialCatalog from "./MaterialCatalog";
 import type { ModuleId } from "./steps";
 import { Empty, Row, Section, Title } from "./ui";
 import type { StudioData } from "./useStudioData";
@@ -72,6 +73,8 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
   const [kind, setKind] = useState<Kind>("module");
   const [q, setQ] = useState(""), [brand, setBrand] = useState(""), [onlyPdf, setOnlyPdf] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
+  /** The company's own materials instead of the catalogue; `start`: reading a datasheet of this kind. */
+  const [own, setOwn] = useState<{ start: string | null } | null>(null);
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [remote, setRemote] = useState<{ hits: Set<string>; next: number | null; state: "busy" | "ok" | "error" }>({ hits: new Set(), next: null, state: "ok" });
@@ -127,10 +130,13 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
   };
   const pick = (id: string) => { setPicked(id); setAdding(false); setNote(null); };
 
+  const toggle = <div className="s2-toggle" role="group" aria-label="Jenis komponen">{KINDS.map(([k, label]) => <button type="button" key={k} aria-pressed={!own && kind === k} onClick={() => { setOwn(null); setKind(k); setBrand(""); setOnlyPdf(false); setPicked(null); setAdding(false); setNote(null); }}>{label}</button>)}<button type="button" aria-pressed={!!own} onClick={() => setOwn({ start: null })}>Material</button></div>;
+  if (own) return <MaterialCatalog toggle={toggle} start={own.start} />;
+
   return (
     <div className="s2-with-left s2-catalog">
       <aside className="s2-left" aria-label="Daftar komponen">
-        <div className="s2-toggle" role="group" aria-label="Jenis komponen">{KINDS.map(([k, label]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => { setKind(k); setBrand(""); setOnlyPdf(false); setPicked(null); setAdding(false); setNote(null); }}>{label}</button>)}</div>
+        {toggle}
         <label className="s2-search"><Search size={14} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari merek, model, daya" aria-label="Cari komponen" /></label>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
           <select className="s2-select" style={{ flex: 1, minWidth: 0 }} aria-label="Merek" value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">Semua merek</option>{brands.map((b) => <option key={b}>{b}</option>)}</select>
@@ -175,7 +181,8 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
             <Title sub={`${item.x.manufacturer}, ${rating(item)}`} end={<span className="s2-actions">
               {pdf && <a className="s2-btn" href={pdf} target="_blank" rel="noopener noreferrer" style={{ borderColor: "rgba(184, 243, 107, 0.45)", color: "#b8f36b" }}><FileText size={14} aria-hidden="true" />Buka PDF</a>}
               {canEdit && kind !== "battery" && <><button type="button" className="s2-btn" onClick={() => { setAdding(true); setNote(null); }}><Plus size={14} aria-hidden="true" />Tambah</button>
-                <button type="button" className="s2-btn" onClick={() => file.current?.click()}><Upload size={14} aria-hidden="true" />Unggah PAN atau OND</button></>}
+                <button type="button" className="s2-btn" onClick={() => file.current?.click()}><Upload size={14} aria-hidden="true" />Unggah PAN atau OND</button>
+                <button type="button" className="s2-btn" onClick={() => setOwn({ start: kind })}><FileText size={14} aria-hidden="true" />Baca dari PDF</button></>}
               {item.kind === "module" && project && layout && item.x.widthMm && item.x.heightMm && (usedId === item.x.id ? <span className="s2-status">Dipakai di proyek ini</span> : <button type="button" className="s2-btn is-primary" onClick={() => void use(item.x)}>Pakai di {project.name}</button>)}
               {item.kind === "inverter" && project && (usedId === item.x.id ? <span className="s2-status">Dipakai di proyek ini</span> : <button type="button" className="s2-btn" onClick={() => go("string")}>Pilih inverter di String</button>)}
             </span>}>{item.x.model}</Title>

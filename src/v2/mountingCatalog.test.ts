@@ -37,7 +37,7 @@ describe("the catalog", () => {
   it("names a document, a page and a link for every entry, and only fills fields that exist and accept the number", () => {
     const fields = MOUNT_GROUPS.flatMap((g) => g.fields);
     for (const s of SHEETS) {
-      expect(s.title && s.edition && s.page && /^https:\/\//.test(s.url), s.id).toBeTruthy();
+      expect(s.title && s.edition && s.page && /^https:\/\//.test(s.url!), s.id).toBeTruthy();
       expect(s.notes.length, s.id).toBeGreaterThan(0);
       for (const [k, v] of Object.entries(s.site ?? {})) { const f = fields.find((x) => x.key === k)!; expect(v >= f.min! && v <= f.max!, `${s.id} ${k}`).toBe(true); }
     }

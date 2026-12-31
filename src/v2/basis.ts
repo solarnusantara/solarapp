@@ -3,7 +3,7 @@
 import type { SavedLayout } from "../engine/layoutStore";
 import { sourceText } from "../source";
 import type { StudioDesign } from "./design";
-import { SHEETS, SOURCE_KEY, mismatch, sheetOf, sheetText, type SheetKind } from "./mountingCatalog";
+import { SOURCE_KEY, mismatch, sheetOf, sheetText, sheetsOf, type SheetKind } from "./mountingCatalog";
 import { approvalText } from "./siteData";
 
 export const GENERIC = "Masih generik, belum divalidasi";
@@ -35,7 +35,7 @@ function fromSheet(kind: SheetKind, d: StudioDesign, layout: SavedLayout | null)
   const wrong = sheet && mismatch(sheet, d);
   if (wrong) return { source: null, note: `${sheet.label}: ${wrong}` };
   // The name of a document we hold, beside numbers that are not its own.
-  if (!sheet && SHEETS.some((s) => sheetText(s) === text)) return { source: null, note: "Angkanya sudah diubah dari datasheet yang dipilih" };
+  if (!sheet && sheetsOf(layout?.settings as any).some((s) => sheetText(s) === text)) return { source: null, note: "Angkanya sudah diubah dari datasheet yang dipilih" };
   return { source: text || null };
 }
 const DATA: Partial<Record<Piece, SheetKind>> = { rail: "rail", splice: "rail", expansion: "rail", tray: "tray" };

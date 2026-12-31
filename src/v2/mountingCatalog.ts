@@ -9,7 +9,7 @@ type SiteValues = Partial<Record<"cantileverPct" | "clampMinMm" | "clampMaxMm" |
 type MountValues = Partial<Record<"railStockM" | "railKgPerM", number>>;
 export interface Sheet {
   id: string; kind: SheetKind; label: string;
-  title: string; edition: string; page: string; url: string;
+  title: string; edition: string; page: string; /** Absent for the company's own datasheet, which is not public. */ url?: string;
   site?: SiteValues; mounting?: MountValues;
   /** Module data holds for this type at this length only. */
   module?: { model: RegExp; longMm: number };
@@ -54,9 +54,11 @@ export const SHEETS: Sheet[] = [
 export const sheetText = (s: Sheet) => `${s.title}, ${s.edition}, ${s.page}`;
 
 type Settings = Record<string, any>;
+/** Ours, and the company's own ones this design uses: those are kept with it, so it still reads the same for others. */
+export const sheetsOf = (set: Settings | null | undefined): Sheet[] => [...SHEETS, ...((set?.ownSheets ?? []) as Sheet[])];
 const holds = (s: Sheet, set: Settings) => Object.entries(s.site ?? {}).every(([k, v]) => set.siteData?.[k] === v) && Object.entries(s.mounting ?? {}).every(([k, v]) => set.mounting?.[k] === v);
 /** The document named for this kind, whether or not its numbers are still in place. */
-const named = (kind: SheetKind, set: Settings) => SHEETS.find((s) => s.kind === kind && sheetText(s) === set.siteData?.[SOURCE_KEY[kind]] && holds(s, set)) ?? SHEETS.find((s) => s.kind === kind && sheetText(s) === set.siteData?.[SOURCE_KEY[kind]]);
+const named = (kind: SheetKind, set: Settings) => sheetsOf(set).find((s) => s.kind === kind && sheetText(s) === set.siteData?.[SOURCE_KEY[kind]] && holds(s, set)) ?? sheetsOf(set).find((s) => s.kind === kind && sheetText(s) === set.siteData?.[SOURCE_KEY[kind]]);
 export const sheetOf = (kind: SheetKind, layout: SavedLayout | null | undefined): Sheet | null => { const set = (layout?.settings ?? {}) as Settings, s = named(kind, set); return s && holds(s, set) ? s : null; };
 
 /** Why this document does not hold for the design, or null when it does. */
@@ -69,9 +71,9 @@ export function mismatch(s: Sheet, d: Pick<StudioDesign, "module" | "moduleWidth
   return null;
 }
 
-/** Fills the numbers of a document together with its name; an empty id takes both out again. */
-export function applySheet(settings: Settings | undefined, kind: SheetKind, id: string): Settings {
-  const set = settings ?? {}, now = named(kind, set), next = SHEETS.find((s) => s.kind === kind && s.id === id);
+/** Fills the numbers of a document together with its name; an empty id takes both out again. `own`: the company's datasheets to choose from. */
+export function applySheet(settings: Settings | undefined, kind: SheetKind, id: string, own: Sheet[] = []): Settings {
+  const set = settings ?? {}, now = named(kind, set), next = [...own, ...sheetsOf(set)].find((s) => s.kind === kind && s.id === id);
   const site = { ...set.siteData }, mounting = { ...set.mounting };
   // Only what the previous document filled in goes; a number typed over it stays.
   if (now) {
@@ -80,7 +82,8 @@ export function applySheet(settings: Settings | undefined, kind: SheetKind, id: 
     delete site[SOURCE_KEY[kind]];
   }
   if (next) { Object.assign(site, next.site); Object.assign(mounting, next.mounting); site[SOURCE_KEY[kind]] = sheetText(next); }
-  return { ...set, siteData: site, mounting };
+  const kept = ((set.ownSheets ?? []) as Sheet[]).filter((s) => s.kind !== kind), ownSheets = next?.id.startsWith("own:") ? [...kept, next] : kept;
+  return { ...set, siteData: site, mounting, ...(set.ownSheets || ownSheets.length ? { ownSheets } : {}) };
 }
 
 /** A number typed over a document's own is no longer that document's: its name goes, so no drawing prints it. */
