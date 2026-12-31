@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
+import { clampCapacity } from "../materials";
+import { useMaterials } from "../useMaterials";
 import { CheckMark } from "./ElectricalScreens";
 import { download } from "./download";
 import { num } from "./format";
@@ -18,6 +20,14 @@ import type { StudioData } from "./useStudioData";
 
 const MARK = { pass: "ok", fail: "error", not_computed: "need" } as const;
 const val = (v: number | null | undefined, unit: string, digits = 0) => (typeof v === "number" ? `${num(v, digits)} ${unit}` : "-");
+
+/** Fills the clamp's capacity, its kind and its source from the company's own datasheet; the fields stay editable. */
+function OwnClamp({ set }: { set: (p: Partial<ZoneInputs>) => void }) {
+  const list = useMaterials("clamp").flatMap((m) => { const c = clampCapacity(m); return c ? [{ m, ...c }] : []; });
+  const [warning, setWarning] = useState("");
+  if (!list.length) return null;
+  return <><label className="s2-field">Isi dari data material Anda<select className="s2-select" value="" onChange={(e) => { const c = list.find((x) => x.m.id === e.target.value); if (c) { set(c.values); setWarning(c.warning); } }}><option value="">Pilih klem</option>{list.map(({ m }) => <option key={m.id} value={m.id}>{m.manufacturer} {m.model}</option>)}</select></label>{warning && <p className="s2-note is-warn" role="status">{warning}</p>}</>;
+}
 
 /** Wind on the middle, edges and corners of each roof, and whether clamps, ballast and roof take it. */
 export default function RoofZones({ data, go, open, setOpen }: { data: StudioData; go: (m: ModuleId) => void; /** Held by the screen, so the list of missing inputs can open the form. */ open: boolean; setOpen: (open: boolean) => void }) {
@@ -87,7 +97,7 @@ export default function RoofZones({ data, go, open, setOpen }: { data: StudioDat
           <NumberField label="Faktor topografi Kzt" digits={2} min={1} max={3} value={z.kzt ?? NaN} onCommit={(v) => set({ kzt: v })} onClear={() => set({ kzt: null })} />
           {z.kzt === null && <button type="button" className="s2-link" onClick={() => set({ kzt: 1 })}>Tanah di sekitar datar, pakai Kzt 1,0</button>}
           <p className="s2-note">Koefisien tekanan bersih, positif, dari ahli struktur menurut SNI 1727:2020. Kecepatan angin, tinggi dan eksposur ada di <button type="button" className="s2-link" onClick={() => go("mounting")}>Struktur dan mounting</button>.</p></div>
-        <div><h3>Klem dan atap</h3>{(layout?.segments ?? []).filter((s) => roofs.includes(s.id)).map((s) => { const got = roofSlope(layout, s), put = (v: number | null) => set({ slopeDeg: { ...z.slopeDeg, [s.id]: v } }); return <NumberField key={s.id} label={`Kemiringan atap, ${s.name}`} unit="°" digits={1} min={0} max={80} value={got ?? NaN} onCommit={(v) => { if (v !== got) put(v); }} onClear={() => put(null)} />; })}{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{pick("clampBasis", "Jenis kapasitas klem", [["izin", "Kapasitas izin, dicek 0,6D + 0,6W"], ["reduksi", "Kekuatan tereduksi, dicek 0,9D + 1,0W"]])}{t("clampSource", "Sumber kapasitas klem")}{pick("capacityScope", "Isi kapasitas atap", [["mati", "Sisa kapasitas untuk beban mati saja"], ["angin", "Sisa kapasitas termasuk angin tekan"]])}{t("capacitySource", "Sumber kapasitas atap")}
+        <div><h3>Klem dan atap</h3>{(layout?.segments ?? []).filter((s) => roofs.includes(s.id)).map((s) => { const got = roofSlope(layout, s), put = (v: number | null) => set({ slopeDeg: { ...z.slopeDeg, [s.id]: v } }); return <NumberField key={s.id} label={`Kemiringan atap, ${s.name}`} unit="°" digits={1} min={0} max={80} value={got ?? NaN} onCommit={(v) => { if (v !== got) put(v); }} onClear={() => put(null)} />; })}<OwnClamp set={set} />{n("clampUpliftN", "Kapasitas hisap klem", "N", 0, 1, 1e6)}{n("clampShearN", "Kapasitas geser klem", "N", 0, 1, 1e6)}{pick("clampBasis", "Jenis kapasitas klem", [["izin", "Kapasitas izin, dicek 0,6D + 0,6W"], ["reduksi", "Kekuatan tereduksi, dicek 0,9D + 1,0W"]])}{t("clampSource", "Sumber kapasitas klem")}{pick("capacityScope", "Isi kapasitas atap", [["mati", "Sisa kapasitas untuk beban mati saja"], ["angin", "Sisa kapasitas termasuk angin tekan"]])}{t("capacitySource", "Sumber kapasitas atap")}
           <p className="s2-note">Satu klem per dudukan. Jumlahnya dari jarak dudukan. Kapasitas atap diisi di <button type="button" className="s2-link" onClick={() => go("survey")}>Survey</button>.</p>{t("engineer", "Ahli struktur")}{t("engineerNo", "Nomor registrasi")}</div>
         <div><h3>Ballast, kalau dipakai</h3>{ballast?.fromPlan ? <>{request.scene.field_segments.map((f) => <Row key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} value={ballast.perSeg[f.id] == null ? "belum lengkap" : num(ballast.perSeg[f.id]!)} />)}<p className="s2-note">Dari blok per alas di Layout, Perlengkapan atap. Sama dengan BoQ.</p></> : request.scene.field_segments.map((f) => <NumberField key={f.id} label={`Jumlah blok, ${names.get(f.id) ?? f.id}`} min={0} max={100000} value={z.blocks[f.id] ?? NaN} onCommit={(v) => set({ blocks: { ...z.blocks, [f.id]: v } })} onClear={() => set({ blocks: { ...z.blocks, [f.id]: null } })} />)}
           {n("ballastKg", "Berat per blok", "kg", 1, 0.1, 5000)}<div className="s2-form-2">{n("friction", "Koefisien gesek", "", 2, 0.01, 1.5)}{n("safety", "Faktor aman", "", 2, 1, 5)}</div>{t("ballastSource", "Sumber data ballast")}
