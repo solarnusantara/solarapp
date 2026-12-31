@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal, Plus, Undo2 } from "lucide-react";
 import type { DrawingSet, IndexRow } from "./cad/set";
-import { GROUPS, NO_MAX, TITLE_MAX, groupOf, sheetSetOf, validNo } from "./cad/manage";
+import { GROUPS, NO_MAX, TITLE_MAX, defaultOffReason, groupOf, sheetSetOf, validNo } from "./cad/manage";
 import { fitScale } from "./drawings";
 import { ownSheetsOf, type OwnSheet } from "./cad/own";
 import type { SetEdits, Write } from "./setEdits";
@@ -35,9 +35,9 @@ export function SheetList({ data, set, edits, pick, open, comments }: { data: St
     next.splice(next.indexOf(to) + (after ? 1 : 0), 0, id);
     edits.change([["sheetOrder", "", next]]);
   };
-  const entry = (id: string, p: { off?: true; no?: string; title?: string }): Write => {
+  const entry = (id: string, p: { off?: boolean; no?: string; title?: string }): Write => {
     const next = { ...cfg.sheets[id], ...p };
-    for (const k of Object.keys(next) as Array<keyof typeof next>) if (!next[k]) delete next[k];
+    for (const k of Object.keys(next) as Array<keyof typeof next>) if (next[k] === undefined || next[k] === "") delete next[k];
     return ["sheetSet", id, Object.keys(next).length ? next : undefined];
   };
   const remove = (r: IndexRow) => {
@@ -56,9 +56,9 @@ export function SheetList({ data, set, edits, pick, open, comments }: { data: St
         draggable={edits.canWrite && !fixed} onDragStart={(e) => { setDrag(r.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.id); }} onDragEnd={() => { setDrag(null); setOver(null); }}
         onDragOver={(e) => { if (drag && drag !== r.id && !fixed && mates.some((m) => m.id === drag)) { e.preventDefault(); setOver(r.id); } }}
         onDrop={(e) => { e.preventDefault(); if (drag) move(drag, r.id, mates.findIndex((m) => m.id === drag) < i); setDrag(null); setOver(null); }}>
-        <button type="button" className="gb-row" aria-current={r.id === pick || undefined} onClick={() => open(r.id)}>
+        <button type="button" className="gb-row" aria-current={r.id === pick || undefined} title={r.off && !r.own && defaultOffReason(r.id) ? `Disembunyikan secara bawaan. Butuh: ${defaultOffReason(r.id)}` : undefined} onClick={() => open(r.id)}>
           <span><b>{r.no}</b>{todo ? <i className="gb-dot" aria-label="Ada data yang bisa dilengkapi" title="Ada data yang bisa dilengkapi" /> : waits ? <i className="gb-dot is-wait" aria-label="Menunggu data lapangan" title="Menunggu data lapangan" /> : null}</span>
-          <small>{r.title}{r.off ? ", disembunyikan" : ""}{n ? `, ${n} komentar` : ""}</small>
+          <small>{r.title}{r.off ? (defaultOffReason(r.id) && !r.own ? ", perlu datasheet" : ", disembunyikan") : ""}{n ? `, ${n} komentar` : ""}</small>
         </button>
         {edits.canWrite && <div className="gb-menu">
           <button type="button" className="s2-icon" aria-haspopup="menu" aria-expanded={menu === r.id} aria-label={`Menu lembar ${r.no}`} onClick={() => setMenu(menu === r.id ? null : r.id)}><MoreHorizontal size={15} aria-hidden="true" /></button>
@@ -66,7 +66,11 @@ export function SheetList({ data, set, edits, pick, open, comments }: { data: St
             {!fixed && <button type="button" role="menuitem" disabled={i <= 0 || mates[i - 1].id === "cover"} onClick={() => move(r.id, mates[i - 1].id, false)}>Naikkan</button>}
             {!fixed && <button type="button" role="menuitem" disabled={i >= mates.length - 1} onClick={() => move(r.id, mates[i + 1].id, true)}>Turunkan</button>}
             <button type="button" role="menuitem" onClick={() => setRenaming(r.id)}>Ganti nomor dan judul</button>
-            {!fixed && <button type="button" role="menuitem" onClick={() => edits.change([entry(r.id, { off: r.off ? undefined : true })])}>{r.off ? "Tampilkan lagi" : "Sembunyikan dari set"}</button>}
+            {!fixed && <button type="button" role="menuitem" onClick={() => {
+              const isDefOff = !r.own && defaultOffReason(r.id) !== null;
+              const nextOff = r.off ? (isDefOff ? false : undefined) : (isDefOff ? undefined : true);
+              edits.change([entry(r.id, { off: nextOff })]);
+            }}>{r.off ? "Tampilkan lagi" : "Sembunyikan dari set"}</button>}
             {r.own && <button type="button" role="menuitem" onClick={() => remove(r)}>Hapus lembar</button>}
           </div>}
         </div>}

@@ -47,7 +47,7 @@ import { numberingNote, routeNote } from "../stringOpts";
 import { TRAFO_KVA } from "../../pv/acPanels";
 import { around } from "../../pv/turned";
 import { kopOf } from "./kop";
-import { arrange, groupOf, numbersFor, reword, sheetSetOf, type Group } from "./manage";
+import { arrange, defaultOffReason, groupOf, numbersFor, reword, sheetSetOf, type Group } from "./manage";
 import { PAPERS, paperOf, resize, type PaperName } from "./paper";
 import { drawOwn, itemsOf, ownGroup, ownNo, ownSheetsOf, ownView } from "./own";
 
@@ -366,7 +366,11 @@ function compose(given: Given, paper: PaperName): DrawingSet | null {
   const cfg = sheetSetOf(layout), head = { id: "cover", no: "GN-001", title: "Daftar gambar dan data sistem", group: "GN" as Group, own: false };
   const listed = [head, ...arrange([...drafts, ...mine].map((q) => ({ ...q, group: q.group ?? groupOf(q.no) })), cfg.order)];
   const numbers = numbersFor(listed, cfg.sheets);
-  const index: IndexRow[] = listed.map((q) => ({ id: q.id, group: q.group!, no: numbers.get(q.id)!, title: cfg.sheets[q.id]?.title ?? q.title, def: { no: q.no, title: q.title }, off: q.id !== "cover" && !!cfg.sheets[q.id]?.off, own: !!q.own }));
+  const index: IndexRow[] = listed.map((q) => {
+    const pick = cfg.sheets[q.id]?.off;
+    const isOff = q.id !== "cover" && (typeof pick === "boolean" ? pick : !q.own && defaultOffReason(q.id) !== null);
+    return { id: q.id, group: q.group!, no: numbers.get(q.id)!, title: cfg.sheets[q.id]?.title ?? q.title, def: { no: q.no, title: q.title }, off: isOff, own: !!q.own };
+  });
   const moved = new Map<string, string | null>();
   for (const q of index) if (!q.own && (q.off || q.no !== q.def.no)) moved.set(q.def.no, q.off ? null : q.no);
   const say = reword(moved), rowOf = new Map(index.map((q) => [q.id, q]));

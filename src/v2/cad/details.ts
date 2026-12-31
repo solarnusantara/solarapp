@@ -21,7 +21,7 @@ export const sheet = (id: string, no: string, title: string, pen: Pen, missing: 
 export const source = (label: string, v: string | undefined) => `${label}: ${sourceText(v) ? v : "sumber belum dicatat"}.`;
 /** Notes and the list of gaps in the strip beside the drawing. */
 export function strip(p: Pen, list: string[], missing: Gap[], y = 14) {
-  y = notes(p, y, "Catatan", ["Ukuran dalam mm. Bagian bertulisan \"belum ada\" digambar skematik, jangan diukur.", ...list]);
+  y = notes(p, y, "Catatan", ["Ukuran dalam mm. Gambar detail ini bersifat skematik dan membutuhkan datasheet material pabrikan terkait agar tidak terjadi kesalahan lapangan. Bagian bertulisan \"belum ada\" jangan diukur.", ...list]);
   if (missing.length) notes(p, y, "Data yang belum ada", missing.map((m) => m.text));
 }
 export const APPROVAL = "Gambar ini bukan persetujuan struktur. Harus diperiksa dan ditandatangani ahli struktur berlisensi.";

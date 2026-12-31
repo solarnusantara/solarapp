@@ -8,18 +8,40 @@ const SERIES: Record<string, Group> = { GN: "GN", PV: "PV", CV: "PV", EL: "EL", 
 export const groupOf = (no: string): Group => SERIES[no.split("-")[0]] ?? "LT";
 const rank = (g: Group) => GROUPS.findIndex((x) => x[0] === g);
 
-export interface Change { off?: true; no?: string; title?: string }
+export interface Change { off?: boolean; no?: string; title?: string }
 export interface SheetSet { sheets: Record<string, Change>; order: string[] }
 export const NO_MAX = 16, TITLE_MAX = 60;
 /** AB and KOM belong to the lists a revision adds. */
 export const validNo = (t: string) => /^[A-Za-z0-9][A-Za-z0-9 ./-]{0,15}$/.test(t) && !/^(AB|KOM)-/i.test(t);
+
+/**
+ * Schematic detail and structural sheets hidden from issued sets by default until the required
+ * manufacturer datasheet or licensed structural sign-off is provided.
+ */
+export const DEFAULT_OFF_SHEETS: Readonly<Record<string, string>> = {
+  "detail-attach": "Datasheet dudukan/klem, torsi, sekrup, dan kedap air dari pabrikan",
+  "roof-section": "Datasheet sistem mounting, jarak modul dari atap, dan verifikasi ahli struktur",
+  "detail-inverter": "Datasheet ukuran dan ruang bebas pemasangan inverter serta jenis dinding/rangka",
+  "detail-support": "Datasheet penyangga tray, grating jalur jalan, angkur K3, dan detail sipil",
+  "detail-acdb": "Shop drawing dan ukuran panel ACDB dari pembuat panel",
+  load: "Kapasitas atap, berat material aktual, dan tanda tangan ahli struktur berlisensi (SNI 1727:2020)",
+};
+
+export function defaultOffReason(id: string): string | null {
+  if (DEFAULT_OFF_SHEETS[id]) return DEFAULT_OFF_SHEETS[id];
+  if (id.startsWith("roof-section-")) return DEFAULT_OFF_SHEETS["roof-section"];
+  if (id.startsWith("detail-inverter-")) return DEFAULT_OFF_SHEETS["detail-inverter"];
+  if (id.startsWith("detail-support-")) return DEFAULT_OFF_SHEETS["detail-support"];
+  return null;
+}
 
 const obj = (v: unknown): Record<string, any> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, any>) : {});
 export function sheetSetOf(layout: SavedLayout | null | undefined): SheetSet {
   const sheets: Record<string, Change> = {};
   for (const [id, v] of Object.entries(obj((layout as any)?.sheetSet))) {
     const no = typeof v?.no === "string" && validNo(v.no.trim()) ? v.no.trim() : undefined, title = typeof v?.title === "string" ? v.title.trim().slice(0, TITLE_MAX) : "";
-    if (v?.off || no || title) sheets[id] = { ...(v?.off && { off: true as const }), ...(no && { no }), ...(title && { title }) };
+    const hasOff = typeof v?.off === "boolean";
+    if (hasOff || no || title) sheets[id] = { ...(hasOff && { off: v.off as boolean }), ...(no && { no }), ...(title && { title }) };
   }
   const order = (layout as any)?.sheetOrder;
   return { sheets, order: Array.isArray(order) ? order.filter((x) => typeof x === "string") : [] };

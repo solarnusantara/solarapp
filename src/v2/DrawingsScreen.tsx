@@ -23,6 +23,7 @@ import { toDxf } from "./cad/dxfOut";
 import { Pen } from "./cad/pen";
 import { proposePins, withPins } from "./cad/place";
 import { drawPlan, planView } from "./cad/plan";
+import { defaultOffReason } from "./cad/manage";
 import { drawingSet, type CadSheet } from "./cad/set";
 import { packSet } from "./cad/pack";
 import { sheetsPdf } from "./cad/pdf";
@@ -243,7 +244,12 @@ export default function DrawingsScreen({ data, go }: { data: StudioData; go: (m:
       {compare && <ComparePdf a={compare[0]} b={compare[1]} onClose={() => setCompare(null)} />}
       <Screen label="Gambar" side={side}>
         {kop ? <><Title sub="Dipakai di semua lembar proyek ini.">Kop gambar</Title><style>{PAPER_CSS}</style><KopForm data={data} /></> : <>
-          <Title end={<div className="gb-end">{expert && <NotSigned>{expert}</NotSigned>}{!own && !row?.off && edits.canWrite && <button type="button" className="s2-btn" aria-pressed={writing} onClick={() => { setWriting(!writing); setItem(null); setDrawing(false); setComment(null); }}><PencilLine size={14} aria-hidden="true" />{writing ? "Selesai menulis" : "Tulis di lembar"}</button>}</div>} sub={row?.off ? "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan." : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
+          <Title end={<div className="gb-end">{expert && <NotSigned>{expert}</NotSigned>}{!own && !row?.off && edits.canWrite && <button type="button" className="s2-btn" aria-pressed={writing} onClick={() => { setWriting(!writing); setItem(null); setDrawing(false); setComment(null); }}><PencilLine size={14} aria-hidden="true" />{writing ? "Selesai menulis" : "Tulis di lembar"}</button>}</div>} sub={row?.off ? (defaultOffReason(sheet.id) && !own ? `Disembunyikan secara bawaan agar tidak terjadi salah konstruksi. Butuh datasheet material terkait: ${defaultOffReason(sheet.id)}.` : "Disembunyikan dari set: tidak ikut diunduh atau diterbitkan.") : own ? "Disusun sendiri. Isi tampilan atap mengikuti desain." : "Digambar dari desain. Ubah layout, semua lembar ikut berubah."}>{sheet.no}, {sheet.title}</Title>
+          {!own && defaultOffReason(sheet.id) && (
+            <p className="s2-note is-warn" role="note">
+              <strong>Disclaimer gambar detail:</strong> Lembar ini digambar secara skematik tanpa menggantikan datasheet resmi. Untuk menerbitkan gambar kerja tanpa risiko kesalahan lapangan, diperlukan: {defaultOffReason(sheet.id)}. Perhitungan listrik/beban mengacu pada standar publik (IEC 62548, IEC 60364, IEC 60947, SNI 0225:2020/PUIL, SNI 1727:2020), bukan spesifikasi material pabrikan.
+            </p>
+          )}
           <ChosenVariant data={data} />
           <style>{PAPER_CSS}</style>
           <div ref={stage} className="rl-stage">{editing ? <OwnEditor own={own} colour={colour} key={sheet.id} data={data} set={set} sheet={sheet} edits={edits} selected={item} select={setItem} inside={inside} setInside={setInside} /> : <div key={sheet.id} data-sheet={sheet.id} className="s2-paper"><SheetSvg sheet={sheet} colour={colour} /></div>}

@@ -22,12 +22,18 @@ describe("susunan set gambar", () => {
   it("proyek tanpa pengaturan baru mendapat lembar yang persis sama", () => {
     const empty = build(roof({ sheetSet: {}, sheetOrder: [], ownSheets: {}, ownItems: {}, kop: {} }));
     expect(empty.sheets).toEqual(base.sheets);
-    expect(empty.off).toEqual([]);
+    expect(empty.off.map((s) => s.id)).toEqual(base.off.map((s) => s.id));
+    expect(empty.off.map((s) => s.id)).toEqual(expect.arrayContaining(["detail-attach", "roof-section", "detail-inverter", "load"]));
+  });
+  it("lembar bawaan yang disembunyikan bisa ditampilkan lagi dengan off: false", () => {
+    const shown = build(roof({ sheetSet: { "detail-attach": { off: false } } }));
+    expect(shown.sheets.some((s) => s.id === "detail-attach")).toBe(true);
+    expect(shown.off.some((s) => s.id === "detail-attach")).toBe(false);
   });
   it("lembar yang disembunyikan keluar dari set, daftar, dan jumlah lembar, dan bisa kembali", () => {
     const set = build(roof({ sheetSet: { layout: { off: true } } }));
     expect(set.sheets.map((s) => s.id)).toEqual(base.sheets.map((s) => s.id).filter((i) => i !== "layout"));
-    expect(set.off.map((s) => s.id)).toEqual(["layout"]);
+    expect(set.off.map((s) => s.id)).toEqual(expect.arrayContaining(["layout", ...base.off.map((s) => s.id)]));
     expect(texts(set.sheets[0].ents)).not.toContain("PV-001");
     expect(texts(set.sheets[0].ents)).toContain(`1 / ${base.sheets.length - 1}`);
   });

@@ -149,7 +149,7 @@ describe("ballast plan", () => {
 });
 
 describe("building views", () => {
-  const sheets = () => { const layout = rich(); return drawingSet({ design: deriveDesign(layout, null), layout, project })!.sheets; };
+  const sheets = () => { const layout = rich(); const set = drawingSet({ design: deriveDesign(layout, null), layout, project })!; return [...set.sheets, ...set.off]; };
   const words = (s: { ents: Array<{ k: string }> }) => s.ents.map((e) => (e as { t?: string }).t ?? "").join(" | ");
   it("cuts every roof area, and names the ones that share a cut", () => {
     const cuts = sheets().filter((s) => s.no.startsWith("PV-006"));

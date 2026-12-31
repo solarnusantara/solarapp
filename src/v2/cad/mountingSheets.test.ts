@@ -18,7 +18,8 @@ const doc = (roofType: string | undefined, siteData: any = {}, more: any = {}, s
   settings: { system: "Rooftop", areaWidth: 60000, areaHeight: 40000, survey: { roofType, heightM: 6 }, siteData, mounting: { supportSpacingM: 1.4 }, ...more }, segments: [seg(s)],
 });
 const setOf = (l: any) => drawingSet({ design: deriveDesign(l, null), layout: l, project: null })!;
-const text = (set: ReturnType<typeof setOf>, no: string) => set.sheets.find((s) => s.no === no)?.ents.map((e) => (e.k === "text" ? e.t : "")).join(" ");
+const allOf = (set: ReturnType<typeof setOf>) => [...set.sheets, ...set.off];
+const text = (set: ReturnType<typeof setOf>, no: string) => allOf(set).find((s) => s.no === no)?.ents.map((e) => (e.k === "text" ? e.t : "")).join(" ");
 const clean = (set: ReturnType<typeof setOf>) => {
   for (const s of set.sheets) {
     for (const e of s.ents) {
@@ -35,7 +36,7 @@ describe("detail sheets", () => {
     expect(t).toContain(word);
     for (const other of ["metal bergelombang", "standing seam", "genteng", "dak beton"]) if (other !== word) expect(t).not.toContain(`di atap ${other}`);
     expect(t).toContain("kedap air"); expect(t).toContain("belum ada");
-    expect(set.sheets.find((s) => s.no === "PV-005")!.missing.length).toBeGreaterThan(2);
+    expect(allOf(set).find((s) => s.no === "PV-005")!.missing.length).toBeGreaterThan(2);
     clean(set);
   });
   it("prints clamp overlap and torque as typed, with their source", () => {
@@ -45,7 +46,7 @@ describe("detail sheets", () => {
     expect(t).toContain("DI LUAR zona");
   });
   it("shows tray, walkway, anchor and pad only when the project has them", () => {
-    expect(setOf(doc("Genteng")).sheets.some((s) => s.no.startsWith("CV-002"))).toBe(false);
+    expect(allOf(setOf(doc("Genteng"))).some((s) => s.no.startsWith("CV-002"))).toBe(false);
     const l = { ...doc("Genteng", { padLmm: 2000, padWmm: 900, padHmm: 150 }), walkways: [{ id: "w", x: 2000, y: 12000, w: 20000, h: 600 }], roofLines: { a: { kind: "tray", points: [{ x: 0, y: 0 }, { x: 20000, y: 0 }] }, b: { kind: "safety", points: [{ x: 0, y: 500 }, { x: 20000, y: 500 }] } } };
     const set = setOf(l), t = `${text(set, "CV-002")} ${text(set, "CV-002-2")}`;
     for (const word of ["PENYANGGA TRAY", "JALUR JALAN", "ANGKUR TALI PENGAMAN", "DUDUKAN BETON"]) expect(t).toContain(word);
