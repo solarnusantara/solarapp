@@ -1,6 +1,7 @@
 // Fields of Data lapangan, filled in on the screen where their result shows.
 import { useState } from "react";
 import { NumberField } from "./LayoutFrame";
+import { dropStale } from "./mountingCatalog";
 import { setPitch } from "./roof/facts";
 import { num } from "./format";
 import { ONE, lapse, migrateSite, type Field, type SiteData, type SiteKey } from "./siteData";
@@ -13,7 +14,7 @@ export default function SiteFields({ data, fields }: { data: StudioData; fields:
     const ok = await data.session.patch((doc) => {
       const { [key]: _old, ...others } = migrateSite(doc.settings?.siteData ?? {}) as Record<string, unknown>;
       if (key === "purlinPitchMm" && doc.settings?.system !== "Ground-mounted") return setPitch(doc, value);
-      return { ...doc, settings: { ...doc.settings, siteData: lapse(doc.settings?.siteData, value === undefined || value === "" ? others : { ...others, [key]: value }) } };
+      return { ...doc, settings: dropStale({ ...doc.settings, siteData: lapse(doc.settings?.siteData, value === undefined || value === "" ? others : { ...others, [key]: value }) }) as any };
     });
     setError(ok ? null : data.session.state === "denied" ? "Tidak punya izin menyimpan." : "Belum tersimpan. Dikirim lagi otomatis.");
   };

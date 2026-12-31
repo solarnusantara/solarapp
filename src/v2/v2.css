@@ -820,3 +820,6 @@ textarea.s2-draw-text{width:100%;height:auto;padding:6px 8px;resize:vertical}
 .s2-foot-short{display:none}
 @media(max-width:860px){.s2-foot-warn{flex-wrap:nowrap;overflow-x:auto;position:static;min-height:44px}.s2-foot-warn .is-note .s2-foot-long,.s2-foot-warn .is-missing .s2-foot-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.s2-foot-warn .is-note .s2-foot-short,.s2-foot-warn .is-missing .s2-foot-short{display:inline}.s2-foot-end:not(:has(.s2-spin,.s2-link)){display:none}}
 @media(max-width:600px){.s2-title{flex-wrap:wrap}.s2-title>div:first-child{flex:1 1 220px}}
+/* Whose data a quantity uses, and where the way of counting comes from */
+.sv2 .s2-origin{display:block;margin-top:2px;color:var(--muted);font-size:12px;line-height:1.35;white-space:normal}
+.sv2 .s2-origin.is-generic,.sv2 .s2-boq small.is-generic{color:var(--warn)}

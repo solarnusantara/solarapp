@@ -1,5 +1,6 @@
 // The quantities and loads of the mounting, as the screen and the report both print them.
 import type { SavedLayout } from "../engine/layoutStore";
+import { basisOf, type Basis, type Piece } from "./basis";
 import type { StudioDesign } from "./design";
 import { num } from "./format";
 import { FOUNDATIONS, groundTables, groundTakeoff, runsOf, takeoffOf } from "./ground";
@@ -9,7 +10,7 @@ import { moduleKg } from "./sheets";
 import { surveyOf } from "./survey";
 
 const G = 9.80665;
-export interface MountingLine { item: string; value: string | null; unit: string; from: string }
+export interface MountingLine { item: string; value: string | null; unit: string; from: string; basis?: Basis }
 
 export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { quantities: MountingLine[]; loads: MountingLine[] } {
   const i = mountingInputs(layout), t = takeoffOf(d.ground, d.roofPanels, i), wind = velocityPressure(i), { kg, oneType } = moduleKg(layout, d);
@@ -17,24 +18,25 @@ export function mountingRows(d: StudioDesign, layout: SavedLayout | null): { qua
   const g = d.ground ? groundTakeoff(partsTables(layout, d), i) : null;
   const v = (x: number | null) => (x === null ? null : num(x));
   const up = roofUplift(layout, d.ground);
+  const on = (piece: Piece) => ({ basis: basisOf(piece, d, layout) });
   const suction: MountingLine = { item: "Hisap angin di atap", unit: "kN/m²", ...(up.from !== "none" && wind
     ? { value: up.low === up.high ? num(wind.q * up.high, 3) : `${num(wind.q * up.low, 3)} sampai ${num(wind.q * up.high, 3)}`, from: `Tekanan kecepatan × koefisien ${up.from === "zones" ? "zona " : ""}${up.detail}, dari ahli struktur` }
     : { value: null, from: up.from === "none" ? up.need : "Isi angin, tinggi, dan eksposur" }) };
   const quantities: MountingLine[] = [
     ...(g ? [
-      { item: "Meja", value: num(g.tables), unit: "meja", from: `Baris modul yang rapat, paling banyak ${num(g.mostRows)} baris` },
-      { item: "Rangka", value: v(g.frames), unit: "set", from: g.frames === null ? "Isi jarak antar tiang" : `Tiap paling jauh ${num(i.postSpanM, 2)} m dan di kedua ujung meja` },
-      { item: "Tiang", value: v(g.posts), unit: "pcs", from: g.posts === null ? "Isi jarak dan jumlah tiang per rangka" : `${num(i.legs)} per rangka` },
-      { item: i.foundation ? FOUNDATIONS[i.foundation] : "Fondasi", value: v(g.foundations), unit: i.foundation === "strip" ? "blok" : "titik", from: g.foundations === null ? "Pilih jenis fondasi" : i.foundation === "strip" ? "Satu per rangka" : "Satu per tiang" },
+      { item: "Meja", value: num(g.tables), unit: "meja", from: `Baris modul yang rapat, paling banyak ${num(g.mostRows)} baris`, ...on("table") },
+      { item: "Rangka", value: v(g.frames), unit: "set", from: g.frames === null ? "Isi jarak antar tiang" : `Tiap paling jauh ${num(i.postSpanM, 2)} m dan di kedua ujung meja`, ...on("frame") },
+      { item: "Tiang", value: v(g.posts), unit: "pcs", from: g.posts === null ? "Isi jarak dan jumlah tiang per rangka" : `${num(i.legs)} per rangka`, ...on("frame") },
+      { item: i.foundation ? FOUNDATIONS[i.foundation] : "Fondasi", value: v(g.foundations), unit: i.foundation === "strip" ? "blok" : "titik", from: g.foundations === null ? "Pilih jenis fondasi" : i.foundation === "strip" ? "Satu per rangka" : "Satu per tiang", ...on("frame") },
     ] : []),
-    { item: `Jalur ${rail}`, value: num(t.rails), unit: "jalur", from: `${num(t.runs)} baris modul × 2` },
-    { item: `Panjang ${rail}`, value: num(t.railM), unit: "m", from: i.endOverhangMm ? `Panjang tiap baris × 2, lewat ${num(i.endOverhangMm)} mm di tiap ujung` : "Panjang tiap baris × 2" },
-    { item: `Batang ${rail} ${num(i.railStockM, 2)} m`, value: num(t.bars), unit: "batang", from: `Ditambah ${num(i.wastePct, 1)}% potongan` },
-    { item: `Sambungan ${rail}`, value: num(t.splices), unit: "pcs", from: i.spliceClearMm ? `Dijauhkan ${num(i.spliceClearMm)} mm dari dudukan` : "Batang per jalur dikurangi 1" },
-    ...(t.breaks ? [{ item: `Sambungan muai ${rail}`, value: num(t.breaks), unit: "titik", from: `${d.ground ? "Gording" : "Rel"} menerus paling panjang ${num(i.maxRailM, 1)} m` }] : []),
-    { item: "Mid clamp", value: num(t.midClamps), unit: "pcs", from: `Celah antar modul × 2 ${rail}` },
-    { item: "End clamp", value: num(t.endClamps), unit: "pcs", from: t.breaks ? `2 tiap potong ${rail} menerus` : `2 ujung tiap jalur ${rail}` },
-    ...(g ? [] : [{ item: "Dudukan atap", value: v(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : i.roofs && [...i.roofs.values()].some((r) => r.purlins) ? `Di atas gording, terpanjang ${num(longestSpan(t) / 1000, 2)} m` : i.cantileverPct ? `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, kantilever ${num(i.cantileverPct)}%` : `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, dan di kedua ujung` }]),
+    { item: `Jalur ${rail}`, value: num(t.rails), unit: "jalur", from: `${num(t.runs)} baris modul × 2`, ...on("rail") },
+    { item: `Panjang ${rail}`, value: num(t.railM), unit: "m", from: i.endOverhangMm ? `Panjang tiap baris × 2, lewat ${num(i.endOverhangMm)} mm di tiap ujung` : "Panjang tiap baris × 2", ...on("rail") },
+    { item: `Batang ${rail} ${num(i.railStockM, 2)} m`, value: num(t.bars), unit: "batang", from: `Ditambah ${num(i.wastePct, 1)}% potongan`, ...on("rail") },
+    { item: `Sambungan ${rail}`, value: num(t.splices), unit: "pcs", from: i.spliceClearMm ? `Dijauhkan ${num(i.spliceClearMm)} mm dari dudukan` : "Batang per jalur dikurangi 1", ...on("splice") },
+    ...(t.breaks ? [{ item: `Sambungan muai ${rail}`, value: num(t.breaks), unit: "titik", from: `${d.ground ? "Gording" : "Rel"} menerus paling panjang ${num(i.maxRailM, 1)} m`, ...on("expansion") }] : []),
+    { item: "Mid clamp", value: num(t.midClamps), unit: "pcs", from: `Celah antar modul × 2 ${rail}`, ...on("clamp") },
+    { item: "End clamp", value: num(t.endClamps), unit: "pcs", from: t.breaks ? `2 tiap potong ${rail} menerus` : `2 ujung tiap jalur ${rail}`, ...on("clamp") },
+    ...(g ? [] : [{ item: "Dudukan atap", value: v(t.supports), unit: "pcs", from: t.supports === null ? "Isi jarak dudukan" : i.roofs && [...i.roofs.values()].some((r) => r.purlins) ? `Di atas gording, terpanjang ${num(longestSpan(t) / 1000, 2)} m` : i.cantileverPct ? `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, kantilever ${num(i.cantileverPct)}%` : `Terpanjang ${num(longestSpan(t) / 1000, 2)} m, dan di kedua ujung`, ...on("support") }]),
   ];
   const modules = kg === null ? null : (kg * d.modules * G) / 1000, rails = i.railKgPerM ? (i.railKgPerM * t.railM * G) / 1000 : null, capacity = surveyOf(layout).capacityKnM2;
   const loads: MountingLine[] = [
