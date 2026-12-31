@@ -181,7 +181,7 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
             <Title sub={`${item.x.manufacturer}, ${rating(item)}`} end={<span className="s2-actions">
               {pdf && <a className="s2-btn" href={pdf} target="_blank" rel="noopener noreferrer" style={{ borderColor: "rgba(184, 243, 107, 0.45)", color: "#b8f36b" }}><FileText size={14} aria-hidden="true" />Buka PDF</a>}
               {canEdit && kind !== "battery" && <><button type="button" className="s2-btn" onClick={() => { setAdding(true); setNote(null); }}><Plus size={14} aria-hidden="true" />Tambah</button>
-                <button type="button" className="s2-btn" onClick={() => file.current?.click()}><Upload size={14} aria-hidden="true" />Unggah PAN atau OND</button>
+                <button type="button" className="s2-btn" title="Hanya untuk file .pan/.ond resmi dari pabrikan atau supplier terotorisasi (input privat)" onClick={() => file.current?.click()}><Upload size={14} aria-hidden="true" />Unggah PAN atau OND</button>
                 <button type="button" className="s2-btn" onClick={() => setOwn({ start: kind })}><FileText size={14} aria-hidden="true" />Baca dari PDF</button></>}
               {item.kind === "module" && project && layout && item.x.widthMm && item.x.heightMm && (usedId === item.x.id ? <span className="s2-status">Dipakai di proyek ini</span> : <button type="button" className="s2-btn is-primary" onClick={() => void use(item.x)}>Pakai di {project.name}</button>)}
               {item.kind === "inverter" && project && (usedId === item.x.id ? <span className="s2-status">Dipakai di proyek ini</span> : <button type="button" className="s2-btn" onClick={() => go("string")}>Pilih inverter di String</button>)}
@@ -191,6 +191,7 @@ export default function CatalogScreen({ data, canEdit, go }: { data: StudioData;
             <Section title="Sumber angka">
               {pdf ? <p><a className="s2-link" href={pdf} target="_blank" rel="noopener noreferrer"><FileText size={14} aria-hidden="true" /> Buka datasheet</a></p> : <p className="is-warn">Belum ada datasheet yang dilampirkan. Cocokkan angka ini dengan dokumen pabrikan sebelum dipakai.</p>}
               {noted(item.x.sourceRef) && <p className="s2-note">Catatan saat angka dimasukkan: {noted(item.x.sourceRef)}.</p>}
+              {canEdit && kind !== "battery" && <p className="s2-note">File .pan atau .ond hanya boleh diunggah bila berasal resmi dari pabrikan atau supplier (disimpan privat per perusahaan/proyek, tidak diredistribusi). Data katalog standar disajikan dalam format JSON terbuka.</p>}
               {gaps.length > 0 && <p className="s2-note is-warn">Belum bisa dipakai untuk hitungan string. Tidak ada: {gaps.join(", ")}.</p>}
             </Section>
           </>

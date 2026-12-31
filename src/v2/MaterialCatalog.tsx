@@ -149,6 +149,7 @@ export default function MaterialCatalog({ toggle, start }: { toggle: ReactNode; 
             <Title sub={`${item.manufacturer}, ${kind?.label ?? ""}`} end={canEdit && <button type="button" className="s2-btn" onClick={() => void remove(item)}>Hapus</button>}>{item.model}</Title>
             <Section title="Data"><div>{kind?.fields.filter((f) => item.specs[f.key]).map((f) => <Row key={f.key} label={<>{f.label}<small className="s2-origin">{item.specs[f.key].source}</small></>} value={specText(f, item.specs[f.key].value)} />)}</div></Section>
             {item.kind === "cable" && <p className="s2-note">Data kabel ini belum dipakai hitungan. Penampang masih dipilih dari tabel IEC.</p>}
+            {item.kind !== "cable" && <p className="s2-note">Data material ini membantu mengganti asumsi generik di perhitungan, tetapi tidak menggantikan verifikasi ahli struktur berlisensi (SNI 1727:2020). Lembar detail dan struktur skematik (PV-005, PV-006*, CV-001*, CV-002*, CV-003, ST-001) tetap disembunyikan secara bawaan hingga datasheet lengkap tersedia.</p>}
           </>}
       </section>
     </div>
