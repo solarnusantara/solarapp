@@ -61,13 +61,16 @@ Thank you to everyone contributing, testing, and supporting this project.
 
 ## Modules
 
-1. **PV Layout 2D:** Interactive CAD layout for rooftop and ground mount, tilt, azimuth, setbacks, walkways, keepouts, and DXF/CSV export.
-2. **Site GIS:** Pin coordinates and crop satellite images for layout alignment.
-3. **PV Layout 3D:** Three.js scene with sun path, shadow simulation, and ground-mount A-Frame geometry.
-4. **Electrical and SLD:** String sizing with temperature-adjusted Voc/Vmp, multi-inverter combos, IEC cable sizing, and preliminary SLD.
-5. **Mounting and Foundation:** 2D cross-section, 3D A-Frame preview, SNI 1727:2020 wind pressure estimate, and mounting BoQ.
-6. **Engineering Report PDF:** 4-page A4 report (Summary and Monthly Table, Geolocation and String Window, 2D/3D Views, and Mounting sheet for ground mount).
-7. **Component Catalog:** PostgreSQL catalog served by the standalone Rust backend in [backend/](./backend/).
+1. **Location & Site Data (`Lokasi`):** Pin coordinates, satellite basemap, weather and soiling inputs (NASA POWER, Open-Meteo), field survey, site data, and load/power calculator.
+2. **Layout & 3D (`Layout`):** Interactive 2D CAD rooftop and ground-mount layout (tilt, azimuth, setbacks, walkways, keepouts), drone imagery overlay, and Three.js 3D scene with sun path, shadow simulation, and Google Maps satellite drape.
+3. **Mounting & Structural Load (`Layout`):** Rail/purlin layout, 2D cross-section, SNI 1727:2020 wind velocity pressure (`q`), and dead-load summation against entered roof capacity.
+4. **Electrical, SLD & Grid Study (`Listrik`):** String sizing with temperature-adjusted `Voc`/`Vmp`, multi-inverter combinations, IEC DC/AC cable sizing, protection and grounding (`MCCB`, `SPD`, `PE`, `gPV` fuses), optional battery sizing, SLD, PLN grid study checks, and string test forms (`IEC 62446-1`).
+5. **Energy, Economics & BoQ (`Hasil`):** Hourly 8,760-hour simulation (`P50`/`P75`/`P90`/`P99`, losses, PR), financial analysis (NPV, IRR, Payback, LCOE, PLN tariff escalation), and BoQ linked to layout and electrical quantities.
+6. **CAD Drawing Set (`Gambar`):** Automated ISO A3/A2/A1 sheet generation with `GN-001` index, revisions, redlines, and PDF/DWG/DXF export. High-risk schematic detail and structural sheets (`PV-005`, `PV-006*`, `CV-001*`, `CV-002*`, `CV-003`, `ST-001`) are **hidden from issued sets by default** until manufacturer datasheets and licensed structural sign-off are provided.
+7. **Report & Proposal (`Hasil`):** Multi-page A4 engineering report PDF, editable client proposal deck, calculation audit trail (`Perhitungan`), and admin-only as-built revision tracking (`As-built`).
+8. **Component Catalog (`Katalog`):** Standardized open-JSON PostgreSQL catalog served by the standalone Rust backend in [backend/](./backend/), with optional private input for authorized supplier `.pan`/`.ond` files.
+
+> **Engineering & Drawing Disclaimer:** Electrical, cabling, protection, testing, and basic wind-pressure calculations follow open public standards (`IEC 62548-1:2023`, `IEC 60364-7-712:2017`, `IEC 60364-5-52`, `IEC 60364-5-54`, `IEC 60947-2`, `IEC 60909`, `IEC 62446-1`, `SNI 0225:2020 / PUIL`, `SNI 1727:2020`, `ISO 5457/7200/128`). These calculations do **not** replace official manufacturer material datasheets (clamp torque, pull-out/shear ratings, waterproofing, panel shop drawings) or licensed structural engineer certification. All outputs are preliminary engineering drafts and must be verified and signed off before construction, procurement, or PLN submission.
 
 ---
 
